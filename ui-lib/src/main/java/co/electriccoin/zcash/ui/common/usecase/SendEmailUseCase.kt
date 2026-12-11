@@ -281,6 +281,7 @@ internal fun grpcFailureReportDescription(
 ): String? =
     when (reason) {
         SubmitResult.GrpcFailure.Reason.TIMEOUT -> timeoutCopy()
+        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> "Wallet SDK submission state is uncertain"
         null -> description
     }
 

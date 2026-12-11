@@ -14,6 +14,8 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedE
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
 import co.electriccoin.zcash.ui.common.model.SwapQuote
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApprovalRepository
+import co.electriccoin.zcash.ui.common.repository.OwnedPaymentDraftRepository
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -32,7 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
  * fail-fast AccountOperationUnsupportedException arms of spend paths a Ledger cannot sign yet; the
  * device transport, pairing, signing session and the Ledger screens live behind these contracts.
  */
-interface LedgerProposalPipeline {
+interface LedgerProposalPipeline : OwnedPaymentDraftRepository, HardwarePaymentApprovalRepository {
     val transactionProposal: StateFlow<TransactionProposal?>
 
     val submitState: StateFlow<SubmitProposalState?>
@@ -96,6 +98,8 @@ interface LedgerAccountImporter {
 interface LedgerNavigator {
     /** Opens the Ledger sign sheet over the current screen for the pending proposal. */
     fun forwardToSign()
+
+    fun approvedSignRoute(approvalId: String): Any
 
     /** Starts connecting a Ledger (the Choose Hardware Wallet entry point). */
     fun forwardToConnect()

@@ -43,6 +43,16 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
                 color = ZashiColors.Text.textTertiary,
             )
             Spacer(Modifier.height(28.dp))
+            state.checkActivity?.let { check ->
+                ZashiButton(
+                    state = ButtonState(
+                        text = stringRes(co.electriccoin.zcash.ui.R.string.private_progress_open_activity),
+                        onClick = check,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             val onRetry = state.onRetry
             if (onRetry != null) {
                 ZashiButton(

@@ -6,7 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.repository.LedgerProposalRepository
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
 import co.electriccoin.zcash.ui.common.model.LedgerIssueKind
 import co.electriccoin.zcash.ui.common.model.LedgerIssueRetry
@@ -65,6 +68,9 @@ class LedgerSignVM(
     private val submitLedgerProposal: SubmitLedgerProposalUseCase,
     private val navigateToLedgerRepair: NavigateToLedgerRepairUseCase,
     private val navigationRouter: NavigationRouter,
+    private val ledger: LedgerProposalRepository? = null,
+    private val approvalId: String = "",
+    private val entryId: String = "",
 ) : AndroidViewModel(application) {
     private val permissionDenial = MutableStateFlow<PermissionDenial?>(null)
 
@@ -73,6 +79,8 @@ class LedgerSignVM(
     private val enableBluetoothRequestNonce = MutableStateFlow(0)
 
     private val hasProposal = CompletableDeferred<Boolean>()
+
+    private fun approval() = approvalId.takeIf { it.isNotEmpty() }?.let { ledger?.hardwarePayments?.find(it) }
 
     private var repairJob: Job? = null
 
@@ -104,15 +112,24 @@ class LedgerSignVM(
 
     init {
         viewModelScope.launch {
-            val isPresent = observeProposal.observeNullable().first() != null
+            val isPresent = if (approvalId.isEmpty()) observeProposal.observeNullable().first() != null
+            else approval() != null
             hasProposal.complete(isPresent)
             if (!isPresent) {
-                navigationRouter.backToRoot()
+                if (approvalId.isEmpty()) navigationRouter.backToRoot()
+                else navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
             }
         }
         viewModelScope.launch {
-            observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
-            submitLedgerProposal()
+            if (approvalId.isEmpty()) {
+                observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
+                submitLedgerProposal()
+            } else {
+                val approved = approval() ?: return@launch
+                observeLedgerSigningState().first { it == LedgerSigningState.Signed &&
+                    ledger?.ownsSigningSession(approved.id) == true }
+                submitLedgerProposal.submitApproved(approved, entryId)
+            }
         }
     }
 
@@ -126,11 +143,11 @@ class LedgerSignVM(
             if (!hasProposal.await()) return@launch
             when (val signingState = observeLedgerSigningState().value) {
                 null -> {
-                    startLedgerSigning()
+                    startSigning()
                 }
 
                 is LedgerSigningState.Failed -> {
-                    if (signingState.issue.kind == LedgerIssueKind.PERMISSIONS) retryLedgerSigning()
+                    if (signingState.issue.kind == LedgerIssueKind.PERMISSIONS) retrySigning()
                 }
 
                 else -> return@launch
@@ -145,7 +162,28 @@ class LedgerSignVM(
     /**
      * The system dialog turned Bluetooth on; the failed session can now look for the device again.
      */
-    fun onBluetoothEnabled() = retryLedgerSigning()
+    fun onBluetoothEnabled() = retrySigning()
+
+    private fun startSigning() {
+        if (approvalId.isEmpty()) startLedgerSigning()
+        else approval()?.let { ledger?.startApprovedSigning(it) }
+    }
+
+    private fun retrySigning() {
+        if (approvalId.isEmpty()) retryLedgerSigning()
+        else approval()?.let { ledger?.retryApprovedSigning(it) }
+    }
+
+    private fun cancelSigning() {
+        if (approvalId.isEmpty()) {
+            cancelLedgerSigning()
+        } else {
+            navigationRouter.navigateFromVisit(entryId, { true }) {
+                ledger?.stopApprovedSigning(approvalId)
+                NavigationCommand.Back
+            }
+        }
+    }
 
     /**
      * The user declined the system dialog; the Bluetooth issue is still on the sheet, so there is
@@ -310,7 +348,7 @@ class LedgerSignVM(
             onClick = onClick,
         )
 
-    private fun onTryAgainClick() = retryLedgerSigning()
+    private fun onTryAgainClick() = retrySigning()
 
     /**
      * The denial stays on the sheet while the system asks again; the gate reports the answer.
@@ -333,7 +371,7 @@ class LedgerSignVM(
         )
     }
 
-    private fun onCancelClick() = cancelLedgerSigning()
+    private fun onCancelClick() = cancelSigning()
 
     /**
      * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
@@ -343,7 +381,8 @@ class LedgerSignVM(
     }
 
     override fun onCleared() {
-        cancelLedgerSigning.stopSession()
+        if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
+        else ledger?.stopApprovedSigning(approvalId)
         super.onCleared()
     }
 

@@ -16,6 +16,27 @@ class ParseKeystonePCZTUseCase(
     private val keystoneProposalRepository: KeystoneProposalRepository,
     keystoneSDKProvider: KeystoneSDKProvider,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
+    internal fun isCurrent(approvalId: String): Boolean =
+        keystoneProposalRepository.hardwarePayments.find(approvalId) != null
+
+    internal suspend fun scanApproved(
+        result: String,
+        approvalId: String,
+        entryId: String,
+        permits: () -> Boolean,
+    ): ParseKeystoneQrResult {
+        val approved = checkNotNull(keystoneProposalRepository.hardwarePayments.find(approvalId)) {
+            "The hardware payment approval expired."
+        }
+        return scan(result, entryId) { ur ->
+            check(permits()) { "The scanner is no longer active." }
+            keystoneProposalRepository.parsePCZT(ur, approved, permits)
+            check(submitKSProposal.submitApproved(approved, entryId, permits)) {
+                "The reviewed payment could not be started."
+            }
+        }
+    }
+
     override suspend fun onSuccess(ur: UR) {
         keystoneProposalRepository.parsePCZT(ur)
         submitKSProposal()
@@ -34,6 +55,13 @@ abstract class BaseKeystoneScanner(
     suspend operator fun invoke(
         result: String,
         scanSessionId: String? = null
+    ): ParseKeystoneQrResult = scan(result, scanSessionId, ::onSuccess)
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    protected suspend fun scan(
+        result: String,
+        scanSessionId: String?,
+        accept: suspend (UR) -> Unit,
     ): ParseKeystoneQrResult =
         withSemaphore {
             resetDecoderForNewSession(scanSessionId)
@@ -49,7 +77,7 @@ abstract class BaseKeystoneScanner(
                 val new =
                     if (ur != null) {
                         try {
-                            onSuccess(ur)
+                            accept(ur)
                             ParseKeystoneQrResult(
                                 progress = decodedResult.progress,
                                 isFinished = true

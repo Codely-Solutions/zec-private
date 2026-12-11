@@ -13,15 +13,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavBackStackEntry
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.model.toZecString
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.di.koinActivityViewModel
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
@@ -52,7 +56,10 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun WrapSend(args: Send) {
+internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
+    val visit = rememberScreenVisit(entry)
+    val access = koinInject<AppAccessSession>()
+
     val activity = LocalActivity.current
 
     val navigationRouter = koinInject<NavigationRouter>()
@@ -96,7 +103,12 @@ internal fun WrapSend(args: Send) {
         goBack = { navigationRouter.back() },
         hasCameraFeature = hasCameraFeature,
         sendArguments = args,
-        selectedAccount = selectedAccount
+        selectedAccount = selectedAccount,
+        capturePaymentOrigin = { displayed ->
+            val grant = access.capture()
+            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
+            PaymentReviewOrigin(entry.id, displayed, permits).takeIf { permits() }
+        },
     )
 }
 
@@ -111,6 +123,7 @@ internal fun WrapSend(
     hasCameraFeature: Boolean,
     sendArguments: Send,
     selectedAccount: WalletAccount?,
+    capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
 ) {
     val scope = rememberCoroutineScope()
 
@@ -293,11 +306,9 @@ internal fun WrapSend(
             balanceWidgetState = balanceWidgetState,
             sendStage = sendStage,
             onCreateZecSend = { newZecSend ->
-                viewModel.onCreateZecSendClick(
-                    newZecSend = newZecSend,
-                    amountState = amountState,
-                    setSendStage = setSendStage
-                )
+                capturePaymentOrigin(selectedAccount)?.let { origin ->
+                    viewModel.onCreateZecSendClick(newZecSend, amountState, origin, setSendStage)
+                }
             },
             onBack = onBackAction,
             onQrScannerOpen = goToQrScanner,

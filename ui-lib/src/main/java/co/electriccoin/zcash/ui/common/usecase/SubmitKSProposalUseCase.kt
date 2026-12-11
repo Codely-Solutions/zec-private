@@ -2,7 +2,10 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.deliverFromVisit
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
@@ -19,6 +22,7 @@ class SubmitKSProposalUseCase(
     private val swapRepository: SwapRepository,
     private val processSwapTransaction: ProcessSwapTransactionUseCase,
     private val prefillSend: PrefillSendUseCase,
+    private val reviewedPayments: QueueReviewedPaymentUseCase? = null,
 ) {
     @set:RestrictTo(RestrictTo.Scope.TESTS)
     @VisibleForTesting
@@ -32,6 +36,38 @@ class SubmitKSProposalUseCase(
         swapRepository.clear()
         submitKSProposal(proposal)
         navigationRouter.replace(TransactionProgressArgs)
+    }
+
+
+    internal suspend fun submitApproved(
+        approval: HardwarePaymentApproval,
+        entryId: String,
+        ownsScanner: () -> Boolean,
+    ): Boolean {
+        val hardware = keystoneProposalRepository.hardwarePayments
+        var queued = false
+        return try {
+            navigationRouter.deliverFromVisit(entryId, { ownsScanner() && hardware.hasSignature(approval) }) {
+                val permits = { hardware.find(approval.id) === approval }
+                val route = reviewedPayments?.queue(
+                    approval.proposal, approval.account, approval.reviewedQuote, permits,
+                    onFinished = { hardware.finish(approval) },
+                ) { admission ->
+                    keystoneProposalRepository.submitHardwarePayment(approval, admission)
+                }
+                queued = route != null
+                if (route == null) {
+                    if (approval.reviewedQuote?.canFund() == false) hardware.finish(approval)
+                    NavigationCommand.Back
+                } else {
+                    approval.retirePrefillAfterHandoff()
+                    NavigationCommand.Replace(listOf(route))
+                }
+            }
+            queued
+        } finally {
+            if (!queued) hardware.releaseSignature(approval)
+        }
     }
 
     private fun submitKSProposal(proposal: TransactionProposal) {

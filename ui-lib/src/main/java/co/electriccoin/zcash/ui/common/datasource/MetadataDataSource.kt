@@ -77,8 +77,11 @@ interface MetadataDataSource {
         mode: SwapMode,
         amountOutFormatted: BigDecimal,
         status: SwapStatus,
-        key: MetadataKey
+        key: MetadataKey,
+        fundingReservation: String? = null,
     ): Boolean
+
+    suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
 
     suspend fun updateSwap(
         depositAddress: String,
@@ -229,14 +232,24 @@ class MetadataDataSourceImpl(
         mode: SwapMode,
         amountOutFormatted: BigDecimal,
         status: SwapStatus,
-        key: MetadataKey
+        key: MetadataKey,
+        fundingReservation: String?,
     ) = mutex.withLock {
         updateMetadata(
             key = key,
             transform = { metadata ->
+                if (fundingReservation != null && metadata.swaps.swapIds.any { it.depositAddress == depositAddress }) {
+                    return@updateMetadata null
+                }
                 metadata.copy(
                     swaps =
                         metadata.swaps.copy(
+                            lastUsedAssetHistory = if (fundingReservation == null) {
+                                metadata.swaps.lastUsedAssetHistory
+                            } else {
+                                val ticker = "${destination.tokenTicker}:${destination.chainTicker}"
+                                metadata.swaps.lastUsedAssetHistory + ticker
+                            },
                             swapIds =
                                 metadata.swaps.swapIds
                                     .replaceOrAdd(predicate = { it.depositAddress == depositAddress }) {
@@ -258,6 +271,7 @@ class MetadataDataSourceImpl(
                                                 ),
                                             exactInput = mode == EXACT_INPUT,
                                             status = status,
+                                            fundingReservation = fundingReservation,
                                             amountOutFormatted = amountOutFormatted,
                                         )
                                     }
@@ -265,6 +279,22 @@ class MetadataDataSourceImpl(
                 )
             }
         )
+    }
+
+    override suspend fun markSwapFundingNotSubmitted(
+        depositAddress: String,
+        reservation: String,
+        key: MetadataKey,
+    ): Boolean = mutex.withLock {
+        updateMetadata(key) { metadata ->
+            val swap = metadata.swaps.swapIds.firstOrNull { it.depositAddress == depositAddress }
+            if (swap?.fundingReservation != reservation || swap.status != SwapStatus.PENDING) {
+                return@updateMetadata null
+            }
+            metadata.copy(swaps = metadata.swaps.copy(swapIds = metadata.swaps.swapIds.map {
+                if (it === swap) it.copy(fundingNotSubmitted = true) else it
+            }))
+        }
     }
 
     override suspend fun updateSwap(
@@ -666,7 +696,7 @@ class MetadataDataSourceImpl(
 
     private suspend fun updateMetadata(
         key: MetadataKey,
-        transform: (AccountMetadataV3) -> AccountMetadataV3
+        transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
             val read = readMetadata(key)
@@ -681,7 +711,7 @@ class MetadataDataSourceImpl(
             val updatedMetadata =
                 metadata.copy(
                     lastUpdated = Instant.now(),
-                    accountMetadata = transform(accountMetadata)
+                    accountMetadata = transform(accountMetadata) ?: return@withContext false
                 )
 
             val isWritten = writeToLocalStorage(updatedMetadata, key)

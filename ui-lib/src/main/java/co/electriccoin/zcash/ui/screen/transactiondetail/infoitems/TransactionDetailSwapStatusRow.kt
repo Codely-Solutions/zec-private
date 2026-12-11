@@ -98,7 +98,7 @@ private fun StatusChip(state: TransactionDetailSwapStatusRowState) {
                 }
 
                 PENDING -> {
-                    if (state.mode == SWAP_INTO_ZEC) {
+                    state.pendingLabel?.getValue() ?: if (state.mode == SWAP_INTO_ZEC) {
                         stringResource(R.string.swapAndPay_status_pendingDeposit)
                     } else {
                         stringResource(R.string.swapAndPay_status_pending)
@@ -158,6 +158,7 @@ data class TransactionDetailSwapStatusRowState(
     val title: StringResource,
     val status: SwapStatus?,
     val mode: Mode = SWAP_FROM_ZEC,
+    val pendingLabel: StringResource? = null,
 ) {
     enum class Mode {
         SWAP_FROM_ZEC,

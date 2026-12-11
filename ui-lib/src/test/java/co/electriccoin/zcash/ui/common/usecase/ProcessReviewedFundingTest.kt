@@ -1,0 +1,85 @@
+package co.electriccoin.zcash.ui.common.usecase
+
+import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
+import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import co.electriccoin.zcash.ui.common.repository.SwapFundingReservation
+import co.electriccoin.zcash.ui.common.repository.SwapRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProcessReviewedFundingTest {
+    private val metadata = mockk<MetadataRepository>(relaxed = true)
+    private val swaps = mockk<SwapRepository>(relaxed = true)
+    private val proposal = mockk<SwapTransactionProposal>()
+    private val account = EditAccountFixtures.zodl()
+
+    @Test
+    fun revokedApprovalAfterReservationRecordsOnlyItsOwnRefusal() = runTest {
+        var allowed = true
+        lateinit var reserved: SwapFundingReservation
+        coEvery { metadata.reserveSwapFunding(any()) } coAnswers {
+            reserved = firstArg()
+            allowed = false
+            true
+        }
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps)
+
+        assertFailsWith<IllegalStateException> {
+            funding.submitReviewedFunding(proposal, account, { allowed }) {
+                error("A revoked approval reached submission")
+            }
+        }
+
+        assertSame(account, reserved.account)
+        assertSame(proposal, reserved.proposal)
+        coVerify(exactly = 1) { metadata.markSwapFundingNotSubmitted(refEq(reserved)) }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction(any(), any()) }
+    }
+
+    @Test
+    fun walletCreatedTransactionWithoutBroadcastDoesNotNotifyProvider() = runTest {
+        coEvery { metadata.reserveSwapFunding(any()) } returns true
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps).apply { notifications = backgroundScope }
+        val unknown = SubmitResult.GrpcFailure(
+            listOf("created"), reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN
+        )
+
+        val result = funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            admission.beforeCreation()
+            unknown
+        }
+        runCurrent()
+
+        assertSame(unknown, result)
+        coVerify(exactly = 0) { metadata.markSwapFundingNotSubmitted(any()) }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction(any(), any()) }
+    }
+
+    @Test
+    fun providerNotificationOnlyContainsTransactionsHandedToTheBroadcaster() = runTest {
+        coEvery { metadata.reserveSwapFunding(any()) } returns true
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps).apply { notifications = backgroundScope }
+        val uncertain = SubmitResult.GrpcFailure(listOf("attempted", "created"))
+
+        val result = funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            admission.beforeCreation()
+            admission.beforeFirstSubmission()
+            admission.onBroadcastAttempt("attempted")
+            uncertain
+        }
+        runCurrent()
+
+        assertSame(uncertain, result)
+        coVerify(exactly = 1) { swaps.submitDepositTransaction("attempted", proposal) }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction("created", any()) }
+    }
+}

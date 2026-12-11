@@ -83,8 +83,8 @@ data class MigrationCompleteArgs(
 )
 
 @Composable
-fun MigrationCompleteScreen(args: MigrationCompleteArgs) {
-    val vm = koinViewModel<MigrationCompleteVM> { parametersOf(args) }
+fun MigrationCompleteScreen(args: MigrationCompleteArgs, entryId: String) {
+    val vm = koinViewModel<MigrationCompleteVM> { parametersOf(args, entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,
@@ -111,7 +111,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                 // there's an unlocked residue that can still be locked, so it's hidden once the
                 // balance is locked or when there's no residual dust at all.
                 regularActions = {
-                    if (state.remainingDust != null && !state.isDustLocked) {
+                    if (state.remainingDust != null && !state.isDustLocked && !state.isMigrating) {
                         ZashiIconButton(
                             state =
                                 IconButtonState(

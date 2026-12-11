@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.send
 import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import io.mockk.coEvery
@@ -43,11 +44,12 @@ class SendViewModelLedgerTest {
                 vm(
                     createProposal =
                         mockk<CreateProposalUseCase> {
-                            coEvery { this@mockk.invoke(any(), any()) } throws RuntimeException("boom")
+                            coEvery { this@mockk.invoke(any(), any(), any()) } throws RuntimeException("boom")
                         },
                 )
 
-            vm.onCreateZecSendClick(mockk<ZecSend>(relaxed = true), amountState()) { stages += it }
+            val origin = PaymentReviewOrigin("send", mockk()) { true }
+            vm.onCreateZecSendClick(mockk<ZecSend>(relaxed = true), amountState(), origin) { stages += it }
             runCurrent()
 
             assertEquals(listOf<SendStage>(SendStage.SendFailure("boom")), stages)

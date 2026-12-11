@@ -102,12 +102,31 @@ class NavigateToSwapQuoteIfAvailableUseCaseTest {
             assertTrue(forwarded.isEmpty())
         }
 
+    @Test
+    fun quoteReplacedWhileTheSheetClosesDoesNotOpen() = runTest {
+        val original = SwapQuoteData.Success(mockk())
+        val current = MutableStateFlow<SwapQuoteData?>(original)
+        val useCase = NavigateToSwapQuoteIfAvailableUseCase(repository(current), router)
+
+        useCase {
+            hideBottomSheet()
+            current.value = SwapQuoteData.Success(mockk())
+        }
+
+        assertContentEquals(listOf("hide"), events)
+        assertTrue(forwarded.isEmpty())
+    }
+
     private fun useCase(quote: SwapQuoteData?): NavigateToSwapQuoteIfAvailableUseCase =
         NavigateToSwapQuoteIfAvailableUseCase(repository(quote), router)
 
-    private fun repository(quote: SwapQuoteData?): SwapRepository =
+    private fun repository(quote: SwapQuoteData?): SwapRepository = repository(MutableStateFlow(quote))
+
+    private fun repository(current: MutableStateFlow<SwapQuoteData?>): SwapRepository =
         mockk<SwapRepository>(relaxed = true) {
-            every { this@mockk.quote } returns MutableStateFlow(quote)
+            val ready = current.value?.takeUnless { it == SwapQuoteData.Loading }
+            every { consumeReview() } returns ready
+            every { isReviewCurrent(any()) } answers { current.value === firstArg<SwapQuoteData>() }
         }
 
     private fun mismatchError() =

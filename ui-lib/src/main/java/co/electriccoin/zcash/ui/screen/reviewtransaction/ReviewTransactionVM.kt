@@ -4,7 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPayment
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
@@ -15,13 +21,11 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
-import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetExchangeRateUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -33,7 +37,6 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
-import co.electriccoin.zcash.ui.util.Quintuple
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +44,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -52,14 +57,26 @@ import kotlinx.coroutines.launch
 class ReviewTransactionVM(
     getWalletAccounts: GetWalletAccountsUseCase,
     observeContactByAddress: ObserveContactByAddressUseCase,
-    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
     observeProposal: ObserveProposalUseCase,
     observeAccountIcon: ObserveAccountIconUseCase,
-    private val cancelProposalFlow: CancelProposalFlowUseCase,
     private val getExchangeRate: GetExchangeRateUseCase,
     private val navigationRouter: NavigationRouter,
     private val submitProposal: SubmitProposalUseCase,
+    private val reviews: ReviewedPaymentStore,
+    private val preparation: PreparePaymentReviewUseCase,
+    private val args: ReviewTransactionArgs,
+    private val entryId: String,
 ) : ViewModel() {
+    private val visit = MutableStateFlow<ScreenVisit?>(null)
+
+    internal fun onVisit(current: ScreenVisit?) {
+        visit.value = current
+    }
+
+    private val reviewed = combine(reviews.current, observeProposal.observeNullable()) { expected, published ->
+        expected?.takeIf { it.id == args.reviewId && it.proposal === published && reviews.permits(it) }
+    }
+
     private val isReceiverExpanded = MutableStateFlow(false)
 
     private val orchardWarningSheet = MutableStateFlow<ZashiConfirmationState?>(null)
@@ -75,55 +92,42 @@ class ReviewTransactionVM(
 
     @Suppress("DestructuringDeclarationWithTooManyEntries")
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val baseState =
+    private val baseState = reviewed.flatMapLatest { expected ->
+        if (expected == null) return@flatMapLatest flowOf(null)
+        val account = expected.owner.account
+        val proposal = expected.proposal
+        val recipient = if (proposal is ExactOutputSwapTransactionProposal) {
+            proposal.quote.destinationAddress.address
+        } else {
+            proposal.destination.address
+        }
         combine(
-            combine(observeSelectedWalletAccount.require(), observeAccountIcon.observeAll()) { wallet, colors ->
-                wallet to observeAccountIcon.iconOf(colors, wallet)
-            },
-            observeProposal.filterSend(),
+            observeAccountIcon.observeAll(),
+            observeContactByAddress(recipient),
             isReceiverExpanded,
             exchangeRate,
-            getWalletAccounts.observe()
-        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
-            Quintuple(wallet, zecSend, isReceiverExpanded, exchangeRate, accounts)
-        }.flatMapLatest { (selected, proposal, isReceiverExpanded, exchangeRate, accounts) ->
-            val (selectedWallet, selectedWalletIcon) = selected
-            observeContactByAddress(
-                if (proposal is ExactOutputSwapTransactionProposal) {
-                    proposal.quote.destinationAddress.address
-                } else {
-                    proposal.destination.address
-                }
-            ).map { addressBookContact ->
-                when (proposal) {
-                    is Zip321TransactionProposal -> {
-                        createZip321State(
-                            transactionProposal = proposal,
-                            addressBookContact = addressBookContact,
-                            selectedWallet = selectedWallet,
-                            selectedWalletIcon = selectedWalletIcon,
-                            isReceiverExpanded = isReceiverExpanded,
-                            exchangeRateState = exchangeRate
-                        )
-                    }
-
-                    else -> {
-                        createState(
-                            transactionProposal = proposal,
-                            addressBookContact = addressBookContact,
-                            selectedWallet = selectedWallet,
-                            selectedWalletIcon = selectedWalletIcon,
-                            exchangeRateState = exchangeRate,
-                            accounts = accounts
-                        )
-                    }
-                }
-            }
+            getWalletAccounts.observe(),
+        ) { colors, contact, expanded, rate, accounts ->
+            val icon = observeAccountIcon.iconOf(colors, account)
+            when (proposal) {
+                is Zip321TransactionProposal -> createZip321State(proposal, contact, account, icon, expanded, rate)
+                else -> createState(account, icon, proposal, contact, rate, accounts)
+            } to expected
         }
+    }
 
     val state =
-        combine(baseState, orchardWarningSheet) { base, sheet ->
-            base.copy(orchardWarningSheet = sheet)
+        combine(baseState, orchardWarningSheet, visit) { base, sheet, displayedVisit ->
+            if (base == null) {
+                unavailableReview { onBack(displayedVisit, null) }
+            } else {
+                val (state, expected) = base
+                state.copy(
+                    primaryButton = state.primaryButton.copy(onClick = { onConfirmClick(expected, displayedVisit) }),
+                    onBack = { onBack(displayedVisit, expected) },
+                    orchardWarningSheet = sheet?.copy(onBack = { onBack(displayedVisit, expected) }),
+                )
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -137,12 +141,13 @@ class ReviewTransactionVM(
         // resubscribe (see the LCE/side-effects convention). Suspends until the first send proposal
         // that spends Orchard notes, then shows the warning sheet once for this screen entry.
         viewModelScope.launch {
-            observeProposal.filterSend().first { it.proposal.usesOrchardInputs() }
+            val expected = reviewed.filterNotNull().first()
+            if (!expected.proposal.proposal.usesOrchardInputs()) return@launch
             orchardWarningSheet.value =
                 orchardWarningSheetState(
                     usesOrchardInputs = true,
                     onContinue = ::onOrchardWarningContinue,
-                    onCancel = ::onOrchardWarningCancel,
+                    onCancel = { onBack(visit.value, expected) },
                 )
         }
     }
@@ -212,9 +217,9 @@ class ReviewTransactionVM(
                         is ZodlAccount -> stringRes(R.string.tabs_send)
                     },
                 style = orchardPrivacyWarningButtonStyle(transactionProposal.proposal.usesOrchardInputs()),
-                onClick = ::onConfirmClick
+                onClick = {}
             ),
-        onBack = ::onBack,
+        onBack = {},
     )
 
     private fun createZip321State(
@@ -286,31 +291,29 @@ class ReviewTransactionVM(
                         is ViewOnlyAccount -> stringRes(R.string.tabs_send)
                         is ZodlAccount -> stringRes(R.string.tabs_send)
                     },
-                onClick = ::onConfirmClick
+                onClick = {}
             ),
-        onBack = ::onBack,
+        onBack = {},
     )
 
     private fun onExpandReceiverClick() = isReceiverExpanded.update { !it }
 
-    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
+    private fun onBack(displayedVisit: ScreenVisit?, expected: ReviewedPayment?) {
+        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
+        navigationRouter.navigateFromVisit(entryId, displayedVisit::isCurrent) {
+            expected?.let(preparation::discard)
+            orchardWarningSheet.value = null
+            NavigationCommand.Back
+        }
+    }
 
-    // "Continue anyway": dismiss the sheet and stay on the review screen; the user still has to tap
-    // the primary button to broadcast, exactly as without the warning.
     private fun onOrchardWarningContinue() {
         orchardWarningSheet.value = null
     }
 
-    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
-    // Send, reusing the screen's existing cancel-proposal-flow action.
-    private fun onOrchardWarningCancel() {
-        orchardWarningSheet.value = null
-        onBack()
-    }
-
-    private fun onConfirmClick() {
-        if (onConfirmClickJob?.isActive == true) return
-        onConfirmClickJob = viewModelScope.launch { submitProposal() }
+    private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
+        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
+        onConfirmClickJob = viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, displayedVisit) }
     }
 
     private fun onAddContactClick(address: String) = navigationRouter.forward(AddZashiABContactArgs(address))
@@ -358,3 +361,15 @@ internal fun orchardWarningSheetState(
             ),
         onBack = onCancel,
     ).takeIf { usesOrchardInputs }
+
+internal fun unavailableReview(onBack: () -> Unit) = ReviewTransactionState(
+    title = stringRes(R.string.send_review),
+    items = listOf(
+        MessageState(
+            title = stringRes(R.string.private_review_unavailable_title),
+            message = stringRes(R.string.private_review_unavailable_message),
+        )
+    ),
+    primaryButton = ButtonState(text = stringRes(R.string.general_back), onClick = onBack),
+    onBack = onBack,
+)

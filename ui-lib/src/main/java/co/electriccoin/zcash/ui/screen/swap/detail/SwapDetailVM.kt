@@ -33,7 +33,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetail
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode.SWAP_INTO_ZEC
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
@@ -73,15 +73,15 @@ class SwapDetailVM(
                                 }
                             ),
                             status = swapData.status?.status ?: swapData.savedMetadata?.status,
-                            mode = SWAP_INTO_ZEC
+                            mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
+                            pendingLabel = swapData.fundingNotSentLabel(),
                         ),
-                    depositTo =
-                        TransactionDetailInfoRowState(
+                    depositTo = TransactionDetailInfoRowState(
                             title = stringRes(R.string.swapToZec_depositTo),
                             message = stringResByAddress(args.depositAddress),
                             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
                             onClick = ::onCopyDepositAddressClick
-                        ),
+                        ).takeUnless { swapData.isOutgoingAttempt() },
                     recipient = createRecipientState(swapData),
                     totalFees = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
@@ -109,6 +109,7 @@ class SwapDetailVM(
                     infoFooter = when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
                         hasDetails && swapData.isLoading -> stringRes(R.string.private_swap_refreshing)
+                        swapData.savedMetadata?.hasFundingReservation == true -> null
                         swapData.status?.status == PENDING -> stringRes(R.string.deposits_info)
                         else -> null
                     },
@@ -245,15 +246,23 @@ class SwapDetailVM(
                     swapData.status
                         ?.originAsset
                         ?.tokenIcon ?: swapData.savedMetadata?.origin?.tokenIcon ?: loadingImageRes(),
-                    imageRes(R.drawable.ic_transaction_received),
-                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
+                    imageRes(if (swapData.savedMetadata?.hasFundingReservation == true) {
+                        R.drawable.ic_transaction_sent
+                    } else {
+                        R.drawable.ic_transaction_received
+                    }),
+                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
+                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
                 ),
         )
 
     private fun createHeaderTitle(swapData: SwapData): StringResource? =
         when (swapData.status?.status ?: swapData.savedMetadata?.status) {
             EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
-            PENDING -> stringRes(R.string.swapAndPay_status_pendingDeposit)
+            PENDING -> swapData.fundingNotSentLabel() ?: stringRes(
+                if (swapData.isOutgoingAttempt()) R.string.swapAndPay_status_pending
+                else R.string.swapAndPay_status_pendingDeposit
+            )
             INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
             PROCESSING -> stringRes(R.string.swapToZec_swapProcessing)
             SUCCESS ->
@@ -277,3 +286,8 @@ class SwapDetailVM(
 
     private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 }
+
+private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation == true
+
+private fun SwapData.fundingNotSentLabel() =
+    if (savedMetadata?.fundingNotSubmitted == true) stringRes(R.string.private_swap_funding_not_sent) else null

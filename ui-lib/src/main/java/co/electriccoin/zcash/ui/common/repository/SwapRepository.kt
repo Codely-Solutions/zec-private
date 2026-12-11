@@ -40,9 +40,23 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import kotlin.time.Clock
+import kotlin.time.TimeSource
 import kotlin.time.Duration.Companion.seconds
 
-interface SwapRepository {
+interface SwapQuotePublication {
+    fun clearQuote()
+
+    fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean
+
+    fun markReviewReady(result: SwapQuoteData): Boolean
+
+    fun consumeReview(expected: SwapQuoteData? = null): SwapQuoteData?
+
+    fun isReviewCurrent(result: SwapQuoteData): Boolean
+}
+
+interface SwapRepository : SwapQuotePublication {
     val assets: StateFlow<SwapAssetsData>
 
     val quote: StateFlow<SwapQuoteData?>
@@ -87,14 +101,24 @@ interface SwapRepository {
     suspend fun checkSwapStatus(swapMetadata: TransactionSwapMetadata): SwapQuoteStatus
 
     fun clear()
-
-    fun clearQuote()
 }
 
 sealed interface SwapQuoteData {
     data class Success(
         val quote: SwapQuote
-    ) : SwapQuoteData
+    ) : SwapQuoteData {
+        private val fundingWindow = TimeSource.Monotonic.markNow()
+        private val publishedAt = Clock.System.now()
+        private val duration by lazy { quote.deadline - publishedAt }
+
+        private var expired = false
+
+        @Synchronized
+        internal fun canFund(): Boolean {
+            expired = expired || Clock.System.now() >= quote.deadline || fundingWindow.elapsedNow() >= duration
+            return !expired
+        }
+    }
 
     data class Error(
         val mode: SwapMode,
@@ -146,6 +170,8 @@ class SwapRepositoryImpl(
     private var requestQuoteJob: Job? = null
 
     private val quoteGeneration = RequestGeneration()
+    private var readyReview: SwapQuoteData? = null
+    private var consumedReview: SwapQuoteData? = null
 
     override fun requestRefreshAssets() {
         getOrStartRefreshAssetsSession(keepRefreshing = true)
@@ -543,12 +569,20 @@ class SwapRepositoryImpl(
         clearQuote()
     }
 
+    override fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean = synchronized(this) {
+        if (quote.value !== expected) return@synchronized false
+        clear()
+        true
+    }
+
     /** Loading is visible before callers collect a result; old jobs cannot publish into a new request. */
     private fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
         val job =
             synchronized(this) {
                 val generation = quoteGeneration.advance()
                 requestQuoteJob?.cancel()
+                readyReview = null
+                consumedReview = null
                 quote.value = SwapQuoteData.Loading
                 scope.launch(start = CoroutineStart.LAZY) { block(generation) }.also { requestQuoteJob = it }
             }
@@ -561,11 +595,31 @@ class SwapRepositoryImpl(
         }
     }
 
+    override fun markReviewReady(result: SwapQuoteData): Boolean = synchronized(this) {
+        if (!isReviewCurrent(result) || result === consumedReview) return@synchronized false
+        readyReview = result
+        true
+    }
+
+    override fun consumeReview(expected: SwapQuoteData?): SwapQuoteData? = synchronized(this) {
+        val ready = readyReview
+        if (ready == null || expected != null && ready !== expected) return@synchronized null
+        readyReview = null
+        if (!isReviewCurrent(ready)) return@synchronized null
+        consumedReview = ready
+        ready
+    }
+
+    override fun isReviewCurrent(result: SwapQuoteData): Boolean =
+        quote.value === result && result != SwapQuoteData.Loading
+
     override fun clearQuote() {
         synchronized(this) {
             quoteGeneration.advance()
             requestQuoteJob?.cancel()
             requestQuoteJob = null
+            readyReview = null
+            consumedReview = null
             quote.value = null
         }
     }

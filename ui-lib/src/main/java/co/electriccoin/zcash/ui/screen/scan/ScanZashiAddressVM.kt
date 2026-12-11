@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnZip321ScannedUseCase
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,7 @@ internal class ScanZashiAddressVM(
      * Gift card links are handled first and open the redeem flow: a link carries a spending secret, so it must never
      * reach the ZIP-321 or address parsers, nor their logging.
      */
-    fun onScanned(result: String) =
+    fun onScanned(result: String, origin: PaymentReviewOrigin? = null) =
         viewModelScope.launch {
             mutex.withLock {
                 if (!hasBeenScannedSuccessfully) {
@@ -47,7 +48,7 @@ internal class ScanZashiAddressVM(
 
                         when {
                             zip321ValidationResult is Zip321ParseUriValidation.Valid -> {
-                                onZip321Scanned(zip321ValidationResult)
+                                onZip321Scanned(zip321ValidationResult, origin)
                             }
 
                             zip321ValidationResult is Zip321ParseUriValidation.SingleAddress -> {
@@ -101,10 +102,18 @@ internal class ScanZashiAddressVM(
         hasBeenScannedSuccessfully = true
     }
 
-    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
-        state.update { ScanValidationState.VALID }
-        zip321Scanned(zip321ValidationResult, args)
-        hasBeenScannedSuccessfully = true
+    private suspend fun onZip321Scanned(
+        zip321ValidationResult: Zip321ParseUriValidation.Valid,
+        origin: PaymentReviewOrigin?,
+    ) {
+        val requiresPayment = args.flow == ScanFlow.HOMEPAGE ||
+            args.flow == ScanFlow.SEND && args.isScanZip321Enabled
+        if (requiresPayment && origin?.isCurrent?.invoke() != true) {
+            onInvalidScan()
+            return
+        }
+        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, origin)
+        state.value = if (hasBeenScannedSuccessfully) ScanValidationState.VALID else ScanValidationState.INVALID
     }
 
     fun onScannedError() =
@@ -116,13 +125,16 @@ internal class ScanZashiAddressVM(
             }
         }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    fun onImageScanned(
+        result: ImageToQrCodeResult,
+        origin: PaymentReviewOrigin? = null,
+    ) =
         viewModelScope.launch {
             mutex.withLock {
                 if (!hasBeenScannedSuccessfully) {
                     when (result) {
                         is ImageToQrCodeResult.SingleCode -> {
-                            onScanned(result.text)
+                            onScanned(result.text, origin)
                         }
 
                         ImageToQrCodeResult.MultipleCodes -> {

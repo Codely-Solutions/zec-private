@@ -15,6 +15,8 @@ class AppAccessSession {
 
     fun authorizedGrants() = grant.filterNotNull().map { owner -> { permits(owner) } }
 
+    internal fun grantChanges() = grant.map { Unit }
+
     fun capture(): (() -> Boolean)? = grant.value?.let { owner -> { permits(owner) } }
 
     internal fun unlock() {

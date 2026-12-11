@@ -32,15 +32,18 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 import org.zecdev.zip321.ZIP321
 import org.zecdev.zip321.parser.ParserContext
 
-interface ProposalDataSource {
+interface ProposalDataSource : TransactionSubmissionDataSource {
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal
 
@@ -79,13 +82,32 @@ interface ProposalDataSource {
     @Throws(PcztException.AddProofsToPcztException::class)
     suspend fun addProofsToPczt(pczt: Pczt): Pczt
 
+    @Throws(PcztException.RedactPcztForSignerException::class)
+    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
+}
+
+interface TransactionSubmissionDataSource {
     suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult
 
     suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult
 
-    @Throws(PcztException.RedactPcztForSignerException::class)
-    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
+    suspend fun submitApprovedTransaction(
+        payment: ApprovedSdkPayment,
+        admission: PaymentSubmissionAdmission,
+    ): SubmitResult
 }
+
+sealed interface ApprovedSdkPayment {
+    data class Software(val proposal: Proposal, val spendingKey: UnifiedSpendingKey) : ApprovedSdkPayment
+
+    data class Hardware(val proofs: Pczt, val signatures: Pczt) : ApprovedSdkPayment
+}
+
+class PaymentSubmissionAdmission(
+    val beforeCreation: () -> Unit,
+    val beforeFirstSubmission: () -> Unit,
+    val onBroadcastAttempt: (String) -> Unit = {},
+)
 
 class TransactionProposalNotCreatedException(
     cause: Exception
@@ -276,6 +298,23 @@ class ProposalDataSourceImpl(
             )
         }
 
+    override suspend fun submitApprovedTransaction(
+        payment: ApprovedSdkPayment,
+        admission: PaymentSubmissionAdmission,
+    ): SubmitResult =
+        when (payment) {
+            is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) {
+                it.broadcaster.createProposedTransactions(proposal = payment.proposal, usk = payment.spendingKey)
+            }
+
+            is ApprovedSdkPayment.Hardware -> submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG, admission) {
+                it.broadcaster.createTransactionFromPczt(
+                    pcztWithProofs = payment.proofs,
+                    pcztWithSignatures = payment.signatures,
+                )
+            }
+        }
+
     override suspend fun redactPcztForSigner(pczt: Pczt): Pczt =
         withContext(Dispatchers.IO) {
             synchronizerProvider
@@ -286,6 +325,7 @@ class ProposalDataSourceImpl(
     @Suppress("CyclomaticComplexMethod", "TooGenericExceptionCaught")
     private suspend fun submitTransactionInternal(
         logTag: String,
+        admission: PaymentSubmissionAdmission? = null,
         block: suspend (Synchronizer) -> List<CreatedTransaction>
     ): SubmitResult =
         withContext(Dispatchers.IO) {
@@ -293,7 +333,16 @@ class ProposalDataSourceImpl(
                 val synchronizer = checkNotNull(withTimeoutOrNull(SUBMISSION_SYNC_TIMEOUT) {
                     walletTransport.awaitWalletEngine { synchronizerProvider.getSynchronizer() }
                 }) { "Wallet synchronizer is unavailable" }
-                val transactions = block(synchronizer)
+                if (admission != null) {
+                    check(getSubmissionEndpoints().isNotEmpty()) { "No submission endpoint is available" }
+                    check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                    currentCoroutineContext().ensureActive()
+                    admission.beforeCreation()
+                }
+                val transactions = runCatchingRecoverable { block(synchronizer) }.getOrElse {
+                    if (admission == null || it is TransactionEncoderException.AnchorNotFoundException) throw it
+                    return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
+                }
 
                 if (transactions.isEmpty()) {
                     return@whileOperating SubmitResult.Failure(
@@ -303,30 +352,38 @@ class ProposalDataSourceImpl(
                     )
                 }
 
-                val endpoints = getSubmissionEndpoints()
-                Twig.info {
-                    "$logTag Created ${transactions.size} transaction(s); submitting to ${endpoints.size} endpoint(s)."
-                }
-
-                val submitResults =
+                val result = runCatchingRecoverable {
+                    val endpoints = getSubmissionEndpoints()
+                    if (admission != null) check(endpoints.isNotEmpty())
                     submitCreatedTransactions(
                         synchronizer = synchronizer,
                         transactions = transactions,
                         endpoints = endpoints,
                         logTag = logTag,
+                        beforeFirstSubmission = {
+                            if (admission != null) {
+                                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                                admission.beforeFirstSubmission()
+                            }
+                        },
                         lease = lease,
-                    )
-
-                Twig.debug { "Internal transaction submit results: $submitResults" }
-
-                val result = submitResults.toSubmitResult()
-
-                if (synchronizer is SdkSynchronizer) {
-                    synchronizer.refreshTransactions()
-                    synchronizer.refreshAllBalances()
+                        onBroadcastAttempt = admission?.onBroadcastAttempt ?: {},
+                    ).toSubmitResult()
+                }.getOrElse {
+                    if (admission == null) throw it
+                    return@whileOperating transactions.uncertainSdkSubmission()
                 }
 
-                Twig.debug { "Transaction submit result: $result" }
+                if (synchronizer is SdkSynchronizer) {
+                    runCatchingRecoverable {
+                        synchronizer.refreshTransactions()
+                        synchronizer.refreshAllBalances()
+                    }.onFailure {
+                        if (admission == null) throw it
+                        Twig.warn { "Could not refresh wallet after submission" }
+                    }
+                }
+
                 result
             }
         }
@@ -336,12 +393,18 @@ class ProposalDataSourceImpl(
         transactions: List<CreatedTransaction>,
         endpoints: List<LightWalletEndpoint>,
         logTag: String,
+        beforeFirstSubmission: () -> Unit,
         lease: WalletTransportAccess.Lease,
+        onBroadcastAttempt: (String) -> Unit,
     ): List<TransactionSubmitResult> =
         MultiEndpointTransactionSubmitter(
             onDrained = lease.retainUntilDrain(),
+            beforeFirstSubmission = beforeFirstSubmission,
             submit = { transaction, endpoint ->
-                synchronizer.broadcaster.submit(transaction, endpoint)
+                val broadcaster = synchronizer.broadcaster
+                currentCoroutineContext().ensureActive()
+                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
+                broadcaster.submit(transaction, endpoint)
             }
         ).submitTransactions(
             transactions = transactions,
@@ -392,6 +455,11 @@ class ProposalDataSourceImpl(
             is AddressType.Invalid -> error("Invalid address type")
         }
 }
+
+private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
+    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
+    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
+)
 
 internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
     if (isEmpty()) {

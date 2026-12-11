@@ -168,6 +168,7 @@ import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressScreen
 import co.electriccoin.zcash.ui.screen.scan.ScanZashiAddressScreen
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.AndroidThirdPartyScan
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+import co.electriccoin.zcash.ui.screen.scankeystone.BoundKeystoneScanArgs
 import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
 import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystoneSignInRequest
 import co.electriccoin.zcash.ui.screen.scankeystone.WrapScanKeystonePCZTRequest
@@ -176,6 +177,7 @@ import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.AndroidSelectKeysto
 import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.SelectKeystoneAccount
 import co.electriccoin.zcash.ui.screen.send.Send
 import co.electriccoin.zcash.ui.screen.send.WrapSend
+import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionScreen
 import co.electriccoin.zcash.ui.screen.swap.SwapArgs
@@ -230,6 +232,7 @@ import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryScreen
 import co.electriccoin.zcash.ui.screen.transactionnote.AndroidTransactionNote
 import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
+import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressScreen
 import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
@@ -268,18 +271,24 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ResetZashiArgs> { ResetZashiScreen(it) }
         composable<AboutArgs> { AboutScreen() }
         composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
-            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it.toRoute())
+            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it)
         }
         dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
         composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen() }
         composable(NavigationTargets.CRASH_REPORTING_OPT_IN) { AndroidCrashReportingOptIn() }
         composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
-        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest() }
-        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen() }
+        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it) }
+        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it) }
+        composable<BoundKeystoneSignArgs> {
+            SignKeystoneTransactionScreen(it, it.toRoute<BoundKeystoneSignArgs>().approvalId)
+        }
+        composable<BoundKeystoneScanArgs> {
+            WrapScanKeystonePCZTRequest(it, it.toRoute<BoundKeystoneScanArgs>().approvalId)
+        }
         composable<AccountListArgs> { AccountListScreen() }
         dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute()) }
         composable<EditAccountArgs> { EditAccountScreen(it.toRoute()) }
-        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute()) }
+        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData() }
         composable<ExportVKArgs> { ExportVKScreen() }
         dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen() }
@@ -321,15 +330,16 @@ fun NavGraphBuilder.walletNavGraph(
         composable<KeepOpenArgs> { KeepOpenScreen(it.toRoute()) }
         dialogComposable<HeightInfoArgs> { HeightInfoScreen() }
         composable<SelectKeystoneAccount> { AndroidSelectKeystoneAccount(it.toRoute()) }
-        composable<ReviewTransactionArgs> { AndroidReviewTransaction() }
-        composable<TransactionProgressArgs> { TransactionProgressScreen(it.toRoute()) }
+        composable<ReviewTransactionArgs> { AndroidReviewTransaction(it.toRoute(), it) }
+        composable<TransactionProgressArgs> { TransactionProgressScreen(BoundTransactionProgressArgs(null)) }
+        composable<BoundTransactionProgressArgs> { TransactionProgressScreen(it.toRoute()) }
         composable<ActivityHistoryArgs> { ActivityHistoryScreen() }
         dialogComposable<TransactionFiltersArgs> { TransactionFiltersScreen() }
         composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute()) }
         dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute()) }
         composable<TaxExport> { AndroidTaxExport() }
         composable<ReceiveArgs> { ReceiveScreen(it) }
-        composable<Send> { WrapSend(it.toRoute()) }
+        composable<Send> { WrapSend(it.toRoute(), it) }
         dialogComposable<TEXUnsupportedArgs> { AndroidTEXUnsupported(it.toRoute()) }
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
         dialogComposable<SeedInfo> { AndroidSeedInfo() }
@@ -361,7 +371,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SwapRefundWarningArgs> { SwapRefundWarningScreen(it.toRoute()) }
         dialogComposable<SwapInfoArgs> { SwapInfoScreen() }
         dialogComposable<DepositSwapInfoArgs> { DepositSwapInfoScreen() }
-        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen() }
+        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it) }
         composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute()) }
         composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute()) }
         composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it) }

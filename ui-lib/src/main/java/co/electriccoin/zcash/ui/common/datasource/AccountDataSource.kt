@@ -83,6 +83,8 @@ interface AccountDataSource {
 
     suspend fun isCommittedSelection(account: WalletAccount): Boolean
 
+    suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? = null
+
     suspend fun selectAccount(account: Account)
 
     suspend fun selectAccount(account: WalletAccount)
@@ -138,6 +140,10 @@ interface AccountDataSource {
         account: ViewOnlyAccount,
         name: String
     )
+}
+
+class ConfirmedAccountSelection internal constructor(private val remainsCurrent: () -> Boolean) {
+    fun canOperate(): Boolean = remainsCurrent()
 }
 
 @Suppress("TooManyFunctions")
@@ -238,6 +244,21 @@ class AccountDataSourceImpl(
         return rows.any { it.sdkAccount.accountUuid == id } &&
             (rows.size == 1 || stored == id || stored == null && !isOrchardOnlyAccount(account.sdkAccount))
     }
+
+    override suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? =
+        withContext(Dispatchers.IO) {
+            val engine = synchronizerProvider.synchronizer.value ?: return@withContext null
+            val revision = selectionRevision
+            val id = account.sdkAccount.accountUuid
+            val current = ConfirmedAccountSelection {
+                !selectedAccountUUIDProvider.selectionWritePending && selectionRevision == revision &&
+                    synchronizerProvider.isCurrentSynchronizer(engine) &&
+                    allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
+            }
+            if (!current.canOperate()) return@withContext null
+            val present = engine.getAccounts().any { it.accountUuid == id }
+            current.takeIf { present && isCommittedSelection(account) && it.canOperate() }
+        }
 
     override suspend fun selectAccount(account: Account) {
         val version = walletWriteAccess.token()
