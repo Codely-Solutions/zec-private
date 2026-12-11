@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 chmod +x gradlew
-./gradlew -I .private/tor-ui-abi.gradle -I .private/core-wallet/include.gradle --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process "$@" :app:assembleZcashtestnetFossDebug :app:assembleZcashtestnetFossDebugAndroidTest
+python3 -B .private/gradle_resolution.py --rate-limit-only -- ./gradlew -I .private/tor-ui-abi.gradle -I .private/core-wallet/include.gradle --dependency-verification strict --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process "$@" :app:assembleZcashtestnetFossDebug :app:assembleZcashtestnetFossDebugAndroidTest
 mkdir -p core-artifact
 cp app/build/outputs/apk/zcashtestnetFoss/debug/*.apk core-artifact/
 cp app/build/outputs/apk/androidTest/zcashtestnetFoss/debug/*.apk core-artifact/

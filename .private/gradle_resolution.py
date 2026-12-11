@@ -1,5 +1,6 @@
-"""Recover one checksum-pinned Kotlin configuration miss in the same Gradle job."""
+"""Recover one known checksum-pinned Kotlin configuration failure in the same job."""
 import hashlib
+import os
 from http.client import HTTPException
 from pathlib import Path
 import re
@@ -12,6 +13,48 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 CENTRAL = 'https://repo.maven.apache.org/maven2/'
 MISSING = re.compile(r'^\s*(?:> )?Could not find ([\w.-]+):([\w.-]+):([^\s:]+)\.$', re.M)
+HTTP_REQUEST_FAILURE = re.compile(r"^[ \t>]*Could not (?:GET|HEAD) .*", re.M)
+HTTP_FAILURE_STATUS = re.compile(
+    r"^[ \t>]*Could not (?:GET|HEAD) '([^'\r\n]+)'\.[ \t]*\r?\n"
+    r"[ \t>]*Received status code (\d{3}) from server:[^\r\n]*$", re.M)
+KOTLIN_METADATA_URL = re.compile(
+    re.escape(CENTRAL) + r'org/jetbrains/kotlin/([\w.-]+)/(\d+\.\d+\.\d+)/\1-\2\.(?:pom|module)')
+RATE_LIMIT_BACKOFF_SECONDS = 30
+CONFIGURATION_429_LINE = re.compile(
+    r"A problem occurred configuring (?:root )?project '[^']+'\."
+    r"|Could not resolve all artifacts for configuration ':?classpath'\."
+    r"|Could not resolve org\.jetbrains\.kotlin:[\w.-]+:\d+\.\d+\.\d+\."
+    r"|Required by:"
+    r"|buildscript of (?:root )?project '[^']+'(?: > [\w.:-]+)*"
+    r"|Repository [\w.-]+ is disabled due to earlier error below:"
+    r"|Could not (?:get resource|GET|HEAD) '[^']+'\."
+    r"|Received status code 429 from server: .+"
+    r"|There (?:is|are) \d+ more failures? with identical causes?\."
+)
+DEPENDENCY_WRAPPER = re.compile(r"Could not resolve [\w.-]+:[\w.-]+:[\w.+-]+\.")
+DISABLED_REPOSITORY = re.compile(r"Repository [\w.-]+ is disabled due to earlier error below:")
+
+
+def is_disabled_repository_wrapper(lines, index):
+    line = lines[index]
+    outer_depth = len(line) - len(line.lstrip(' \t'))
+    start = index + 1
+    while start < len(lines) and lines[start].lstrip().startswith(('Required by:', 'buildscript of ')):
+        start += 1
+    if start >= len(lines):
+        return False
+    repository = lines[start]
+    if (len(repository) - len(repository.lstrip(' \t')) <= outer_depth
+            or not DISABLED_REPOSITORY.fullmatch(repository.strip(' \t>'))):
+        return False
+    # A sibling failure cannot supply this wrapper's rate limit.
+    repository_depth = len(repository) - len(repository.lstrip(' \t'))
+    cause = []
+    for line in lines[start + 1:]:
+        if not line.strip() or len(line) - len(line.lstrip(' \t')) <= repository_depth:
+            break
+        cause.append(line)
+    return bool(HTTP_FAILURE_STATUS.search('\n'.join(cause)))
 
 
 def run_logged(command):
@@ -74,6 +117,50 @@ def recoverable(log, metadata):
     return {coordinate: pins[coordinate] for coordinate in sorted(missing)}
 
 
+def rate_limited_before_tasks(log, metadata):
+    log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log).replace('\r\n', '\n')
+    heading = '* What went wrong:\n'
+    if log.count(heading) != 1:
+        return False
+    failure, separator, _ = log.split(heading, 1)[1].partition('\n* Try:\n')
+    # Gradle's --profile advisory can be interleaved with the failure paragraph.
+    profile_advisory = 'A fine-grained performance profile is available: use the --scan option.'
+    failure = '\n'.join(line for line in failure.splitlines() if line != profile_advisory)
+    summaries = re.findall(r'^[^ \t>\n].*$', failure, re.M)
+    if (not separator or len(summaries) != 1
+            or not summaries[0].startswith('A problem occurred configuring ')
+            or not re.search(r"^> Could not resolve all artifacts for configuration ':?classpath'\.$", failure, re.M)
+            or MISSING.search(log)
+            or re.search(r'(?im)^> Task |Execution failed for task|Dependency verification failed|'
+                         r'checksum|signature verification|lock state|lockfile|compilation error|'
+                         r'timed out|Connection refused|SSL.*Exception', log)):
+        return False
+    failures = HTTP_FAILURE_STATUS.findall(failure)
+    if not 1 <= len(failures) <= 8 or len(failures) != len(HTTP_REQUEST_FAILURE.findall(log)):
+        return False
+    lines = failure.splitlines()
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip(' \t>')
+        if not line or CONFIGURATION_429_LINE.fullmatch(line):
+            continue
+        if not DEPENDENCY_WRAPPER.fullmatch(line) or not is_disabled_repository_wrapper(lines, index):
+            return False
+    resource_urls = set(re.findall(r"Could not get resource '([^']+)'\.", failure))
+    if not resource_urls.issubset(url for url, _ in failures):
+        return False
+    pins = pinned_metadata(metadata)
+    limited = set()
+    for url, status in failures:
+        match = KOTLIN_METADATA_URL.fullmatch(url)
+        if status != '429' or match is None:
+            return False
+        coordinate = ('org.jetbrains.kotlin', *match.groups())
+        if coordinate not in pins:
+            return False
+        limited.add(coordinate)
+    return len(limited) == 1
+
+
 def verify_metadata(coordinate, pin, timeout):
     group, name, version = coordinate
     base = CENTRAL + f'{group.replace(".", "/")}/{name}/{version}/{name}-{version}'
@@ -97,15 +184,21 @@ def verify_metadata(coordinate, pin, timeout):
 
 
 def run_with_recovery(command, *, metadata=ROOT / 'gradle/verification-metadata.xml',
-                      runner=run_logged, verify=verify_metadata):
+                      runner=run_logged, verify=verify_metadata, sleep=time.sleep, rate_limit_only=False):
     code, log = runner(command)
     if code == 0 or any(value in command for value in ('--refresh-dependencies', '--offline',
                                                      '--write-locks', '--write-verification-metadata')):
         return code
     try:
-        missing = recoverable(log, metadata)
+        rate_limited = rate_limited_before_tasks(log, metadata)
+        missing = {} if rate_limit_only else recoverable(log, metadata)
     except (OSError, ET.ParseError):
         return code
+    if rate_limited:
+        print('Maven Central rate-limited a pinned Kotlin coordinate before tasks; retrying this command once.',
+              flush=True)
+        sleep(RATE_LIMIT_BACKOFF_SECONDS)
+        return runner(command)[0]
     deadline = time.monotonic() + 30
     for coordinate, hashes in missing.items():
         remaining = deadline - time.monotonic()
@@ -117,10 +210,29 @@ def run_with_recovery(command, *, metadata=ROOT / 'gradle/verification-metadata.
     return runner([command[0], '--refresh-dependencies', *command[1:]])[0]
 
 
+def run_command(command, *, rate_limit_only, attempts_file):
+    attempts = 0
+
+    def counted_runner(arguments):
+        nonlocal attempts
+        attempts += 1
+        return run_logged(arguments)
+
+    code = run_with_recovery(command, rate_limit_only=rate_limit_only, runner=counted_runner)
+    if attempts_file:
+        Path(attempts_file).write_text(str(attempts) + '\n', encoding='utf-8')
+    return code
+
+
 if __name__ == '__main__':
     command = sys.argv[1:]
+    rate_limit_only = command[:1] == ['--rate-limit-only']
+    if rate_limit_only:
+        command = command[1:]
     if command[:1] == ['--']:
         command = command[1:]
     if not command or Path(command[0]).name not in {'gradlew', 'gradlew.bat', 'gradle', 'gradle.bat'}:
         raise SystemExit('Pass the existing Gradle command after --')
-    raise SystemExit(run_with_recovery(command))
+    raise SystemExit(run_command(
+        command, rate_limit_only=rate_limit_only, attempts_file=os.environ.get('ZEC_GRADLE_ATTEMPTS_FILE'),
+    ))

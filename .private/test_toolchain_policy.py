@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import hashlib
 import tempfile
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import gradle_resolution as resolution
 
@@ -25,6 +25,20 @@ class ToolchainPolicyTests(unittest.TestCase):
         self.assertIn('repositories.exclusiveContent', resolver)
         self.assertIn("includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.19')", resolver)
         self.assertIn("systemProperty 'robolectric.offline', 'true'", resolver)
+
+    def test_hosted_release_producers_retry_only_the_strict_gradle_configuration_rate_limit(self):
+        wrappers = (
+            '.github/workflows/build-release.yml', '.private/release_checks.sh', '.private/build_core_pair.sh',
+        )
+        for path in wrappers:
+            with self.subTest(path=path):
+                content = (ROOT / path).read_text()
+                retry_commands = content.replace('\\\n', ' ').splitlines()
+                commands = [line for line in retry_commands
+                            if 'python3 -B .private/gradle_resolution.py --rate-limit-only -- ' in line]
+                self.assertEqual(len(commands), 1)
+                self.assertIn('./gradlew', commands[0])
+                self.assertIn('--dependency-verification strict', commands[0])
 
     def test_proposals_exclude_majors_and_runtime_dependency_sweep(self):
         config=(ROOT/'.github/dependabot.yml').read_text()
@@ -87,6 +101,155 @@ class GradleResolutionTests(unittest.TestCase):
         self.assertEqual(resolution.run_with_recovery(self.command, runner=runner, verify=probe), 0)
         self.assertEqual(runner.call_count, 1)
         probe.assert_not_called()
+
+    def rate_limit(self, url=None, status=429):
+        url = url or resolution.CENTRAL + 'org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.pom'
+        return ("* What went wrong:\n"
+                "A problem occurred configuring project ':build-conventions-secant'.\n"
+                "> Could not resolve all artifacts for configuration 'classpath'.\n"
+                f"   > Could not GET '{url}'.\n"
+                f"      > Received status code {status} from server: Synthetic HTTP error\n"
+                "\n* Try:\n")
+
+    def test_rate_limit_retries_the_same_strict_command_only_once(self):
+        log = self.rate_limit()
+        runner = Mock(side_effect=[(7, log), (19, log)])
+        sleep, probe = Mock(), Mock()
+        code = resolution.run_with_recovery(self.command, metadata=self.metadata, runner=runner,
+                                            verify=probe, sleep=sleep)
+        self.assertEqual(code, 19)
+        self.assertEqual(runner.call_args_list, [call(self.command), call(self.command)])
+        sleep.assert_called_once_with(resolution.RATE_LIMIT_BACKOFF_SECONDS)
+        probe.assert_not_called()
+
+    def test_production_timing_counts_the_actual_gradle_commands(self):
+        receipt = Path(self.temp.name) / 'attempts.txt'
+        for results in ([(0, '')], [(7, self.rate_limit()), (0, '')]):
+            with self.subTest(attempts=len(results)), \
+                    patch.object(resolution, 'run_logged', side_effect=results) as gradle, \
+                    patch.object(resolution, 'RATE_LIMIT_BACKOFF_SECONDS', 0):
+                status = resolution.run_command(
+                    self.command, rate_limit_only=True, attempts_file=receipt,
+                )
+                self.assertEqual(status, 0)
+                self.assertEqual(gradle.call_args_list, [call(self.command)] * len(results))
+                self.assertEqual(int(receipt.read_text(encoding='utf-8')), len(results))
+
+    def test_rate_limit_rejects_other_hosts_missing_pins_mixed_failures_and_started_tasks(self):
+        exact = self.rate_limit()
+        variants = (
+            self.rate_limit(status=503),
+            exact.replace('repo.maven.apache.org', 'example.invalid'),
+            exact.replace('2.4.21', '2.4.22'),
+            exact + self.failure(),
+            exact + self.rate_limit(status=403),
+            exact.replace('\n* Try:', "\nA problem occurred configuring project ':unrelated'.\n* Try:"),
+            exact + '\n> Task :app:compileKotlin\n',
+            exact + '\nDependency verification failed',
+            exact.replace('\n* Try:', '\n   > No matching variant of com.example:other:1.0 was found.\n* Try:'),
+            exact + "\nCould not HEAD 'https://example.invalid/pom'.",
+        )
+        for log in variants:
+            with self.subTest(log=log):
+                self.assertFalse(resolution.rate_limited_before_tasks(log, self.metadata))
+
+    def test_rate_limit_only_never_probes_missing_metadata_or_changes_the_command(self):
+        runner, probe, sleep = Mock(return_value=(7, self.failure())), Mock(), Mock()
+        self.assertEqual(resolution.run_with_recovery(
+            self.command, metadata=self.metadata, runner=runner, verify=probe, sleep=sleep, rate_limit_only=True,
+        ), 7)
+        runner.assert_called_once_with(self.command)
+        probe.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_retained_rate_limit_structure_and_independent_failure(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-sam-with-receiver/2.4.21/kotlin-sam-with-receiver-2.4.21.pom'
+        )
+        log = self.rate_limit(url).replace(
+            '   > Could not GET',
+            "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
+            "     Required by:\n"
+            "         buildscript of project ':build-conventions-secant'\n"
+            "      > Repository MavenRepo is disabled due to earlier error below:\n"
+            "         > Could not resolve org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21.\n"
+            f"            > Could not get resource '{url}'.\n"
+            '   > Could not GET',
+        ).replace('\n* Try:', '\n> There are 5 more failures with identical causes.\n* Try:')
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        mixed = log.replace('\n* Try:', '\n   > No matching variant of example:other:1.0 was found.\n* Try:')
+        self.assertFalse(resolution.rate_limited_before_tasks(mixed, pins))
+
+    def test_release_incident_coordinates_are_pinned(self):
+        for artifact in ('kotlin-assignment', 'kotlin-sam-with-receiver'):
+            url = resolution.CENTRAL + f'org/jetbrains/kotlin/{artifact}/2.4.21/{artifact}-2.4.21.pom'
+            self.assertTrue(resolution.rate_limited_before_tasks(
+                self.rate_limit(url), ROOT/'gradle/verification-metadata.xml'))
+
+    def test_release_profile_advisory_does_not_hide_the_original_rate_limit(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-sam-with-receiver/2.4.21/kotlin-sam-with-receiver-2.4.21.pom'
+        )
+        log = ("* What went wrong:\n"
+               "A fine-grained performance profile is available: use the --scan option.\n"
+               "A problem occurred configuring project ':build-conventions-secant'.\n"
+               "> Could not resolve all artifacts for configuration 'classpath'.\n"
+               "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
+               "     Required by:\n"
+               "         buildscript of project ':build-conventions-secant'\n"
+               "      > Repository MavenRepo is disabled due to earlier error below:\n"
+               "         > Could not resolve org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21.\n"
+               f"            > Could not get resource '{url}'.\n"
+               f"               > Could not GET '{url}'.\n"
+               "                  > Received status code 429 from server: Too Many Requests\n"
+               "> There are 5 more failures with identical causes.\n"
+               "\n* Try:\n")
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        for mixed in (log.replace('\n* Try:', '\nA second configuration failure occurred.\n* Try:'),
+                      log.replace('use the --scan option.', 'check a second build failure.')):
+            with self.subTest(mixed=mixed):
+                self.assertFalse(resolution.rate_limited_before_tasks(mixed, pins))
+
+    def test_bridge_root_wrapper_requires_its_own_disabled_repository_rate_limit(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.4.21/kotlin-gradle-plugin-api-2.4.21.pom'
+        )
+        log = ("* What went wrong:\n"
+               "A problem occurred configuring root project 'UiBridge'.\n"
+               "> Could not resolve all artifacts for configuration 'classpath'.\n"
+               "   > Could not resolve com.google.guava:guava:33.4.0-jre.\n"
+               "     Required by:\n"
+               "         buildscript of root project 'UiBridge' > com.android.tools.build:gradle:9.5.1\n"
+               "      > Repository MavenRepo is disabled due to earlier error below:\n"
+               "         > Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.4.21.\n"
+               f"            > Could not get resource '{url}'.\n"
+               f"               > Could not GET '{url}'.\n"
+               "                  > Received status code 429 from server: Too Many Requests\n"
+               "> There are 8 more failures with identical causes.\n"
+               "\n* Try:\n")
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        for malformed in (
+            log.replace('is disabled due to earlier error below:', 'had an unexpected error:'),
+            log.replace("               > Could not GET", "   > Could not GET"),
+            log.replace("   > Could not resolve com.google", "   > Could not resolve example:other:1.0.\n"
+                        "   > Could not resolve com.google"),
+        ):
+            with self.subTest(malformed=malformed):
+                self.assertFalse(resolution.rate_limited_before_tasks(malformed, pins))
+
+    def test_repeated_metadata_errors_must_refer_to_the_same_pinned_coordinate(self):
+        failure = self.rate_limit()
+        request = failure.split('   > Could not GET', 1)[1].split('\n\n* Try:', 1)[0]
+        second_request = '   > Could not GET' + request
+        same = failure.replace('\n* Try:', '\n' + second_request.replace('.pom', '.module') + '\n\n* Try:')
+        other = failure.replace(
+            '\n* Try:', '\n' + second_request.replace('kotlin-stdlib', 'kotlin-gradle-plugin-api') + '\n\n* Try:',
+        )
+        self.assertTrue(resolution.rate_limited_before_tasks(same, self.metadata))
+        self.assertFalse(resolution.rate_limited_before_tasks(other, self.metadata))
 
     def test_real_configuration_names_and_ansi_are_accepted(self):
         for log in (self.failure(), self.failure().replace("'classpath'", "':classpath'"),
