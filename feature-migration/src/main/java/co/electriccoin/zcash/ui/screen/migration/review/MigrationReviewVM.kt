@@ -43,10 +43,8 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -61,7 +59,6 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
-import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -87,11 +84,10 @@ class MigrationReviewVM(
     private val errorStateMapper: ErrorMapperUseCase,
     private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
     private val biometricRepository: BiometricRepository,
-    private val zashiProposalRepository: ZashiProposalRepository,
-    private val keystoneProposalRepository: KeystoneProposalRepository,
     private val submitProposal: SubmitProposalUseCase,
     private val synchronizerProvider: SynchronizerProvider,
     private val migrationWrites: MigrationWalletWrites,
+    private val entryId: String = "",
 ) : ViewModel() {
     // proposeImmediateMigration() now returns an ordinary send-max Proposal (bypassing the
     // migration engine entirely — see OrchardMigrationSdk's kdoc), which carries no amount or
@@ -105,7 +101,8 @@ class MigrationReviewVM(
 
         data class Immediate(
             val proposal: Proposal,
-            val amountZatoshi: Zatoshi
+            val amountZatoshi: Zatoshi,
+            val owner: MigrationWriteOwner,
         ) : ReviewProposal()
     }
 
@@ -149,10 +146,9 @@ class MigrationReviewVM(
             // now emits, so a slow Review load is attributable to a SPECIFIC call, and — via the
             // matching SDK-side lines — to either real mutex contention (queued behind a named
             // operation) or the Rust computation itself simply taking that long.
-            if (args.mode == MigrationMode.AUTOMATIC) {
-                getSelectedWalletAccount().requireSpendable()
-                ownerOfAutomaticReview = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
-            }
+            getSelectedWalletAccount().requireSpendable()
+            val originalOwner = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
+            if (args.mode == MigrationMode.AUTOMATIC) ownerOfAutomaticReview = originalOwner
             val initStartMs = SystemClock.elapsedRealtime()
             migrationLog("MIGRATION_DIAG ReviewVM: propose start (mode=${args.mode})")
             val sdk = getOrchardMigrationSdk()
@@ -167,7 +163,8 @@ class MigrationReviewVM(
                             "MIGRATION_DIAG ReviewVM: proposeImmediateMigration done in " +
                                 "${SystemClock.elapsedRealtime() - t0}ms"
                         )
-                        ReviewProposal.Immediate(proposal, amount)
+                        checkNotNull(migrationWrites.currentAccount(originalOwner)) { "Migration wallet changed" }
+                        ReviewProposal.Immediate(proposal, amount, originalOwner)
                     }
 
                     MigrationMode.AUTOMATIC -> {
@@ -359,7 +356,7 @@ class MigrationReviewVM(
                 ),
             fee = stringRes(fee),
             isConfirming = isConfirming,
-            onConfirm = { onConfirmImmediate(proposal.proposal, proposal.amountZatoshi) },
+            onConfirm = { onConfirmImmediate(proposal) },
             onBack = ::onBack,
             // Submit failures now surface on the Sending screen (which owns the broadcast) rather
             // than here — this screen only hands the signed proposal off after biometric auth.
@@ -497,48 +494,11 @@ class MigrationReviewVM(
         }
     }
 
-    // The IMMEDIATE send-max sweep is, from the wallet's point of view, an ordinary send — so it
-    // reuses the exact same submit pipeline every other send does: adopt the proposal as the current
-    // MigrationSweepTransactionProposal, then hand off to SubmitProposalUseCase (biometrics + async
-    // broadcast + Transaction Progress screen, whose sending/success states already render the
-    // migration-sweep "…migrated to Ironwood" copy). No migration-specific screen or handoff.
-    private fun onConfirmImmediate(proposal: Proposal, amountZatoshi: Zatoshi) =
+    private fun onConfirmImmediate(reviewed: ReviewProposal.Immediate) =
         confirmLce.execute {
-            if (getSelectedWalletAccount() is LedgerAccount) {
-                throw AccountOperationUnsupportedException.ledger()
-            }
-            getSelectedWalletAccount().requireSpendable()
-            if (getSelectedWalletAccount() is KeystoneAccount) {
-                // Keystone can't sign in-process — adopt the already-built send-max proposal into the
-                // app's existing generic external-signer pipeline exactly as an ordinary Keystone
-                // send does (one ordinary PCZT, same as any regular Keystone send). Biometrics are
-                // requested here because the Keystone branch skips SubmitProposalUseCase (which owns
-                // biometrics for the Zashi path) in favour of the QR sign/scan detour.
-                try {
-                    biometricRepository.requestBiometrics(
-                        request =
-                            BiometricRequest(
-                                message =
-                                    stringRes(
-                                        R.string.authentication_system_ui_subtitle,
-                                        stringRes(R.string.authentication_use_case_send_funds)
-                                    )
-                            )
-                    )
-                } catch (_: BiometricsFailureException) {
-                    return@execute
-                } catch (_: BiometricsCancelledException) {
-                    return@execute
-                }
-                keystoneProposalRepository.setMigrationSweepProposal(proposal, amountZatoshi)
-                // Required before navigating — SignKeystoneTransactionVM's QR encoder is built from
-                // the already-created PCZT (createPCZTEncoder() reads KeystoneProposalRepository's
-                // cached proposalPczt); it never calls createPCZTFromProposal() itself.
-                keystoneProposalRepository.createPCZTFromProposal()
-                navigationRouter.forward(SignKeystoneTransactionArgs)
-            } else {
-                zashiProposalRepository.setMigrationSweepProposal(proposal, amountZatoshi)
-                submitProposal()
+            val account = checkNotNull(migrationWrites.currentAccount(reviewed.owner)) { "Migration wallet changed" }
+            submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId) {
+                migrationWrites.currentAccount(reviewed.owner) != null
             }
         }
 

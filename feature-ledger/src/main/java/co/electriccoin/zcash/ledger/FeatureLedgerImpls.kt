@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.screen.connectledger.scan.LedgerDeviceScanArgs
 import co.electriccoin.zcash.ui.screen.connectledger.scan.LedgerDeviceScanScreen
 import co.electriccoin.zcash.ui.screen.connectledger.turnon.LedgerTurnOnArgs
 import co.electriccoin.zcash.ui.screen.connectledger.turnon.LedgerTurnOnScreen
+import co.electriccoin.zcash.ui.screen.signledgertransaction.BoundLedgerSignArgs
 import co.electriccoin.zcash.ui.screen.signledgertransaction.LedgerSignArgs
 import co.electriccoin.zcash.ui.screen.signledgertransaction.LedgerSignScreen
 
@@ -42,6 +43,8 @@ class LedgerNavigatorImpl(
 ) : LedgerNavigator {
     override fun forwardToSign() = navigationRouter.forward(LedgerSignArgs)
 
+    override fun approvedSignRoute(approvalId: String): Any = BoundLedgerSignArgs(approvalId)
+
     /**
      * Opens the connect flow to add a Ledger, so no account is left as the target of pairing again.
      */
@@ -56,7 +59,10 @@ class LedgerNavigatorImpl(
 class LedgerNavContributorImpl : LedgerNavContributor {
     override fun contribute(navGraphBuilder: NavGraphBuilder) {
         with(navGraphBuilder) {
-            dialogComposable<LedgerSignArgs> { LedgerSignScreen() }
+            dialogComposable<LedgerSignArgs> { LedgerSignScreen(it.id) }
+            dialogComposable<BoundLedgerSignArgs> {
+                LedgerSignScreen(it.id, it.toRoute<BoundLedgerSignArgs>().approvalId)
+            }
             composable<LedgerConnectArgs> { LedgerConnectScreen() }
             composable<LedgerTurnOnArgs> { LedgerTurnOnScreen() }
             composable<LedgerDeviceScanArgs> { LedgerDeviceScanScreen() }

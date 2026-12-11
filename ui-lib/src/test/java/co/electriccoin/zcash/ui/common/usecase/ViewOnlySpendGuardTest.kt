@@ -4,7 +4,10 @@ import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSourceImpl
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -98,14 +101,13 @@ class ViewOnlySpendGuardTest {
         runTest {
             val useCase =
                 CreateProposalUseCase(
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    ledgerProposalPipeline = ledgerProposalPipeline,
-                    zashiProposalRepository = zashiProposalRepository,
-                    accountDataSource = accountDataSource,
+                    review = paymentReview(),
                     navigationRouter = navigationRouter,
                 )
 
-            assertViewOnly(assertFailsWith { useCase(zecSend = mockk(relaxed = true), floor = false) })
+            assertViewOnly(assertFailsWith {
+                useCase(zecSend = mockk(relaxed = true), floor = false, origin = origin())
+            })
             assertNoProposalCreated()
             verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
         }
@@ -115,20 +117,19 @@ class ViewOnlySpendGuardTest {
         runTest {
             val useCase =
                 OnZip321ScannedUseCase(
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    ledgerProposalPipeline = ledgerProposalPipeline,
-                    zashiProposalRepository = zashiProposalRepository,
-                    accountDataSource = accountDataSource,
+                    review = paymentReview(),
                     navigationRouter = navigationRouter,
                     prefillSend = mockk(relaxed = true),
-                    navigateToErrorUseCase = navigateToError,
+                    navigateToError = navigateToError,
                 )
 
             useCase(Zip321ParseUriValidation.Valid(
                 "zcash:t1", mockk { every { payments } returns listOf(mockk()) }
-            ), ScanArgs(ScanFlow.HOMEPAGE))
+            ), ScanArgs(ScanFlow.HOMEPAGE), origin())
 
-            verifyViewOnlyErrorShown()
+            coVerify(exactly = 1) {
+                navigateToError.deliverFromScan("review", any(), match { it.isViewOnlyError() })
+            }
             assertNoProposalCreated()
         }
 
@@ -137,20 +138,19 @@ class ViewOnlySpendGuardTest {
         runTest {
             val useCase =
                 OnZip321ScannedUseCase(
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    ledgerProposalPipeline = ledgerProposalPipeline,
-                    zashiProposalRepository = zashiProposalRepository,
-                    accountDataSource = accountDataSource,
+                    review = paymentReview(),
                     navigationRouter = navigationRouter,
                     prefillSend = mockk(relaxed = true),
-                    navigateToErrorUseCase = navigateToError,
+                    navigateToError = navigateToError,
                 )
 
             useCase(Zip321ParseUriValidation.Valid(
                 "zcash:t1", mockk { every { payments } returns listOf(mockk()) }
-            ), ScanArgs(ScanFlow.SEND))
+            ), ScanArgs(ScanFlow.SEND), origin())
 
-            verify(exactly = 1) { navigateToError(match { it.isViewOnlyError() }, any()) }
+            coVerify(exactly = 1) {
+                navigateToError.deliverFromScan("review", any(), match { it.isViewOnlyError() })
+            }
             assertNoProposalCreated()
         }
 
@@ -171,6 +171,7 @@ class ViewOnlySpendGuardTest {
                     ledgerProposalPipeline = ledgerProposalPipeline,
                     accountDataSource = accountDataSource,
                     synchronizerProvider = mockk(),
+                    review = paymentReview(),
                 )
 
             useCase.requestExactInput(
@@ -417,6 +418,17 @@ class ViewOnlySpendGuardTest {
     fun requireSpendableRefusesOnlyTheViewOnlyAccount() {
         assertViewOnly(assertFailsWith { viewOnly.requireSpendable() })
     }
+
+    private fun paymentReview(): PreparePaymentReviewUseCase {
+        coEvery { accountDataSource.confirmSelection(any()) } returns ConfirmedAccountSelection { true }
+        val access = AppAccessSession().apply { unlock() }
+        val reviews = ReviewedPaymentStore(accountDataSource, access, WalletWriteAccess())
+        return PreparePaymentReviewUseCase(
+            navigationRouter, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline, reviews
+        )
+    }
+
+    private suspend fun origin() = PaymentReviewOrigin("review", accountDataSource.getSelectedAccount()) { true }
 
     private fun assertNoProposalCreated() {
         coVerify(exactly = 0) { zashiProposalRepository.createProposal(any()) }

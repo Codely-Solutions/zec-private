@@ -10,13 +10,16 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavContributor
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.LedgerProposalRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.ProcessSwapTransactionUseCase
+import co.electriccoin.zcash.ui.common.usecase.QueueReviewedPaymentUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
 import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectVM
 import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedVM
@@ -34,6 +37,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.koin.core.KoinApplication
+import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.AfterTest
@@ -60,6 +64,9 @@ class LedgerKoinGraphSmokeTest {
                 single<Context> { mockk(relaxed = true) }
                 single<Application> { mockk(relaxed = true) }
                 single<NavigationRouter> { mockk(relaxed = true) }
+                single { AppAccessSession() }
+                single { WalletWriteAccess() }
+                single<QueueReviewedPaymentUseCase> { mockk(relaxed = true) }
 
                 factory { mockk<SelectWalletAccountUseCase>(relaxed = true) }
                 factory { mockk<NavigateToErrorUseCase>(relaxed = true) }
@@ -122,7 +129,7 @@ class LedgerKoinGraphSmokeTest {
 
     @Test
     fun ledgerSignVM_resolvesFromKoin() {
-        koin.koin.get<LedgerSignVM>()
+        koin.koin.get<LedgerSignVM> { parametersOf("", "ledger-sign") }
     }
 
     @Test

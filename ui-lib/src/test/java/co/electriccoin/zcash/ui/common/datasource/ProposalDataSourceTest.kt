@@ -3,12 +3,17 @@ package co.electriccoin.zcash.ui.common.datasource
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.exception.PcztException
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
+import cash.z.ecc.android.sdk.model.CreatedTransaction
+import cash.z.ecc.android.sdk.model.FirstClassByteArray
 import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.android.sdk.model.TransactionSubmitResult
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -18,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -32,6 +38,42 @@ class ProposalDataSourceTest {
             every { sdkAccount } returns mockk(relaxed = true)
             every { isSpendable } returns true
         }
+
+    @Test
+    fun explicitEndpointRejectionRemainsAFailureForAnApprovedPayment() = runBlocking {
+        val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
+        val proposal = mockk<Proposal>()
+        val payment = ApprovedSdkPayment.Software(proposal, mockk())
+        val id = FirstClassByteArray(byteArrayOf(1))
+        val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
+        val synchronizer = mockk<Synchronizer>()
+        every { synchronizer.broadcaster } returns mockk {
+            coEvery { createProposedTransactions(proposal, payment.spendingKey) } returns listOf(transaction)
+            coEvery { submit(transaction, target) } returns TransactionSubmitResult.Failure(
+                txId = id,
+                grpcError = false,
+                code = 27,
+                description = "test rejection",
+            )
+        }
+        val dataSource = ProposalDataSourceImpl(
+            synchronizerProvider = mockk {
+                coEvery { getSynchronizer() } returns synchronizer
+                every { isCurrentSynchronizer(synchronizer) } returns true
+            },
+            lightWalletEndpointProvider = mockk { every { getEndpoints() } returns listOf(target) },
+            isServerSelectionAutomaticProvider = mockk { coEvery { get() } returns false },
+            persistableWalletProvider = mockk {
+                coEvery { requirePersistableWallet() } returns mockk { every { endpoint } returns target }
+            },
+        )
+
+        val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
+
+        val failure = assertIs<SubmitResult.Failure>(result)
+        assertEquals(27, failure.code)
+        assertEquals("test rejection", failure.description)
+    }
 
     @Test
     fun multipleZip321PaymentsAreRejectedBeforeSdkProposal() =

@@ -34,6 +34,7 @@ internal interface MultiEndpointTransactionSubmitter {
             gracePeriod: Duration = 5.seconds,
             logger: MultiEndpointTransactionSubmitterLogger = TwigMultiEndpointTransactionSubmitterLogger,
             onDrained: (() -> Unit)? = null,
+            beforeFirstSubmission: () -> Unit = {},
             submit: suspend (CreatedTransaction, LightWalletEndpoint) -> TransactionSubmitResult
         ): MultiEndpointTransactionSubmitter =
             MultiEndpointTransactionSubmitterImpl(
@@ -42,6 +43,7 @@ internal interface MultiEndpointTransactionSubmitter {
                 timeoutDrain = timeoutDrain,
                 gracePeriod = gracePeriod,
                 logger = logger,
+                beforeFirstSubmission = beforeFirstSubmission,
                 submit = submit
             ).also { worker ->
                 onDrained?.let { complete ->
@@ -57,9 +59,15 @@ private class MultiEndpointTransactionSubmitterImpl(
     private val timeoutDrain: Duration,
     private val gracePeriod: Duration,
     private val logger: MultiEndpointTransactionSubmitterLogger,
+    beforeFirstSubmission: () -> Unit,
     private val submit: suspend (CreatedTransaction, LightWalletEndpoint) -> TransactionSubmitResult
 ) : MultiEndpointTransactionSubmitter,
     CloseableScopeHolder by closeableScopeHolder {
+    // All endpoints share the original admission decision, including later transaction legs.
+    private val firstSubmission = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        runCatching(beforeFirstSubmission)
+    }
+
     override suspend fun submitTransactions(
         transactions: List<CreatedTransaction>,
         endpoints: List<LightWalletEndpoint>,
@@ -152,6 +160,13 @@ private class MultiEndpointTransactionSubmitterImpl(
 
                 scope
                     .async {
+                        firstSubmission.value.exceptionOrNull()?.let { cause ->
+                            completion.completeExceptionally(cause)
+                            return@async EndpointSubmission(
+                                endpointLabel,
+                                TransactionSubmitResult.NotAttempted(transaction.txId)
+                            )
+                        }
                         val submission =
                             EndpointSubmission(
                                 endpointLabel = endpointLabel,

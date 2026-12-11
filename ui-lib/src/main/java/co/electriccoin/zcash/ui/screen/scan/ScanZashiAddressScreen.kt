@@ -6,14 +6,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.rememberScreenVisitState
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.util.SettingsUtil
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
@@ -21,7 +29,18 @@ import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun ScanZashiAddressScreen(args: ScanArgs) {
+internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
+    val visit = rememberScreenVisitState(entry)
+    val access = koinInject<AppAccessSession>()
+    val accounts = koinInject<AccountDataSource>()
+    val displayed = accounts.selectedAccount.collectAsStateWithLifecycle(null)
+    val cameraVisit = visit.value
+    val captureOrigin = { requestVisit: ScreenVisit? ->
+        val grant = access.capture()
+        val permits = { requestVisit?.isCurrent() == true && grant?.invoke() == true }
+        displayed.value?.takeIf { permits() }?.let { PaymentReviewOrigin(entry.id, it, permits) }
+    }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -45,10 +64,13 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
             snackbarHostState = snackbarHostState,
             onBack = { navigationRouter.back() },
             onScan = {
-                viewModel.onScanned(it)
+                viewModel.onScanned(it, captureOrigin(cameraVisit))
             },
-            onImageScan = {
-                viewModel.onImageScanned(it)
+            onImageScan = { result ->
+                scope.launch {
+                    val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true }
+                    viewModel.onImageScanned(result, captureOrigin(resumed))
+                }
             },
             onOpenSettings = {
                 runCatching {

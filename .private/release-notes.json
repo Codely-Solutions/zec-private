@@ -164,5 +164,13 @@
   "v3.19.0-private.47": [
     "Keep recovery words out of Android saved state. If Android ends the app before saving your wallet, enter your recovery phrase again.",
     "If the wallet was already stored, unlock the app and use Continue wallet setup to finish restoring the same wallet."
+  ],
+  "v3.19.0-private.48": [
+    "Keep Send, donations and scanned payment requests tied to the sender, recipient and amount shown in review through authentication and submission.",
+    "Clear the queued draft for a submitted scanned request while preserving newer drafts. The wallet opens at its normal entry screen when an upgrade discards an older saved screen.",
+    "Keep Keystone and Ledger signatures with the payment approved on the device. Restore a way back when the signed payment can no longer proceed.",
+    "Keep Swap and Pay tied to the quote you accepted. Preserve a ready quote when you dismiss the cancel sheet. Expired quotes and interrupted reviews require a fresh review before funding can start.",
+    "Show the original payment in progress. Close opens Activity. Outgoing swap attempts show whether funding never started or the wallet is still checking the result.",
+    "Keep immediate and residual migration tied to the original wallet. If the wallet can't confirm the result of a residual migration, check Activity before trying again."
   ]
 }

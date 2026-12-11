@@ -12,6 +12,7 @@ data class MigrationTransferFailureState(
     // wiring it to mean "go back".
     val onRetry: (() -> Unit)?,
     val onDismiss: () -> Unit,
+    val checkActivity: (() -> Unit)? = null,
 )
 
 fun migrationFailureMessage(result: TransferResult): StringResource =

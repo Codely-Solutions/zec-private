@@ -7,6 +7,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
+import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
@@ -132,19 +134,24 @@ class SendViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    fun onCreateZecSendClick(
+    internal fun onCreateZecSendClick(
         newZecSend: ZecSend,
         amountState: AmountState,
+        origin: PaymentReviewOrigin,
         setSendStage: (SendStage) -> Unit
     ) {
         if (onCreateZecSendClickJob?.isActive == true) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
                 try {
-                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
+                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, origin)
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (e: Exception) {
-                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
-                    Twig.error(e) { "Error creating proposal" }
+                    if (origin.isCurrent()) {
+                        setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
+                        Twig.error(e) { "Error creating proposal" }
+                    }
                 }
             }
     }

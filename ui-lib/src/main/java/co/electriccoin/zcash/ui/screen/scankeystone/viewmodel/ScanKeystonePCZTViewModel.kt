@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumException
 import co.electriccoin.zcash.ui.common.repository.ParsePCZTException
 import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 internal class ScanKeystonePCZTViewModel(
     private val parseKeystonePCZT: ParseKeystonePCZTUseCase,
     private val navigateToError: NavigateToErrorUseCase,
+    private val approvalId: String = "",
+    private val entryId: String = "",
 ) : ViewModel() {
     val validationState = MutableStateFlow(ScanValidationState.NONE)
 
@@ -30,10 +34,17 @@ internal class ScanKeystonePCZTViewModel(
             )
         )
 
-    fun onScanned(result: String) =
+    fun isUnavailable() = approvalId.isNotEmpty() && !parseKeystonePCZT.isCurrent(approvalId)
+
+    fun onScanned(result: String, visit: ScreenVisit? = null) =
         viewModelScope.launch {
             try {
-                val scanResult = parseKeystonePCZT(result)
+                val scanResult = if (approvalId.isEmpty()) {
+                    parseKeystonePCZT(result)
+                } else {
+                    if (visit?.isCurrent() != true) return@launch
+                    parseKeystonePCZT.scanApproved(result, approvalId, entryId, visit::isCurrent)
+                }
                 state.update { it.copy(progress = scanResult.progress) }
             } catch (e: KeystoneFirmwareBelowMinimumException) {
                 // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
@@ -44,8 +55,10 @@ internal class ScanKeystonePCZTViewModel(
                 validationState.update { ScanValidationState.INVALID }
             } catch (_: ParsePCZTException) {
                 validationState.update { ScanValidationState.INVALID }
+            } catch (error: CancellationException) {
+                throw error
             } catch (_: Exception) {
-                // do nothing
+                validationState.value = ScanValidationState.INVALID
             }
         }
 }

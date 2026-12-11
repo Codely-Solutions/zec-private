@@ -6,11 +6,14 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.GiftCardAddressNotAllowedException
 import co.electriccoin.zcash.ui.common.datasource.QuoteLowAmountException
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -46,7 +49,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -64,6 +66,8 @@ internal class SwapQuoteVM(
     private val submitProposal: SubmitProposalUseCase,
     private val navigationRouter: NavigationRouter,
     private val independentPrices: IndependentPriceProvider,
+    private val reviews: ReviewedPaymentStore? = null,
+    private val entryId: String = "",
 ) : ViewModel() {
     private companion object {
         const val PRICE_CLOCK_INTERVAL_MILLIS = 1_000L
@@ -71,6 +75,11 @@ internal class SwapQuoteVM(
     }
 
     private var isClosing = false
+    private var visit: ScreenVisit? = null
+
+    internal fun onVisit(current: ScreenVisit?) {
+        visit = current
+    }
     private val priceCheck = MutableStateFlow<BoundPriceCheck?>(null)
     private val clock = flow {
         while (true) {
@@ -79,23 +88,34 @@ internal class SwapQuoteVM(
         }
     }
 
+    private val unavailableReview = unavailableSwapReview { closeQuote { navigationRouter.back() } }
+
     val state: StateFlow<SwapQuoteState?> =
         combine(
-            swapRepository.quote.filterNotNull(),
+            swapRepository.quote,
             observeProposal.observeNullable(),
             observeSelectedWalletAccount.require(),
             priceCheck,
             clock,
         ) { quote, proposal, account, check, now ->
             when (quote) {
+                null -> unavailableReview
                 SwapQuoteData.Loading -> null
-                is SwapQuoteData.Error -> createErrorState(quote)
-                is SwapQuoteData.Success -> createState(proposal.forQuoteMode(quote.quote), quote, account, check, now)
+                is SwapQuoteData.Error -> createErrorState(quote.mode, quote.exception)
+                is SwapQuoteData.Success -> {
+                    val funding = proposal.forQuoteMode(quote.quote)
+                    val bound = funding?.let { reviews?.findSwap(it, quote) }
+                    if (quote.quote.mode != FLEX_INPUT && reviews != null && bound == null) {
+                        unavailableReview
+                    } else {
+                        createState(funding, quote, bound?.owner?.account ?: account, check, now)
+                    }
+                }
             }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = null
+            initialValue = unavailableReview.takeIf { swapRepository.quote.value == null }
         )
 
     init {
@@ -147,27 +167,31 @@ internal class SwapQuoteVM(
         return swapQuoteSuccessMapper.createState(
             state = SwapQuoteInternalState(proposal, quote.quote, account),
             onBack = ::onBack,
-            onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick() } },
+            onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick(proposal, quote) } },
             onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap() } },
             priceCheck = assessment,
+            expired = { !quote.canFund() },
         )
     }
 
     private fun onNavigateToOnRampSwap() = navigationRouter.forward(ORSwapConfirmationArgs)
 
-    private fun createErrorState(quote: SwapQuoteData.Error): SwapQuoteState.Error {
+    private fun createErrorState(
+        mode: SwapMode,
+        exception: Exception,
+    ): SwapQuoteState.Error {
         val message =
-            when (quote.exception) {
+            when (exception) {
                 is GiftCardAddressNotAllowedException -> {
                     stringRes(R.string.swap_error_giftCardLink)
                 }
 
-                is QuoteLowAmountException if quote.exception.amountFormatted != null -> {
+                is QuoteLowAmountException if exception.amountFormatted != null -> {
                     stringRes(
                         R.string.swap_quote_error_too_low_try_at_least,
                         stringResByCurrencyNumber(
-                            amount = quote.exception.amountFormatted,
-                            ticker = quote.exception.asset.tokenTicker,
+                            amount = exception.amountFormatted,
+                            ticker = exception.asset.tokenTicker,
                             minDecimals = 0,
                         )
                     )
@@ -177,13 +201,13 @@ internal class SwapQuoteVM(
                     stringRes(R.string.swap_quote_error_too_low_try_higher)
                 }
 
-                is ResponseWithNearErrorException if !quote.exception.error.message
+                is ResponseWithNearErrorException if !exception.error.message
                     .contains("failed to get quote", ignoreCase = true) -> {
-                    stringRes(quote.exception.error.message)
+                    stringRes(exception.error.message)
                 }
 
                 else -> {
-                    when (quote.mode) {
+                    when (mode) {
                         EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swap_quoteUnavailableSwap)
                         EXACT_OUTPUT -> stringRes(R.string.swap_quoteUnavailable)
                     }
@@ -197,7 +221,7 @@ internal class SwapQuoteVM(
             negativeButton =
                 ButtonState(
                     text =
-                        when (quote.mode) {
+                        when (mode) {
                             EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swapAndPay_cancelSwap)
                             EXACT_OUTPUT -> stringRes(R.string.swapAndPay_cancelPayment)
                         },
@@ -206,7 +230,7 @@ internal class SwapQuoteVM(
             positiveButton =
                 ButtonState(
                     text =
-                        when (quote.mode) {
+                        when (mode) {
                             EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swapAndPay_editSwap)
                             EXACT_OUTPUT -> stringRes(R.string.swapAndPay_editPayment)
                         },
@@ -228,13 +252,29 @@ internal class SwapQuoteVM(
 
     private fun onBackDuringError() = onBack()
 
-    private fun onSubmitQuoteClick() = viewModelScope.launch { submitProposal() }
+    private fun onSubmitQuoteClick(proposal: SwapTransactionProposal?, quote: SwapQuoteData.Success) {
+        val active = visit ?: return
+        val expected = proposal?.let { reviews?.findSwap(it, quote) } ?: return
+        viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, active) }
+    }
 
     private fun onCancelPaymentClick() = closeQuote { cancelSwap() }
 }
 
+private fun unavailableSwapReview(onBack: () -> Unit) = SwapQuoteState.Error(
+    icon = imageRes(R.drawable.ic_swap_quote_error),
+    title = stringRes(R.string.private_review_unavailable_title),
+    subtitle = stringRes(R.string.private_review_unavailable_message),
+    negativeButton = null,
+    positiveButton = ButtonState(
+        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
+        onClick = onBack,
+    ),
+    onBack = onBack,
+)
+
 private fun TransactionProposal?.forQuoteMode(quote: SwapQuote): SwapTransactionProposal? =
-    (this as? SwapTransactionProposal)?.takeUnless { quote.mode == FLEX_INPUT }
+    (this as? SwapTransactionProposal)?.takeIf { quote.mode != FLEX_INPUT && it.quote === quote }
 
 internal data class SwapQuoteInternalState(
     val proposal: SwapTransactionProposal?,

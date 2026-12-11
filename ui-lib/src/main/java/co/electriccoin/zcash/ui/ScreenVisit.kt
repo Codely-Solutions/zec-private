@@ -1,13 +1,15 @@
 package co.electriccoin.zcash.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A callback rendered on one resumed visit loses its authority when that visit ends. */
 internal class ScreenVisit {
@@ -19,23 +21,26 @@ internal class ScreenVisit {
 }
 
 @Composable
-internal fun rememberScreenVisit(owner: LifecycleOwner): ScreenVisit? {
-    var visit by remember(owner) { mutableStateOf<ScreenVisit?>(null) }
+internal fun rememberScreenVisit(owner: LifecycleOwner): ScreenVisit? = rememberScreenVisitState(owner).value
+
+@Composable
+internal fun rememberScreenVisitState(owner: LifecycleOwner): State<ScreenVisit?> {
+    val visit = remember(owner) { mutableStateOf<ScreenVisit?>(null) }
     LifecycleResumeEffect(owner, lifecycleOwner = owner) {
         val resumed = ScreenVisit()
-        visit = resumed
+        visit.value = resumed
         onPauseOrDispose {
             resumed.end()
-            visit = null
+            visit.value = null
         }
     }
     return visit
 }
 
-internal fun NavigationRouter.navigateFromVisit(
+fun NavigationRouter.navigateFromVisit(
     entryId: String,
     isCurrent: () -> Boolean,
-    command: () -> NavigationCommand,
+    command: () -> NavigationCommand?,
 ) = custom { current ->
     if (current?.id != entryId || !isCurrent()) {
         null
@@ -45,3 +50,22 @@ internal fun NavigationRouter.navigateFromVisit(
         }
     }
 }
+
+/** A refused or undelivered route leaves its payment draft available for a fresh action. */
+suspend fun NavigationRouter.deliverFromVisit(
+    entryId: String,
+    isCurrent: () -> Boolean,
+    command: () -> NavigationCommand,
+): Boolean {
+    val receipt = CompletableDeferred<Boolean>()
+    navigateFromVisit(entryId, { receipt.isActive && isCurrent() }) {
+        command().also { receipt.complete(true) }
+    }
+    return try {
+        withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) { receipt.await() } == true
+    } finally {
+        receipt.cancel()
+    }
+}
+
+private val PAYMENT_NAVIGATION_BUDGET = 2.seconds

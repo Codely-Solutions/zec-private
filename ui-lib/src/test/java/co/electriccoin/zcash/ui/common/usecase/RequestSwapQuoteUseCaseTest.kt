@@ -3,7 +3,14 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.repository.OwnedPaymentDraftRepository
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
@@ -31,6 +38,7 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsArgs
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
 import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 import co.electriccoin.zcash.ui.screen.texunsupported.TEXUnsupportedArgs
+import io.mockk.MockKMatcherScope
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -80,7 +88,20 @@ class RequestSwapQuoteUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(dispatcher)
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        val proposals = MutableStateFlow<TransactionProposal?>(null)
+        every { zashiProposalRepository.transactionProposal } returns proposals
+        every { keystoneProposalRepository.transactionProposal } returns proposals
+        every { ledgerProposalPipeline.transactionProposal } returns proposals
+        val repositories: List<OwnedPaymentDraftRepository> =
+            listOf(zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+        repositories.forEach { repository ->
+            coEvery { repository.preparePayment(match { it is PaymentDraft.Swap }, any()) } coAnswers {
+                mockk<SendTransactionProposal>().also { proposals.value = it }
+            }
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @AfterTest
@@ -92,32 +113,38 @@ class RequestSwapQuoteUseCaseTest {
     fun exactInputZashiCreatesProposalAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), zodl()).exactInput()
-            coVerify { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
+            coVerify {
+                zashiProposalRepository.preparePayment(exactInputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
-    fun exactInputKeystoneCreatesProposalAndPcztAndForwards() =
+    fun exactInputKeystonePreparesOwnedPaymentAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone()).exactInput()
-            coVerify { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
-            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
+            coVerify {
+                keystoneProposalRepository.preparePayment(exactInputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
-    fun exactInputLedgerCreatesProposalAndPcztAndForwards() =
+    fun exactInputLedgerPreparesOwnedPaymentAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), ledger()).exactInput()
-            coVerify { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
-            coVerify { ledgerProposalPipeline.createPCZTFromProposal() }
+            coVerify {
+                ledgerProposalPipeline.preparePayment(exactInputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
     fun exactInputZashiInsufficientFunds() =
         runBlocking {
-            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws
+            coEvery {
+                zashiProposalRepository.preparePayment(exactInputDraft(), any())
+            } throws
                 InsufficientFundsException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), zodl()).exactInput()
             assertNavigatedToInsufficientFunds()
@@ -126,28 +153,34 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactInputKeystoneInsufficientFunds() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactInputDraft(), any())
+            } throws
                 InsufficientFundsException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone()).exactInput()
             assertNavigatedToInsufficientFunds()
         }
 
     @Test
-    fun exactInputLedgerInsufficientFundsClearsEveryRepository() =
+    fun exactInputLedgerInsufficientFundsPreservesUnrelatedProposals() =
         runBlocking {
-            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
+            coEvery {
+                ledgerProposalPipeline.preparePayment(exactInputDraft(), any())
+            } throws
                 InsufficientFundsException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), ledger()).exactInput()
             assertNavigatedToInsufficientFunds()
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
-            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
-            coVerify(exactly = 1) { zashiProposalRepository.clear() }
+            verify(exactly = 0) { ledgerProposalPipeline.clear() }
+            verify(exactly = 0) { keystoneProposalRepository.clear() }
+            verify(exactly = 0) { zashiProposalRepository.clear() }
         }
 
     @Test
     fun exactInputKeystoneTexUnsupported() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactInputDraft(), any())
+            } throws
                 TexUnsupportedOnKSException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone()).exactInput()
             assertNavigatedToTexUnsupported()
@@ -156,17 +189,21 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactInputLedgerTexUnsupportedNamesTheLedgerInTheCopy() =
         runBlocking {
-            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
+            coEvery {
+                ledgerProposalPipeline.preparePayment(exactInputDraft(), any())
+            } throws
                 TexUnsupportedOnKSException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), ledger()).exactInput()
             assertNavigatedToTexUnsupported(isLedger = true)
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
+            verify(exactly = 0) { ledgerProposalPipeline.clear() }
         }
 
     @Test
     fun exactInputZashiGenericError() =
         runBlocking {
-            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
+            coEvery {
+                zashiProposalRepository.preparePayment(exactInputDraft(), any())
+            } throws TestException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), zodl()).exactInput()
             assertNavigatedToError()
         }
@@ -174,18 +211,22 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactInputKeystoneGenericError() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactInputDraft(), any())
+            } throws TestException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone()).exactInput()
             assertNavigatedToError()
         }
 
     @Test
-    fun exactInputLedgerGenericErrorClearsEveryRepository() =
+    fun exactInputLedgerGenericErrorPreservesUnrelatedProposals() =
         runBlocking {
-            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws TestException()
+            coEvery {
+                ledgerProposalPipeline.preparePayment(exactInputDraft(), any())
+            } throws TestException()
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), ledger()).exactInput()
             assertNavigatedToError()
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
+            verify(exactly = 0) { ledgerProposalPipeline.clear() }
         }
 
     @Test
@@ -204,32 +245,38 @@ class RequestSwapQuoteUseCaseTest {
     fun exactOutputZashiCreatesProposalAndForwards() =
         runBlocking {
             useCase(exactOutputQuote(), zodl()).exactOutput()
-            coVerify { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) }
+            coVerify {
+                zashiProposalRepository.preparePayment(exactOutputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
-    fun exactOutputKeystoneCreatesProposalAndPcztAndForwards() =
+    fun exactOutputKeystonePreparesOwnedPaymentAndForwards() =
         runBlocking {
             useCase(exactOutputQuote(), keystone()).exactOutput()
-            coVerify { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) }
-            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
+            coVerify {
+                keystoneProposalRepository.preparePayment(exactOutputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
-    fun exactOutputLedgerCreatesProposalAndPcztAndForwards() =
+    fun exactOutputLedgerPreparesOwnedPaymentAndForwards() =
         runBlocking {
             useCase(exactOutputQuote(), ledger()).exactOutput()
-            coVerify { ledgerProposalPipeline.createExactOutputSwapProposal(any(), any()) }
-            coVerify { ledgerProposalPipeline.createPCZTFromProposal() }
+            coVerify {
+                ledgerProposalPipeline.preparePayment(exactOutputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     @Test
     fun exactOutputZashiInsufficientFunds() =
         runBlocking {
-            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
+            coEvery {
+                zashiProposalRepository.preparePayment(exactOutputDraft(), any())
+            } throws
                 InsufficientFundsException()
             useCase(exactOutputQuote(), zodl()).exactOutput()
             assertNavigatedToInsufficientFunds()
@@ -238,7 +285,9 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactOutputKeystoneInsufficientFunds() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactOutputDraft(), any())
+            } throws
                 InsufficientFundsException()
             useCase(exactOutputQuote(), keystone()).exactOutput()
             assertNavigatedToInsufficientFunds()
@@ -247,7 +296,9 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactOutputKeystoneTexUnsupported() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactOutputDraft(), any())
+            } throws
                 TexUnsupportedOnKSException()
             useCase(exactOutputQuote(), keystone()).exactOutput()
             assertNavigatedToTexUnsupported()
@@ -256,7 +307,9 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactOutputZashiGenericError() =
         runBlocking {
-            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
+            coEvery {
+                zashiProposalRepository.preparePayment(exactOutputDraft(), any())
+            } throws TestException()
             useCase(exactOutputQuote(), zodl()).exactOutput()
             assertNavigatedToError()
         }
@@ -264,7 +317,9 @@ class RequestSwapQuoteUseCaseTest {
     @Test
     fun exactOutputKeystoneGenericError() =
         runBlocking {
-            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
+            coEvery {
+                keystoneProposalRepository.preparePayment(exactOutputDraft(), any())
+            } throws TestException()
             useCase(exactOutputQuote(), keystone()).exactOutput()
             assertNavigatedToError()
         }
@@ -283,26 +338,32 @@ class RequestSwapQuoteUseCaseTest {
     fun flexForwardsWithoutCreatingAProposal() =
         runBlocking {
             useCase(flexQuote()).flex()
-            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
-            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
+            coVerify(exactly = 0) {
+                zashiProposalRepository.preparePayment(exactInputDraft(), any())
+            }
+            coVerify(exactly = 0) {
+                keystoneProposalRepository.preparePayment(exactInputDraft(), any())
+            }
             assertForwardedToQuote()
         }
 
     /**
-     * Flex-input quotes never reach [RequestSwapQuoteUseCase.createProposal] through the public
+     * Flex-input quotes never reach [RequestSwapQuoteUseCase] through the public
      * flex entry point (it never asks for one), but a Ledger account's branch still guards against
      * one arriving with `createProposal = true` by throwing - the same defensive arm proposal
      * creation has always had for Keystone and Zashi.
      */
     @Test
-    fun aFlexModeQuoteOnLedgerWithProposalCreationRequestedThrowsAndClearsEveryRepository() =
+    fun aFlexModeQuoteOnLedgerWithProposalCreationRequestedThrowsAndPreservesUnrelatedProposals() =
         runBlocking {
             useCase(flexQuote(), ledger()).exactInput()
             assertNavigatedToError()
-            coVerify(exactly = 0) { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
-            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
-            coVerify(exactly = 1) { zashiProposalRepository.clear() }
+            coVerify(exactly = 0) {
+                ledgerProposalPipeline.preparePayment(exactInputDraft(), any())
+            }
+            verify(exactly = 0) { ledgerProposalPipeline.clear() }
+            verify(exactly = 0) { keystoneProposalRepository.clear() }
+            verify(exactly = 0) { zashiProposalRepository.clear() }
         }
 
     @Test
@@ -496,7 +557,9 @@ class RequestSwapQuoteUseCaseTest {
         verify(exactly = 0) { swapRepository.clearQuote() }
         verify(exactly = 0) { navigateToError(any(), any()) }
         verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
-        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
+        coVerify(exactly = 0) {
+            zashiProposalRepository.preparePayment(exactInputDraft(), any())
+        }
     }
 
     // region helpers
@@ -575,7 +638,9 @@ class RequestSwapQuoteUseCaseTest {
 
     @Test
     fun proposalCancellationPropagatesWithoutErrorNavigation() = runBlocking {
-        coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws CancellationException()
+        coEvery {
+            zashiProposalRepository.preparePayment(exactInputDraft(), any())
+        } throws CancellationException()
         val instance = useCase(swapQuote(zec, btc))
         assertFailsWith<CancellationException> { instance.exactInput() }
         verify(exactly = 0) { navigateToError(any(), any()) }
@@ -634,6 +699,12 @@ class RequestSwapQuoteUseCaseTest {
         verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
     }
 
+    private fun MockKMatcherScope.exactInputDraft() =
+        match<PaymentDraft> { it is PaymentDraft.Swap && it.quote.mode == SwapMode.EXACT_INPUT }
+
+    private fun MockKMatcherScope.exactOutputDraft() =
+        match<PaymentDraft> { it is PaymentDraft.Swap && it.quote.mode == SwapMode.EXACT_OUTPUT }
+
     private fun zodl(): WalletAccount = mockk<ZodlAccount> { every { isSpendable } returns true }
 
     private fun keystone(): WalletAccount = mockk<KeystoneAccount> { every { isSpendable } returns true }
@@ -676,7 +747,13 @@ class RequestSwapQuoteUseCaseTest {
         quoteData: SwapQuoteData,
         selectedAccount: WalletAccount = zodl()
     ): RequestSwapQuoteUseCase {
-        every { swapRepository.quote } returns MutableStateFlow(quoteData)
+        val publication = MutableStateFlow(quoteData)
+        every { swapRepository.quote } returns publication
+        every { swapRepository.markReviewReady(refEq(quoteData)) } answers { publication.value === quoteData }
+        every { swapRepository.consumeReview(refEq(quoteData)) } answers {
+            publication.value.takeIf { it === quoteData }
+        }
+        every { swapRepository.clearIfCurrent(any()) } answers { publication.value === firstArg<SwapQuoteData>() }
         every { swapRepository.assets } returns
             MutableStateFlow(SwapAssetsData(data = listOf(btc), zecAsset = zec))
 
@@ -687,6 +764,12 @@ class RequestSwapQuoteUseCaseTest {
         }
         coEvery { accountDataSource.requestNextShieldedAddress(requireFresh = true) } returns shieldedAddress
         coEvery { accountDataSource.getSelectedAccount() } returns selectedAccount
+        coEvery { accountDataSource.confirmSelection(selectedAccount) } returns ConfirmedAccountSelection { true }
+        val access = AppAccessSession().apply { unlock() }
+        val reviews = ReviewedPaymentStore(accountDataSource, access, WalletWriteAccess())
+        val review = PreparePaymentReviewUseCase(
+            navigationRouter, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline, reviews
+        )
         return RequestSwapQuoteUseCase(
             navigationRouter = navigationRouter,
             navigateToErrorUseCase = navigateToError,
@@ -695,7 +778,8 @@ class RequestSwapQuoteUseCaseTest {
             keystoneProposalRepository = keystoneProposalRepository,
             ledgerProposalPipeline = ledgerProposalPipeline,
             accountDataSource = accountDataSource,
-            synchronizerProvider = synchronizerProvider
+            synchronizerProvider = synchronizerProvider,
+            review = review,
         )
     }
 

@@ -4,7 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
+import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
@@ -41,7 +50,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExplainerArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
-import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
+import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
 import co.electriccoin.zcash.work.MigrationScheduler
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +77,9 @@ class MigrationCompleteVM(
     private val keystoneProposalRepository: KeystoneProposalRepository,
     private val migrationScheduler: MigrationScheduler,
     private val migrationNotifier: MigrationNotifier,
+    private val migrationWrites: MigrationWalletWrites? = null,
+    private val appAccess: AppAccessSession? = null,
+    private val entryId: String = "",
 ) : ViewModel() {
     private data class Summary(
         val totalTransferred: Long,
@@ -77,16 +89,12 @@ class MigrationCompleteVM(
         val dustZatoshi: Long,
     )
 
-    // Cached across a failed-then-retried "Migrate anyway" attempt so a GrpcFailure retry (see
-    // immediateSubmitFailureMessage's kdoc in MigrationReviewVM, the reference implementation this
-    // mirrors) resubmits the exact same already-built/signed Proposal instead of re-proposing (which
-    // could pick different notes) or re-prompting biometrics.
     private data class MigrateAnywayProposal(
         val proposal: Proposal,
-        val amountZatoshi: Zatoshi
+        val amountZatoshi: Zatoshi,
+        val owner: MigrationWriteOwner,
+        val permits: () -> Boolean,
     )
-
-    private var pendingMigrateAnywayProposal: MigrateAnywayProposal? = null
 
     private val loadLce = mutableLce<Summary>()
     private val migrateAnywayLce = mutableLce<Unit>()
@@ -204,25 +212,23 @@ class MigrationCompleteVM(
                 failure?.let {
                     MigrationTransferFailureState(
                         message = migrateAnywaySubmitFailureMessage(it),
-                        // Only a GrpcFailure is safely resubmittable — see MigrationReviewVM's
-                        // identical reasoning for onRetry there.
-                        onRetry =
-                            if (it is SubmitResult.GrpcFailure) {
-                                {
-                                    migrateAnywayFailure.value = null
-                                    migrateAnywayLce.execute { retryMigrateAnyway() }
-                                }
-                            } else {
-                                null
-                            },
-                        onDismiss = { migrateAnywayFailure.value = null },
+                        onRetry = null,
+                        onDismiss = {
+                            if (it is SubmitResult.GrpcFailure) navigationRouter.replaceAll(ActivityHistoryArgs)
+                            else migrateAnywayFailure.value = null
+                        },
+                        checkActivity = if (it is SubmitResult.GrpcFailure) {
+                            { navigationRouter.replaceAll(ActivityHistoryArgs) }
+                        } else {
+                            null
+                        },
                     )
                 },
         )
 
     private fun migrateAnywaySubmitFailureMessage(result: SubmitResult): StringResource =
         when (result) {
-            is SubmitResult.GrpcFailure -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailureNetworkError)
+            is SubmitResult.GrpcFailure -> stringRes(R.string.private_progress_unavailable_message)
             is SubmitResult.Failure -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailureRejected)
             is SubmitResult.Error -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailureError)
             is SubmitResult.Partial -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailurePartial)
@@ -290,6 +296,12 @@ class MigrationCompleteVM(
     // user-triggered action, since this screen never shows a review step of its own for it.
     private fun onMigrateAnyway() =
         migrateAnywayLce.execute {
+            val grant = appAccess?.capture() ?: return@execute
+            val writer = migrationWrites ?: return@execute
+            val owner = writer.captureSelected() ?: return@execute
+            writer.currentAccount(owner)?.requireSpendable() ?: return@execute
+            val permit = writer.capturePermit(owner) ?: return@execute
+            val stillApproved = { grant() && permit() }
             try {
                 biometricRepository.requestBiometrics(
                     request =
@@ -306,43 +318,49 @@ class MigrationCompleteVM(
             } catch (_: BiometricsCancelledException) {
                 return@execute
             }
+            if (!stillApproved()) return@execute
             val sdk = getOrchardMigrationSdk()
             val amount = getOrchardBalance()
             val proposal = sdk.proposeImmediateMigration()
-            pendingMigrateAnywayProposal = MigrateAnywayProposal(proposal, amount)
-            submitMigrateAnyway(proposal, amount)
+            if (stillApproved()) {
+                val pending = MigrateAnywayProposal(proposal, amount, owner, stillApproved)
+                submitMigrateAnyway(pending)
+            }
         }
 
-    private suspend fun retryMigrateAnyway() {
-        val cached = pendingMigrateAnywayProposal ?: return
-        submitMigrateAnyway(cached.proposal, cached.amountZatoshi)
+    private suspend fun submitMigrateAnyway(reviewed: MigrateAnywayProposal) {
+        val account = migrationWrites?.currentAccount(reviewed.owner)?.takeIf { reviewed.permits() }
+            ?: return
+        if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
+        account.requireSpendable()
+        if (account is KeystoneAccount) {
+            keystoneProposalRepository.setMigrationSweepProposal(reviewed.proposal, reviewed.amountZatoshi)
+            val pending = keystoneProposalRepository.transactionProposal.value as? MigrationSweepTransactionProposal
+            if (pending?.proposal !== reviewed.proposal) return
+            keystoneProposalRepository.createPCZTFromProposal()
+            val current = { reviewed.permits() && keystoneProposalRepository.transactionProposal.value === pending }
+            navigationRouter.navigateFromVisit(entryId, current) {
+                val approved = keystoneProposalRepository.hardwarePayments.approve(pending, account, null, current)
+                NavigationCommand.Forward(listOf(BoundKeystoneSignArgs(approved.id)))
+            }
+        } else {
+            submitSoftwareResidue(reviewed)
+        }
     }
 
-    private suspend fun submitMigrateAnyway(proposal: Proposal, amountZatoshi: Zatoshi) {
-        if (getSelectedWalletAccount() is LedgerAccount) {
-            throw AccountOperationUnsupportedException.ledger()
+    private suspend fun submitSoftwareResidue(reviewed: MigrateAnywayProposal) {
+        val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
+        val admit = { check(reviewed.permits()) { "The migration wallet changed." } }
+        val result = withContext(NonCancellable) {
+            proposalDataSource.submitApprovedTransaction(
+                ApprovedSdkPayment.Software(reviewed.proposal, spendingKey),
+                PaymentSubmissionAdmission(admit, admit),
+            )
         }
-        getSelectedWalletAccount().requireSpendable()
-        if (getSelectedWalletAccount() is KeystoneAccount) {
-            // Keystone can't sign in-process — adopt the already-built send-max proposal into the
-            // app's existing generic external-signer pipeline exactly as an ordinary Keystone send
-            // does (no migration-specific PCZT/QR machinery — one ordinary PCZT, same as any
-            // regular Keystone send).
-            keystoneProposalRepository.setMigrationSweepProposal(proposal, amountZatoshi)
-            // Required before navigating — SignKeystoneTransactionVM's QR encoder is built from the
-            // already-created PCZT (createPCZTEncoder() reads KeystoneProposalRepository's cached
-            // proposalPczt); it never calls createPCZTFromProposal() itself.
-            keystoneProposalRepository.createPCZTFromProposal()
-            navigationRouter.forward(SignKeystoneTransactionArgs)
-            return
-        }
-        val usk = zashiSpendingKeyDataSource.getZashiSpendingKey()
-        val result =
-            withContext(NonCancellable) {
-                proposalDataSource.submitTransaction(proposal, usk)
-            }
         when (result) {
-            is SubmitResult.Success -> navigationRouter.forward(MigrationSuccessArgs(result.txIds.lastOrNull()))
+            is SubmitResult.Success -> navigationRouter.navigateFromVisit(entryId, reviewed.permits) {
+                NavigationCommand.Forward(listOf(MigrationSuccessArgs(result.txIds.lastOrNull())))
+            }
             else -> migrateAnywayFailure.value = result
         }
     }

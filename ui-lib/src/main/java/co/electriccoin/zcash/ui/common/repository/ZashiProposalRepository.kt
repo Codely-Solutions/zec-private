@@ -6,17 +6,24 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
+import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.preparePayment
+import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
@@ -30,7 +37,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
-interface ZashiProposalRepository {
+interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission {
     val transactionProposal: StateFlow<TransactionProposal?>
 
     val submitState: StateFlow<SubmitProposalState?>
@@ -59,11 +66,24 @@ interface ZashiProposalRepository {
      */
     fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 
-    suspend fun submit(): SubmitResult
-
     suspend fun getTransactionProposal(): TransactionProposal
 
     fun clear()
+}
+
+interface OwnedPaymentDraftRepository {
+    suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal
+
+    fun clear(expected: TransactionProposal)
+}
+
+interface SoftwarePaymentSubmission {
+    suspend fun submit(): SubmitResult
+
+    suspend fun submitApproved(
+        expected: TransactionProposal,
+        admission: PaymentSubmissionAdmission,
+    ): SubmitResult
 }
 
 @Suppress("TooManyFunctions")
@@ -138,11 +158,45 @@ class ZashiProposalRepositoryImpl(
         transactionProposal.update { MigrationSweepTransactionProposal(amount, proposal) }
     }
 
+    override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
+        val previous = transactionProposal.value
+        val prepared = proposalDataSource.preparePayment(owner, draft)
+        transactionProposal.publishOwnedPayment(owner, previous, prepared)
+        return prepared
+    }
+
+    override suspend fun submit(): SubmitResult = submitInternal(null, null)
+
+    override suspend fun submitApproved(
+        expected: TransactionProposal,
+        admission: PaymentSubmissionAdmission,
+    ): SubmitResult {
+        val validateOwner = {
+            check(transactionProposal.value === expected) { "The reviewed payment is no longer current" }
+        }
+        return submitInternal(
+            expected,
+            PaymentSubmissionAdmission(
+                beforeCreation = {
+                    validateOwner()
+                    admission.beforeCreation()
+                },
+                beforeFirstSubmission = {
+                    validateOwner()
+                    admission.beforeFirstSubmission()
+                },
+                onBroadcastAttempt = admission.onBroadcastAttempt,
+            )
+        )
+    }
+
     @Suppress("TooGenericExceptionCaught", "UseCheckOrError")
-    override suspend fun submit(): SubmitResult =
-        scope
+    private suspend fun submitInternal(
+        expected: TransactionProposal?,
+        admission: PaymentSubmissionAdmission?,
+    ): SubmitResult = scope
             .async {
-                val transactionProposal = transactionProposal.value
+                val transactionProposal = expected ?: transactionProposal.value
                 if (transactionProposal == null) {
                     val cause = IllegalStateException("Transaction proposal is null")
                     submitState.update { SubmitProposalState.Result(SubmitResult.Error(cause)) }
@@ -167,11 +221,12 @@ class ZashiProposalRepositoryImpl(
                         if (transactionProposal is SwapTransactionProposal) {
                             ZecSwapComposition.validate(transactionProposal.quote)
                         }
-                        val result =
-                            proposalDataSource.submitTransaction(
-                                proposal = transactionProposal.proposal,
-                                usk = spendingKey
-                            )
+                        val result = if (admission == null) {
+                            proposalDataSource.submitTransaction(transactionProposal.proposal, spendingKey)
+                        } else {
+                            val payment = ApprovedSdkPayment.Software(transactionProposal.proposal, spendingKey)
+                            proposalDataSource.submitApprovedTransaction(payment, admission)
+                        }
                         submitState.update { SubmitProposalState.Result(result) }
                         result
                     } catch (e: Exception) {
@@ -186,6 +241,10 @@ class ZashiProposalRepositoryImpl(
     override fun clear() {
         transactionProposal.update { null }
         submitState.update { null }
+    }
+
+    override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
+        if (transactionProposal.value === expected) transactionProposal.value = null
     }
 
     private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {

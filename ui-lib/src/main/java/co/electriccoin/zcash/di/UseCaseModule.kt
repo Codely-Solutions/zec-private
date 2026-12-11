@@ -15,6 +15,10 @@ import co.electriccoin.zcash.ui.common.usecase.CreateIncreaseEphemeralGapLimitPr
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
+import co.electriccoin.zcash.ui.common.usecase.QueueReviewedPaymentUseCase
+import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
@@ -216,6 +220,10 @@ val useCaseModule =
         singleOf(::PrefillSendUseCase)
         factoryOf(::GetTransactionsUseCase)
         factoryOf(::GetFilteredActivitiesUseCase)
+        singleOf(::ReviewedPaymentStore)
+        singleOf(::SubmissionProgressStore)
+        singleOf(::QueueReviewedPaymentUseCase)
+        factoryOf(::PreparePaymentReviewUseCase)
         factoryOf(::CreateProposalUseCase)
         factoryOf(::OnZip321ScannedUseCase)
         factoryOf(::OnAddressScannedUseCase)

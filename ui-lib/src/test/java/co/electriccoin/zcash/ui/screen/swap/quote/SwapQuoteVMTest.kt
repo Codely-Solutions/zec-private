@@ -7,7 +7,11 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.datasource.QuoteLowAmountException
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -21,6 +25,8 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapUseCase
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPayment
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
@@ -176,11 +182,14 @@ class SwapQuoteVMTest {
             coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
         }
         val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
-        val funding = mockk<SwapTransactionProposal> { every { proposal } returns sdkProposal }
         for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
             val quote = FakeSwapQuote(
                 destinationAsset = destinationAsset, mode = mode, originAsset = SwapAssetTestFixture.zecAsset()
             )
+            val funding = mockk<SwapTransactionProposal> {
+                every { this@mockk.quote } returns quote
+                every { proposal } returns sdkProposal
+            }
             val vm = vm(
                 zashi(), quoteData = SwapQuoteData.Success(quote), prices = prices,
                 proposals = MutableStateFlow(funding)
@@ -195,7 +204,16 @@ class SwapQuoteVMTest {
         val decision = CompletableDeferred<IndependentPriceCheck>()
         val prices = mockk<IndependentPriceProvider> { coEvery { check(any(), any()) } coAnswers { decision.await() } }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
-        val vm = vm(zashi(), prices = prices, submit = submit)
+        val account = zashi()
+        val quote = SwapQuoteData.Success(
+            FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        )
+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
+        val funding = reviews.prepareFunding(quote, account)
+        val vm = vm(
+            account, prices = prices, submit = submit, quoteData = quote,
+            proposals = MutableStateFlow(funding.proposal), reviews = reviews,
+        )
         collect(vm)
         val checking = vm.state.value as SwapQuoteState.Success
         assertTrue(!checking.primaryButton.isEnabled)
@@ -204,27 +222,75 @@ class SwapQuoteVMTest {
         assertTrue(poor.priceCheck?.isWarning == true)
         assertEquals("Swap anyway", poor.primaryButton.text.getString(RuntimeEnvironment.getApplication(), Locale.US))
         checking.primaryButton.onClick()
-        coVerify(exactly = 0) { submit() }
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
         poor.primaryButton.onClick()
-        coVerify(exactly = 1) { submit() }
+        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any()) }
     }
 
     @Test
     fun callbacksFromReplacedQuoteCannotProceed() = runTest {
-        val quotes = MutableStateFlow<SwapQuoteData?>(SwapQuoteData.Success(FakeSwapQuote(
-            destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT,
-        )))
-        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
-        val vm = vm(zashi(), quotes = quotes, submit = submit)
-        collect(vm)
-        val old = vm.state.value as SwapQuoteState.Success
-        quotes.value = SwapQuoteData.Success(
+        val account = zashi()
+        val first = SwapQuoteData.Success(
             FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
         )
+        val quotes = MutableStateFlow<SwapQuoteData?>(first)
+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
+        val proposals = MutableStateFlow<TransactionProposal?>(reviews.prepareFunding(first, account).proposal)
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
+        collect(vm)
+        val old = vm.state.value as SwapQuoteState.Success
+        val replacement = SwapQuoteData.Success(
+            FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        )
+        val current = reviews.prepareFunding(replacement, account)
+        proposals.value = current.proposal
+        quotes.value = replacement
+
         old.primaryButton.onClick()
-        coVerify(exactly = 0) { submit() }
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
         (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
-        coVerify(exactly = 1) { submit() }
+        coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any()) }
+    }
+
+    @Test
+    fun revokedWalletReviewOffersRecoveryInsteadOfAnUnusableConfirm() = runTest {
+        val account = zashi()
+        val quote = SwapQuoteData.Success(
+            FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        )
+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
+        var permits = true
+        val funding = reviews.prepareFunding(quote, account) { permits }
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val vm = vm(account, quoteData = quote, proposals = MutableStateFlow(funding.proposal),
+            reviews = reviews, submit = submit)
+        collect(vm)
+        val original = vm.state.value as SwapQuoteState.Success
+        permits = false
+        original.primaryButton.onClick()
+        testScheduler.advanceTimeBy(1_001)
+        testScheduler.runCurrent()
+
+        val unavailable = vm.state.value as SwapQuoteState.Error
+        assertEquals(R.string.private_review_unavailable_title, unavailable.title.resourceId())
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
+    }
+
+    @Test
+    fun restoredQuoteWithoutAPublicationOffersBackWithoutClearingAnotherDraft() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val cancel = mockk<CancelSwapQuoteUseCase>(relaxed = true)
+        val vm = vm(zashi(), quotes = MutableStateFlow(null), cancelQuote = cancel, router = router)
+        collect(vm)
+
+        val restored = vm.state.value as SwapQuoteState.Error
+        assertEquals(R.string.private_review_unavailable_title, restored.title.resourceId())
+        assertEquals(null, restored.negativeButton)
+        restored.positiveButton.onClick()
+        restored.onBack()
+        verify(exactly = 1) { router.back() }
+        verify(exactly = 0) { cancel() }
     }
 
     @Test
@@ -304,6 +370,8 @@ class SwapQuoteVMTest {
             quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
         ),
         proposals: MutableStateFlow<TransactionProposal?> = MutableStateFlow(null),
+        reviews: ReviewedPaymentStore? = null,
+        router: NavigationRouter = mockk(relaxed = true),
     ) =
         SwapQuoteVM(
             observeProposal =
@@ -327,9 +395,23 @@ class SwapQuoteVMTest {
             cancelSwap = mockk<CancelSwapUseCase>(relaxed = true),
             swapQuoteSuccessMapper = SwapQuoteVMMapper(),
             submitProposal = submit,
-            navigationRouter = mockk<NavigationRouter>(relaxed = true),
+            navigationRouter = router,
             independentPrices = prices,
-        )
+            reviews = reviews,
+            entryId = "review",
+        ).also { it.onVisit(ScreenVisit()) }
+
+    private fun ReviewedPaymentStore.prepareFunding(
+        shown: SwapQuoteData.Success,
+        account: WalletAccount,
+        permits: () -> Boolean = { true },
+    ): ReviewedPayment {
+        val funding = mockk<SwapTransactionProposal> {
+            every { quote } returns shown.quote
+            every { proposal } returns mockk { every { totalFeeRequired() } returns Zatoshi(0) }
+        }
+        return bind(funding, PaymentDraftOwner(account, "quote", permits, permits), shown)
+    }
 
     private fun zashi(isSelected: Boolean = true) =
         ZodlAccount(

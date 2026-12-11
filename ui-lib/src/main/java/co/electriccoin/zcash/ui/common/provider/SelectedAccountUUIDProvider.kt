@@ -10,12 +10,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 interface SelectedAccountUUIDProvider {
     val uuid: Flow<AccountUuid?>
     val revision: Long get() = 0
+
+    val selectionWritePending: Boolean get() = false
 
     suspend fun getUUID(): AccountUuid?
 
@@ -29,7 +33,9 @@ class SelectedAccountUUIDProviderImpl(
 ) : SelectedAccountUUIDProvider {
     private val default = SelectedAccountUUIDPreferenceDefault()
     private val changes = MutableStateFlow(0L)
+    private val selectionWrites = Mutex()
     override val revision get() = changes.value
+    override val selectionWritePending get() = revision % 2L != 0L
 
     override val uuid: Flow<AccountUuid?> =
         flow {
@@ -38,14 +44,17 @@ class SelectedAccountUUIDProviderImpl(
 
     override suspend fun getUUID(): AccountUuid? = default.getValue(encryptedPreferenceProvider())
 
-    override suspend fun setUUID(uuid: AccountUuid) {
-        default.putValue(encryptedPreferenceProvider(), uuid)
-        changes.update { it + 1 }
-    }
+    override suspend fun setUUID(uuid: AccountUuid) = writeSelection(uuid)
 
-    override suspend fun clearUUID() {
-        default.putValue(encryptedPreferenceProvider(), null)
+    override suspend fun clearUUID() = writeSelection(null)
+
+    private suspend fun writeSelection(uuid: AccountUuid?): Unit = selectionWrites.withLock {
         changes.update { it + 1 }
+        try {
+            default.putValue(encryptedPreferenceProvider(), uuid)
+        } finally {
+            changes.update { it + 1 }
+        }
     }
 }
 

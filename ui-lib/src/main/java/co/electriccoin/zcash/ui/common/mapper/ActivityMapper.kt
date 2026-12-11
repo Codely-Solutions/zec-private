@@ -27,7 +27,6 @@ import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityState
-import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -74,7 +73,7 @@ class ActivityMapper {
         }
 
     private fun getSwapValue(data: ActivityData.BySwap): StyledStringResource =
-        stringResByCurrencyNumber(data.swap.amountOutFormatted, CURRENCY_TICKER).withStyle(
+        stringResByCurrencyNumber(data.swap.amountOutFormatted, data.swap.destination.tokenTicker).withStyle(
             StyledStringStyle(
                 color =
                     when (data.swap.status) {
@@ -87,7 +86,9 @@ class ActivityMapper {
     private fun getSwapTitle(data: ActivityData.BySwap): StringResource =
         stringRes(
             when (data.swap.status) {
-                INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.string.transaction_history_swapping
+                PENDING -> if (data.swap.fundingNotSubmitted) R.string.private_swap_funding_not_sent
+                else R.string.transaction_history_swapping
+                INCOMPLETE_DEPOSIT, PROCESSING -> R.string.transaction_history_swapping
                 SUCCESS -> R.string.swapStatus_swapped
                 REFUNDED -> R.string.swapStatus_swapRefunded
                 FAILED -> R.string.swapStatus_swapFailed
@@ -96,10 +97,17 @@ class ActivityMapper {
         )
 
     private fun getSwapBigIcon(data: ActivityData.BySwap): Int =
-        when (data.swap.status) {
-            INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_receive_pending
-            SUCCESS -> R.drawable.ic_transaction_received
-            EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_receive_failed
+        when {
+            data.swap.hasFundingReservation -> when (data.swap.status) {
+                SUCCESS -> R.drawable.ic_transaction_sent
+                EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_send_failed
+                else -> R.drawable.ic_transaction_send_pending
+            }
+            else -> when (data.swap.status) {
+                INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_receive_pending
+                SUCCESS -> R.drawable.ic_transaction_received
+                EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_receive_failed
+            }
         }
 
     private fun isTransactionUnread(data: ActivityData.ByTransaction, restoreTimestamp: Instant): Boolean {

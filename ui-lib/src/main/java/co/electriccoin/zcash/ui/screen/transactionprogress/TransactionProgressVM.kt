@@ -4,7 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
+import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
@@ -17,7 +23,6 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
@@ -45,14 +50,23 @@ import kotlinx.coroutines.launch
 class TransactionProgressVM(
     observeTransactionProposal: ObserveProposalUseCase,
     observeTransactionSubmitState: ObserveTransactionSubmitStateUseCase,
-    private val getTransactionProposal: GetProposalUseCase,
     private val viewTransactionsAfterSuccessfulProposal: ViewTransactionsAfterSuccessfulProposalUseCase,
     private val viewTransactionDetailAfterSuccessfulProposal: ViewTransactionDetailAfterSuccessfulProposalUseCase,
     private val sendEmail: SendEmailUseCase,
-    private val copyToClipboard: CopyToClipboardUseCase
+    private val copyToClipboard: CopyToClipboardUseCase,
+    private val submissions: SubmissionProgressStore? = null,
+    private val args: BoundTransactionProgressArgs = BoundTransactionProgressArgs(null),
+    private val navigationRouter: NavigationRouter? = null,
 ) : ViewModel() {
+    private val displayed = if (args.submissionId == null) {
+        combine(observeTransactionProposal(), observeTransactionSubmitState(), ::Pair)
+    } else {
+        submissions?.observe(args.submissionId) ?: flowOf(null to null)
+    }
+
     val state: StateFlow<TransactionProgressState?> =
-        combine(observeTransactionProposal(), observeTransactionSubmitState()) { proposal, submitState ->
+        displayed.map { (proposal, submitState) ->
+            if (proposal == null) return@map args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
             when (submitState) {
                 null, SubmitProposalState.Submitting -> {
                     createSendingState(proposal)
@@ -81,8 +95,13 @@ class TransactionProgressVM(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = null
+            initialValue = args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
         )
+
+    private fun openActivity() {
+        submissions?.discard(args.submissionId)
+        navigationRouter?.replaceAll(ActivityHistoryArgs)
+    }
 
     private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState =
         TransactionProgressState(
@@ -109,7 +128,7 @@ class TransactionProgressVM(
             showAppBar = true
         )
 
-    private suspend fun createSendingState(proposal: TransactionProposal?) =
+    private fun createSendingState(proposal: TransactionProposal?) =
         TransactionProgressState(
             onBack = {
                 // do nothing
@@ -131,7 +150,7 @@ class TransactionProgressVM(
                     else -> {
                         styledStringResource(
                             R.string.send_sendingInfo,
-                            getAddressAbbreviated()
+                            getAddressAbbreviated(proposal)
                         )
                     }
                 },
@@ -148,7 +167,7 @@ class TransactionProgressVM(
             image = loadingImageRes()
         )
 
-    private suspend fun createSuccessState(
+    private fun createSuccessState(
         proposal: TransactionProposal,
         result: SubmitResult.Success
     ): TransactionProgressState {
@@ -162,31 +181,7 @@ class TransactionProgressVM(
                 } else {
                     stringRes(R.string.send_success)
                 },
-            subtitle =
-                when (proposal) {
-                    is ShieldTransactionProposal -> {
-                        stringRes(R.string.send_successShieldingInfo).withStyle()
-                    }
-
-                    is ExactInputSwapTransactionProposal -> {
-                        stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
-                    }
-
-                    is ExactOutputSwapTransactionProposal -> {
-                        stringRes(R.string.swapAndPay_successPayInfo).withStyle()
-                    }
-
-                    is MigrationSweepTransactionProposal -> {
-                        stringRes("Your ZEC was successfully\nmigrated to Ironwood.").withStyle()
-                    }
-
-                    else -> {
-                        styledStringResource(
-                            R.string.send_successInfo,
-                            getAddressAbbreviated()
-                        )
-                    }
-                },
+            subtitle = createSuccessSubtitle(proposal),
             middleButton =
                 when (proposal) {
                     is ExactInputSwapTransactionProposal,
@@ -314,7 +309,7 @@ class TransactionProgressVM(
                     }
 
                     else -> {
-                        if (txId != null) {
+                        if (txId != null && result.reason != SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN) {
                             ButtonState(
                                 text = stringRes(R.string.send_viewTransaction),
                                 onClick = { onViewTransactionDetailClick(txId) }
@@ -343,10 +338,13 @@ class TransactionProgressVM(
                 when (proposal) {
                     is ExactInputSwapTransactionProposal,
                     is ExactOutputSwapTransactionProposal -> {
-                        if (txId != null) {
+                        if (txId != null || args.submissionId != null) {
                             ButtonState(
                                 text = stringRes(R.string.swapAndPay_checkStatus),
-                                onClick = { onViewTransactionDetailClick(txId) },
+                                onClick = {
+                                    if (args.submissionId != null) openActivity()
+                                    else txId?.let(::onViewTransactionDetailClick)
+                                },
                                 style = ButtonStyle.PRIMARY
                             )
                         } else {
@@ -433,15 +431,66 @@ class TransactionProgressVM(
                 )
         )
 
-    private suspend fun getAddressAbbreviated(): StyledStringResource {
-        val address = (getTransactionProposal() as? SendTransactionProposal)?.destination?.address
+    private fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =
+        when (proposal) {
+            is ShieldTransactionProposal -> {
+                stringRes(R.string.send_successShieldingInfo).withStyle()
+            }
+
+            is ExactInputSwapTransactionProposal -> {
+                stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
+            }
+
+            is ExactOutputSwapTransactionProposal -> {
+                stringRes(R.string.swapAndPay_successPayInfo).withStyle()
+            }
+
+            is MigrationSweepTransactionProposal -> {
+                stringRes("Your ZEC was successfully\nmigrated to Ironwood.").withStyle()
+            }
+
+            else -> {
+                styledStringResource(
+                    R.string.send_successInfo,
+                    getAddressAbbreviated(proposal)
+                )
+            }
+        }
+
+    private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringResource {
+        val address = (proposal as? SendTransactionProposal)?.destination?.address
         return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
     }
 
-    private fun onCloseClick() = viewTransactionsAfterSuccessfulProposal()
+    private fun onCloseClick() {
+        if (args.submissionId == null) viewTransactionsAfterSuccessfulProposal() else openActivity()
+    }
 
-    private fun onViewTransactionDetailClick(txId: String) = viewTransactionDetailAfterSuccessfulProposal(txId)
+    private fun onViewTransactionDetailClick(txId: String) {
+        if (args.submissionId == null) {
+            viewTransactionDetailAfterSuccessfulProposal(txId)
+        } else if (submissions?.canShow(args.submissionId) == true) {
+            submissions.discard(args.submissionId)
+            navigationRouter?.replaceAll(TransactionDetailArgs(txId))
+        }
+    }
 }
+
+private fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
+    onBack = openActivity,
+    background = null,
+    title = stringRes(R.string.private_progress_unavailable_title),
+    subtitle = stringRes(R.string.private_progress_unavailable_message).withStyle(),
+    middleButton = null,
+    secondaryButton = null,
+    primaryButton = ButtonState(
+        text = stringRes(R.string.private_progress_open_activity), onClick = openActivity
+    ),
+    image = imageRes(R.drawable.ic_swap_quote_error),
+    transactionIds = emptyList(),
+    showAppBar = true,
+)
+
 
 /**
  * Subtitle shown on the pending screen for a resubmittable [SubmitResult.GrpcFailure]. A timeout
@@ -451,6 +500,10 @@ class TransactionProgressVM(
  */
 internal fun SubmitResult.GrpcFailure.pendingDescription(): StyledStringResource? =
     when (reason) {
+        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> {
+            stringRes(R.string.private_progress_unavailable_message).withStyle()
+        }
+
         SubmitResult.GrpcFailure.Reason.TIMEOUT -> {
             stringRes(R.string.send_pendingTimeoutInfo).withStyle()
         }

@@ -33,4 +33,10 @@
     <string name="private_updates_current">You’re up to date</string>
     <string name="private_updates_failed">Couldn’t check for updates. Try again.</string>
     <string name="private_updates_obtainium">Automatic updates with Obtainium</string>
+    <string name="private_review_unavailable_title">Payment review expired</string>
+    <string name="private_review_unavailable_message">Go back to prepare the payment again.</string>
+    <string name="private_progress_unavailable_title">Payment progress unavailable</string>
+    <string name="private_progress_unavailable_message">Check Activity before trying this payment again.</string>
+    <string name="private_progress_open_activity">Open Activity</string>
+    <string name="private_swap_funding_not_sent">Funding not sent</string>
 </resources>
