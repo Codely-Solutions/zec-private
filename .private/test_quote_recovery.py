@@ -393,6 +393,9 @@ class QuoteRecoveryTests(unittest.TestCase):
                   b'Hosted lifecycle failed at faucet_status_body, claim state no-POST')
         initial_status = (b'CORE_STAGE receiptProbe passed\n'
                           b'Hosted lifecycle failed at faucet_readiness_body, claim state no-POST')
+        public_readiness = (b'CORE_STAGE receiptProbe passed\nCORE_STAGE rpcProbe passed\n'
+                            b'Hosted lifecycle failed at faucet_readiness, claim state no-POST\n'
+                            b'Hosted faucet readiness {"stage":"faucet_status","http_status":200,"claim_requests":0}')
         cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
                b'Hosted lifecycle failed at funding_setup, claim state no-POST\n'
                b'RuntimeError: Faucet challenge refused: '
@@ -408,6 +411,13 @@ class QuoteRecoveryTests(unittest.TestCase):
                            (status, None), (b'\n'.join(reversed(status.splitlines())), 'did not prove'),
                            (status.replace(b'faucet_status_body', b'faucet_status_decode'), None),
                            (initial_status, None),
+                           (public_readiness, None),
+                           (public_readiness.rsplit(b'\n', 1)[0], 'did not prove'),
+                           (public_readiness.replace(b'claim_requests":0', b'claim_requests":false'), 'did not prove'),
+                           (public_readiness.replace(b'claim_requests":0', b'claim_requests":1,"claim_requests":0'),
+                            'did not prove'),
+                           (public_readiness + b'\nCORE_STAGE sender passed', 'did not prove'),
+                           (b'\n'.join(reversed(public_readiness.splitlines())), 'did not prove'),
                            (initial_status + b'\nCORE_STAGE recipient passed', 'did not prove'),
                            (initial_status.replace(b'no-POST', b'uncertain'), 'did not prove'),
                            (b'\n'.join(reversed(initial_status.splitlines())), 'did not prove'),

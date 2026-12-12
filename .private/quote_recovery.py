@@ -988,6 +988,27 @@ def wallet_stopped_at_artifact_intake(wallet, interrupted=False):
             and 0 < failed[0]['number'] < driver[0]['number'])
 
 
+def proved_public_faucet_readiness_failure(lines, failure):
+    prefix = b'Hosted faucet readiness '
+    reports = [(index, line.removeprefix(prefix)) for index, line in enumerate(lines) if line.startswith(prefix)]
+    probe_stages = [line for line in lines if line.startswith(b'CORE_STAGE ')]
+    receipt = b'CORE_STAGE receiptProbe passed'
+    rpc = b'CORE_STAGE rpcProbe passed'
+    if len(reports) != 1 or probe_stages not in ([receipt], [receipt, rpc]):
+        return False
+    index, report = reports[0]
+    failed = lines.index(failure)
+    if lines.index(probe_stages[-1]) >= failed or index <= failed or not report.startswith(b'{'):
+        return False
+    try:
+        pairs = json.loads(report, object_pairs_hook=tuple)
+    except ValueError:
+        return False
+    status = dict(pairs)
+    return (len(status) == len(pairs) and status.get('stage') == 'faucet_status'
+            and type(status.get('claim_requests')) is int and status['claim_requests'] == 0)
+
+
 def wallet_log_preclaim_stage(metadata, wallet_id):
     log = subprocess.check_output([metadata.gh, 'api', '--allow-escape-sequences',
                                    metadata.repo + f'/actions/jobs/{int(wallet_id)}/logs'], timeout=30)
@@ -1020,6 +1041,8 @@ def wallet_log_preclaim_stage(metadata, wallet_id):
     readiness_body_failed = (failure_lines == [b'faucet_readiness_body, claim state no-POST']
                              and lines.count(receipt_probe) == 1 and recipient not in lines and sender not in lines
                              and lines.index(receipt_probe) < lines.index(prefix + failure_lines[0]))
+    public_faucet_failed = (failure_lines == [b'faucet_readiness, claim state no-POST']
+                            and proved_public_faucet_readiness_failure(lines, prefix + failure_lines[0]))
     status_failed = (failure_lines in ([b'faucet_status_body, claim state no-POST'],
                                        [b'faucet_status_decode, claim state no-POST'])
                      and lines.count(recipient) == lines.count(sender) == 1
@@ -1030,8 +1053,8 @@ def wallet_log_preclaim_stage(metadata, wallet_id):
                   and all(lines.count(marker) == 1 for marker in (recipient, sender, cap_refusal))
                   and lines.index(recipient) < lines.index(sender) < lines.index(prefix + failure_lines[0])
                   < lines.index(cap_refusal))
-    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed
-                                    or readiness_body_failed or status_failed or cap_closed)
+    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed or
+                                    readiness_body_failed or public_faucet_failed or status_failed or cap_closed)
             and b'CORE_STAGE fund passed' not in lines,
             'Prior wallet did not prove failure before any funding request')
     return failure_lines[0].split(b',', 1)[0].decode('ascii')
