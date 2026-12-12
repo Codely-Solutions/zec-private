@@ -15,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -75,14 +76,24 @@ class TransactionRepositoryAccountTest {
     }
 
     @Test
-    fun changedTipDuringTheQueryRequiresAnotherExportAttempt() = runTest {
+    fun caughtUpNewTipDuringEnrichmentCannotApproveTheOlderRows() = runTest {
         val fixture = HistoryReadinessFixture()
+        val enriching = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { fixture.engine.getTransactionOutputs() } coAnswers {
+            enriching.complete(Unit)
+            release.await()
+            emptyMap()
+        }
+        coEvery { fixture.engine.getRecipients() } returns emptyMap()
+        fixture.rows.emit(listOf(transaction(1)))
         val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
             fixture.repository.getTransactions(fixture.account.sdkAccount.accountUuid)
         } }
-        runCurrent()
+        enriching.await()
         fixture.tip.value = BlockHeight.new(101)
-        fixture.rows.emit(emptyList())
+        fixture.scanned.value = fixture.tip.value
+        release.complete(Unit)
         export.await()
     }
 

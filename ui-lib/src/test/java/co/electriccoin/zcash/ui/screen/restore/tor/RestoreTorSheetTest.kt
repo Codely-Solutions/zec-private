@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
@@ -59,6 +60,8 @@ class RestoreTorSheetTest {
         )
         toggle.assertIsOff().performClick()
         toggle.assertIsOn()
+        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
+        toggle.assertIsOn().assertIsNotEnabled()
     }
 
     @Test

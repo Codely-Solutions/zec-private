@@ -436,24 +436,25 @@ class TransactionRepositoryImpl(
 
     override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> {
         val engine = synchronizerProvider.synchronizer.value ?: throw TransactionHistoryNotSyncedException()
-        requireCaughtUpHistory(engine)
+        val startingTip = requireCaughtUpHistory(engine)
         val originalEngine = synchronizerProvider.synchronizer.map { current ->
             if (current !== engine) throw TransactionHistoryNotSyncedException()
             engine
         }
         val snapshot = observeTransactions(flowOf(accountUuid), originalEngine).filterNotNull().first()
-        requireCaughtUpHistory(engine)
+        if (requireCaughtUpHistory(engine) != startingTip) throw TransactionHistoryNotSyncedException()
         return snapshot
     }
 
-    private suspend fun requireCaughtUpHistory(engine: Synchronizer) {
+    private suspend fun requireCaughtUpHistory(engine: Synchronizer): BlockHeight {
         val status = engine.status.first()
-        val tip = engine.networkHeight.value
+        val tip = engine.networkHeight.value ?: throw TransactionHistoryNotSyncedException()
         val scanned = engine.fullyScannedHeight.value
-        val scanCoversTip = tip != null && scanned != null && scanned.value >= tip.value
+        val scanCoversTip = scanned != null && scanned.value >= tip.value
         if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
             throw TransactionHistoryNotSyncedException()
         }
+        return tip
     }
 
     override suspend fun resolveWalletAddress(address: String): WalletAddress? =

@@ -70061,7 +70061,7 @@ index 36d947b49..6630b3bc3 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..4fced9296 100644
+index 26bf877f4..b2dd50cf5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -70230,61 +70230,62 @@ index 26bf877f4..4fced9296 100644
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
 @@ -327,0 +386 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -377,0 +437,22 @@ class TransactionRepositoryImpl(
+@@ -377,0 +437,23 @@ class TransactionRepositoryImpl(
 +    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> {
 +        val engine = synchronizerProvider.synchronizer.value ?: throw TransactionHistoryNotSyncedException()
-+        requireCaughtUpHistory(engine)
++        val startingTip = requireCaughtUpHistory(engine)
 +        val originalEngine = synchronizerProvider.synchronizer.map { current ->
 +            if (current !== engine) throw TransactionHistoryNotSyncedException()
 +            engine
 +        }
 +        val snapshot = observeTransactions(flowOf(accountUuid), originalEngine).filterNotNull().first()
-+        requireCaughtUpHistory(engine)
++        if (requireCaughtUpHistory(engine) != startingTip) throw TransactionHistoryNotSyncedException()
 +        return snapshot
 +    }
 +
-+    private suspend fun requireCaughtUpHistory(engine: Synchronizer) {
++    private suspend fun requireCaughtUpHistory(engine: Synchronizer): BlockHeight {
 +        val status = engine.status.first()
-+        val tip = engine.networkHeight.value
++        val tip = engine.networkHeight.value ?: throw TransactionHistoryNotSyncedException()
 +        val scanned = engine.fullyScannedHeight.value
-+        val scanCoversTip = tip != null && scanned != null && scanned.value >= tip.value
++        val scanCoversTip = scanned != null && scanned.value >= tip.value
 +        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
 +            throw TransactionHistoryNotSyncedException()
 +        }
++        return tip
 +    }
 +
-@@ -413,0 +495 @@ sealed interface Transaction {
+@@ -413,0 +496 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -423,0 +506,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +507,2 @@ sealed interface SendTransaction : Transaction {
 +    val canRepeatPayment: Boolean
 +
-@@ -432,0 +517,2 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +518,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -443,0 +530,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +531,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -454,0 +543,2 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +544,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -469,0 +560 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +561 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +571 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +572 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +582 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +583 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +596 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +597 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +608 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +609 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +620 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +621 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -533,0 +630 @@ private data class TxDetails(
+@@ -533,0 +631 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -556 +653 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -556 +654 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
 +    transaction.poolCrossingValue ?: if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
-@@ -576,0 +674,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
+@@ -576,0 +675,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
 +internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
 +    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
 +        it.accountUuid == null && !it.addressValue.isNullOrBlank()
@@ -92550,7 +92551,7 @@ index e656c298f..cc9a91224 100644
 @@ -69,0 +180 @@ class RestoreTorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
-index 6e4abc5c9..6420c7d98 100644
+index 6e4abc5c9..b37034bb7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
 @@ -16,0 +17 @@ import androidx.compose.foundation.layout.width
@@ -92604,19 +92605,26 @@ index 6e4abc5c9..6420c7d98 100644
 @@ -64 +101 @@ fun RestoreTorView(state: RestoreTorState?) {
 -                state = state,
 +                state = state.copy(primary = state.primary.copy(onClick = startRestore)),
+@@ -99 +136 @@ private fun Content(
+-            Switch(state.checkbox)
++            Switch(state.checkbox, isEnabled = !state.primary.isLoading)
+@@ -140 +177 @@ private fun Content(
+-private fun Switch(state: CheckboxState) {
++private fun Switch(state: CheckboxState, isEnabled: Boolean) {
 @@ -148,0 +186 @@ private fun Switch(state: CheckboxState) {
 +    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
-@@ -149,0 +188,5 @@ private fun Switch(state: CheckboxState) {
+@@ -149,0 +188,6 @@ private fun Switch(state: CheckboxState) {
 +        modifier = Modifier.clip(shape).toggleable(
 +            value = state.isChecked,
++            enabled = isEnabled,
 +            role = Role.Switch,
 +            onValueChange = { state.onClick() },
 +        ),
-@@ -151,2 +194 @@ private fun Switch(state: CheckboxState) {
+@@ -151,2 +195 @@ private fun Switch(state: CheckboxState) {
 -        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
 -        onClick = { state.onClick() }
 +        shape = shape,
-@@ -210,0 +253 @@ private fun Switch(state: CheckboxState) {
+@@ -210,0 +254 @@ private fun Switch(state: CheckboxState) {
 +@OptIn(ExperimentalMaterial3Api::class)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
 index 48d942fba..01ffb9963 100644
@@ -124692,10 +124700,10 @@ index 000000000..ec13dfb36
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
 new file mode 100644
-index 000000000..86286326b
+index 000000000..ae1cf502a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,235 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -124713,6 +124721,7 @@ index 000000000..86286326b
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.launch
@@ -124773,14 +124782,24 @@ index 000000000..86286326b
 +    }
 +
 +    @Test
-+    fun changedTipDuringTheQueryRequiresAnotherExportAttempt() = runTest {
++    fun caughtUpNewTipDuringEnrichmentCannotApproveTheOlderRows() = runTest {
 +        val fixture = HistoryReadinessFixture()
++        val enriching = CompletableDeferred<Unit>()
++        val release = CompletableDeferred<Unit>()
++        coEvery { fixture.engine.getTransactionOutputs() } coAnswers {
++            enriching.complete(Unit)
++            release.await()
++            emptyMap()
++        }
++        coEvery { fixture.engine.getRecipients() } returns emptyMap()
++        fixture.rows.emit(listOf(transaction(1)))
 +        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
 +            fixture.repository.getTransactions(fixture.account.sdkAccount.accountUuid)
 +        } }
-+        runCurrent()
++        enriching.await()
 +        fixture.tip.value = BlockHeight.new(101)
-+        fixture.rows.emit(emptyList())
++        fixture.scanned.value = fixture.tip.value
++        release.complete(Unit)
 +        export.await()
 +    }
 +
@@ -152065,10 +152084,10 @@ index 000000000..9bd50228b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt
 new file mode 100644
-index 000000000..b171365d4
+index 000000000..6f441c4ad
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,147 @@
 +package co.electriccoin.zcash.ui.screen.restore.tor
 +
 +import androidx.compose.material3.ExperimentalMaterial3Api
@@ -152081,6 +152100,7 @@ index 000000000..b171365d4
 +import androidx.compose.ui.semantics.SemanticsProperties
 +import androidx.compose.ui.test.SemanticsMatcher
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.assertIsOff
 +import androidx.compose.ui.test.assertIsOn
 +import androidx.compose.ui.test.hasText
@@ -152130,6 +152150,8 @@ index 000000000..b171365d4
 +        )
 +        toggle.assertIsOff().performClick()
 +        toggle.assertIsOn()
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
++        toggle.assertIsOn().assertIsNotEnabled()
 +    }
 +
 +    @Test

@@ -133,7 +133,7 @@ private fun Content(
                 color = ZashiColors.Text.textTertiary
             )
             Spacer(24.dp)
-            Switch(state.checkbox)
+            Switch(state.checkbox, isEnabled = !state.primary.isLoading)
             Spacer(36.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -174,7 +174,7 @@ private fun Content(
 
 @Suppress("MagicNumber")
 @Composable
-private fun Switch(state: CheckboxState) {
+private fun Switch(state: CheckboxState, isEnabled: Boolean) {
     val borderColor by animateColorAsState(
         if (state.isChecked) {
             ZashiColors.Utility.Gray.utilityGray900
@@ -187,6 +187,7 @@ private fun Switch(state: CheckboxState) {
     Surface(
         modifier = Modifier.clip(shape).toggleable(
             value = state.isChecked,
+            enabled = isEnabled,
             role = Role.Switch,
             onValueChange = { state.onClick() },
         ),
