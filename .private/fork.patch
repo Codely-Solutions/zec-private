@@ -57498,36 +57498,38 @@ index 67c1e883c..c67d389bf 100644
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..ff8df4c9b 100644
+index 11ab4c65f..84f460b8e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 @@ -4,0 +5 @@ import android.app.Activity
 +import android.widget.Toast
 @@ -5,0 +7 @@ import androidx.navigation.NavHostController
 +import androidx.navigation.NavDestination.Companion.hasRoute
-@@ -8,4 +9,0 @@ import androidx.navigation.serialization.generateHashCode
+@@ -8,4 +10 @@ import androidx.navigation.serialization.generateHashCode
 -import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
 -import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 -import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
 -import co.electriccoin.zcash.ui.common.provider.getOrSystem
-@@ -12,0 +11 @@ import co.electriccoin.zcash.ui.design.KeyboardManager
++import androidx.navigation.toRoute
+@@ -12,0 +12 @@ import co.electriccoin.zcash.ui.design.KeyboardManager
 +import co.electriccoin.zcash.ui.design.theme.AppearanceMode
-@@ -15,3 +14,3 @@ import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
+@@ -15,3 +15,4 @@ import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
 -import com.flexa.core.Flexa
 -import com.flexa.spend.buildSpend
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 +import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
-@@ -31 +29,0 @@ class NavigatorImpl(
+@@ -31 +31,0 @@ class NavigatorImpl(
 -    private val flexaViewModel: FlexaViewModel,
-@@ -33,3 +31,2 @@ class NavigatorImpl(
+@@ -33,3 +33,2 @@ class NavigatorImpl(
 -    private val applicationStateProvider: ApplicationStateProvider,
 -    private val appearanceModeStorageProvider: AppearanceModeStorageProvider,
 -    private val isOledEnabledStorageProvider: IsOledEnabledStorageProvider,
 +    private val browserAppearance: () -> Pair<AppearanceMode, Boolean> = { AppearanceMode.SYSTEM to false },
 +    private val canCommitOwnedNavigation: () -> Boolean = { true },
-@@ -37 +34,20 @@ class NavigatorImpl(
+@@ -37 +36,20 @@ class NavigatorImpl(
 -    override suspend fun executeCommand(command: NavigationCommand) {
 +    private val commandLock = Mutex()
 +
@@ -57549,20 +57551,24 @@ index 11ab4c65f..ff8df4c9b 100644
 +        command: NavigationCommand,
 +        canNavigate: () -> Boolean,
 +    ): Boolean = commandLock.withLock {
-@@ -38,0 +55,8 @@ class NavigatorImpl(
+@@ -38,0 +57,12 @@ class NavigatorImpl(
 +        if (!canNavigate()) return@withLock false
 +        val previous = navController.currentBackStackEntry
-+        if (command is NavigationCommand.Forward && command.routes.singleOrNull() == ThirdPartyScan &&
-+            previous?.destination?.hasRoute<ThirdPartyScan>() == true
-+        ) return@withLock true
++        val sameScanner = when (val route = (command as? NavigationCommand.Forward)?.routes?.singleOrNull()) {
++            ThirdPartyScan -> previous?.destination?.hasRoute<ThirdPartyScan>() == true
++            is ScanGiftCardArgs -> previous?.destination?.hasRoute<ScanGiftCardArgs>() == true &&
++                previous.toRoute<ScanGiftCardArgs>() == route
++            else -> false
++        }
++        if (sameScanner) return@withLock true
 +        executeAfterKeyboard(command)
 +        navController.currentBackStackEntry !== previous
 +    }
-@@ -39,0 +64 @@ class NavigatorImpl(
+@@ -39,0 +70 @@ class NavigatorImpl(
 +    private suspend fun executeAfterKeyboard(command: NavigationCommand) {
-@@ -40,0 +66 @@ class NavigatorImpl(
+@@ -40,0 +72 @@ class NavigatorImpl(
 +            is NavigationCommand.ForEntry -> executeOwned(command)
-@@ -51,5 +77,4 @@ class NavigatorImpl(
+@@ -51,5 +83,4 @@ class NavigatorImpl(
 -    override suspend fun executeCommand(command: CustomNavigationCommand) {
 -        val current = navController.currentBackStackEntry
 -        val new = command.block(current)
@@ -57572,14 +57578,14 @@ index 11ab4c65f..ff8df4c9b 100644
 +        val previous = navController.currentBackStackEntry
 +        if (previous?.id == command.sourceEntryId && canCommitOwnedNavigation() && command.isStillAllowed()) {
 +            command.buildCommand()?.let { executeAfterKeyboard(it) }
-@@ -56,0 +82,6 @@ class NavigatorImpl(
+@@ -56,0 +88,6 @@ class NavigatorImpl(
 +        command.acknowledge(navController.currentBackStackEntry !== previous)
 +    }
 +
 +    override suspend fun executeCommand(command: CustomNavigationCommand) = commandLock.withLock {
 +        command.block(navController.currentBackStackEntry)?.let { executeOne(it) }
 +        Unit
-@@ -80,9 +110,0 @@ class NavigatorImpl(
+@@ -80,9 +116,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.currentDestination?.parent?.startDestinationId?.let {
@@ -57589,19 +57595,19 @@ index 11ab4c65f..ff8df4c9b 100644
 -                            )
 -                        }
 -                    }
-@@ -89,0 +112 @@ class NavigatorImpl(
+@@ -89,0 +118 @@ class NavigatorImpl(
 +                is ExternalUrl -> {
-@@ -91 +114 @@ class NavigatorImpl(
+@@ -91 +120 @@ class NavigatorImpl(
 -                        throw UnsupportedOperationException("Flexa can be opened as last screen only")
 +                        throw UnsupportedOperationException("External url can be opened as last screen only")
-@@ -94,5 +117 @@ class NavigatorImpl(
+@@ -94,5 +123 @@ class NavigatorImpl(
 -                    createFlexaFlow(flexaViewModel)
 -                }
 -
 -                is ExternalUrl -> {
 -                    if (index == 0) {
 +                    if (startWebBrowser(route) && index == 0) {
-@@ -106,7 +124,0 @@ class NavigatorImpl(
+@@ -106,7 +130,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -57609,7 +57615,7 @@ index 11ab4c65f..ff8df4c9b 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -136,11 +147,0 @@ class NavigatorImpl(
+@@ -136,11 +153,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
@@ -57621,18 +57627,18 @@ index 11ab4c65f..ff8df4c9b 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -149,4 +149,0 @@ class NavigatorImpl(
+@@ -149,4 +155,0 @@ class NavigatorImpl(
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
 -                    }
 -
-@@ -157,2 +154,3 @@ class NavigatorImpl(
+@@ -157,2 +160,3 @@ class NavigatorImpl(
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
 +                    if (startWebBrowser(route) && index == 0) {
 +                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
 +                    }
-@@ -177,11 +174,0 @@ class NavigatorImpl(
+@@ -177,11 +180,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack()
@@ -57644,39 +57650,39 @@ index 11ab4c65f..ff8df4c9b 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -190,4 +176,0 @@ class NavigatorImpl(
+@@ -190,4 +182,0 @@ class NavigatorImpl(
 -                    if (index == 0) {
 -                        navController.popBackStack()
 -                    }
 -
-@@ -198,2 +181,3 @@ class NavigatorImpl(
+@@ -198,2 +187,3 @@ class NavigatorImpl(
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
 +                    if (startWebBrowser(route) && index == 0) {
 +                        navController.popBackStack()
 +                    }
-@@ -218 +201,0 @@ class NavigatorImpl(
+@@ -218 +207,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> createFlexaFlow(flexaViewModel)
-@@ -223,4 +205,0 @@ class NavigatorImpl(
+@@ -223,4 +211,0 @@ class NavigatorImpl(
 -
 -        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
 -            applicationStateProvider.onThirdPartyUiShown()
 -        }
-@@ -229,2 +208,3 @@ class NavigatorImpl(
+@@ -229,2 +214,3 @@ class NavigatorImpl(
 -    private suspend fun startWebBrowser(route: ExternalUrl) {
 -        WebBrowserUtil.startActivity(
 +    private fun startWebBrowser(route: ExternalUrl): Boolean {
 +        val (appearanceMode, isOledEnabled) = browserAppearance()
 +        val launched = WebBrowserUtil.startActivity(
-@@ -233,2 +213,2 @@ class NavigatorImpl(
+@@ -233,2 +219,2 @@ class NavigatorImpl(
 -            appearanceMode = appearanceModeStorageProvider.getOrSystem(),
 -            isOledEnabled = isOledEnabledStorageProvider.get() == true
 +            appearanceMode = appearanceMode,
 +            isOledEnabled = isOledEnabled
-@@ -235,0 +216,2 @@ class NavigatorImpl(
+@@ -235,0 +222,2 @@ class NavigatorImpl(
 +        if (!launched) Toast.makeText(activity, R.string.general_could_not_open_link, Toast.LENGTH_SHORT).show()
 +        return launched
-@@ -257,8 +238,0 @@ class NavigatorImpl(
+@@ -257,8 +244,0 @@ class NavigatorImpl(
 -    private fun createFlexaFlow(flexaViewModel: FlexaViewModel) {
 -        applicationStateProvider.onThirdPartyUiShown()
 -        Flexa
@@ -109308,10 +109314,10 @@ index 000000000..8ffcf8f9e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoredWalletRoutesLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoredWalletRoutesLayoutTest.kt
 new file mode 100644
-index 000000000..58f20ade5
+index 000000000..45c733b16
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoredWalletRoutesLayoutTest.kt
-@@ -0,0 +1,807 @@
+@@ -0,0 +1,831 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -109741,6 +109747,30 @@ index 000000000..58f20ade5
 +                requests.deliver(true, { resumed }, navigate = navigator::executeLaunchCommand)
 +                assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
 +                assertTrue(requests.saveExternalScans().isEmpty())
++            }
++        }
++    }
++
++    @Test
++    @OptIn(ExperimentalCoroutinesApi::class)
++    fun repeatedExternalGiftLinksKeepTheSameScannerAndOneBackStep() {
++        install()
++        compose.runOnIdle {
++            runTest {
++                val navigator = NavigatorImpl(mockk<Activity>(), controller, mockk<KeyboardManager>(relaxed = true))
++                val requests = LaunchNavigationRequests()
++                val home = checkNotNull(controller.currentBackStackEntry).id
++                requests.requestGiftScan()
++                requests.deliver(true, { true }, navigate = navigator::executeLaunchCommand)
++                val scanner = checkNotNull(controller.currentBackStackEntry)
++                assertEquals(ScanGiftCardArgs(true), scanner.toRoute<ScanGiftCardArgs>())
++
++                requests.requestGiftScan()
++                requests.deliver(true, { true }, navigate = navigator::executeLaunchCommand)
++                assertEquals(scanner.id, controller.currentBackStackEntry?.id)
++                assertTrue(requests.saveExternalScans().isEmpty())
++                assertTrue(controller.popBackStack())
++                assertEquals(home, controller.currentBackStackEntry?.id)
 +            }
 +        }
 +    }

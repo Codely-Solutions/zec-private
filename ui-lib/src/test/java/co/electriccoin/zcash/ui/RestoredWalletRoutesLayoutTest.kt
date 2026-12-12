@@ -433,6 +433,30 @@ class RestoredWalletRoutesLayoutTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun repeatedExternalGiftLinksKeepTheSameScannerAndOneBackStep() {
+        install()
+        compose.runOnIdle {
+            runTest {
+                val navigator = NavigatorImpl(mockk<Activity>(), controller, mockk<KeyboardManager>(relaxed = true))
+                val requests = LaunchNavigationRequests()
+                val home = checkNotNull(controller.currentBackStackEntry).id
+                requests.requestGiftScan()
+                requests.deliver(true, { true }, navigate = navigator::executeLaunchCommand)
+                val scanner = checkNotNull(controller.currentBackStackEntry)
+                assertEquals(ScanGiftCardArgs(true), scanner.toRoute<ScanGiftCardArgs>())
+
+                requests.requestGiftScan()
+                requests.deliver(true, { true }, navigate = navigator::executeLaunchCommand)
+                assertEquals(scanner.id, controller.currentBackStackEntry?.id)
+                assertTrue(requests.saveExternalScans().isEmpty())
+                assertTrue(controller.popBackStack())
+                assertEquals(home, controller.currentBackStackEntry?.id)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun migrationQueuedDuringImeCloseStillAppearsBelowTheScanner() {
         install()
         compose.runOnIdle {

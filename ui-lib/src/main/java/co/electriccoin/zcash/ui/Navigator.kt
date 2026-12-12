@@ -7,10 +7,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.serialization.generateHashCode
+import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.design.KeyboardManager
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.screen.ExternalUrl
 import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
+import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,9 +56,13 @@ class NavigatorImpl(
         keyboardManager.close()
         if (!canNavigate()) return@withLock false
         val previous = navController.currentBackStackEntry
-        if (command is NavigationCommand.Forward && command.routes.singleOrNull() == ThirdPartyScan &&
-            previous?.destination?.hasRoute<ThirdPartyScan>() == true
-        ) return@withLock true
+        val sameScanner = when (val route = (command as? NavigationCommand.Forward)?.routes?.singleOrNull()) {
+            ThirdPartyScan -> previous?.destination?.hasRoute<ThirdPartyScan>() == true
+            is ScanGiftCardArgs -> previous?.destination?.hasRoute<ScanGiftCardArgs>() == true &&
+                previous.toRoute<ScanGiftCardArgs>() == route
+            else -> false
+        }
+        if (sameScanner) return@withLock true
         executeAfterKeyboard(command)
         navController.currentBackStackEntry !== previous
     }
