@@ -7954,7 +7954,7 @@ index a86423914..f20452d20 100644
 +        </receiver>
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..f77f1a2b0 100644
+index 294506ed1..1dfd1a4c0 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.migration
@@ -8368,7 +8368,7 @@ index 294506ed1..f77f1a2b0 100644
 -    }
 +    override suspend fun restartMigration(): String =
 +        if (restartMigrationUseCase()) "Migration reset. Propose a new migration to test."
-+        else "The migration changed. Review the current migration before restarting."
++        else "Restart unavailable. Wait for any active migration step to finish, then try again."
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/MigrationLogger.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/MigrationLogger.kt
 index 6c0b3c40a..eae446777 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/MigrationLogger.kt
@@ -10787,7 +10787,7 @@ index c91da0f38..ca117db5a 100644
 @@ -53 +77,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..15a19a226 100644
+index e8ca4f6b1..3adc558a7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -10840,7 +10840,7 @@ index e8ca4f6b1..15a19a226 100644
 -        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
 -        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
 -        getOrchardMigrationSdk().clearMigration()
-+        return invoke(accountKeyId)
++        return restart(accountKeyId, Attempt(), permits = { true }, onBusy = { false }) { true }
 +    }
 +
 +    suspend operator fun invoke(accountKeyId: String, permits: () -> Boolean = { true }): Boolean =
@@ -10857,10 +10857,13 @@ index e8ca4f6b1..15a19a226 100644
 +        owner: String,
 +        attempt: Attempt,
 +        permits: () -> Boolean,
++        onBusy: () -> Boolean = {
++            error("A migration step is still in progress. Try restarting again when it finishes.")
++        },
 +        matchesPlan: (List<MigrationTransferState>?) -> Boolean,
 +    ): Boolean {
 +        if (!permits()) return false
-+        val result = drive.withExclusiveAccess(owner) {
++        return drive.withExclusiveAccess(owner) {
 +            val wallet = walletWriteAccess.token()
 +            val selection = accountDataSource.allAccounts.value
 +                ?.firstOrNull { it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner }
@@ -10876,10 +10879,7 @@ index e8ca4f6b1..15a19a226 100644
 +                }
 +                clearAndStop(owner, attempt, wallet, canProceed, matchesPlan)
 +            }
-+        }
-+        return checkNotNull(result) {
-+            "A migration step is still in progress. Try restarting again when it finishes."
-+        }
++        } ?: onBusy()
 +    }
 +
 +    private suspend fun clearAndStop(
@@ -21422,7 +21422,7 @@ index b1ea58ea9..3eda73b3d 100644
 +                unmockkObject(WorkManager.Companion)
 +            }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..410ec5e41 100644
+index f030dbba0..205489dac 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -21630,8 +21630,9 @@ index f030dbba0..410ec5e41 100644
 +                    },
 +                    pendingSchedule = mockk(relaxed = true),
 +                    walletWriteAccess = WalletWriteAccess(),
-@@ -132 +267,17 @@ class RestartMigrationUseCaseTest {
+@@ -132 +267,18 @@ class RestartMigrationUseCaseTest {
 -            useCase()
++            assertFalse(useCase())
 +            kotlin.test.assertFailsWith<IllegalStateException> { useCase(accountKeyId) }
 +            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
 +            kotlin.test.assertEquals(emptyList(), callOrder)
@@ -21649,7 +21650,7 @@ index f030dbba0..410ec5e41 100644
 +
 +            val restarting = launch { useCase() }
 +            runCurrent()
-@@ -133,0 +285,4 @@ class RestartMigrationUseCaseTest {
+@@ -133,0 +286,4 @@ class RestartMigrationUseCaseTest {
 +            kotlin.test.assertEquals(listOf("stop"), callOrder)
 +            restarting.cancel()
 +            drained.complete(Unit)
@@ -102382,10 +102383,10 @@ index df8c09607..878ddddc2 100644
 +                addFlags(SHARE_CONTENT_PERMISSION_FLAGS)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorker.kt
 new file mode 100644
-index 000000000..bf45e534a
+index 000000000..94b1245d9
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorker.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,75 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
@@ -102397,7 +102398,7 @@ index 000000000..bf45e534a
 +import java.io.File
 +import java.util.concurrent.TimeUnit
 +
-+/** Removes user-requested diagnostic copies after the receiving app has had time to read them. */
++/** Removes temporary share files after the receiving app has had time to read them. */
 +class DeleteDiagnosticExportWorker(
 +    context: Context,
 +    parameters: WorkerParameters
@@ -102410,6 +102411,7 @@ index 000000000..bf45e534a
 +            tax != null -> removeStaging(TAX_DIRECTORY, tax, TAX_STAGING_PATTERN)
 +            pczt != null -> removeStaging(PCZT_DIRECTORY, pczt, PCZT_STAGING_PATTERN)
 +            qr != null -> removeFile(QR_DIRECTORY, qr)
++            inputData.getBoolean(LEGACY_QR_IMAGE, false) -> removeFile(QR_DIRECTORY, inputData.getString(FILE_NAME))
 +            else -> removeFile(DIRECTORY, inputData.getString(FILE_NAME))
 +        }
 +    }
@@ -102434,6 +102436,8 @@ index 000000000..bf45e534a
 +        const val PCZT_DIRECTORY = "pczt_exports"
 +        const val QR_DIRECTORY = "zodl_qr_images"
 +        private const val FILE_NAME = "file-name"
++        // WorkManager retains the old input format across an installed update.
++        private const val LEGACY_QR_IMAGE = "qr-image"
 +        private const val TAX_STAGING_NAME = "tax-staging-name"
 +        private const val PCZT_STAGING_NAME = "pczt-staging-name"
 +        private const val QR_FILE_NAME = "qr-file-name"
@@ -163255,6 +163259,74 @@ index 000000000..62b0800ea
 +        copyRecoveryIfRevealed(true, { "1234567" }, { copied = it })
 +        assertEquals("1234567", copied)
 +    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorkerTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorkerTest.kt
+new file mode 100644
+index 000000000..e1e39ec60
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/work/DeleteDiagnosticExportWorkerTest.kt
+@@ -0,0 +1,62 @@
++package co.electriccoin.zcash.work
++
++import android.content.Context
++import androidx.work.Data
++import androidx.work.ListenableWorker
++import androidx.work.WorkerParameters
++import androidx.work.workDataOf
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.test.runTest
++import org.junit.Rule
++import org.junit.rules.TemporaryFolder
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.io.File
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class DeleteDiagnosticExportWorkerTest {
++    @get:Rule
++    val directory = TemporaryFolder()
++
++    @Test
++    fun release49QrCleanupStillTargetsTheQrDirectoryAfterUpgrade() = runTest {
++        val name = "zodl_viewing_key_qr_handoff-123.png"
++        val qr = cached(DeleteDiagnosticExportWorker.QR_DIRECTORY, name)
++        val diagnostic = cached(DeleteDiagnosticExportWorker.DIRECTORY, name)
++
++        val result = runWork(workDataOf("file-name" to name, "qr-image" to true))
++
++        assertEquals(ListenableWorker.Result.success(), result)
++        assertFalse(qr.exists())
++        assertTrue(diagnostic.exists())
++    }
++
++    @Test
++    fun currentQrAndOldDiagnosticJobsKeepTheirOwnDirectories() = runTest {
++        val name = "zcash_address_qr_handoff-321.png"
++        val qr = cached(DeleteDiagnosticExportWorker.QR_DIRECTORY, name)
++        val diagnostic = cached(DeleteDiagnosticExportWorker.DIRECTORY, name)
++
++        assertEquals(ListenableWorker.Result.success(), runWork(workDataOf("qr-file-name" to name)))
++        assertFalse(qr.exists())
++        assertTrue(diagnostic.exists())
++        assertEquals(ListenableWorker.Result.success(), runWork(workDataOf("file-name" to name, "qr-image" to false)))
++        assertFalse(diagnostic.exists())
++    }
++
++    private suspend fun runWork(data: Data): ListenableWorker.Result {
++        val context = mockk<Context> { every { cacheDir } returns directory.root }
++        val parameters = mockk<WorkerParameters>(relaxed = true) { every { inputData } returns data }
++        return DeleteDiagnosticExportWorker(context, parameters).doWork()
++    }
++
++    private fun cached(cache: String, name: String): File =
++        File(File(directory.root, cache).apply { mkdirs() }, name).apply { writeText("synthetic share") }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
 new file mode 100644

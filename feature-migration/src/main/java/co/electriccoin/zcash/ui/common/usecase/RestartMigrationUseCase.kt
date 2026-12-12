@@ -70,7 +70,7 @@ class RestartMigrationUseCase(
                 .getSelectedAccount()
                 .sdkAccount.accountUuid
                 .toStorageKeyId()
-        return invoke(accountKeyId)
+        return restart(accountKeyId, Attempt(), permits = { true }, onBusy = { false }) { true }
     }
 
     suspend operator fun invoke(accountKeyId: String, permits: () -> Boolean = { true }): Boolean =
@@ -87,10 +87,13 @@ class RestartMigrationUseCase(
         owner: String,
         attempt: Attempt,
         permits: () -> Boolean,
+        onBusy: () -> Boolean = {
+            error("A migration step is still in progress. Try restarting again when it finishes.")
+        },
         matchesPlan: (List<MigrationTransferState>?) -> Boolean,
     ): Boolean {
         if (!permits()) return false
-        val result = drive.withExclusiveAccess(owner) {
+        return drive.withExclusiveAccess(owner) {
             val wallet = walletWriteAccess.token()
             val selection = accountDataSource.allAccounts.value
                 ?.firstOrNull { it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner }
@@ -106,10 +109,7 @@ class RestartMigrationUseCase(
                 }
                 clearAndStop(owner, attempt, wallet, canProceed, matchesPlan)
             }
-        }
-        return checkNotNull(result) {
-            "A migration step is still in progress. Try restarting again when it finishes."
-        }
+        } ?: onBusy()
     }
 
     private suspend fun clearAndStop(

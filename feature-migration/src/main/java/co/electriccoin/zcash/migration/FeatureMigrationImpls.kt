@@ -454,7 +454,7 @@ class MigrationDebugActionsImpl(
     // orchestration for both the debug action and the user-facing "Restart Migration" flow.
     override suspend fun restartMigration(): String =
         if (restartMigrationUseCase()) "Migration reset. Propose a new migration to test."
-        else "The migration changed. Review the current migration before restarting."
+        else "Restart unavailable. Wait for any active migration step to finish, then try again."
 
     // Reproduces spec §6.2's "background Tor failure" state (MigrationWorker's non-retryable
     // NetworkError-while-useTor branch) without waiting for a real background run to fail — sets

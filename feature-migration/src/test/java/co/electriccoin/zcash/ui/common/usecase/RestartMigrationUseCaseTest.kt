@@ -264,6 +264,7 @@ class RestartMigrationUseCaseTest {
                     walletWriteAccess = WalletWriteAccess(),
                 )
 
+            assertFalse(useCase())
             kotlin.test.assertFailsWith<IllegalStateException> { useCase(accountKeyId) }
             kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
             kotlin.test.assertEquals(emptyList(), callOrder)
