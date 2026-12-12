@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShowErrorUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapData
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.common.usecase.UnavailableReload
@@ -42,6 +43,7 @@ class SwapSupportVM(
     private val appAccessSession: AppAccessSession,
     private val accountDataSource: AccountDataSource,
     private val walletWriteAccess: WalletWriteAccess,
+    private val showError: ShowErrorUseCase,
 ) : ViewModel() {
     private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
 
@@ -132,8 +134,10 @@ class SwapSupportVM(
         canShare: () -> Boolean,
     ): (() -> Boolean)? {
         val owner = saved?.ownerAccount?.takeIf { canShare() } ?: return null
-        return accountDataSource.confirmSelection(owner)?.let { selection ->
-            val isAllowed = { canShare() && selection.canOperate() }
+        val selection = accountDataSource.confirmSelection(owner)
+        if (selection == null && canShare()) showError(stringRes(R.string.reportSwap_accountUnavailable))
+        return selection?.let {
+            val isAllowed = { canShare() && it.canOperate() }
             isAllowed.takeIf { it() }
         }
     }

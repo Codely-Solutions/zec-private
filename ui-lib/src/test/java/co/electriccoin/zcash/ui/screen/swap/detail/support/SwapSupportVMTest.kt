@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSupportUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSwapStatusUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShowErrorUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
@@ -64,6 +65,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.assertContains
@@ -134,6 +136,7 @@ class SwapSupportVMTest {
             AppAccessSession().apply { unlock() },
             accounts,
             WalletWriteAccess(),
+            ShowErrorUseCase(RuntimeEnvironment.getApplication()),
         )
         val subscription = backgroundScope.launch { vm.state.collect {} }
         try {
@@ -294,6 +297,7 @@ class SwapSupportVMTest {
             session,
             accounts,
             writeAccess,
+            ShowErrorUseCase(application),
         )
         val subscription = backgroundScope.launch { vm.state.collect {} }
         try {
@@ -425,13 +429,43 @@ class SwapSupportVMTest {
         }
     }
 
+    @Test
+    fun unavailableAccountShowsRetryFeedbackAndARecoveredAccountCanShare() = runTest {
+        for (originalQuote in listOf(false, true)) {
+            ShadowToast.reset()
+            var walletReady = false
+            withQuoteSupport(walletReady = { walletReady }) {
+                val state = assertNotNull(vm.state.value)
+                val button = if (originalQuote) assertNotNull(state.shareQuoteButton) else state.reportIssueButton
+                assertTrue(button.isEnabled)
+                button.onClick()
+                runCurrent()
+                assertNull(nextChooser())
+                assertEquals(
+                    RuntimeEnvironment.getApplication().getString(R.string.reportSwap_accountUnavailable),
+                    ShadowToast.getTextOfLatestToast(),
+                )
+
+                walletReady = true
+                button.onClick()
+                runCurrent()
+                assertEquals(Intent.ACTION_CHOOSER, assertNotNull(nextChooser()).action)
+            }
+        }
+    }
+
     private fun TestScope.withQuoteSupport(
         entry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("support", null)),
         ownerIsCommitted: () -> Boolean = { true },
+        walletReady: () -> Boolean = { true },
         test: QuoteSupportFixture.() -> Unit,
     ) {
         val application = RuntimeEnvironment.getApplication()
-        val share = SendEmailUseCase(application, mockk(), BlockchainProviderImpl(application))
+        val supportInfo = mockk<SupportInfo> {
+            every { toSupportString(any()) } returns "Synthetic device diagnostics"
+        }
+        val getSupport = mockk<GetSupportUseCase> { coEvery { this@mockk() } returns supportInfo }
+        val share = SendEmailUseCase(application, getSupport, BlockchainProviderImpl(application))
         val owner = mockk<ZodlAccount> {
             every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16)))
         }
@@ -452,6 +486,7 @@ class SwapSupportVMTest {
         val accounts = accountSource(
             MutableStateFlow(owner),
             committedAccount = { owner.takeIf { ownerIsCommitted() } },
+            walletReady = walletReady,
         )
         val pendingReset = MutableStateFlow(false)
         val progress = mockk<co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore> {
@@ -467,6 +502,7 @@ class SwapSupportVMTest {
             session,
             accounts,
             WalletWriteAccess(progress),
+            ShowErrorUseCase(application),
         )
         val subscription = backgroundScope.launch { vm.state.collect {} }
         try {
@@ -496,12 +532,13 @@ class SwapSupportVMTest {
     private fun accountSource(
         selection: MutableStateFlow<out ZodlAccount?>,
         committedAccount: () -> ZodlAccount? = { selection.value },
+        walletReady: () -> Boolean = { true },
     ) = mockk<AccountDataSource> {
         every { selectedAccount } returns selection
         coEvery { confirmSelection(any()) } answers {
             val account = firstArg<WalletAccount>().sdkAccount.accountUuid
             val stillSelected = { committedAccount()?.sdkAccount?.accountUuid == account }
-            ConfirmedAccountSelection(stillSelected, usesCurrentSynchronizer = { true }).takeIf { it.canOperate() }
+            ConfirmedAccountSelection(stillSelected, usesCurrentSynchronizer = walletReady).takeIf { it.canOperate() }
         }
         every { selectedAccountDisplay } returns selection.map {
             SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, it)
@@ -545,6 +582,7 @@ class SwapSupportVMTest {
             AppAccessSession().apply { unlock() },
             accounts,
             WalletWriteAccess(),
+            ShowErrorUseCase(RuntimeEnvironment.getApplication()),
         )
         val subscription = backgroundScope.launch { vm.state.collect {} }
         try {
