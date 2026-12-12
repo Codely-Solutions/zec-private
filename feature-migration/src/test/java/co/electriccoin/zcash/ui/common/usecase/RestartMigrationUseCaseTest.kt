@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import java.io.IOException
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.migration.sim.FakeOrchardMigrationSdk
@@ -24,6 +25,7 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -40,6 +42,7 @@ class RestartMigrationUseCaseTest {
     private fun account(uuid: UUID): WalletAccount =
         mockk(relaxed = true) {
             every { sdkAccount } returns AccountFixture.new(accountUuid = uuid)
+            every { isSelected } returns true
         }
 
     @Test
@@ -62,9 +65,16 @@ class RestartMigrationUseCaseTest {
                     )
                 })
 
+            var selectionCurrent = true
+            var changeSelectionOnRead = false
+            val selection = mockk<ConfirmedAccountSelection> {
+                every { canOperate() } answers { selectionCurrent }
+            }
             val accountDataSource =
                 mockk<AccountDataSource> {
                     coEvery { getSelectedAccount() } returns selected
+                    every { allAccounts } returns MutableStateFlow(listOf(selected))
+                    coEvery { confirmSelection(selected) } answers { selection.takeIf { selectionCurrent } }
                 }
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
@@ -72,7 +82,10 @@ class RestartMigrationUseCaseTest {
             val replacement = original.copy(id = "replacement")
             var saved: MigrationBroadcastRecovery? = original
             var writes = 0
-            coEvery { torFailure.readRecovery(accountKeyId) } answers { saved }
+            coEvery { torFailure.readRecovery(accountKeyId) } answers {
+                if (changeSelectionOnRead) selectionCurrent = false
+                saved
+            }
             coEvery { torFailure.retireRecovery(accountKeyId) } coAnswers {
                 if (++writes == 1) throw IOException("Synthetic preference commit failure")
                 saved = null
@@ -112,6 +125,20 @@ class RestartMigrationUseCaseTest {
             val recovery = MigrationDriveOnce.captureRecoveryPlan(accountKeyId)
             val different = reviewed.map { it.copy(scheduledHeight = it.scheduledHeight + 1) }
             val attempt = RestartMigrationUseCase.Attempt()
+
+            // The displayed row remains selected while the persisted selection moves.
+            selectionCurrent = false
+            assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
+            selectionCurrent = true
+            changeSelectionOnRead = true
+            assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
+            assertFalse(fakeSdk.clearMigrationCalled)
+            assertTrue(recovery())
+            assertEquals(original, saved)
+            verify(exactly = 0) { scheduler.cancel(accountKeyId) }
+
+            selectionCurrent = true
+            changeSelectionOnRead = false
             assertFalse(useCase.restartReviewed(accountKeyId, different, attempt) { true })
             kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
             assertTrue(recovery())
@@ -121,7 +148,11 @@ class RestartMigrationUseCaseTest {
             kotlin.test.assertFalse(recovery())
             assertEquals(original, saved)
             assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { false })
+            changeSelectionOnRead = true
+            assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
             assertEquals(1, writes)
+            changeSelectionOnRead = false
+            selectionCurrent = true
             when (retry) {
                 CleanupRetry.SAME -> {
                     assertTrue(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
@@ -188,6 +219,10 @@ class RestartMigrationUseCaseTest {
             val accountDataSource =
                 mockk<AccountDataSource> {
                     coEvery { getSelectedAccount() } returns selected
+                    every { allAccounts } returns MutableStateFlow(listOf(selected))
+                    coEvery { confirmSelection(selected) } returns mockk {
+                        every { canOperate() } returns true
+                    }
                 }
             val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)

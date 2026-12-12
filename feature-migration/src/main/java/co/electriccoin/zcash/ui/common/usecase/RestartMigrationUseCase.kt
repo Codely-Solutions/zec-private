@@ -90,7 +90,24 @@ class RestartMigrationUseCase(
         matchesPlan: (List<MigrationTransferState>?) -> Boolean,
     ): Boolean {
         if (!permits()) return false
-        return checkNotNull(drive.withExclusiveAccess(owner) { clearAndStop(owner, attempt, permits, matchesPlan) }) {
+        val result = drive.withExclusiveAccess(owner) {
+            val wallet = walletWriteAccess.token()
+            val selection = accountDataSource.allAccounts.value
+                ?.firstOrNull { it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner }
+                ?.let { accountDataSource.confirmSelection(it) }
+            if (selection == null) {
+                false
+            } else {
+                val canProceed = {
+                    permits() &&
+                        walletWriteAccess.permits(wallet) &&
+                        drive.permitsForeground(owner) &&
+                        selection.canOperate()
+                }
+                clearAndStop(owner, attempt, wallet, canProceed, matchesPlan)
+            }
+        }
+        return checkNotNull(result) {
             "A migration step is still in progress. Try restarting again when it finishes."
         }
     }
@@ -98,11 +115,10 @@ class RestartMigrationUseCase(
     private suspend fun clearAndStop(
         accountKeyId: String,
         attempt: Attempt,
-        permits: () -> Boolean,
+        wallet: Long,
+        canProceed: () -> Boolean,
         matchesPlan: (List<MigrationTransferState>?) -> Boolean,
     ): Boolean {
-        val wallet = walletWriteAccess.token()
-        val canProceed = { permits() && walletWriteAccess.permits(wallet) && drive.permitsForeground(accountKeyId) }
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
         currentCoroutineContext().ensureActive()
         val pending = pendingCleanup[accountKeyId]
