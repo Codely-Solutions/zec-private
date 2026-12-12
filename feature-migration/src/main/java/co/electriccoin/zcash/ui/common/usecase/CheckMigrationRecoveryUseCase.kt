@@ -128,9 +128,8 @@ class CheckMigrationRecoveryUseCase(
                 reconcileRemovalNotices(generation)
             }
             val owner = initialOwner ?: awaitWithoutReset(accountDataSource.selectedAccount, generation)
-            val ownerKey = owner?.sdkAccount?.accountUuid?.toStorageKeyId()
-            if (ownerKey != null && ownsRecovery(generation)) {
-                val checked = recoverBroadcast(ownerKey, generation, requestProgress)
+            if (owner != null && ownsRecovery(generation)) {
+                val checked = recoverBroadcast(owner, generation, requestProgress)
                 val allChecksPassed = checked && reconciled && removalsReconciled
                 if (allChecksPassed && ownsRecovery(generation)) {
                     lastRun = generation to TimeSource.Monotonic.markNow()
@@ -240,13 +239,15 @@ class CheckMigrationRecoveryUseCase(
     }
 
     private suspend fun recoverBroadcast(
-        ownerKey: String,
+        owner: WalletAccount,
         generation: Long,
         requestProgress: (String, () -> Boolean) -> Unit,
     ): Boolean {
+        val ownerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
         if (!ownsRecovery(generation) ||
             pendingMigrationTorFailureStorageProvider.readRecovery(ownerKey) == null
         ) return true
+        val selection = accountDataSource.confirmSelection(owner)
         return MigrationDriveOnce.tryDrive {
             val samePlan = MigrationDriveOnce.captureRecoveryPlan(ownerKey)
             val permits = {
@@ -254,7 +255,9 @@ class CheckMigrationRecoveryUseCase(
             }
             val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(ownerKey)
             if (permits() && recovery != null) {
-                recoverPendingBroadcast(ownerKey, recovery, permits, requestProgress)
+                recoverPendingBroadcast(
+                    ownerKey, recovery, permits, { selection?.canOperate() == true }, requestProgress,
+                )
             }
             true
         } ?: false
@@ -264,6 +267,7 @@ class CheckMigrationRecoveryUseCase(
         ownerKey: String,
         recovery: MigrationBroadcastRecovery,
         permits: () -> Boolean,
+        isOwnSelection: () -> Boolean,
         requestProgress: (String, () -> Boolean) -> Unit,
     ) {
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(ownerKey) ?: return
@@ -282,8 +286,11 @@ class CheckMigrationRecoveryUseCase(
                 }
 
                 states.transfers.any { recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(estimatedTip) } -> {
-                    migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
-                    requestProgress(ownerKey, permits)
+                    val canDeliver = { permits() && isOwnSelection() }
+                    if (canDeliver()) {
+                        migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
+                        requestProgress(ownerKey, canDeliver)
+                    }
                 }
             }
         }

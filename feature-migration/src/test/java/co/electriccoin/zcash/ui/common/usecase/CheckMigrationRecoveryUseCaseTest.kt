@@ -13,6 +13,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -105,6 +106,7 @@ class CheckMigrationRecoveryUseCaseTest {
         accounts: List<WalletAccount> = if (sdk != null) listOf(testWalletAccount) else emptyList(),
         accountsState: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
         selectedAccountState: MutableStateFlow<WalletAccount?> = MutableStateFlow(testWalletAccount),
+        committedSelection: () -> WalletAccount? = { selectedAccountState.value },
         resetState: MutableStateFlow<Boolean> = MutableStateFlow(false),
         context: Context = mockk(relaxed = true),
         migrationNotifier: MigrationNotifier = mockk(relaxed = true),
@@ -128,6 +130,13 @@ class CheckMigrationRecoveryUseCaseTest {
             mockk<AccountDataSource>(relaxed = true) {
                 every { allAccounts } returns accountsState
                 every { selectedAccount } returns selectedAccountState
+                coEvery { confirmSelection(any()) } answers {
+                    val owner = firstArg<WalletAccount>().sdkAccount.accountUuid
+                    val sameSelection = { committedSelection()?.sdkAccount?.accountUuid == owner }
+                    if (sameSelection()) mockk<ConfirmedAccountSelection> {
+                        every { canOperate() } answers { sameSelection() }
+                    } else null
+                }
             },
         context = context,
         getWorkerRunState = getWorkerRunState,
@@ -356,22 +365,28 @@ class CheckMigrationRecoveryUseCaseTest {
                 every { sdkAccount } returns
                     AccountFixture.new(accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000002"))
             }
-            val selected = MutableStateFlow<WalletAccount?>(testWalletAccount)
+            var committed = testWalletAccount
+            var switchDuringWakeRead = true
             val recovery = useCase(
                 sdk = sdk,
                 navigationRouter = router,
                 pendingMigrationTorFailure = true,
-                selectedAccountState = selected,
+                committedSelection = { committed },
                 getWorkerRunState = {
-                    selected.value = otherAccount
+                    if (switchDuringWakeRead) committed = otherAccount
                     MigrationWorkerRunState.RUNNING
                 },
             )
             recovery()
-            assertEquals(otherAccount, selected.value)
+            assertEquals(otherAccount, committed)
+            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey)) }
+
+            committed = testWalletAccount
+            switchDuringWakeRead = false
+            CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
+            recovery()
             coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey)) }
 
-            selected.value = testWalletAccount
             crossing = false
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
             val deferredOwners = mutableListOf<String>()
@@ -384,6 +399,9 @@ class CheckMigrationRecoveryUseCaseTest {
             assertEquals(listOf(ownerKey), deferredOwners)
             val original = checkNotNull(canDeliver)
             assertTrue(original())
+            committed = otherAccount
+            assertFalse(original())
+            committed = testWalletAccount
             MigrationDriveOnce.retireRecoveryPlan(ownerKey)
             assertFalse(original())
         }

@@ -10,6 +10,7 @@ import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.fixture.AccountFixture
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -75,6 +76,9 @@ class MigrationRemovalRecoveryTest {
         accountDataSource = mockk {
             every { allAccounts } returns MutableStateFlow(listOf(account))
             every { selectedAccount } returns MutableStateFlow(account)
+            coEvery { confirmSelection(account) } returns mockk<ConfirmedAccountSelection> {
+                every { canOperate() } answers { isCurrentSync() && !transport.isRetired(sync) }
+            }
         },
         context = context,
         getWorkerRunState = getWorkerRunState,
