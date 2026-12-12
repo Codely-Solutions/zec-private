@@ -494,6 +494,30 @@ BUILD_PRODUCERS = (
     ARTIFACT_JOBS[ARTIFACTS['core_id']],
     ARTIFACT_JOBS[ARTIFACTS['quote_id']],
 )
+BUILD_GATES = ('preflight', 'quote_bridge / bridge')
+WALLET_ENTRY_JOBS = ('hosted_core / reserve', 'hosted_core / wallet')
+
+
+def skipped_before_start(job):
+    return (job is not None and job['status'] == 'completed'
+            and job['conclusion'] == 'skipped' and job.get('steps') == [])
+
+
+def recovered_build_gate(history):
+    if not any(history.state(gate) == 'failure' for gate in BUILD_GATES):
+        return False
+    first_core = history.job('hosted_core', 1)
+    require(skipped_before_start(first_core) or all(
+        skipped_before_start(history.job(role, 1)) for role in WALLET_ENTRY_JOBS
+    ), 'Failed build gate did not prove wallet and reservation were skipped')
+    latest = history.run['run_attempt']
+    require(all(skipped_before_start(history.job(role, 1) or history.job(role.removesuffix(' / testnet'), 1))
+                for role in BUILD_PRODUCERS)
+            and all(history.state(gate, attempt=latest) == 'success' for gate in BUILD_GATES),
+            'Rerun did not recover a failed original build gate with skipped APK producers')
+    require(skipped_before_start(history.job('publish', latest)),
+            'Build gate recovery requires skipped publication')
+    return True
 
 
 def cancelled_build_before_upload(history, role):
@@ -522,8 +546,11 @@ def require_unused_build_rerun(history):
                 and len({job['name'] for job in jobs}) == len(jobs),
                 'Build rerun has incomplete or ambiguous attempt history')
         history.state('admit_hosted', ('success',), attempt=number)
-        allowed = ('skipped',) if number == latest else (None, 'skipped')
-        for role in ('hosted_core / reserve', 'hosted_core / wallet'):
+        core = history.job('hosted_core', number)
+        core_skipped = skipped_before_start(core)
+        require(core is None or core_skipped, 'Build rerun already entered wallet acceptance')
+        allowed = (None, 'skipped') if number != latest or core_skipped else ('skipped',)
+        for role in WALLET_ENTRY_JOBS:
             job = history.job(role, number)
             require(history.state(role, allowed, attempt=number) is None or not job.get('steps'),
                     'Build rerun already entered wallet acceptance')
@@ -537,6 +564,7 @@ def require_unused_build_rerun(history):
         )
         require(absent_cancelled_publisher or cancelled_before_publisher or stopped_build_publisher(publisher),
                 'Build rerun does not prove signing and publication stopped')
+    return recovered_build_gate(history)
 
 
 def stopped_build_publisher(job):
@@ -627,11 +655,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     later_build = any(job['run_attempt'] > 1 for _, job in builds.values())
     after_build_rerun = later_build and not same and not core_run and wallet != 'success'
     prior_funded = None
+    gate_rerun = False
     if after_build_rerun:
         from funded_reuse import select
 
         require(initial['conclusion'] in ('failure', 'cancelled'), 'Expected an interrupted original APK build')
-        require_unused_build_rerun(history)
+        gate_rerun = require_unused_build_rerun(history)
         for record in builds.values():
             history.require_successful_upload(*record)
         prior_funded = select(source, original, metadata, root=root)
@@ -716,20 +745,20 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         # A verified cancelled build rerun can omit jobs the first attempt never created.
         verified_cancelled_rerun = after_build_rerun and initial['conclusion'] == 'cancelled'
         core_state = state('hosted_core')
-        missing_core = core_state == 'skipped' or (verified_cancelled_rerun and core_state is None)
+        missing_core = gate_rerun or core_state == 'skipped' or (verified_cancelled_rerun and core_state is None)
         require(not same and (missing_core or original_preclaim or before_wallet),
                 'Original job did not reach the required boundary: wallet or qualified funded reuse')
         publisher_stopped = publisher == 'skipped' or (verified_cancelled_rerun and publisher in (None, 'cancelled'))
         require(publisher_stopped and not history.contains(*WALLET_RECEIPTS),
                 'Wallet recovery requires a stopped publisher and no previous wallet receipt')
-        if missing_core and not original_preclaim:
+        if missing_core and not (original_preclaim or gate_rerun):
             prefixes = tuple(hosted_release_job_names(history.run['path'], 'hosted_core /'))
             require(not any(job['name'].startswith(prefixes) for job in history.jobs[1]),
                     'Skipped-wallet recovery requires no previous wallet execution')
         if later_build:
             require(after_build_rerun and not original_preclaim and run['conclusion'] in ('failure', 'success'),
                     'Fresh wallet build rerun needs an interrupted run that never entered wallet acceptance')
-            if initial['conclusion'] == 'failure' and run['conclusion'] == 'success':
+            if initial['conclusion'] == 'failure' and run['conclusion'] == 'success' and not gate_rerun:
                 require(any(state(role, attempt=1) == 'failure' for role in BUILD_PRODUCERS),
                         'Successful rerun did not recover a failed original APK producer')
                 state('publish', ('skipped',), attempt=run['run_attempt'])

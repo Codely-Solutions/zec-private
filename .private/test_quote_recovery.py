@@ -1755,6 +1755,70 @@ class QuoteRecoveryTests(unittest.TestCase):
                 else:
                     prior.assert_not_called()
 
+    def test_shared_gate_rerun_requires_positive_skip_and_exact_producer_evidence(self):
+        cases = (
+            ('bridge', None),
+            ('preflight', None),
+            ('failed latest with all builds', None),
+            ('explicitly skipped children', None),
+            ('missing initial wallet proof', 'did not prove wallet and reservation were skipped'),
+            ('earlier reservation ran', 'build / ' + RESERVE),
+            ('missing latest wallet proof', 'build / ' + RESERVE),
+            ('failed latest gate', 'with skipped APK producers'),
+            ('initial APK job ran', 'with skipped APK producers'),
+            ('signer entered', 'requires skipped publication'),
+        )
+        for case, error in cases:
+            gate = 'preflight' if case == 'preflight' else 'quote_bridge / bridge'
+            initial = {'admit_hosted': 'success', 'preflight': 'success', 'quote_bridge / bridge': 'success',
+                       'unsigned': 'skipped', 'emulator': 'skipped', 'testnet_apk': 'skipped',
+                       'hosted_core': 'skipped', 'publish': 'skipped'}
+            initial[gate] = 'failure'
+            if case in ('explicitly skipped children', 'missing initial wallet proof', 'earlier reservation ran'):
+                del initial['hosted_core']
+                initial[RESERVE] = 'success' if case == 'earlier reservation ran' else 'skipped'
+                if case != 'missing initial wallet proof':
+                    initial[WALLET] = 'skipped'
+            if case == 'initial APK job ran':
+                initial['unsigned'] = 'success'
+            first = self.recovery_run(7, OLD, initial, BUILD_ARTIFACTS)
+            for row in first[2]:
+                row['created_at'] = '2026-11-22T08:10:00Z'
+            latest = dict(BUILD_JOBS, preflight='success', hosted_core='skipped', publish='skipped')
+            latest['quote_bridge / bridge'] = 'failure' if case == 'failed latest gate' else 'success'
+            if case == 'missing latest wallet proof':
+                del latest['hosted_core']
+            if case == 'signer entered':
+                latest['publish'] = 'failure'
+            later = self.rerun(first, latest)
+            later[0]['conclusion'] = 'failure' if case == 'failed latest with all builds' else 'success'
+            self.prove_rerun_uploads(later)
+            for row in first[1] + later[1]:
+                if row['conclusion'] == 'skipped':
+                    row['steps'] = []
+            if case == 'signer entered':
+                next(row for row in later[1] if row['name'] == 'build / publish')['steps'] = [
+                    dict(name='Sign and verify the validated APK', conclusion='failure'),
+                    dict(name='Publish the signed APK and checksum', conclusion='skipped'),
+                ]
+            metadata = self.recovery_metadata(first, later, refs=[])
+            with self.subTest(case=case), patch_environment({'GITHUB_RUN_ATTEMPT': '1'}), \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta'), \
+                    patch('release_inputs.version_code', return_value=42), \
+                    patch('funded_reuse.select', return_value=None):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                    with self.assertRaisesRegex(ValueError, error):
+                        require_recovery_reservation_archive('7', '71', OLD, metadata, core_id='72', emulator_id='73')
+                else:
+                    outputs = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                    self.assertEqual({key: outputs[key] for key in ('production_id', 'core_id', 'quote_id')},
+                                     dict(production_id='71', core_id='72', quote_id='73'))
+                    self.assertEqual(outputs['run_missing_core'], 'true')
+                    self.assertEqual(outputs['quote_before_claim'], 'true')
+                    require_recovery_reservation_archive('7', '71', OLD, metadata, core_id='72', emulator_id='73')
+
     def test_cancelled_unsigned_before_upload_can_recover_one_fresh_wallet_acceptance(self):
         for case, diagnostic in (
             ('ready', None),
@@ -1781,6 +1845,9 @@ class QuoteRecoveryTests(unittest.TestCase):
             if case in ('wallet group absent', 'both absent'):
                 del initial['hosted_core']
             first = self.recovery_run(7, OLD, initial, (), conclusion='cancelled')
+            for job in first[1]:
+                if job['conclusion'] == 'skipped':
+                    job['steps'] = []
             self.prove_rerun_uploads(first)
             publisher = next((job for job in first[1] if job['name'] == 'build / publish'), None)
             if publisher is not None:
@@ -1853,6 +1920,9 @@ class QuoteRecoveryTests(unittest.TestCase):
         for label, initial_states, current, error in cases:
             original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', **initial_states),
                                         (), conclusion='cancelled')
+            for job in original[1]:
+                if job['conclusion'] == 'skipped':
+                    job['steps'] = []
             if label != 'no original unsigned upload proof':
                 unsigned = next(job for job in original[1] if job['name'] == 'build / unsigned')
                 unsigned['steps'] = [dict(name='Run actions/upload-artifact@fixture', conclusion='skipped')]
