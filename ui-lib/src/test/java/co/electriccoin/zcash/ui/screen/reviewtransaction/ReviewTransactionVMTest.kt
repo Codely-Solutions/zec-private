@@ -15,8 +15,10 @@ import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
@@ -26,6 +28,7 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.R
@@ -274,6 +277,41 @@ class ReviewTransactionVMTest {
         verify(exactly = 1) { router.replace(TransactionProgressArgs) }
     }
 
+    @Test
+    fun relockExpiresTheReviewAndItsRetainedConfirmAction() = runTest {
+        val appAccess = AppAccessSession().apply { unlock() }
+        val accountSource = mockk<AccountDataSource> { every { allAccounts } returns accounts }
+        val store = ReviewedPaymentStore(accountSource, appAccess, WalletWriteAccess())
+        val proposal = proposal()
+        val route = store.bind(proposal, appAccess.captureCurrentGrant())
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val vm = vm(
+            metadata = emptyMap(),
+            observeProposal = mockk { every { observeSendReview() } returns flowOf(proposal) },
+            submitProposal = submit,
+            reviewStore = store,
+            args = route,
+            router = router,
+        )
+        collect(vm)
+        val oldConfirm = assertNotNull(vm.state.value).primaryButton.onClick
+
+        appAccess.lock()
+        appAccess.unlock()
+        oldConfirm()
+        runCurrent()
+
+        val expired = assertNotNull(vm.state.value)
+        assertEquals(
+            stringRes(UiR.string.private_review_unavailable_title),
+            expired.items.filterIsInstance<MessageState>().single().title,
+        )
+        coVerify(exactly = 0) { submit(any(), any(), any(), any(), any()) }
+        expired.primaryButton.onClick()
+        verify(exactly = 1) { router.back() }
+    }
+
     private fun sender(vm: ReviewTransactionVM) =
         assertNotNull(assertNotNull(vm.state.value).items.filterIsInstance<SenderState>().singleOrNull())
 
@@ -283,6 +321,9 @@ class ReviewTransactionVMTest {
         submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
         rates: StateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
         addressBook: Flow<List<EnhancedABContact>?> = flowOf(emptyList()),
+        reviewStore: ReviewedPaymentStore? = null,
+        args: ReviewTransactionArgs? = null,
+        router: NavigationRouter = mockk(relaxed = true),
     ) =
         ReviewTransactionVM(
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
@@ -295,8 +336,10 @@ class ReviewTransactionVMTest {
             observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(metadata)),
             cancelProposalFlow = mockk(relaxed = true),
             exchangeRateRepository = mockk { every { state } returns rates },
-            navigationRouter = mockk(relaxed = true),
+            navigationRouter = router,
             submitProposal = submitProposal,
+            reviewedPaymentStore = reviewStore,
+            args = args,
         )
 
     private suspend fun vm(

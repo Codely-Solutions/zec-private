@@ -33,7 +33,7 @@ class PreparePaymentReviewUseCase(
     private val ledger: LedgerProposalPipeline,
     private val reviews: ReviewedPaymentStore,
 ) {
-    internal fun capture(
+    internal suspend fun capture(
         entryId: String?,
         expectedOwner: AccountUuid? = null,
         isCurrentDraft: () -> Boolean = { true },
@@ -42,9 +42,16 @@ class PreparePaymentReviewUseCase(
             expectedOwner == null || expectedOwner == it.sdkAccount.accountUuid
         } ?: return null
         val id = account.sdkAccount.accountUuid
-        return captureWalletOwner(id)?.let { walletPermit ->
-            val permitted = { router.isAtEntry(entryId) && isCurrentDraft() && walletPermit() }
-            PaymentDraftOwner(account, entryId, walletPermit, permitted).takeIf { permitted() }
+        val sameSession = captureWalletOwner(id)
+        val ownsDraft = { router.isAtEntry(entryId) && isCurrentDraft() }
+        return if (sameSession != null && ownsDraft()) {
+            accounts.confirmSelection(account)?.let { selection ->
+                val walletPermit = { sameSession() && selection.canOperate() }
+                val permitted = { ownsDraft() && walletPermit() }
+                PaymentDraftOwner(account, entryId, walletPermit, permitted).takeIf { permitted() }
+            }
+        } else {
+            null
         }
     }
 
@@ -72,7 +79,7 @@ class PreparePaymentReviewUseCase(
                 prepare(draft, owner).also { published = it }
             } ?: return false
             return router.commitFrom(owner.entryId, { owner.permits() && isPublished(owner, prepared) }) {
-                val review = reviews.bind(prepared, owner.account.sdkAccount.accountUuid)
+                val review = reviews.bind(prepared, owner.permitsWallet)
                 route(review, prepared).also { delivered = true }
             }
         } finally {

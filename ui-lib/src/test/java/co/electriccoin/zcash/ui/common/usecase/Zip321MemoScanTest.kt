@@ -118,10 +118,13 @@ class Zip321MemoScanTest {
     private val selectedAccounts = MutableStateFlow<List<WalletAccount>?>(listOf(account))
     private val accounts = mockk<AccountDataSource> {
         coEvery { getSelectedAccount() } returns account
-        coEvery { confirmSelection(account) } returns ConfirmedAccountSelection(
-            { selectedAccounts.value?.firstOrNull()?.sdkAccount == account.sdkAccount },
-            { true },
-        )
+        coEvery { confirmSelection(any()) } answers {
+            val expected = firstArg<WalletAccount>()
+            ConfirmedAccountSelection(
+                { selectedAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount == expected.sdkAccount },
+                { true },
+            ).takeIf { it.canOperate() }
+        }
         every { selectedAccount } returns flowOf(account)
         every { allAccounts } returns selectedAccounts
     }
@@ -563,6 +566,8 @@ class Zip321MemoScanTest {
         args: ReviewTransactionArgs? = null,
     ): ReviewTransactionVM {
         val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accountSource)
+        val appAccess = co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() }
+        val wallet = co.electriccoin.zcash.ui.common.provider.WalletWriteAccess()
         return ReviewTransactionVM(
             getWalletAccounts = GetWalletAccountsUseCase(accountSource),
             observeContactByAddress = ObserveContactByAddressUseCase(mockk {
@@ -580,12 +585,9 @@ class Zip321MemoScanTest {
             navigationRouter = reviewRouter,
             submitProposal = SubmitProposalUseCase(
                 router, accounts, repository, keystone, ledger, mockk(), mockk(), mockk(), mockk(), prefill, error,
-                co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() },
-                co.electriccoin.zcash.ui.common.provider.WalletWriteAccess(),
+                appAccess, wallet,
             ),
-            reviewedPaymentStore = args?.let {
-                ReviewedPaymentStore(accountSource, co.electriccoin.zcash.ui.common.provider.WalletWriteAccess())
-            },
+            reviewedPaymentStore = args?.let { ReviewedPaymentStore(accountSource, appAccess, wallet) },
             args = args,
         )
     }

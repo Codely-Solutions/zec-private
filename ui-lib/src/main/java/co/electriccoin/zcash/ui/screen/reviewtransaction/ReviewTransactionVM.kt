@@ -331,9 +331,15 @@ class ReviewTransactionVM(
 
     private fun onConfirmClick(proposal: SendTransactionProposal, selectedWallet: WalletAccount) {
         if (onConfirmClickJob?.isActive == true) return
+        val permitsReview = if (reviewedPaymentStore == null) {
+            { true }
+        } else {
+            reviewedPaymentStore.captureApproval(args?.reviewId, proposal) ?: return
+        }
         onConfirmClickJob = viewModelScope.launch {
             submitProposal(
                 proposal, sourceEntryId = sourceEntryId, reviewedOwner = selectedWallet.sdkAccount.accountUuid,
+                permitsReview = permitsReview,
             )
         }
     }

@@ -9,9 +9,11 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepositoryImpl
@@ -30,6 +32,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -86,6 +89,48 @@ class PreparePaymentReviewUseCaseTest {
         assertNull(h.review.capture("covered"))
     }
 
+    @Test
+    fun reopeningTheAppRequiresAFreshPaymentReview() = runTest {
+        val h = Harness()
+        val send = send("reviewed-recipient")
+        val prepared = proposal(send)
+        coEvery { h.datasource.createProposal(h.wallet, send) } returns prepared
+        assertTrue(h.open(send, "send"))
+        val previous = h.routes.single()
+        assertSame(prepared, h.store.observe(previous.reviewId).first())
+        val originalApproval = assertNotNull(h.store.captureApproval(previous.reviewId, prepared))
+        assertTrue(originalApproval())
+
+        h.appAccess.lock()
+        h.appAccess.unlock()
+
+        assertNull(h.store.observe(previous.reviewId).first())
+        assertNull(h.store.captureApproval(previous.reviewId, prepared))
+        assertFalse(originalApproval())
+        assertTrue(h.open(send, "send"))
+        assertSame(prepared, h.store.observe(h.routes.last().reviewId).first())
+        assertNull(h.store.observe(previous.reviewId).first())
+    }
+
+    @Test
+    fun originalSelectionAndEngineRemainRequiredWhenTheDisplayedAccountLags() = runTest {
+        val h = Harness()
+        val send = send("reviewed-recipient")
+        val prepared = proposal(send)
+        coEvery { h.datasource.createProposal(h.wallet, send) } returns prepared
+        h.selectionCurrent = false
+        assertNull(h.review.capture("send"))
+        h.selectionCurrent = true
+        assertTrue(h.open(send, "send"))
+        val review = h.routes.single()
+        val originalApproval = assertNotNull(h.store.captureApproval(review.reviewId, prepared))
+
+        h.engineCurrent = false
+
+        assertNull(h.store.observe(review.reviewId).first())
+        assertFalse(originalApproval())
+    }
+
     private suspend fun send(address: String) =
         ZecSend(WalletAddress.Unified.new(address), Zatoshi(5_000), Memo(""), null)
 
@@ -94,14 +139,22 @@ class PreparePaymentReviewUseCaseTest {
 
     private class Harness {
         val wallet = EditAccountFixtures.zodl()
+        val appAccess = AppAccessSession().apply { unlock() }
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(wallet))
-        private val datasourceAccounts = mockk<AccountDataSource> { every { allAccounts } returns accounts }
+        var selectionCurrent = true
+        var engineCurrent = true
+        private val datasourceAccounts = mockk<AccountDataSource> {
+            every { allAccounts } returns accounts
+            coEvery { confirmSelection(wallet) } returns ConfirmedAccountSelection(
+                { selectionCurrent }, { engineCurrent },
+            )
+        }
         val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("send", null))
         val routes = mutableListOf<ReviewTransactionArgs>()
         val datasource = mockk<ProposalDataSource>()
         val repository = ZashiProposalRepositoryImpl(datasourceAccounts, datasource, mockk(), mockk())
         private val walletWriteAccess = WalletWriteAccess()
-        val store = ReviewedPaymentStore(datasourceAccounts, walletWriteAccess)
+        val store = ReviewedPaymentStore(datasourceAccounts, appAccess, walletWriteAccess)
         private val router = mockk<NavigationRouter> {
             every { activeEntry } returns entry
             every { custom(any()) } answers {
@@ -117,7 +170,7 @@ class PreparePaymentReviewUseCaseTest {
             }
         }
         val review = paymentReviewFixture(
-            datasourceAccounts, router, repository, wallet = walletWriteAccess, reviews = store,
+            datasourceAccounts, router, repository, wallet = walletWriteAccess, reviews = store, appAccess = appAccess,
         )
 
         suspend fun open(send: ZecSend, entryId: String) =

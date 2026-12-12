@@ -76684,10 +76684,10 @@ index 37853a3b4..c0bc4fdd0 100644
 +    data class RecipientOnly(
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt
 new file mode 100644
-index 000000000..0556da10a
+index 000000000..1bf2318d7
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,116 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -76723,7 +76723,7 @@ index 000000000..0556da10a
 +    private val ledger: LedgerProposalPipeline,
 +    private val reviews: ReviewedPaymentStore,
 +) {
-+    internal fun capture(
++    internal suspend fun capture(
 +        entryId: String?,
 +        expectedOwner: AccountUuid? = null,
 +        isCurrentDraft: () -> Boolean = { true },
@@ -76732,9 +76732,16 @@ index 000000000..0556da10a
 +            expectedOwner == null || expectedOwner == it.sdkAccount.accountUuid
 +        } ?: return null
 +        val id = account.sdkAccount.accountUuid
-+        return captureWalletOwner(id)?.let { walletPermit ->
-+            val permitted = { router.isAtEntry(entryId) && isCurrentDraft() && walletPermit() }
-+            PaymentDraftOwner(account, entryId, walletPermit, permitted).takeIf { permitted() }
++        val sameSession = captureWalletOwner(id)
++        val ownsDraft = { router.isAtEntry(entryId) && isCurrentDraft() }
++        return if (sameSession != null && ownsDraft()) {
++            accounts.confirmSelection(account)?.let { selection ->
++                val walletPermit = { sameSession() && selection.canOperate() }
++                val permitted = { ownsDraft() && walletPermit() }
++                PaymentDraftOwner(account, entryId, walletPermit, permitted).takeIf { permitted() }
++            }
++        } else {
++            null
 +        }
 +    }
 +
@@ -76762,7 +76769,7 @@ index 000000000..0556da10a
 +                prepare(draft, owner).also { published = it }
 +            } ?: return false
 +            return router.commitFrom(owner.entryId, { owner.permits() && isPublished(owner, prepared) }) {
-+                val review = reviews.bind(prepared, owner.account.sdkAccount.accountUuid)
++                val review = reviews.bind(prepared, owner.permitsWallet)
 +                route(review, prepared).also { delivered = true }
 +            }
 +        } finally {
@@ -77790,15 +77797,15 @@ index 0917427ce..940ebba14 100644
 +        ).await()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt
 new file mode 100644
-index 000000000..d376fec03
+index 000000000..770e079a7
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt
 @@ -0,0 +1,44 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
-+import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionArgs
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -77808,23 +77815,24 @@ index 000000000..d376fec03
 +/** The route keeps an opaque ID. Payment data stays in the original wallet session. */
 +class ReviewedPaymentStore(
 +    private val accounts: AccountDataSource,
++    private val appAccess: AppAccessSession,
 +    private val walletWriteAccess: WalletWriteAccess,
 +) {
 +    private val current = MutableStateFlow<Review?>(null)
 +
-+    internal fun bind(proposal: SendTransactionProposal, owner: AccountUuid): ReviewTransactionArgs {
++    internal fun bind(proposal: SendTransactionProposal, permitsWallet: () -> Boolean): ReviewTransactionArgs {
 +        val id = UUID.randomUUID().toString()
-+        current.value = Review(id, proposal, owner, walletWriteAccess.token())
++        current.value = Review(id, proposal, permitsWallet)
 +        return ReviewTransactionArgs(id)
 +    }
 +
 +    internal fun observe(routeId: String?) =
-+        combine(current, accounts.allAccounts, walletWriteAccess.version) { review, wallets, _ ->
-+            review?.takeIf {
-+                routeId == it.id && walletWriteAccess.permits(it.wallet) &&
-+                    wallets?.firstOrNull { account -> account.isSelected }?.sdkAccount?.accountUuid == it.owner
-+            }?.proposal
++        combine(current, accounts.allAccounts, appAccess.grantChanges(), walletWriteAccess.version) { review, _, _, _ ->
++            review?.takeIf { routeId == it.id && it.permitsWallet() }?.proposal
 +        }
++
++    internal fun captureApproval(routeId: String?, proposal: SendTransactionProposal): (() -> Boolean)? =
++        current.value?.takeIf { routeId == it.id && proposal === it.proposal && it.permitsWallet() }?.permitsWallet
 +
 +    internal fun discard(id: String?) {
 +        val review = current.value
@@ -77834,8 +77842,7 @@ index 000000000..d376fec03
 +    private data class Review(
 +        val id: String,
 +        val proposal: SendTransactionProposal,
-+        val owner: AccountUuid,
-+        val wallet: Long,
++        val permitsWallet: () -> Boolean,
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
@@ -79105,7 +79112,7 @@ index d950f7042..c40a9e0a0 100644
 -                prefillSend.clear()
 +                prefillSend.clearThrough(originalPrefill)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-index 43f1b5a78..d0d071c7a 100644
+index 43f1b5a78..4cc44cb9d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 @@ -4,0 +5,2 @@ import androidx.annotation.VisibleForTesting
@@ -79154,19 +79161,20 @@ index 43f1b5a78..d0d071c7a 100644
 -     * unsupported-operation error instead, before any proposal is read.
 +     * unsupported-operation error instead, before any proposal is read. The proposal must still be the one
 +     * displayed for review when authentication completes.
-@@ -58 +82,10 @@ class SubmitProposalUseCase(
+@@ -58 +82,11 @@ class SubmitProposalUseCase(
 -    suspend operator fun invoke() {
 +    suspend operator fun invoke(
 +        reviewedProposal: TransactionProposal?,
 +        reviewedQuote: SwapQuoteData.Success? = null,
 +        sourceEntryId: String? = null,
 +        reviewedOwner: AccountUuid? = null,
++        permitsReview: () -> Boolean = { true },
 +    ) {
 +        if (!navigationRouter.isAtEntry(sourceEntryId) || !submissionMutex.tryLock()) return
 +        val grant = appAccess.grant.value
 +        val walletToken = wallet.token()
-+        val sameSession = { appAccess.permits(grant) && wallet.permits(walletToken) }
-@@ -60,18 +93,8 @@ class SubmitProposalUseCase(
++        val sameSession = { appAccess.permits(grant) && wallet.permits(walletToken) && permitsReview() }
+@@ -60,18 +94,8 @@ class SubmitProposalUseCase(
 -            biometricRepository.requestBiometrics(
 -                request =
 -                    BiometricRequest(
@@ -79193,7 +79201,7 @@ index 43f1b5a78..d0d071c7a 100644
 +            val canSubmit = { sameSession() && selection?.canOperate() == true }
 +            if (canSubmit() && ownsSubmissionEntry(sourceEntryId, requiresForeground)) {
 +                approveSubmission(account, reviewedProposal, reviewedQuote, sourceEntryId, reviewedOwner, canSubmit)
-@@ -79,12 +102,27 @@ class SubmitProposalUseCase(
+@@ -79,12 +103,27 @@ class SubmitProposalUseCase(
 -            val proposal =
 -                when (account) {
 -                    is KeystoneAccount -> keystoneProposalRepository.getTransactionProposal()
@@ -79233,7 +79241,7 @@ index 43f1b5a78..d0d071c7a 100644
 +                message = stringRes(
 +                    R.string.authentication_system_ui_subtitle,
 +                    stringRes(R.string.authentication_use_case_send_funds)
-@@ -91,0 +130,33 @@ class SubmitProposalUseCase(
+@@ -91,0 +131,33 @@ class SubmitProposalUseCase(
 +            )
 +        )
 +        return accountDataSource.getSelectedAccount()
@@ -79267,7 +79275,7 @@ index 43f1b5a78..d0d071c7a 100644
 +        if (proposal is SwapTransactionProposal) {
 +            check(proposal.fundingAccount.sdkAccount.accountUuid == account.sdkAccount.accountUuid) {
 +                "The reviewed swap belongs to a different funding account."
-@@ -93,3 +164,9 @@ class SubmitProposalUseCase(
+@@ -93,3 +165,9 @@ class SubmitProposalUseCase(
 -            when (account) {
 -                is KeystoneAccount -> {
 -                    navigationRouter.replace(SignKeystoneTransactionArgs)
@@ -79280,9 +79288,9 @@ index 43f1b5a78..d0d071c7a 100644
 +                keystoneProposalRepository.approveForSigning(proposal, reviewedQuote, canSubmit)
 +                navigationRouter.stageResultFrom(sourceEntryId, canSign) {
 +                    NavigationCommand.Replace(listOf(SignKeystoneTransactionArgs))
-@@ -96,0 +174 @@ class SubmitProposalUseCase(
+@@ -96,0 +175 @@ class SubmitProposalUseCase(
 +            }
-@@ -98,3 +176,4 @@ class SubmitProposalUseCase(
+@@ -98,3 +177,4 @@ class SubmitProposalUseCase(
 -                is LedgerAccount -> {
 -                    ledgerNavigator.forwardToSign()
 -                }
@@ -79290,12 +79298,12 @@ index 43f1b5a78..d0d071c7a 100644
 +                ledgerProposalPipeline.approveForSigning(proposal, reviewedQuote, canSubmit)
 +                ledgerNavigator.forwardToSign(sourceEntryId, canSign)
 +            }
-@@ -102,3 +181 @@ class SubmitProposalUseCase(
+@@ -102,3 +182 @@ class SubmitProposalUseCase(
 -                is ViewOnlyAccount -> {
 -                    throw AccountOperationUnsupportedException.viewOnly()
 -                }
 +            is ViewOnlyAccount -> throw AccountOperationUnsupportedException.viewOnly()
-@@ -106,4 +183,26 @@ class SubmitProposalUseCase(
+@@ -106,4 +184,26 @@ class SubmitProposalUseCase(
 -                is ZodlAccount -> {
 -                    swapRepository.clear()
 -                    submitZashiProposal(proposal)
@@ -79326,7 +79334,7 @@ index 43f1b5a78..d0d071c7a 100644
 +            if (proposal is SwapTransactionProposal) {
 +                check(swapRepository.clearIfCurrent(checkNotNull(reviewedQuote))) {
 +                    "The reviewed swap quote changed."
-@@ -112,4 +211,7 @@ class SubmitProposalUseCase(
+@@ -112,4 +212,7 @@ class SubmitProposalUseCase(
 -        } catch (_: BiometricsFailureException) {
 -            // do nothing
 -        } catch (_: BiometricsCancelledException) {
@@ -79338,9 +79346,9 @@ index 43f1b5a78..d0d071c7a 100644
 +                canSubmit() && (proposal !is MigrationSweepTransactionProposal ||
 +                    isForegroundForMigrationSweep(sourceEntryId, progress?.id))
 +            }
-@@ -116,0 +219 @@ class SubmitProposalUseCase(
+@@ -116,0 +220 @@ class SubmitProposalUseCase(
 +        navigationRouter.showTransactionProgress(sourceEntryId, submittedProgressId)
-@@ -119 +222,14 @@ class SubmitProposalUseCase(
+@@ -119 +223,14 @@ class SubmitProposalUseCase(
 -    private fun submitZashiProposal(proposal: TransactionProposal) {
 +    private fun isForegroundForMigrationSweep(sourceEntryId: String?, progressId: String?): Boolean =
 +        sourceEntryId == null || navigationRouter.activeEntry.value?.let { active ->
@@ -79356,23 +79364,23 @@ index 43f1b5a78..d0d071c7a 100644
 +        canSubmit: () -> Boolean,
 +    ) {
 +        val originalPrefill = prefillSend.pendingThrough()
-@@ -122 +238,4 @@ class SubmitProposalUseCase(
+@@ -122 +239,4 @@ class SubmitProposalUseCase(
 -                val result = zashiProposalRepository.submit()
 +                val result = zashiProposalRepository.submit(proposal, reviewedQuote) {
 +                    check(canSubmit()) { "The wallet context changed before sending." }
 +                }
 +                progress?.record(result)
-@@ -126,2 +245,4 @@ class SubmitProposalUseCase(
+@@ -126,2 +246,4 @@ class SubmitProposalUseCase(
 -            } catch (_: Exception) {
 -                // do nothing
 +            } catch (error: CancellationException) {
 +                throw error
 +            } catch (error: Exception) {
 +                progress?.recordFailure(error)
-@@ -129 +250 @@ class SubmitProposalUseCase(
+@@ -129 +251 @@ class SubmitProposalUseCase(
 -                prefillSend.clear()
 +                prefillSend.clearThrough(originalPrefill)
-@@ -133,0 +255,18 @@ class SubmitProposalUseCase(
+@@ -133,0 +256,18 @@ class SubmitProposalUseCase(
 +
 +/** Presents an already admitted submission. Reopening this handoff never submits again. */
 +fun NavigationRouter.showTransactionProgress(
@@ -92979,7 +92987,7 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..3a2244070 100644
+index 7f73faf20..a09409ae7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -93193,11 +93201,17 @@ index 7f73faf20..3a2244070 100644
 -
 -    private fun onConfirmClick() {
 +    private fun onConfirmClick(proposal: SendTransactionProposal, selectedWallet: WalletAccount) {
-@@ -313 +334,5 @@ class ReviewTransactionVM(
+@@ -313 +334,11 @@ class ReviewTransactionVM(
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
++        val permitsReview = if (reviewedPaymentStore == null) {
++            { true }
++        } else {
++            reviewedPaymentStore.captureApproval(args?.reviewId, proposal) ?: return
++        }
 +        onConfirmClickJob = viewModelScope.launch {
 +            submitProposal(
 +                proposal, sourceEntryId = sourceEntryId, reviewedOwner = selectedWallet.sdkAccount.accountUuid,
++                permitsReview = permitsReview,
 +            )
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionView.kt
@@ -131524,10 +131538,10 @@ index 180f68307..0bfca0776 100644
 -    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PaymentReviewFixtures.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PaymentReviewFixtures.kt
 new file mode 100644
-index 000000000..f63997b4a
+index 000000000..99502b469
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PaymentReviewFixtures.kt
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,45 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.navigation.NavBackStackEntry
@@ -131535,12 +131549,14 @@ index 000000000..f63997b4a
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
++import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -131552,13 +131568,15 @@ index 000000000..f63997b4a
 +    keystone: KeystoneProposalRepository = mockk(relaxed = true),
 +    ledger: LedgerProposalPipeline = mockk(relaxed = true),
 +    wallet: WalletWriteAccess = WalletWriteAccess(),
-+    reviews: ReviewedPaymentStore = ReviewedPaymentStore(accounts, wallet),
++    appAccess: AppAccessSession = AppAccessSession().apply { unlock() },
++    reviews: ReviewedPaymentStore = ReviewedPaymentStore(accounts, appAccess, wallet),
 +) = PreparePaymentReviewUseCase(
-+    accounts, AppAccessSession().apply { unlock() }, wallet, router, software, keystone, ledger, reviews,
++    accounts, appAccess, wallet, router, software, keystone, ledger, reviews,
 +)
 +
 +internal fun selectedPaymentAccount(account: WalletAccount): AccountDataSource = mockk {
 +    every { allAccounts } returns MutableStateFlow(listOf(account))
++    coEvery { confirmSelection(account) } returns ConfirmedAccountSelection({ true }, { true })
 +}
 +
 +internal fun paymentTestRouter(entryId: String) = mockk<NavigationRouter>(relaxed = true) {
@@ -131884,10 +131902,10 @@ index 000000000..1c130db7d
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCaseTest.kt
 new file mode 100644
-index 000000000..4a143221d
+index 000000000..2759536d3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCaseTest.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,181 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.navigation.NavBackStackEntry
@@ -131899,9 +131917,11 @@ index 000000000..4a143221d
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 +import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 +import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepositoryImpl
@@ -131920,6 +131940,7 @@ index 000000000..4a143221d
 +import kotlinx.coroutines.withContext
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertSame
@@ -131976,6 +131997,48 @@ index 000000000..4a143221d
 +        assertNull(h.review.capture("covered"))
 +    }
 +
++    @Test
++    fun reopeningTheAppRequiresAFreshPaymentReview() = runTest {
++        val h = Harness()
++        val send = send("reviewed-recipient")
++        val prepared = proposal(send)
++        coEvery { h.datasource.createProposal(h.wallet, send) } returns prepared
++        assertTrue(h.open(send, "send"))
++        val previous = h.routes.single()
++        assertSame(prepared, h.store.observe(previous.reviewId).first())
++        val originalApproval = assertNotNull(h.store.captureApproval(previous.reviewId, prepared))
++        assertTrue(originalApproval())
++
++        h.appAccess.lock()
++        h.appAccess.unlock()
++
++        assertNull(h.store.observe(previous.reviewId).first())
++        assertNull(h.store.captureApproval(previous.reviewId, prepared))
++        assertFalse(originalApproval())
++        assertTrue(h.open(send, "send"))
++        assertSame(prepared, h.store.observe(h.routes.last().reviewId).first())
++        assertNull(h.store.observe(previous.reviewId).first())
++    }
++
++    @Test
++    fun originalSelectionAndEngineRemainRequiredWhenTheDisplayedAccountLags() = runTest {
++        val h = Harness()
++        val send = send("reviewed-recipient")
++        val prepared = proposal(send)
++        coEvery { h.datasource.createProposal(h.wallet, send) } returns prepared
++        h.selectionCurrent = false
++        assertNull(h.review.capture("send"))
++        h.selectionCurrent = true
++        assertTrue(h.open(send, "send"))
++        val review = h.routes.single()
++        val originalApproval = assertNotNull(h.store.captureApproval(review.reviewId, prepared))
++
++        h.engineCurrent = false
++
++        assertNull(h.store.observe(review.reviewId).first())
++        assertFalse(originalApproval())
++    }
++
 +    private suspend fun send(address: String) =
 +        ZecSend(WalletAddress.Unified.new(address), Zatoshi(5_000), Memo(""), null)
 +
@@ -131984,14 +132047,22 @@ index 000000000..4a143221d
 +
 +    private class Harness {
 +        val wallet = EditAccountFixtures.zodl()
++        val appAccess = AppAccessSession().apply { unlock() }
 +        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(wallet))
-+        private val datasourceAccounts = mockk<AccountDataSource> { every { allAccounts } returns accounts }
++        var selectionCurrent = true
++        var engineCurrent = true
++        private val datasourceAccounts = mockk<AccountDataSource> {
++            every { allAccounts } returns accounts
++            coEvery { confirmSelection(wallet) } returns ConfirmedAccountSelection(
++                { selectionCurrent }, { engineCurrent },
++            )
++        }
 +        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("send", null))
 +        val routes = mutableListOf<ReviewTransactionArgs>()
 +        val datasource = mockk<ProposalDataSource>()
 +        val repository = ZashiProposalRepositoryImpl(datasourceAccounts, datasource, mockk(), mockk())
 +        private val walletWriteAccess = WalletWriteAccess()
-+        val store = ReviewedPaymentStore(datasourceAccounts, walletWriteAccess)
++        val store = ReviewedPaymentStore(datasourceAccounts, appAccess, walletWriteAccess)
 +        private val router = mockk<NavigationRouter> {
 +            every { activeEntry } returns entry
 +            every { custom(any()) } answers {
@@ -132007,7 +132078,7 @@ index 000000000..4a143221d
 +            }
 +        }
 +        val review = paymentReviewFixture(
-+            datasourceAccounts, router, repository, wallet = walletWriteAccess, reviews = store,
++            datasourceAccounts, router, repository, wallet = walletWriteAccess, reviews = store, appAccess = appAccess,
 +        )
 +
 +        suspend fun open(send: ZecSend, entryId: String) =
@@ -135191,7 +135262,7 @@ index c24cb37bd..51cdefe3a 100644
 +            every { signingPreparationId() } returns "prepared"
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
-index 2c3089d4f..f9e05789a 100644
+index 2c3089d4f..84f202864 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -135337,11 +135408,10 @@ index 2c3089d4f..f9e05789a 100644
 +            verify(exactly = 0) { fx.swapRepository.clearIfCurrent(any()) }
 +            assertTrue(fx.publication.value === unrelated)
 +            coVerify(exactly = 1) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
-@@ -157 +187,14 @@ class SubmitProposalUseCaseTest {
+@@ -157 +187 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-+        }
-+
+@@ -159,0 +190,20 @@ class SubmitProposalUseCaseTest {
 +    @Test
 +    fun replacementAtQuoteConsumptionPreventsSoftwareSubmission() = runTest {
 +        val fx = useCase()
@@ -135353,7 +135423,8 @@ index 2c3089d4f..f9e05789a 100644
 +        every { fx.swapRepository.clearIfCurrent(refEq(reviewed)) } answers {
 +            fx.publication.value = replacement
 +            false
-@@ -159,0 +203,7 @@ class SubmitProposalUseCaseTest {
++        }
++
 +        fx.useCase(proposal, reviewed)
 +
 +        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
@@ -135376,7 +135447,7 @@ index 2c3089d4f..f9e05789a 100644
 @@ -174 +224 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -178 +228,236 @@ class SubmitProposalUseCaseTest {
+@@ -178 +228,257 @@ class SubmitProposalUseCaseTest {
 -    private fun swapProposal(
 +    @Test
 +    fun replacementDuringAuthenticationCannotFundAnUnreviewedSwap() = runTest {
@@ -135613,33 +135684,54 @@ index 2c3089d4f..f9e05789a 100644
 +        assertFailsWith<IllegalStateException> { reviewed() }
 +    }
 +
++    @Test
++    fun approvalCannotReplaceTheOriginalReviewEngineWhileAuthenticationIsPending() = runTest {
++        val fx = useCase()
++        val proposal = mockk<TransactionProposal>()
++        fx.givenZashi(proposal)
++        val started = CompletableDeferred<Unit>()
++        val finish = CompletableDeferred<Unit>()
++        coEvery { fx.biometricRepository.requestBiometrics(any()) } coAnswers {
++            started.complete(Unit)
++            finish.await()
++        }
++        var originalEngineCurrent = true
++        val approval = launch { fx.useCase(proposal, permitsReview = { originalEngineCurrent }) }
++        started.await()
++        originalEngineCurrent = false
++        finish.complete(Unit)
++        approval.join()
++
++        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
++    }
++
 +    private suspend fun swapProposal(
-@@ -181,2 +466,4 @@ class SubmitProposalUseCaseTest {
+@@ -181,2 +487,4 @@ class SubmitProposalUseCaseTest {
 -    ): SwapTransactionProposal =
 -        mockk {
 +    ): SwapTransactionProposal {
 +        val address = WalletAddress.Unified.new("deposit-address")
 +        return mockk {
 +            every { destination } returns address
-@@ -186,0 +474 @@ class SubmitProposalUseCaseTest {
+@@ -186,0 +495 @@ class SubmitProposalUseCaseTest {
 +                    every { deadline } returns kotlin.time.Instant.fromEpochMilliseconds(Long.MAX_VALUE)
-@@ -188,0 +477 @@ class SubmitProposalUseCaseTest {
+@@ -188,0 +498 @@ class SubmitProposalUseCaseTest {
 +    }
-@@ -191,2 +480,4 @@ class SubmitProposalUseCaseTest {
+@@ -191,2 +501,4 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<KeystoneAccount>()
 -        coEvery { keystoneProposalRepository.getTransactionProposal() } returns proposal
 +        val account = EditAccountFixtures.keystone()
 +        coEvery { accountDataSource.getSelectedAccount() } returns account
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        every { keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
-@@ -196,2 +487,4 @@ class SubmitProposalUseCaseTest {
+@@ -196,2 +508,4 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<LedgerAccount>()
 -        coEvery { ledgerProposalPipeline.getTransactionProposal() } returns proposal
 +        val account = EditAccountFixtures.ledger()
 +        coEvery { accountDataSource.getSelectedAccount() } returns account
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        every { ledgerProposalPipeline.transactionProposal } returns MutableStateFlow(proposal)
-@@ -204,3 +497,5 @@ class SubmitProposalUseCaseTest {
+@@ -204,3 +518,5 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<ZodlAccount>()
 -        coEvery { zashiProposalRepository.getTransactionProposal() } returns proposal
 -        coEvery { zashiProposalRepository.submit() } returns submitResult
@@ -135648,25 +135740,25 @@ index 2c3089d4f..f9e05789a 100644
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        zashiProposal.value = proposal
 +        coEvery { zashiProposalRepository.submit(proposal, matchNullable { true }, any()) } returns submitResult
-@@ -210,2 +505,2 @@ class SubmitProposalUseCaseTest {
+@@ -210,2 +526,2 @@ class SubmitProposalUseCaseTest {
 -    private fun TestScope.useCase(): Fixtures {
 -        val fx = Fixtures()
 +    private fun TestScope.useCase(withProgress: Boolean = false): Fixtures {
 +        val fx = Fixtures(withProgress)
-@@ -217 +512,5 @@ class SubmitProposalUseCaseTest {
+@@ -217 +533,5 @@ class SubmitProposalUseCaseTest {
 -    private class Fixtures {
 +    private class Fixtures(withProgress: Boolean) {
 +        val zashiProposal = MutableStateFlow<TransactionProposal?>(null)
 +        val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true) {
 +            every { transactionProposal } returns zashiProposal
 +        }
-@@ -219,2 +518,3 @@ class SubmitProposalUseCaseTest {
+@@ -219,2 +539,3 @@ class SubmitProposalUseCaseTest {
 -        val accountDataSource = mockk<AccountDataSource>(relaxed = true)
 -        val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)
 +        val accountDataSource = mockk<AccountDataSource>(relaxed = true) {
 +            coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection({ true }, { true })
 +        }
-@@ -225,2 +525,11 @@ class SubmitProposalUseCaseTest {
+@@ -225,2 +546,11 @@ class SubmitProposalUseCaseTest {
 -        val swapRepository = mockk<SwapRepository>(relaxed = true)
 -        val metadataRepository = mockk<MetadataRepository>(relaxed = true)
 +        val publication = MutableStateFlow<SwapQuoteData?>(null)
@@ -135680,21 +135772,21 @@ index 2c3089d4f..f9e05789a 100644
 +            publication.value = reviewed
 +            useCase(proposal, reviewed)
 +        }
-@@ -227,0 +537 @@ class SubmitProposalUseCaseTest {
+@@ -227,0 +558 @@ class SubmitProposalUseCaseTest {
 +        val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-@@ -228,0 +539,3 @@ class SubmitProposalUseCaseTest {
+@@ -228,0 +560,3 @@ class SubmitProposalUseCaseTest {
 +        val access = AppAccessSession().apply { unlock() }
 +        private val wallet = WalletWriteAccess()
 +        val progress = if (withProgress) SubmissionProgressStore(accountDataSource, wallet) else null
-@@ -239 +551,0 @@ class SubmitProposalUseCaseTest {
+@@ -239 +572,0 @@ class SubmitProposalUseCaseTest {
 -                metadataRepository = metadataRepository,
-@@ -242 +554,4 @@ class SubmitProposalUseCaseTest {
+@@ -242 +575,4 @@ class SubmitProposalUseCaseTest {
 -                navigateToError = mockk(relaxed = true),
 +                navigateToError = navigateToError,
 +                appAccess = access,
 +                wallet = wallet,
 +                submissionProgress = progress,
-@@ -246 +560,0 @@ class SubmitProposalUseCaseTest {
+@@ -246 +581,0 @@ class SubmitProposalUseCaseTest {
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
@@ -136867,10 +136959,10 @@ index 000000000..c171a9ac6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
-index 000000000..952b87d98
+index 000000000..7546df96c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
-@@ -0,0 +1,606 @@
+@@ -0,0 +1,608 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.os.Parcel
@@ -136991,10 +137083,13 @@ index 000000000..952b87d98
 +    private val selectedAccounts = MutableStateFlow<List<WalletAccount>?>(listOf(account))
 +    private val accounts = mockk<AccountDataSource> {
 +        coEvery { getSelectedAccount() } returns account
-+        coEvery { confirmSelection(account) } returns ConfirmedAccountSelection(
-+            { selectedAccounts.value?.firstOrNull()?.sdkAccount == account.sdkAccount },
-+            { true },
-+        )
++        coEvery { confirmSelection(any()) } answers {
++            val expected = firstArg<WalletAccount>()
++            ConfirmedAccountSelection(
++                { selectedAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount == expected.sdkAccount },
++                { true },
++            ).takeIf { it.canOperate() }
++        }
 +        every { selectedAccount } returns flowOf(account)
 +        every { allAccounts } returns selectedAccounts
 +    }
@@ -137436,6 +137531,8 @@ index 000000000..952b87d98
 +        args: ReviewTransactionArgs? = null,
 +    ): ReviewTransactionVM {
 +        val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accountSource)
++        val appAccess = co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() }
++        val wallet = co.electriccoin.zcash.ui.common.provider.WalletWriteAccess()
 +        return ReviewTransactionVM(
 +            getWalletAccounts = GetWalletAccountsUseCase(accountSource),
 +            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
@@ -137453,12 +137550,9 @@ index 000000000..952b87d98
 +            navigationRouter = reviewRouter,
 +            submitProposal = SubmitProposalUseCase(
 +                router, accounts, repository, keystone, ledger, mockk(), mockk(), mockk(), mockk(), prefill, error,
-+                co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() },
-+                co.electriccoin.zcash.ui.common.provider.WalletWriteAccess(),
++                appAccess, wallet,
 +            ),
-+            reviewedPaymentStore = args?.let {
-+                ReviewedPaymentStore(accountSource, co.electriccoin.zcash.ui.common.provider.WalletWriteAccess())
-+            },
++            reviewedPaymentStore = args?.let { ReviewedPaymentStore(accountSource, appAccess, wallet) },
 +            args = args,
 +        )
 +    }
@@ -153252,7 +153346,7 @@ index 000000000..85b8ce963
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
-index 8ad312da8..760545aab 100644
+index 8ad312da8..f919eda9f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -153261,37 +153355,40 @@ index 8ad312da8..760545aab 100644
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
-@@ -10,0 +15,3 @@ import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+@@ -10,0 +15,4 @@ import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 +import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
-@@ -12,0 +20,4 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -12,0 +21,5 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
-@@ -17,0 +29,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
+@@ -17,0 +31,3 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
++import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 +import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-@@ -20,0 +34,5 @@ import co.electriccoin.zcash.ui.design.util.imageRes
+@@ -20,0 +37,5 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -22,0 +41,2 @@ import io.mockk.mockk
+@@ -22,0 +44,2 @@ import io.mockk.mockk
 +import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -24,0 +45 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -24,0 +48 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
-@@ -25,0 +47 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -25,0 +50 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
-@@ -39,0 +62,4 @@ import kotlin.test.assertNotNull
+@@ -39,0 +65,4 @@ import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +import kotlin.time.Instant
 +import co.electriccoin.zcash.ui.R as UiR
-@@ -84,0 +111,166 @@ class ReviewTransactionVMTest {
+@@ -84,0 +114,201 @@ class ReviewTransactionVMTest {
 +    @Test
 +    fun sendReviewObservesRatesThatArriveAfterOpening() = runTest {
 +        val loading = ExchangeRateState.Data(onRefresh = {})
@@ -153458,7 +153555,42 @@ index 8ad312da8..760545aab 100644
 +        verify(exactly = 1) { router.replace(TransactionProgressArgs) }
 +    }
 +
-@@ -88,3 +280,8 @@ class ReviewTransactionVMTest {
++    @Test
++    fun relockExpiresTheReviewAndItsRetainedConfirmAction() = runTest {
++        val appAccess = AppAccessSession().apply { unlock() }
++        val accountSource = mockk<AccountDataSource> { every { allAccounts } returns accounts }
++        val store = ReviewedPaymentStore(accountSource, appAccess, WalletWriteAccess())
++        val proposal = proposal()
++        val route = store.bind(proposal, appAccess.captureCurrentGrant())
++        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val vm = vm(
++            metadata = emptyMap(),
++            observeProposal = mockk { every { observeSendReview() } returns flowOf(proposal) },
++            submitProposal = submit,
++            reviewStore = store,
++            args = route,
++            router = router,
++        )
++        collect(vm)
++        val oldConfirm = assertNotNull(vm.state.value).primaryButton.onClick
++
++        appAccess.lock()
++        appAccess.unlock()
++        oldConfirm()
++        runCurrent()
++
++        val expired = assertNotNull(vm.state.value)
++        assertEquals(
++            stringRes(UiR.string.private_review_unavailable_title),
++            expired.items.filterIsInstance<MessageState>().single().title,
++        )
++        coVerify(exactly = 0) { submit(any(), any(), any(), any(), any()) }
++        expired.primaryButton.onClick()
++        verify(exactly = 1) { router.back() }
++    }
++
+@@ -88,3 +318,11 @@ class ReviewTransactionVMTest {
 -    private suspend fun vm(metadata: Map<AccountUuid, MetadataV3>): ReviewTransactionVM {
 -        val proposal = proposal()
 -        return ReviewTransactionVM(
@@ -153468,24 +153600,30 @@ index 8ad312da8..760545aab 100644
 +        submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
 +        rates: StateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
 +        addressBook: Flow<List<EnhancedABContact>?> = flowOf(emptyList()),
++        reviewStore: ReviewedPaymentStore? = null,
++        args: ReviewTransactionArgs? = null,
++        router: NavigationRouter = mockk(relaxed = true),
 +    ) =
 +        ReviewTransactionVM(
-@@ -92,2 +289,3 @@ class ReviewTransactionVMTest {
+@@ -92,2 +330,3 @@ class ReviewTransactionVMTest {
 -            observeContactByAddress =
 -                mockk<ObserveContactByAddressUseCase> { every { this@mockk(any()) } returns flowOf(null) },
 +            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
 +                every { contacts } returns addressBook
 +            }),
-@@ -96,2 +294 @@ class ReviewTransactionVMTest {
+@@ -96,2 +335 @@ class ReviewTransactionVMTest {
 -            observeProposal =
 -                mockk<ObserveProposalUseCase> { every { filterSend() } returns MutableStateFlow(proposal) },
 +            observeProposal = observeProposal,
-@@ -100 +297 @@ class ReviewTransactionVMTest {
+@@ -100,3 +338,19 @@ class ReviewTransactionVMTest {
 -            getExchangeRate = mockk(relaxed = true),
-+            exchangeRateRepository = mockk { every { state } returns rates },
-@@ -102 +299,15 @@ class ReviewTransactionVMTest {
+-            navigationRouter = mockk(relaxed = true),
 -            submitProposal = mockk(relaxed = true),
++            exchangeRateRepository = mockk { every { state } returns rates },
++            navigationRouter = router,
 +            submitProposal = submitProposal,
++            reviewedPaymentStore = reviewStore,
++            args = args,
 +        )
 +
 +    private suspend fun vm(
@@ -153500,13 +153638,13 @@ index 8ad312da8..760545aab 100644
 +                every { observeSendReview() } returns MutableStateFlow(proposal)
 +            },
 +            rates = rates,
-@@ -106 +317 @@ class ReviewTransactionVMTest {
+@@ -106 +360 @@ class ReviewTransactionVMTest {
 -    private suspend fun proposal(): SendTransactionProposal =
 +    private suspend fun proposal(amount: Long = 1234L): SendTransactionProposal =
-@@ -109 +320 @@ class ReviewTransactionVMTest {
+@@ -109 +363 @@ class ReviewTransactionVMTest {
 -            amount = Zatoshi(1234L),
 +            amount = Zatoshi(amount),
-@@ -117,0 +329,11 @@ class ReviewTransactionVMTest {
+@@ -117,0 +372,11 @@ class ReviewTransactionVMTest {
 +    private suspend fun zip321Proposal(
 +        amount: Long = 1234L,
 +        memo: String = "",

@@ -460,6 +460,27 @@ class SubmitProposalUseCaseTest {
         assertFailsWith<IllegalStateException> { reviewed() }
     }
 
+    @Test
+    fun approvalCannotReplaceTheOriginalReviewEngineWhileAuthenticationIsPending() = runTest {
+        val fx = useCase()
+        val proposal = mockk<TransactionProposal>()
+        fx.givenZashi(proposal)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        coEvery { fx.biometricRepository.requestBiometrics(any()) } coAnswers {
+            started.complete(Unit)
+            finish.await()
+        }
+        var originalEngineCurrent = true
+        val approval = launch { fx.useCase(proposal, permitsReview = { originalEngineCurrent }) }
+        started.await()
+        originalEngineCurrent = false
+        finish.complete(Unit)
+        approval.join()
+
+        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
+    }
+
     private suspend fun swapProposal(
         tokenTicker: String,
         chainTicker: String
