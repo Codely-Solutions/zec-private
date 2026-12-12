@@ -72474,7 +72474,7 @@ index 000000000..43fa72b62
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..559fabc37 100644
+index 81540cc83..88351830d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -72693,7 +72693,22 @@ index 81540cc83..559fabc37 100644
 @@ -185 +273 @@ class ExportTaxUseCase(
 -                            receivedQuantity = stringRes(transaction.amount, HIDDEN).getString(context),
 +                            receivedQuantity = transaction.amount.toCsvQuantity(),
-@@ -219 +307,15 @@ private data class CsvEntry(
+@@ -199 +287,13 @@ class ExportTaxUseCase(
+-                    is ShieldTransaction.Success,
++                    is ShieldTransaction.Success -> transaction.fee?.let { fee ->
++                        CsvEntry(
++                            date = dateString,
++                            receivedQuantity = "",
++                            receivedCurrency = "",
++                            sentQuantity = "",
++                            sentCurrency = "",
++                            feeAmount = fee.toCsvQuantity(),
++                            feeCurrency = CURRENCY_TICKER,
++                            tag = ""
++                        )
++                    }
++
+@@ -219 +319,15 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
 +private fun Zatoshi.toCsvQuantity(): String =
 +    convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()
@@ -127848,10 +127863,10 @@ index 000000000..e168f93b6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..b96d3461a
+index 000000000..b225b1126
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,460 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.BlockHeight
@@ -127877,6 +127892,7 @@ index 000000000..b96d3461a
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
++import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import co.electriccoin.zcash.ui.common.repository.sentTransactionAmount
 +import io.mockk.coEvery
@@ -127989,9 +128005,16 @@ index 000000000..b96d3461a
 +            every { amount } returns Zatoshi(100_000_000_001L)
 +        }
 +        val outgoing = outgoingTransactions(transactionTime)
++        val shielding = mockk<ShieldTransaction.Success> {
++            every { timestamp } returns transactionTime
++            every { fee } returns Zatoshi(3_000)
++        }
++        val failedShielding = mockk<ShieldTransaction.Failed> {
++            every { timestamp } returns transactionTime
++        }
 +        val transactions = mockk<TransactionRepository> {
 +            coEvery { getTransactions(any()) } returns
-+                listOf(belowGroupingBoundary, aboveGroupingBoundary) + outgoing
++                listOf(belowGroupingBoundary, aboveGroupingBoundary) + outgoing + listOf(shielding, failedShielding)
 +        }
 +        val accounts = mockk<AccountDataSource> {
 +            coEvery { getSelectedAccount() } returns EditAccountFixtures.zodl()
@@ -128053,6 +128076,7 @@ index 000000000..b96d3461a
 +                listOf(date, "", "", "0.00000001", "ZEC", "0", "ZEC", ""),
 +                listOf(date, "", "", "", "", "0.00001", "ZEC", ""),
 +                listOf(date, "", "", "", "", "0.00002", "ZEC", ""),
++                listOf(date, "", "", "", "", "0.00003", "ZEC", ""),
 +            ),
 +            rows,
 +        )

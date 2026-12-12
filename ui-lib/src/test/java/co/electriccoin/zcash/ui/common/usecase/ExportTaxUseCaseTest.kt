@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.sentTransactionAmount
 import io.mockk.coEvery
@@ -135,9 +136,16 @@ class ExportTaxUseCaseTest {
             every { amount } returns Zatoshi(100_000_000_001L)
         }
         val outgoing = outgoingTransactions(transactionTime)
+        val shielding = mockk<ShieldTransaction.Success> {
+            every { timestamp } returns transactionTime
+            every { fee } returns Zatoshi(3_000)
+        }
+        val failedShielding = mockk<ShieldTransaction.Failed> {
+            every { timestamp } returns transactionTime
+        }
         val transactions = mockk<TransactionRepository> {
             coEvery { getTransactions(any()) } returns
-                listOf(belowGroupingBoundary, aboveGroupingBoundary) + outgoing
+                listOf(belowGroupingBoundary, aboveGroupingBoundary) + outgoing + listOf(shielding, failedShielding)
         }
         val accounts = mockk<AccountDataSource> {
             coEvery { getSelectedAccount() } returns EditAccountFixtures.zodl()
@@ -199,6 +207,7 @@ class ExportTaxUseCaseTest {
                 listOf(date, "", "", "0.00000001", "ZEC", "0", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00001", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00002", "ZEC", ""),
+                listOf(date, "", "", "", "", "0.00003", "ZEC", ""),
             ),
             rows,
         )

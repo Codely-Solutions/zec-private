@@ -284,7 +284,19 @@ class ExportTaxUseCase(
                         null
                     }
 
-                    is ShieldTransaction.Success,
+                    is ShieldTransaction.Success -> transaction.fee?.let { fee ->
+                        CsvEntry(
+                            date = dateString,
+                            receivedQuantity = "",
+                            receivedCurrency = "",
+                            sentQuantity = "",
+                            sentCurrency = "",
+                            feeAmount = fee.toCsvQuantity(),
+                            feeCurrency = CURRENCY_TICKER,
+                            tag = ""
+                        )
+                    }
+
                     is ShieldTransaction.Pending,
                     is ShieldTransaction.Failed -> {
                         null
