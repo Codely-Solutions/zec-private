@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 /** Keeps SDK wallet admission tied to a verified Tor preference in the same read generation. */
 class WalletSdkTransportGate {
     private val current = MutableStateFlow<WalletSdkTransportRead?>(null)
+    private val offeredDirect = MutableStateFlow(false)
     private val withdrawal = MutableStateFlow<Withdrawal?>(null)
     private val withdrawn = MutableStateFlow<Withdrawal?>(null)
     private val delivery = Mutex()
@@ -34,6 +35,15 @@ class WalletSdkTransportGate {
 
     fun isVerified(generation: Long): Boolean =
         withdrawal.value == null && current.value?.let { it.generation == generation && it.verified } == true
+
+    fun captureTorPermit(generation: StateFlow<Long>): (() -> Boolean)? {
+        val admitted = current.value?.takeIf { it.verified && it.choice == true } ?: return null
+        val permits = {
+            !offeredDirect.value && withdrawal.value == null &&
+                generation.value == admitted.generation && current.value === admitted
+        }
+        return permits.takeIf { it() }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun walletDecisions(
@@ -126,6 +136,9 @@ class WalletSdkTransportGate {
             if (suppressed.value || generation.value != read.generation) {
                 false
             } else {
+                // The SDK does not identify the transport of an emitted synchronizer. A process
+                // that offered Direct can still publish that engine while switching to Tor.
+                if (read.choice != true) offeredDirect.value = true
                 emit(read.choice)
                 if (!suppressed.value && generation.value == read.generation) current.value = read
                 true

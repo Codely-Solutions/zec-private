@@ -2,9 +2,11 @@ package co.electriccoin.zcash.ui.screen.migration.privacy
 
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
-import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
-import io.mockk.coVerify
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
+import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -17,6 +19,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import co.electriccoin.zcash.ui.design.R as DesignR
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationPrivacyVMTest {
@@ -30,90 +35,58 @@ class MigrationPrivacyVMTest {
         Dispatchers.resetMain()
     }
 
-    // Toggling the checkbox must only update local VM state — this is a migration-scoped choice,
-    // not the app's global Tor setting, and must not be persisted until the user actually commits
-    // via Confirm.
     @Test
-    fun togglingCheckboxDoesNotPersistAnything() =
+    fun automaticChoiceIsPassedToReviewForTheOriginalAccount() =
         runTest {
-            val torProvider = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true)
-            val vm = vm(torProvider = torProvider)
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val vm = vm(router = router)
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            vm.state.value
-                ?.checkbox
-                ?.onClick
-                ?.invoke()
+            val first = assertNotNull(vm.state.value)
+            assertEquals(true, first.checkbox?.isChecked)
+            assertNotNull(first.checkbox).onClick()
             advanceUntilIdle()
-
-            coVerify(exactly = 0) { torProvider.store(any()) }
+            verify(exactly = 0) { router.forward(any()) }
+            assertNotNull(vm.state.value).onConfirm()
+            verify(exactly = 1) { router.forward(MigrationBatteryArgs("account", useTor = false)) }
             collectJob.cancel()
         }
 
     @Test
-    fun confirmPersistsTheCurrentToggleValueIntoTheMigrationScopedProvider() =
+    fun unchangedDefaultCarriesTorIntoAutomaticReview() =
         runTest {
-            val torProvider = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true)
-            val vm = vm(torProvider = torProvider)
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val vm = vm(router = router)
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            // Default is true; toggle off, then confirm.
-            vm.state.value
-                ?.checkbox
-                ?.onClick
-                ?.invoke()
-            advanceUntilIdle()
-            vm.state.value
-                ?.onConfirm
-                ?.invoke()
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { torProvider.store(false) }
+            assertNotNull(vm.state.value).onConfirm()
+            verify(exactly = 1) { router.forward(MigrationBatteryArgs("account", useTor = true)) }
             collectJob.cancel()
         }
 
     @Test
-    fun confirmWithoutTogglingPersistsDefaultTrue() =
+    fun immediateDirectApprovalDoesNotOfferAnIneffectiveMigrationToggle() =
         runTest {
-            val torProvider = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true)
-            val vm = vm(torProvider = torProvider)
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val vm = vm(MigrationMode.IMMEDIATE, router)
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            vm.state.value
-                ?.onConfirm
-                ?.invoke()
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { torProvider.store(true) }
-            collectJob.cancel()
-        }
-
-    @Test
-    fun checkboxDefaultsToCheckedRegardlessOfProviderState() =
-        runTest {
-            val vm = vm()
-            val collectJob = launch { vm.state.collect {} }
-            advanceUntilIdle()
-
-            assertEquals(
-                true,
-                vm.state.value
-                    ?.checkbox
-                    ?.isChecked
-            )
+            val state = assertNotNull(vm.state.value)
+            assertNull(state.checkbox)
+            assertEquals(stringRes(DesignR.string.migration_common_continueWithoutTor), state.confirmLabel)
+            state.onConfirm()
+            verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, "account", false)) }
             collectJob.cancel()
         }
 
     private fun vm(
         mode: MigrationMode = MigrationMode.AUTOMATIC,
         router: NavigationRouter = mockk(relaxed = true),
-        torProvider: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true),
     ) = MigrationPrivacyVM(
-        args = MigrationPrivacyArgs(mode = mode),
+        args = MigrationPrivacyArgs(mode, "account"),
         navigationRouter = router,
-        isMigrationTorEnabledStorageProvider = torProvider,
     )
 }

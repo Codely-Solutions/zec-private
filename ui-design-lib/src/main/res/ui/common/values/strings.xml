@@ -1244,7 +1244,9 @@
          Localizing them needs that test harness reworked first; tracked as a known gap. -->
     <string name="migration_status_done">Done</string>
 
-    <string name="migrationPrivacy_bodyImmediate">If Tor is available in your region, we strongly recommend enabling it to prevent linking your balance to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
+    <string name="migrationPrivacy_bodyImmediate">Immediate migration uses your wallet’s connection. To require Tor, enable it in Settings and restart the app. Continue without Tor allows a direct connection.</string>
+    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To keep Tor on, choose immediate migration with wallet Tor enabled.</string>
+    <string name="migrationReview_walletTorRequired">To send this transfer over Tor, enable wallet Tor and restart the app. Then review the transfer again.</string>
     <string name="migrationPrivacy_bodyAutomatic">If Tor is available in your region, we strongly recommend enabling it to prevent linking the migration amounts to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
 
     <string name="migrationKeystoneScan_instructions">Scan the QR code shown on your Keystone device after signing.</string>

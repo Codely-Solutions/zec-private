@@ -6,7 +6,8 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 
 data class MigrationPrivacyState(
     val body: StringResource,
-    val checkbox: CheckboxState,
+    val checkbox: CheckboxState?,
     val onConfirm: () -> Unit,
     override val onBack: () -> Unit,
+    val confirmLabel: StringResource? = null,
 ) : ModalBottomSheetState

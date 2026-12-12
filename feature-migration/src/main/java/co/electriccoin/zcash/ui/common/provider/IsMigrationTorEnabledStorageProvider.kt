@@ -16,14 +16,15 @@ import kotlinx.coroutines.flow.flowOf
  * Migration-scoped Tor setting, distinct from the app's global [IsTorEnabledStorageProvider].
  * Defaults to `true` (privacy-by-default). Keyed per-account (see [AccountDataSource]) — the app
  * supports a Zodl and a Keystone account migrating independently, so one account's Tor choice must
- * not leak into the other's migration. Only ever written by the migration Tor prompt
- * (`MigrationPrivacyVM`) or "Continue without Tor" (`MigrationTorFailureVM`); read by every
- * migration broadcast site (`MigrationSendingVM`, `MigrationWorker`, `MigrationKeystoneScanVM`).
+ * not leak into the other's migration. The confirmed plan records the choice for that account.
+ * Subsequent migration broadcasts and an explicit retry without Tor use the account's setting.
  * Backed by regular (non-encrypted) app storage, wiped on uninstall.
  */
 interface IsMigrationTorEnabledStorageProvider : BooleanStorageProvider {
     /** Reads the Tor-enabled flag for the explicitly supplied account key, bypassing the selected account. */
     suspend fun get(accountKeyId: String): Boolean
+
+    suspend fun store(accountKeyId: String, value: Boolean)
 }
 
 class IsMigrationTorEnabledStorageProviderImpl(
@@ -34,7 +35,10 @@ class IsMigrationTorEnabledStorageProviderImpl(
 
     override suspend fun get(accountKeyId: String): Boolean = default(accountKeyId).getValue(preferenceHolder())
 
-    override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)
+    override suspend fun store(value: Boolean) = store(currentAccountUuid(), value)
+
+    override suspend fun store(accountKeyId: String, value: Boolean) =
+        default(accountKeyId).putValue(preferenceHolder(), value)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observe(): Flow<Boolean> =

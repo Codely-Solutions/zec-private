@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.review
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
@@ -11,6 +12,7 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -37,7 +39,8 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -85,8 +88,10 @@ class MigrationReviewVM(
     private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
     private val biometricRepository: BiometricRepository,
     private val submitProposal: SubmitProposalUseCase,
-    private val synchronizerProvider: SynchronizerProvider,
     private val migrationWrites: MigrationWalletWrites,
+    private val migrationTorEnabled: IsMigrationTorEnabledStorageProvider,
+    private val walletProvider: PersistableWalletProvider,
+    private val transportGate: WalletSdkTransportGate,
     private val entryId: String = "",
 ) : ViewModel() {
     // proposeImmediateMigration() now returns an ordinary send-max Proposal (bypassing the
@@ -148,6 +153,9 @@ class MigrationReviewVM(
             // operation) or the Rust computation itself simply taking that long.
             getSelectedWalletAccount().requireSpendable()
             val originalOwner = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
+            check(args.accountKeyId == null || args.accountKeyId == originalOwner.accountKey) {
+                "This migration belongs to another account"
+            }
             if (args.mode == MigrationMode.AUTOMATIC) ownerOfAutomaticReview = originalOwner
             val initStartMs = SystemClock.elapsedRealtime()
             migrationLog("MIGRATION_DIAG ReviewVM: propose start (mode=${args.mode})")
@@ -241,7 +249,14 @@ class MigrationReviewVM(
             confirmLce.state
         ) { lce, rate, isKeystone, f, confirmState ->
             lce.success?.let { proposal -> createState(proposal, confirmState.loading, rate, isKeystone, f) }
-        }.withLce(groupLce(proposeLce, confirmLce), errorStateMapper::mapToState)
+        }.withLce(groupLce(proposeLce, confirmLce)) { error ->
+            val message = when (error.cause) {
+                is PrivateNoteSplitUnavailable -> stringRes(DesignR.string.migrationReview_privateSplitUnavailable)
+                is WalletTorRequired -> stringRes(DesignR.string.migrationReview_walletTorRequired)
+                else -> null
+            }
+            errorStateMapper.mapToState(error, message = message)
+        }
             .stateIn(this)
 
     private fun createState(
@@ -405,6 +420,7 @@ class MigrationReviewVM(
         if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
         val anchorEngine = if (account is KeystoneAccount) null else finalizeMigrationSchedule.awaitAnchorEngine()
         val finished = migrationWrites.mutate(owner) { sdk ->
+            if (!recordReviewedTransport(sdk, owner)) return@mutate false
             if (account is KeystoneAccount) {
                 pendingMigrationScheduleRepository.set(owner.accountKey, schedule)
                 true
@@ -415,6 +431,23 @@ class MigrationReviewVM(
         if (finished == true && migrationWrites.currentAccount(owner) != null) {
             if (account is KeystoneAccount) navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
             else navigationRouter.forward(MigrationScheduledArgs)
+        }
+    }
+
+    private suspend fun recordReviewedTransport(sdk: OrchardMigrationSdk, owner: MigrationWriteOwner): Boolean {
+        val useTor = args.useTor
+        if (useTor == null || committedSchedule != null) return true
+        check(args.accountKeyId == owner.accountKey) { "Review the migration's connection for this account" }
+        if (!useTor) {
+            check(sdk.getMigrationStateUnreconciled() !is MigrationState.InProgress) {
+                "Open the active migration before changing its connection"
+            }
+        }
+        return if (migrationWrites.currentAccount(owner) == null) {
+            false
+        } else {
+            migrationTorEnabled.store(owner.accountKey, useTor)
+            migrationWrites.currentAccount(owner) != null
         }
     }
 
@@ -444,6 +477,7 @@ class MigrationReviewVM(
         val requiresSplit = sdk.isNoteSplitNeeded()
         finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
         val schedule = if (requiresSplit) {
+            if (args.useTor != false || args.accountKeyId != owner.accountKey) throw PrivateNoteSplitUnavailable()
             val split = sdk.prepareNoteSplit()
             // The split consumes its proposal handle, so derive this schedule first.
             val fromSplit = sdk.proposeMigrationTransfersFromSplit(split)
@@ -454,7 +488,6 @@ class MigrationReviewVM(
                 failure.value = result
                 null
             } else {
-                synchronizerProvider.synchronizer.value?.enhanceTransaction(result.txId)
                 fromSplit
             }
         } else {
@@ -497,10 +530,17 @@ class MigrationReviewVM(
     private fun onConfirmImmediate(reviewed: ReviewProposal.Immediate) =
         confirmLce.execute {
             val account = checkNotNull(migrationWrites.currentAccount(reviewed.owner)) { "Migration wallet changed" }
+            val permitsRoute =
+                if (args.useTor == false && args.accountKeyId == reviewed.owner.accountKey) ({ true })
+                else transportGate.captureTorPermit(walletProvider.readGeneration) ?: throw WalletTorRequired()
             submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId) {
-                migrationWrites.currentAccount(reviewed.owner) != null
+                permitsRoute() && migrationWrites.currentAccount(reviewed.owner) != null
             }
         }
+
+    private class PrivateNoteSplitUnavailable : IllegalStateException()
+
+    private class WalletTorRequired : IllegalStateException()
 
     private fun onBack() = proposeLce.guardLoading { navigationRouter.back() }
 

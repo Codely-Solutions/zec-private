@@ -28,6 +28,10 @@ package co.electriccoin.zcash.di
  */
 
 import android.content.Context
+import co.electriccoin.zcash.global.WalletSdkTransportGate
+import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
+import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationArgs
 import co.electriccoin.zcash.migration.di.featureMigrationModule
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -175,6 +179,8 @@ class MigrationKoinGraphSmokeTest {
                 single<SynchronizerProvider> { mockk(relaxed = true) }
                 single<LastNetworkActivityStorageProvider> { mockk(relaxed = true) }
                 single<IsMigrationTorEnabledStorageProvider> { mockk(relaxed = true) }
+                single<PersistableWalletProvider> { mockk(relaxed = true) }
+                single { WalletSdkTransportGate() }
                 single<PendingMigrationTorFailureStorageProvider> { mockk(relaxed = true) }
                 single<HasSeenMigrationCompleteStorageProvider> { mockk(relaxed = true) }
                 single<MigrationUpgradeNoticeStorageProvider> { mockk(relaxed = true) }
@@ -274,12 +280,12 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationBatteryVM_resolvesFromKoin() {
-        koin.koin.get<MigrationBatteryVM>()
+        koin.koin.get<MigrationBatteryVM> { parametersOf(MigrationBatteryArgs("account", true)) }
     }
 
     @Test
     fun migrationNotificationVM_resolvesFromKoin() {
-        koin.koin.get<MigrationNotificationVM>()
+        koin.koin.get<MigrationNotificationVM> { parametersOf(MigrationNotificationArgs("account", true)) }
     }
 
     @Test

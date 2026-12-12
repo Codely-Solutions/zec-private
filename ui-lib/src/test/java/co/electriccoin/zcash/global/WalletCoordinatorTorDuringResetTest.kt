@@ -22,12 +22,44 @@ import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WalletCoordinatorTorDuringResetTest {
     @get:Rule
     val temporary = TemporaryFolder()
+
+    @Test
+    fun migrationTorPermitNeverReopensWhenTheWalletRouteReturns() = runTest {
+        val gate = WalletSdkTransportGate()
+        val generation = MutableStateFlow(0L)
+        val suppressed = MutableStateFlow(false)
+        val mode = MutableStateFlow<Boolean?>(true)
+        val wallet = mockk<PersistableWallet>()
+        val wallets = MutableStateFlow(WalletSdkRead(0L, wallet))
+        backgroundScope.launch {
+            gate.walletInput(gate.walletDecisions(wallets, generation, suppressed), generation, suppressed).collect {}
+        }
+        backgroundScope.launch {
+            gate.transportInput({ mode }, generation, suppressed).collect {}
+        }
+        runCurrent()
+
+        val original = assertNotNull(gate.captureTorPermit(generation))
+        assertTrue(original())
+        mode.value = false
+        runCurrent()
+        assertFalse(original())
+        assertNull(gate.captureTorPermit(generation))
+        mode.value = true
+        runCurrent()
+        assertFalse(original())
+        assertNull(gate.captureTorPermit(generation))
+        generation.value++
+        assertFalse(original())
+    }
 
     @Test
     fun coldResetWithdrawsWalletWithoutReadingEncryptedTorSetting() = runTest {

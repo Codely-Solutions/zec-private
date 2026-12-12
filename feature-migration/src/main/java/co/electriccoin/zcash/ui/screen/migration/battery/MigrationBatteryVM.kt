@@ -13,11 +13,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
 class MigrationBatteryVM(
+    args: MigrationBatteryArgs,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     private val isBackgroundExecutionAvailableProvider: IsBackgroundExecutionAvailableProvider,
 ) : ViewModel() {
     private val lce = mutableLce<Unit>()
+    private val notification = MigrationNotificationArgs(args.accountKeyId, args.useTor)
 
     init {
         // MOB-1665: decided once, here — not via the screen's old `remember { }` check, which
@@ -46,16 +48,16 @@ class MigrationBatteryVM(
         ).withLce(lce, errorStateMapper::mapToState)
             .stateIn(this)
 
-    private fun onAllow() = navigationRouter.forward(MigrationNotificationArgs)
+    private fun onAllow() = navigationRouter.forward(notification)
 
     // Declining only makes background delivery less reliable (Doze may defer it more) — it does
     // not disable it, so this doesn't change what happens downstream at all.
-    private fun onSkip() = navigationRouter.forward(MigrationNotificationArgs)
+    private fun onSkip() = navigationRouter.forward(notification)
 
     // Used when this screen skips itself without ever being shown (permission already granted) —
     // replace instead of forward so it doesn't linger in the back stack and bounce the user
     // straight back here when they press back from a later screen.
-    private fun onAutoSkip() = navigationRouter.replace(MigrationNotificationArgs)
+    private fun onAutoSkip() = navigationRouter.replace(notification)
 
     private fun onBack() = navigationRouter.back()
 }

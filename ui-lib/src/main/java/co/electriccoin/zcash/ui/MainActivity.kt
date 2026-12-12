@@ -337,7 +337,7 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
         private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
-        private const val NAVIGATION_STATE_VERSION = 2
+        private const val NAVIGATION_STATE_VERSION = 3
 
         internal fun stampNavigationState(state: Bundle) {
             state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)

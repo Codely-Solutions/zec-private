@@ -5,10 +5,12 @@ import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.fixture.AccountFixture
+import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -16,7 +18,6 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.IsBackgroundExecutionAvailableProvider
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
@@ -208,7 +209,7 @@ class MigrationScheduledVMTest {
                     // Relaxed mockk can't safely default a generic suspend fun's return type
                     // (throws ClassCastException on unstubbed call) — stub explicitly.
                     isMigrationTorEnabledStorageProvider = mockk {
-                        coEvery { get() } answers {
+                        coEvery { this@mockk.get(testAccountKeyId) } answers {
                             if (disconnectWhenReadingTor) engineRunning = false
                             false
                         }
@@ -230,6 +231,44 @@ class MigrationScheduledVMTest {
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
         }
+
+    @Test
+    fun protectedKeystoneSplitFinalizesWithItsMigrationRoute() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply {
+            set(
+                testAccountKeyId,
+                PendingKeystoneMigrationPczts(
+                    requestId = byteArrayOf(1),
+                    splitUnsignedPczt = byteArrayOf(5),
+                    transferUnsignedPczts = emptyList(),
+                    roundIndex = 1,
+                    accumulatedSplitSigned = byteArrayOf(6),
+                )
+            )
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(4, isTransfer = false)
+            coEvery { storeSignedNoteSplitPczt(any(), NetworkPrivacyOptions(useTor = true)) } returns
+                TransferResult.Success(TransactionId.new(byteArrayOf(1)))
+        }
+        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        val vm = vm(
+            pendingSchedule = pendingSchedule,
+            pendingKeystonePczts = pendingPczts,
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            finalizeMigrationSchedule = finalize,
+            isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(testAccountKeyId) } returns true },
+        )
+
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), NetworkPrivacyOptions(useTor = true)) }
+        coVerify(exactly = 1) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
+        assertFalse(vm.isFinalizing.value)
+        assertNull(pendingSchedule.get(testAccountKeyId))
+        assertNull(pendingPczts.get(testAccountKeyId))
+    }
 
     @Test
     fun unexpectedThrowDuringFinalizeShowsRetryableFailureSheetAndStaysFinalizing() =
@@ -301,7 +340,6 @@ class MigrationScheduledVMTest {
             PendingKeystoneMigrationPcztsRepositoryImpl(),
         finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
         isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true),
-        synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
     ) = MigrationScheduledVM(
         getMigrationSnapshot = getMigrationSnapshot,
         navigationRouter = navigationRouter,
@@ -320,7 +358,6 @@ class MigrationScheduledVMTest {
         pendingKeystonePczts = pendingKeystonePczts,
         finalizeMigrationSchedule = finalizeMigrationSchedule,
         isMigrationTorEnabledStorageProvider = isMigrationTorEnabledStorageProvider,
-        synchronizerProvider = synchronizerProvider,
     )
 
     private fun stepsAwaitingSignature(id: Long, isTransfer: Boolean = true) =

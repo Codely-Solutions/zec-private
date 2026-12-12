@@ -9,7 +9,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
@@ -390,7 +389,9 @@ class MigrationReviewPlanShapeTest {
             zashiSpendingKeyDataSource = mockk<ZashiSpendingKeyDataSource>(relaxed = true),
             biometricRepository = mockk<BiometricRepository>(relaxed = true),
             submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
-            synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true),
+            migrationTorEnabled = mockk(relaxed = true),
+            walletProvider = mockk(relaxed = true),
+            transportGate = mockk(relaxed = true),
             migrationWrites = mockk<MigrationWalletWrites> {
                 val owner = MigrationWriteOwner("reviewed-account", 0, 0)
                 every { captureSelected() } returns owner

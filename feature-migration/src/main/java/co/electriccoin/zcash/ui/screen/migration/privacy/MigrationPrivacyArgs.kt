@@ -60,7 +60,8 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Serializable
 data class MigrationPrivacyArgs(
-    val mode: MigrationMode
+    val mode: MigrationMode,
+    val accountKeyId: String? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,12 +105,14 @@ fun MigrationPrivacyView(
                     color = ZashiColors.Text.textTertiary,
                 )
                 Spacer(32.dp)
-                TorToggleCard(innerState.checkbox)
-                Spacer(36.dp)
+                innerState.checkbox?.let {
+                    TorToggleCard(it)
+                    Spacer(36.dp)
+                }
                 ZashiButton(
                     state =
                         ButtonState(
-                            text = stringRes(DesignR.string.migration_common_gotIt),
+                            text = innerState.confirmLabel ?: stringRes(DesignR.string.migration_common_gotIt),
                             onClick = innerState.onConfirm
                         ),
                     modifier = Modifier.fillMaxWidth(),

@@ -24,7 +24,6 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.IsBackgroundExecutionAvailableProvider
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
@@ -57,7 +56,6 @@ class MigrationScheduledVM(
     private val pendingKeystonePczts: PendingKeystoneMigrationPcztsRepository,
     private val finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase,
     private val isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider,
-    private val synchronizerProvider: SynchronizerProvider,
 ) : ViewModel() {
     private val loadLce = mutableLce<LiveMigrationSnapshot?>()
     private var origin: MigrationWriteOwner? = null
@@ -133,7 +131,7 @@ class MigrationScheduledVM(
         check(sameBatch()) { "Migration signing round changed" }
         finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
         if (remaining.isNotEmpty()) sdk.storeSignedSchedulePczts(remaining)
-        val split = storeSplitIfUnsigned(sdk, pending, states, engine, sameBatch)
+        val split = storeSplitIfUnsigned(sdk, accountKeyId, pending, states, engine, sameBatch)
         if (split != null && split !is TransferResult.Success) return BatchResult(split)
         check(sameBatch()) { "Migration signing round changed" }
         finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, false, sameBatch)
@@ -147,6 +145,7 @@ class MigrationScheduledVM(
 
     private suspend fun storeSplitIfUnsigned(
         sdk: OrchardMigrationSdk,
+        accountKeyId: String,
         pending: PendingKeystoneMigrationPczts,
         states: List<MigrationTransferState>,
         engine: Synchronizer,
@@ -159,14 +158,10 @@ class MigrationScheduledVM(
             "Reviewed note split unavailable"
         }
         return if (split.needsSignature()) {
-            val useTor = isMigrationTorEnabledStorageProvider.get()
+            val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
             check(sameBatch()) { "Migration signing round changed" }
             finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
-            sdk.storeSignedNoteSplitPczt(Pczt(signed), NetworkPrivacyOptions(useTor = useTor)).also { result ->
-                if (result is TransferResult.Success) {
-                    synchronizerProvider.synchronizer.value?.enhanceTransaction(result.txId)
-                }
-            }
+            sdk.storeSignedNoteSplitPczt(Pczt(signed), NetworkPrivacyOptions(useTor = useTor))
         } else null
     }
 

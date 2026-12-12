@@ -1112,7 +1112,9 @@
 
     <string name="migration_status_done">Listo</string>
 
-    <string name="migrationPrivacy_bodyImmediate">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular tu saldo con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
+    <string name="migrationPrivacy_bodyImmediate">La migración inmediata usa la conexión de tu monedero. Para exigir Tor, actívalo en Ajustes y reinicia la aplicación. Si continúas sin Tor, permites una conexión directa.</string>
+    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción de preparación que solo puede enviarse sin Tor. Para mantener Tor activado, elige la migración inmediata con Tor activado en el monedero.</string>
+    <string name="migrationReview_walletTorRequired">Para enviar esta transferencia por Tor, activa Tor en el monedero y reinicia la aplicación. Después, vuelve a revisar la transferencia.</string>
     <string name="migrationPrivacy_bodyAutomatic">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular los montos de la migración con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
 
     <string name="migrationKeystoneScan_instructions">Escanea el código QR que aparece en tu dispositivo Keystone después de firmar.</string>

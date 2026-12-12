@@ -184,5 +184,11 @@
     "Keep an unfinished note when saving fails. Retry a load error, or go Back and reopen the note if the editor expired.",
     "Keep contact changes and deletion tied to the editor you opened, even when a write takes time.",
     "Retry wallet address validation when it becomes available again. Preserve your network choice and let you reselect it when needed."
+  ],
+  "v3.19.0-private.50": [
+    "Remove the automatic transaction lookup on the wallet’s general connection after a scheduled migration or preparation transaction. Check migration progress on the migration screen. Activity may show the transaction as Sent.",
+    "Keep automatic migration’s Tor choice with the account you reviewed. When a software plan needs a preparation transaction that can only be sent directly, require explicit approval for a direct connection or choose another migration option.",
+    "Immediate migration uses wallet Tor. To require Tor, enable it and restart the app before confirming the transfer. Keep wallet Tor enabled while the transfer is pending so that SDK retries continue using it.",
+    "After updating, reopen an interrupted migration from the wallet so you can review the current account and connection."
   ]
 }
