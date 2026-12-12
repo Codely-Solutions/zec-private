@@ -944,9 +944,10 @@
 
     <!-- ===== tax_export ===== -->
     <string name="taxExport_title">Data Export</string>
-    <string name="taxExport_desc">Download your <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
+    <string name="taxExport_desc">Download scanned transactions for <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> from the previous calendar year (UTC) as a CSV.</string>
     <string name="taxExport_download">Download</string>
     <string name="taxExport_error">Could not export transaction history. Try again.</string>
+    <string name="taxExport_syncRequired">Wait for your wallet to finish syncing, then try again.</string>
     <string name="request_amount_minimum">Enter at least 0.00000001 ZEC.</string>
     <string name="request_amount_fiat_minimum">Enter the equivalent of at least 0.00005 ZEC.</string>
     <string name="request_amount_rate_loading">Refreshing exchange rate…</string>

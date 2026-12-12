@@ -62,10 +62,13 @@ interface TransactionRepository {
 
     suspend fun getTransactions(): List<Transaction>
 
+    // Rejects history snapshots before the current engine has caught up to its observed tip.
     suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction>
 
     suspend fun resolveWalletAddress(address: String): WalletAddress?
 }
+
+class TransactionHistoryNotSyncedException : IllegalStateException()
 
 @Suppress("TooManyFunctions") // The selected-account feed and explicit snapshots share one repository.
 class TransactionRepositoryImpl(
@@ -118,14 +121,16 @@ class TransactionRepositoryImpl(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Suppress("CyclomaticComplexMethod", "TooGenericExceptionCaught") // Shared transaction mapping and enrichment.
-    private fun observeTransactions(accountUuids: Flow<AccountUuid?>): Flow<List<Transaction>?> =
+    private fun observeTransactions(
+        accountUuids: Flow<AccountUuid?>,
+        engines: Flow<Synchronizer?> = synchronizerProvider.synchronizer,
+    ): Flow<List<Transaction>?> =
         accountUuids
             .flatMapLatest { uuid ->
                 if (uuid == null) {
                     flowOf(null)
                 } else {
-                    synchronizerProvider
-                        .synchronizer
+                    engines
                         .flatMapLatest { synchronizer ->
                             if (synchronizer == null) {
                                 flowOf(null)
@@ -429,8 +434,28 @@ class TransactionRepositoryImpl(
 
     override suspend fun getTransactions(): List<Transaction> = transactions.filterNotNull().first()
 
-    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> =
-        observeTransactions(flowOf(accountUuid)).filterNotNull().first()
+    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> {
+        val engine = synchronizerProvider.synchronizer.value ?: throw TransactionHistoryNotSyncedException()
+        requireCaughtUpHistory(engine)
+        val originalEngine = synchronizerProvider.synchronizer.map { current ->
+            if (current !== engine) throw TransactionHistoryNotSyncedException()
+            engine
+        }
+        val snapshot = observeTransactions(flowOf(accountUuid), originalEngine).filterNotNull().first()
+        requireCaughtUpHistory(engine)
+        return snapshot
+    }
+
+    private suspend fun requireCaughtUpHistory(engine: Synchronizer) {
+        val status = engine.status.first()
+        val tip = engine.networkHeight.value
+        val scanned = engine.fullyScannedHeight.value
+        if (status != Synchronizer.Status.SYNCED || tip == null || scanned == null ||
+            scanned.value < tip.value || !synchronizerProvider.isCurrentEngine(engine)
+        ) {
+            throw TransactionHistoryNotSyncedException()
+        }
+    }
 
     override suspend fun resolveWalletAddress(address: String): WalletAddress? =
         when (synchronizerProvider.getSynchronizer().validateAddress(address)) {

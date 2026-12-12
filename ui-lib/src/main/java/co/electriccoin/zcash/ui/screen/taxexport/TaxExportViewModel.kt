@@ -17,9 +17,11 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.TransactionHistoryNotSyncedException
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +46,7 @@ class TaxExportViewModel(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val exporting = MutableStateFlow(false)
-    private val failed = MutableStateFlow(false)
+    private val exportError = MutableStateFlow<StringResource?>(null)
     private var exportJob: Job? = null
     private var leaving = false
     private class Selection(val account: WalletAccount?)
@@ -63,7 +65,7 @@ class TaxExportViewModel(
     private val exportOwner = combine(walletWriteAccess.version, activeEntry, ::Pair)
 
     val state: StateFlow<TaxExportState> =
-        combine(selectedAccount, exporting, failed, appAccessSession.grant, exportOwner) {
+        combine(selectedAccount, exporting, exportError, appAccessSession.grant, exportOwner) {
                 selection, loading, error, grant, (token, visit) ->
             createState(selection?.account, loading, error, visit) {
                 selectedAccount.value === selection && appAccessSession.permits(grant) &&
@@ -78,7 +80,7 @@ class TaxExportViewModel(
     private fun createState(
         selectedAccount: WalletAccount?,
         loading: Boolean = false,
-        error: Boolean = false,
+        error: StringResource? = null,
         visit: ActiveNavigationEntry? = null,
         isAllowed: () -> Boolean = { false },
     ): TaxExportState {
@@ -97,7 +99,7 @@ class TaxExportViewModel(
                     onClick = { if (canStart()) selectedAccount?.let { onExportClick(it, isAllowed) } }
                 ),
             onBack = { onBack(isOriginalVisit) },
-            error = stringRes(R.string.taxExport_error).takeIf { error },
+            error = error,
             text =
                 stringRes(
                     R.string.taxExport_desc,
@@ -113,14 +115,16 @@ class TaxExportViewModel(
 
     private fun onExportClick(selectedAccount: WalletAccount, isAllowed: () -> Boolean) {
         if (leaving || !isAllowed() || !exporting.compareAndSet(expect = false, update = true)) return
-        failed.value = false
+        exportError.value = null
         exportJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 exportTax(selectedAccount, sourceEntryId, isAllowed)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: TransactionHistoryNotSyncedException) {
+                exportError.value = stringRes(R.string.taxExport_syncRequired)
             } catch (_: Exception) {
-                failed.value = true
+                exportError.value = stringRes(R.string.taxExport_error)
             } finally {
                 exporting.value = false
             }

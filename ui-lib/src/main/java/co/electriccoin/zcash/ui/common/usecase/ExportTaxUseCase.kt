@@ -126,6 +126,8 @@ class ExportTaxUseCase(
             val canOpenChooser = { isAllowed() && ownsChooserVisit() }
             if (!canOpenChooser()) return@withContext
             val previousYear = Year.now(clock).minusYears(1).value
+            val entries = getCsvEntries(approvedAccount.sdkAccount.accountUuid, previousYear)
+            if (!canOpenChooser()) return@withContext
 
             val directory = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
             val staging = Files.createTempDirectory(directory.toPath(), "tax-").toFile()
@@ -153,8 +155,6 @@ class ExportTaxUseCase(
 
             var shared = false
             try {
-                val entries = getCsvEntries(approvedAccount.sdkAccount.accountUuid, previousYear)
-                if (!canOpenChooser()) return@withContext
                 scheduleCleanup(staging)
                 currentCoroutineContext().ensureActive()
                 if (!canOpenChooser()) return@withContext

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.TransactionState
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
@@ -38,6 +40,50 @@ class TransactionRepositoryAccountTest {
     @Test
     fun emptyApprovedAccountRemainsEmptyWhenAnotherAccountHasTransactions() = runTest {
         assertApprovedAccountSnapshot(emptyList())
+    }
+
+    @Test
+    fun exportRefusesCatchUpAndAllowsAnEmptyYearAfterTheCurrentScanCatchesUp() = runTest {
+        val fixture = HistoryReadinessFixture()
+        val accountUuid = fixture.account.sdkAccount.accountUuid
+        fixture.scanned.value = BlockHeight.new(90)
+        fixture.status.value = Synchronizer.Status.SYNCING
+        assertFailsWith<TransactionHistoryNotSyncedException> { fixture.repository.getTransactions(accountUuid) }
+        fixture.status.value = Synchronizer.Status.SYNCED
+        assertFailsWith<TransactionHistoryNotSyncedException> { fixture.repository.getTransactions(accountUuid) }
+        coVerify(exactly = 0) { fixture.engine.getTransactions(accountUuid) }
+
+        fixture.scanned.value = fixture.tip.value
+        fixture.rows.emit(emptyList())
+        assertEquals(emptyList(), fixture.repository.getTransactions(accountUuid))
+        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+    }
+
+    @Test
+    fun replacementEngineCannotSupplyRowsForTheOriginalExport() = runTest {
+        val fixture = HistoryReadinessFixture()
+        val accountUuid = fixture.account.sdkAccount.accountUuid
+        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
+            fixture.repository.getTransactions(accountUuid)
+        } }
+        runCurrent()
+        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+        val replacement = mockk<Synchronizer>()
+        fixture.current.value = replacement
+        export.await()
+        coVerify(exactly = 0) { replacement.getTransactions(accountUuid) }
+    }
+
+    @Test
+    fun changedTipDuringTheQueryRequiresAnotherExportAttempt() = runTest {
+        val fixture = HistoryReadinessFixture()
+        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
+            fixture.repository.getTransactions(fixture.account.sdkAccount.accountUuid)
+        } }
+        runCurrent()
+        fixture.tip.value = BlockHeight.new(101)
+        fixture.rows.emit(emptyList())
+        export.await()
     }
 
     @Test
@@ -99,12 +145,15 @@ class TransactionRepositoryAccountTest {
             coEvery { getTransactions(approvedUuid) } returns approvedTransactions
             coEvery { getTransactions(otherUuid) } returns flowOf(listOf(transaction(2)))
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            every { networkHeight } returns MutableStateFlow(BlockHeight.new(100))
+            every { fullyScannedHeight } returns MutableStateFlow(BlockHeight.new(100))
             coEvery { getTransactionOutputs() } returns emptyMap()
             coEvery { getRecipients() } returns emptyMap()
         }
         val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selected }
         val provider = mockk<SynchronizerProvider> {
             every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
+            every { isCurrentEngine(sdk) } returns true
         }
         val repository = TransactionRepositoryImpl(accounts, provider)
         val pendingExport = async { repository.getTransactions(approvedUuid) }
@@ -123,6 +172,29 @@ class TransactionRepositoryAccountTest {
         assertEquals(approvedRows.map { approvedUuid }, snapshot.map { it.accountUuid })
         coVerify(exactly = 1) { sdk.getTransactions(approvedUuid) }
         coVerify(exactly = 0) { sdk.getTransactions(otherUuid) }
+    }
+
+    private class HistoryReadinessFixture {
+        val account = EditAccountFixtures.zodl()
+        val rows = MutableSharedFlow<List<TransactionOverview>>(replay = 1)
+        val status = MutableStateFlow(Synchronizer.Status.SYNCED)
+        val tip = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
+        val scanned = MutableStateFlow(tip.value)
+        val engine = mockk<Synchronizer> {
+            every { status } returns this@HistoryReadinessFixture.status
+            every { networkHeight } returns tip
+            every { fullyScannedHeight } returns scanned
+            coEvery { getTransactions(account.sdkAccount.accountUuid) } returns rows
+        }
+        val current = MutableStateFlow<Synchronizer?>(engine)
+        private val provider = mockk<SynchronizerProvider> {
+            every { synchronizer } returns current
+            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === current.value }
+        }
+        private val accounts = mockk<AccountDataSource> {
+            every { selectedAccount } returns MutableStateFlow<WalletAccount?>(account)
+        }
+        val repository = TransactionRepositoryImpl(accounts, provider)
     }
 
     private fun transaction(marker: Byte) =

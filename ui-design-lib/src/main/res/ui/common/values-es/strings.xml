@@ -890,7 +890,8 @@
 
     <!-- ===== tax_export ===== -->
     <string name="taxExport_title">Exportación de Datos</string>
-    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
+    <string name="taxExport_desc">Descarga en formato CSV las transacciones escaneadas de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> del año calendario anterior (UTC).</string>
+    <string name="taxExport_syncRequired">Espera a que tu billetera termine de sincronizarse y vuelve a intentarlo.</string>
     <string name="taxExport_download">Descargar</string>
 
     <!-- ===== tex_unsupported ===== -->

@@ -14,6 +14,9 @@ import co.electriccoin.zcash.ui.common.model.DistributionDimension
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.common.repository.TransactionHistoryNotSyncedException
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
 import co.electriccoin.zcash.ui.common.usecase.testExportAuthorization
@@ -48,6 +51,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -56,6 +60,32 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TaxExportFailureTest {
+    @Test
+    fun incompleteHistoryExplainsWhatToDoAndLeavesDownloadAvailable() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val export = mockk<ExportTaxUseCase> {
+            coEvery { this@mockk(any(), null, any()) } throws TransactionHistoryNotSyncedException()
+        }
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val vm = TaxExportViewModel(
+            GetSelectedWalletAccountUseCase(accounts()), export, navigation,
+            AppAccessSession().apply { unlock() }, WalletWriteAccess(),
+        )
+        val store = ViewModelStore().apply { put("tax", vm) }
+        val observer = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        try {
+            vm.state.value.exportButton.onClick()
+            val state = vm.state.first { it.error != null && !it.exportButton.isLoading }
+            assertEquals(stringRes(R.string.taxExport_syncRequired), state.error)
+            assertTrue(state.exportButton.isEnabled)
+            verify(exactly = 0) { navigation.back() }
+        } finally {
+            observer.cancel()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun downloadRefusesTheCallbackFromAnotherAccount() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
