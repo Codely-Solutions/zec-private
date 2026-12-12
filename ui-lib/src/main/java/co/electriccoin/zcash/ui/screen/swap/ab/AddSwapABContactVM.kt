@@ -188,7 +188,7 @@ class AddSwapABContactVM(
     private fun onBlockchainClick() =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
-            val result = navigateToSelectSwapBlockchain()
+            val result = navigateToSelectSwapBlockchain(sourceEntryId)
             if (result != null &&
                 (args.network == null || args.network.equals(result.chainTicker, ignoreCase = true))
             ) {

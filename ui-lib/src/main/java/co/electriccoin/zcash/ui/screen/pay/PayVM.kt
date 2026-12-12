@@ -205,7 +205,7 @@ internal class PayVM(
 
     private fun onAddressBookClick() =
         viewModelScope.launch {
-            val selected = navigateToSelectSwapRecipient(network = internalState.value.asset?.chainTicker)
+            val selected = navigateToSelectSwapRecipient(internalState.value.asset?.chainTicker, sourceEntryId)
 
             if (selected != null) {
                 internalState.update {
@@ -236,7 +236,8 @@ internal class PayVM(
                 navigateToSlippage(
                     currentSlippage = internalState.value.slippage,
                     fiatAmount = fiatAmount,
-                    mode = SwapMode.EXACT_OUTPUT
+                    mode = SwapMode.EXACT_OUTPUT,
+                    sourceEntryId = sourceEntryId,
                 )
             if (newSlippage != null) {
                 internalState.update { it.copy(slippage = newSlippage) }
@@ -400,7 +401,7 @@ internal class PayVM(
 
     private fun onSwapAssetPickerClick() =
         viewModelScope.launch {
-            val asset = navigateToSwapAssetPicker()
+            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
             if (asset != null) {
                 internalState.update { it.selectAsset(asset) }
             }

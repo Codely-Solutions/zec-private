@@ -1,11 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -21,28 +17,22 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NavigateToSwapAssetPickerUseCaseTest {
-    private val forwarded = mutableListOf<Any>()
-    private val router =
-        mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
-            }
-        }
-    private val useCase = NavigateToSwapAssetPickerUseCase(router)
+    private val navigation = PickerNavigationFixture()
+    private val useCase = NavigateToSwapAssetPickerUseCase(navigation.router)
 
     @Test
     fun selectionResolvesToPickedAssetAndForwardsFilter() =
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(onlyChainTicker = "eth") }
 
-            val args = forwarded.single() as SwapAssetPickerArgs
+            val args = navigation.forwarded.single() as SwapAssetPickerArgs
             assertEquals("eth", args.onlyChainTicker)
 
             val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
             useCase.onSelected(asset, args)
 
             assertEquals(asset, result.await())
-            verify(exactly = 1) { router.back() }
+            assertEquals(1, navigation.backCount)
         }
 
     @Test
@@ -50,24 +40,43 @@ class NavigateToSwapAssetPickerUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(onlyChainTicker = null) }
 
-            val args = forwarded.single() as SwapAssetPickerArgs
+            val args = navigation.forwarded.single() as SwapAssetPickerArgs
             useCase.onSelectionCancelled(args)
 
             assertNull(result.await())
-            verify(exactly = 1) { router.back() }
+            assertEquals(1, navigation.backCount)
         }
 
     @Test
     fun ignoresResultFromADifferentRequest() =
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(onlyChainTicker = null) }
-            val args = forwarded.single() as SwapAssetPickerArgs
+            val args = navigation.forwarded.single() as SwapAssetPickerArgs
 
             useCase.onSelected(SwapAssetTestFixture.asset(tokenTicker = "sol"), args.copy(requestId = "stale"))
             assertTrue(result.isActive)
+            assertEquals(0, navigation.backCount)
 
             val asset = SwapAssetTestFixture.asset(tokenTicker = "btc")
             useCase.onSelected(asset, args)
             assertEquals(asset, result.await())
         }
+
+    @Test
+    fun aRefusedBackLeavesTheSelectionPendingUntilRetry() = runTest(UnconfinedTestDispatcher()) {
+        val result = async { useCase() }
+        val args = navigation.forwarded.single() as SwapAssetPickerArgs
+        val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
+
+        navigation.permitBack = false
+        useCase.onSelected(asset, args)
+        assertTrue(result.isActive)
+        assertEquals(0, navigation.backCount)
+
+        navigation.permitBack = true
+        useCase.onSelected(asset, args)
+        assertEquals(asset, result.await())
+        useCase.onSelectionCancelled(args)
+        assertEquals(1, navigation.backCount)
+    }
 }

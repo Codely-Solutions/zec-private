@@ -95,6 +95,8 @@ data class ActiveNavigationEntry(
     val foregroundActivation: Long = 0,
     /** A continuous resumed host can carry a guarded handoff across its own destinations. */
     val hostActivation: Long = 0,
+    val pickerRequestId: String? = null,
+    val isFloatingWindow: Boolean = false,
 )
 
 internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {

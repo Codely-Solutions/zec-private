@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.swap.picker
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
@@ -15,13 +14,12 @@ import co.electriccoin.zcash.ui.common.usecase.FilterSwapBlockchainsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
+import co.electriccoin.zcash.ui.common.usecase.PickerNavigationFixture
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
-import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,7 +55,7 @@ import co.electriccoin.zcash.ui.design.R as UIR
 @Config(sdk = [34])
 class SwapPickerVMTest {
     private val context = RuntimeEnvironment.getApplication()
-    private val navigation = mockk<NavigationRouter>(relaxed = true)
+    private val navigation = PickerNavigationFixture()
     private val dataSource = mockk<SwapDataSource>()
     private val viewModels = mutableListOf<ViewModel>()
     private val catalog = SwapCatalogTestFixture
@@ -77,13 +75,12 @@ class SwapPickerVMTest {
         val unrelated = sol.copy(assetId = "test:unrecognized-usdc")
         val recovered = CompletableDeferred<List<SwapAsset>>()
         val repository = failedCatalog(recovered)
-        val picker = NavigateToSwapAssetPickerUseCase(navigation)
+        val picker = NavigateToSwapAssetPickerUseCase(navigation.router)
         val selection = async { picker() }
         runCurrent()
-        val args = slot<SwapAssetPickerArgs>()
-        verify(exactly = 1) { navigation.forward(capture(args)) }
+        val args = navigation.forwarded.single() as SwapAssetPickerArgs
         val vm = SwapAssetPickerVM(
-            args = args.captured,
+            args = args,
             getSwapAssets = GetCuratedSwapAssetsUseCase(repository, simpleAssets),
             metadataRepository = mockk { every { observeLastUsedAssetHistory() } returns flowOf(null) },
             navigateToSwapAssetPicker = picker,
@@ -108,7 +105,7 @@ class SwapPickerVMTest {
 
         assertSame(sol, selection.await())
         coVerify(exactly = 2) { dataSource.getSupportedTokens() }
-        verify(exactly = 1) { navigation.back() }
+        assertEquals(1, navigation.backCount)
     }
 
     @Test
@@ -118,14 +115,13 @@ class SwapPickerVMTest {
         val sol = asset("SOL", "sol")
         val recovered = CompletableDeferred<List<SwapAsset>>()
         val repository = failedCatalog(recovered)
-        val picker = NavigateToSelectSwapBlockchainUseCase(navigation)
+        val picker = NavigateToSelectSwapBlockchainUseCase(navigation.router)
         val selection = async { picker() }
         runCurrent()
-        val args = slot<SwapBlockchainPickerArgs>()
-        verify(exactly = 1) { navigation.forward(capture(args)) }
+        val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
         val vm = SwapBlockchainPickerVM(
             getCuratedSwapAssets = GetCuratedSwapAssetsUseCase(repository, simpleAssets),
-            args = args.captured,
+            args = args,
             navigateToSelectSwapBlockchain = picker,
             filterSwapBlockchains = FilterSwapBlockchainsUseCase(context, simpleAssets),
             swapRepository = repository,
@@ -149,7 +145,7 @@ class SwapPickerVMTest {
         assertNotNull(row.onClick).invoke()
 
         assertSame(sol.blockchain, selection.await())
-        verify(exactly = 1) { navigation.back() }
+        assertEquals(1, navigation.backCount)
     }
 
     private fun asset(symbol: String, chain: String): NearSwapAsset =

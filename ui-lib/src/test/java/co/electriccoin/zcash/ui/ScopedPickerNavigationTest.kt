@@ -1,0 +1,175 @@
+package co.electriccoin.zcash.ui
+
+import android.app.Activity
+import androidx.navigation.NavController
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.ComposeNavigator
+import androidx.navigation.compose.DialogNavigator
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
+import androidx.navigation.createGraph
+import androidx.navigation.toRoute
+import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
+import co.electriccoin.zcash.ui.design.KeyboardManager
+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScopedPickerNavigationTest {
+    @Test
+    fun coveredPickerLeavesTheScannerOpenAndReturnsOnlyToItsCaller() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller))
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val result = async { picker(onlyChainTicker = "eth", sourceEntryId = caller) }
+            try {
+                runCurrent()
+                val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
+                controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+                val scanner = checkNotNull(controller.currentBackStackEntry).id
+                val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
+
+                picker.onSelected(asset, args)
+                assertEquals(scanner, controller.currentBackStackEntry?.id)
+                assertFalse(result.isCompleted)
+                assertNull(picker(sourceEntryId = caller))
+                assertEquals(scanner, controller.currentBackStackEntry?.id)
+
+                assertTrue(controller.popBackStack())
+                picker.onSelected(asset, args)
+                assertEquals(asset, result.await())
+                assertEquals(caller, controller.currentBackStackEntry?.id)
+
+                val restored = SwapAssetPickerArgs(onlyChainTicker = null)
+                controller.navigate(restored)
+                picker.onSelected(asset, restored)
+                assertEquals(caller, controller.currentBackStackEntry?.id)
+                controller.navigate(restored)
+                picker.onSelectionCancelled(restored)
+                assertEquals(caller, controller.currentBackStackEntry?.id)
+            } finally {
+                result.cancel()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun theLatestQueuedOpenKeepsItsLiveRequest() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller) { resumeNavigation.await() })
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val first = async { picker(onlyChainTicker = "eth", sourceEntryId = caller) }
+            val second = async { picker(onlyChainTicker = "sol", sourceEntryId = caller) }
+            runCurrent()
+
+            resumeNavigation.complete(Unit)
+            runCurrent()
+
+            val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
+            assertEquals("sol", args.onlyChainTicker)
+            assertNull(first.await())
+            val asset = SwapAssetTestFixture.asset(tokenTicker = "sol", chainTicker = "sol")
+            picker.onSelected(asset, args)
+            assertEquals(asset, second.await())
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun scannerReplacingADialogPickerCancelsItsPendingChoice() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph(floating = true)
+            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller))
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val result = async { picker(sourceEntryId = caller) }
+            runCurrent()
+            val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            val scanner = checkNotNull(controller.currentBackStackEntry).id
+            runCurrent()
+
+            assertTrue(result.isCompleted)
+            assertNull(result.await())
+            picker.onSelected(SwapAssetTestFixture.asset(tokenTicker = "eth"), args)
+            assertEquals(scanner, controller.currentBackStackEntry?.id)
+            assertTrue(controller.popBackStack())
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun pickerGraph(floating: Boolean = false) = NavHostController(RuntimeEnvironment.getApplication()).apply {
+        navigatorProvider.addNavigator(ComposeNavigator())
+        navigatorProvider.addNavigator(DialogNavigator())
+        graph = createGraph(startDestination = HomeArgs) {
+            composable<HomeArgs> {}
+            if (floating) dialog<SwapAssetPickerArgs> {} else composable<SwapAssetPickerArgs> {}
+            composable<ScanGiftCardArgs> {}
+        }
+    }
+
+    private fun TestScope.collectNavigation(
+        controller: NavHostController,
+        awaitStart: suspend () -> Unit = {},
+    ): NavigationRouter {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val listener = NavController.OnDestinationChangedListener { nav, _, _ ->
+            observer.update(nav.currentBackStackEntry?.toActiveNavigationEntry())
+        }
+        controller.addOnDestinationChangedListener(listener)
+        val navigator = NavigatorImpl(mockk<Activity>(), controller, KeyboardManager(false, null))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            try {
+                awaitStart()
+                router.observePipeline().collect { command ->
+                    when (command) {
+                        is CustomNavigationCommand -> navigator.executeCommand(command)
+                        is NavigationCommand -> navigator.executeCommand(command)
+                    }
+                }
+            } finally {
+                controller.removeOnDestinationChangedListener(listener)
+                observer.close()
+            }
+        }
+        return router
+    }
+}

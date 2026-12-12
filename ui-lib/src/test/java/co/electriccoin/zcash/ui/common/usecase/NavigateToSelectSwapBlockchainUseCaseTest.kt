@@ -1,11 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -21,26 +17,20 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NavigateToSelectSwapBlockchainUseCaseTest {
-    private val forwarded = mutableListOf<Any>()
-    private val router =
-        mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
-            }
-        }
-    private val useCase = NavigateToSelectSwapBlockchainUseCase(router)
+    private val navigation = PickerNavigationFixture()
+    private val useCase = NavigateToSelectSwapBlockchainUseCase(navigation.router)
 
     @Test
     fun selectionResolvesToPickedBlockchain() =
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
 
-            val args = forwarded.single() as SwapBlockchainPickerArgs
+            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
             val blockchain = SwapAssetTestFixture.blockchain("eth")
             useCase.onSelected(blockchain, args)
 
             assertEquals(blockchain, result.await())
-            verify(exactly = 1) { router.back() }
+            assertEquals(1, navigation.backCount)
         }
 
     @Test
@@ -48,18 +38,18 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
 
-            val args = forwarded.single() as SwapBlockchainPickerArgs
+            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
             useCase.onSelectionCancelled(args)
 
             assertNull(result.await())
-            verify(exactly = 1) { router.back() }
+            assertEquals(1, navigation.backCount)
         }
 
     @Test
     fun ignoresResultFromADifferentRequest() =
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
-            val args = forwarded.single() as SwapBlockchainPickerArgs
+            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
 
             useCase.onSelected(SwapAssetTestFixture.blockchain("sol"), args.copy(requestId = "stale"))
             assertTrue(result.isActive)

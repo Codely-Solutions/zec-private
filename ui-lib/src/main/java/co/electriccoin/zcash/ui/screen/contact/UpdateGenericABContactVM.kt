@@ -416,7 +416,7 @@ class UpdateGenericABContactVM(
     private fun onBlockchainClick() =
         viewModelScope.launch {
             if (!canEditDraft()) return@launch
-            val result = navigateToSelectSwapBlockchain()
+            val result = navigateToSelectSwapBlockchain(sourceEntryId)
             if (result != null && canEditDraft()) {
                 pendingAddressClassification.value = null
                 selectedBlockchain.update { result }

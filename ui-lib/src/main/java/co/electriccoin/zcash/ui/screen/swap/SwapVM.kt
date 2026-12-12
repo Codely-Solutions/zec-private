@@ -251,7 +251,7 @@ internal class SwapVM(
 
     private fun onAddressBookClick() =
         viewModelScope.launch {
-            val selected = navigateToSelectSwapRecipient(network = internalState.value.swapAsset?.chainTicker)
+            val selected = navigateToSelectSwapRecipient(internalState.value.swapAsset?.chainTicker, sourceEntryId)
 
             if (selected != null) {
                 internalState.update { it.copy(selectedContact = selected, addressText = "") }
@@ -301,7 +301,8 @@ internal class SwapVM(
                 navigateToSlippage(
                     currentSlippage = internalState.value.slippage,
                     fiatAmount = fiatAmount,
-                    mode = internalState.value.swapDirection.toSwapMode()
+                    mode = internalState.value.swapDirection.toSwapMode(),
+                    sourceEntryId = sourceEntryId,
                 )
             if (newSlippage != null) {
                 internalState.update { it.copy(slippage = newSlippage) }
@@ -486,7 +487,7 @@ internal class SwapVM(
 
     private fun onSwapAssetPickerClick() =
         viewModelScope.launch {
-            val asset = navigateToSwapAssetPicker()
+            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
             if (asset != null) {
                 internalState.update { it.selectAsset(asset) }
             }

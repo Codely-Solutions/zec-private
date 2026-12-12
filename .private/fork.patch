@@ -57369,7 +57369,7 @@ index 000000000..bda6ea471
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..c67d389bf 100644
+index 67c1e883c..9cca8bc2e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -57406,7 +57406,7 @@ index 67c1e883c..c67d389bf 100644
 +        override fun close() = Unit
 +    }
 +
-@@ -52,0 +80,203 @@ interface NavigationRouter {
+@@ -52,0 +80,205 @@ interface NavigationRouter {
 +
 +    val pendingNavigation: PendingNavigation? get() = null
 +}
@@ -57425,6 +57425,8 @@ index 67c1e883c..c67d389bf 100644
 +    val foregroundActivation: Long = 0,
 +    /** A continuous resumed host can carry a guarded handoff across its own destinations. */
 +    val hostActivation: Long = 0,
++    val pickerRequestId: String? = null,
++    val isFloatingWindow: Boolean = false,
 +)
 +
 +internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
@@ -57610,7 +57612,7 @@ index 67c1e883c..c67d389bf 100644
 +            NavigationCommand.ForEntry(sourceEntryId, { true }, { NavigationCommand.Back }, acknowledge = {})
 +        }
 +    }
-@@ -54,0 +285,23 @@ interface NavigationRouter {
+@@ -54,0 +287,23 @@ interface NavigationRouter {
 +internal suspend fun <T> NavigationRouter.whileAtEntry(
 +    sourceEntryId: String?,
 +    requireForeground: Boolean = false,
@@ -57634,7 +57636,7 @@ index 67c1e883c..c67d389bf 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +316,51 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +318,51 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
 +    private var configurationEntry: ActiveNavigationEntry? = null
@@ -57686,7 +57688,7 @@ index 67c1e883c..c67d389bf 100644
 +            )
 +        }
 +    }
-@@ -83,0 +388,7 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -83,0 +390,7 @@ class NavigationRouterImpl : NavigationRouter {
 +    // commitFrom bounds the wait and revokes the command if its caller leaves.
 +    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
 +
@@ -57694,7 +57696,7 @@ index 67c1e883c..c67d389bf 100644
 +        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 +
-@@ -103,0 +415,11 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +417,11 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
@@ -57706,7 +57708,7 @@ index 67c1e883c..c67d389bf 100644
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +427 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +429 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
@@ -58054,7 +58056,7 @@ index 36840dcc5..d2a958358 100644
 +    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
 +        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..6d7100a20 100644
+index a93926c57..ea4a4ec52 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -58091,7 +58093,7 @@ index a93926c57..6d7100a20 100644
 @@ -22,0 +38,2 @@ import co.electriccoin.zcash.ui.design.animation.ScreenAnimation.popExitTransiti
 +import co.electriccoin.zcash.ui.design.theme.LocalAppearanceMode
 +import co.electriccoin.zcash.ui.design.theme.LocalOledEnabled
-@@ -24 +41,13 @@ import co.electriccoin.zcash.ui.design.util.LocalNavController
+@@ -24 +41,18 @@ import co.electriccoin.zcash.ui.design.util.LocalNavController
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
 +import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
@@ -58104,21 +58106,26 @@ index a93926c57..6d7100a20 100644
 +import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.StoredWalletUnavailableView
 +import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
++import co.electriccoin.zcash.ui.screen.exchangerate.picker.CurrencyConversionPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
 +import co.electriccoin.zcash.ui.screen.swap.refundwarning.SwapRefundWarningArgs
++import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
 +import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
-@@ -26 +55,3 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+@@ -26 +60,3 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 -import kotlinx.coroutines.flow.filter
 +import co.electriccoin.zcash.ui.screen.tor.settings.TorRestartRequiredView
 +import co.electriccoin.zcash.ui.util.SettingsUtil
 +import kotlinx.coroutines.flow.combine
-@@ -32,6 +62,0 @@ import org.koin.compose.koinInject
+@@ -32,6 +67,0 @@ import org.koin.compose.koinInject
 -/**
 - * Also opens the gift card scanner for a gift card link that arrived from outside the app. Such a link can arrive
 - * before there is a wallet, or before the wallet graph is shown (cold start, onboarding); MainActivity only records
 - * that one arrived (the link itself is discarded), and the scanner opens once the wallet graph is up, so the user
 - * scans the card with the app.
 - */
-@@ -42,0 +68,42 @@ fun RootNavGraph(
+@@ -42,0 +73,42 @@ fun RootNavGraph(
 +    hasAppAccess: () -> Boolean,
 +) {
 +    val resetProgress = koinInject<ResetProgressStore>()
@@ -58161,35 +58168,35 @@ index a93926c57..6d7100a20 100644
 +    walletViewModel: WalletViewModel,
 +    storageCheckViewModel: StorageCheckViewModel,
 +    hasAppAccess: () -> Boolean,
-@@ -45 +111,0 @@ fun RootNavGraph(
+@@ -45 +116,0 @@ fun RootNavGraph(
 -    val flexaViewModel = koinViewModel<FlexaViewModel>()
-@@ -47,3 +112,0 @@ fun RootNavGraph(
+@@ -47,3 +117,0 @@ fun RootNavGraph(
 -    val applicationStateProvider = koinInject<ApplicationStateProvider>()
 -    val appearanceModeStorageProvider = koinInject<AppearanceModeStorageProvider>()
 -    val isOledEnabledStorageProvider = koinInject<IsOledEnabledStorageProvider>()
-@@ -51,2 +114,3 @@ fun RootNavGraph(
+@@ -51,2 +119,3 @@ fun RootNavGraph(
 -    val giftCardLinkStore = koinInject<GiftCardLinkStore>()
 -    val navigateToRedeemGiftCard = koinInject<NavigateToRedeemGiftCardUseCase>()
 +    val launchNavigation = koinInject<LaunchNavigationRequests>()
 +    val writeAccess = koinInject<WalletWriteAccess>()
 +    val completedResets by writeAccess.resetCompletions.collectAsStateWithLifecycle()
-@@ -55 +119,4 @@ fun RootNavGraph(
+@@ -55 +124,4 @@ fun RootNavGraph(
 -    val navigator: Navigator =
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
 +    val currentAccess = rememberUpdatedState(hasAppAccess)
 +    val browserAppearance = rememberUpdatedState(LocalAppearanceMode.current to LocalOledEnabled.current)
 +    val navigator =
-@@ -57,0 +125 @@ fun RootNavGraph(
+@@ -57,0 +130 @@ fun RootNavGraph(
 +            lifecycle,
-@@ -59 +126,0 @@ fun RootNavGraph(
+@@ -59 +131,0 @@ fun RootNavGraph(
 -            flexaViewModel,
-@@ -61,3 +127,0 @@ fun RootNavGraph(
+@@ -61,3 +132,0 @@ fun RootNavGraph(
 -            applicationStateProvider,
 -            appearanceModeStorageProvider,
 -            isOledEnabledStorageProvider
-@@ -68 +131,0 @@ fun RootNavGraph(
+@@ -68 +136,0 @@ fun RootNavGraph(
 -                flexaViewModel = flexaViewModel,
-@@ -70,3 +133,4 @@ fun RootNavGraph(
+@@ -70,3 +138,4 @@ fun RootNavGraph(
 -                applicationStateProvider = applicationStateProvider,
 -                appearanceModeStorageProvider = appearanceModeStorageProvider,
 -                isOledEnabledStorageProvider = isOledEnabledStorageProvider
@@ -58197,12 +58204,12 @@ index a93926c57..6d7100a20 100644
 +                canCommitOwnedNavigation = {
 +                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && currentAccess.value()
 +                }
-@@ -75,0 +140,2 @@ fun RootNavGraph(
+@@ -75,0 +145,2 @@ fun RootNavGraph(
 +    TrackActiveNavigationEntry(navController, navigationRouter)
 +
-@@ -77,0 +144 @@ fun RootNavGraph(
+@@ -77,0 +149 @@ fun RootNavGraph(
 +            if (!currentAccess.value()) return@collect
-@@ -84,0 +152,8 @@ fun RootNavGraph(
+@@ -84,0 +157,8 @@ fun RootNavGraph(
 +    LaunchedEffect(navigationRouter, navigator, lifecycle) {
 +        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
 +            navigationRouter.collectPendingForwards(navigator) {
@@ -58211,11 +58218,11 @@ index a93926c57..6d7100a20 100644
 +        }
 +    }
 +
-@@ -97 +172,2 @@ fun RootNavGraph(
+@@ -97 +177,2 @@ fun RootNavGraph(
 -            walletViewModel = walletViewModel
 +            walletViewModel = walletViewModel,
 +            appAccess = currentAccess,
-@@ -107,25 +183,4 @@ fun RootNavGraph(
+@@ -107,25 +188,4 @@ fun RootNavGraph(
 -    LaunchedEffect(secretState, navController) {
 -        if (secretState == SecretState.READY &&
 -            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
@@ -58245,11 +58252,11 @@ index a93926c57..6d7100a20 100644
 +        if (!currentAccess.value()) return@LaunchedEffect
 +        val resetRedirect = secretState == SecretState.NONE && walletViewModel.navigateAfterReset(completedResets) {
 +            navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
-@@ -132,0 +188,3 @@ fun RootNavGraph(
+@@ -132,0 +193,3 @@ fun RootNavGraph(
 +        if (resetRedirect) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
 +        if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
-@@ -135,4 +193,71 @@ fun RootNavGraph(
+@@ -135,4 +198,71 @@ fun RootNavGraph(
 -    LaunchedEffect(secretState, navController) {
 -        if (secretState != SecretState.READY) return@LaunchedEffect
 -        navController.currentBackStackEntryFlow.first {
@@ -58325,7 +58332,7 @@ index a93926c57..6d7100a20 100644
 +                navigate = navigator::executeLaunchCommand,
 +                errors = errors,
 +            )
-@@ -140,2 +265,38 @@ fun RootNavGraph(
+@@ -140,2 +270,38 @@ fun RootNavGraph(
 -        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    }
@@ -58366,9 +58373,9 @@ index a93926c57..6d7100a20 100644
 +    DisposableEffect(navController, navigationRouter, lifecycle, activity) {
 +        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle) {
 +            activity.isChangingConfigurations
-@@ -142,0 +304 @@ fun RootNavGraph(
+@@ -142,0 +309 @@ fun RootNavGraph(
 +        onDispose(stopTracking)
-@@ -145,0 +308,39 @@ fun RootNavGraph(
+@@ -145,0 +313,48 @@ fun RootNavGraph(
 +internal fun NavController.trackActiveEntry(
 +    navigationRouter: NavigationRouter,
 +    lifecycle: Lifecycle? = null,
@@ -58406,6 +58413,15 @@ index a93926c57..6d7100a20 100644
 +    submissionProgressId = if (destination.hasRoute<BoundTransactionProgressArgs>()) {
 +        toRoute<BoundTransactionProgressArgs>().submissionId
 +    } else null,
++    pickerRequestId = when {
++        destination.hasRoute<SwapAssetPickerArgs>() -> toRoute<SwapAssetPickerArgs>().requestId
++        destination.hasRoute<SwapBlockchainPickerArgs>() -> toRoute<SwapBlockchainPickerArgs>().requestId
++        destination.hasRoute<SelectABSwapRecipientArgs>() -> toRoute<SelectABSwapRecipientArgs>().requestId
++        destination.hasRoute<CurrencyConversionPickerArgs>() -> toRoute<CurrencyConversionPickerArgs>().requestId
++        destination.hasRoute<SwapSlippageArgs>() -> toRoute<SwapSlippageArgs>().requestId
++        else -> null
++    },
++    isFloatingWindow = destination is FloatingWindow,
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletDisclosureAction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletDisclosureAction.kt
@@ -75179,7 +75195,7 @@ index 3a33ec79d..12ea2fe7d 100644
 +    val amount: BigDecimal?,
 +    val rawInput: String? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCase.kt
-index e9d94f210..d93e335b0 100644
+index e9d94f210..7e4726bed 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCase.kt
 @@ -4,5 +3,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -75190,11 +75206,17 @@ index e9d94f210..d93e335b0 100644
 -import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 @@ -10 +4,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -16,2 +10 @@ class NavigateToSelectABSwapRecipientUseCase(
+@@ -12,2 +5,0 @@ import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.first
+@@ -16,2 +8 @@ class NavigateToSelectABSwapRecipientUseCase(
 -    private val navigationRouter: NavigationRouter,
 -    private val biometricRepository: BiometricRepository
-+    private val navigationRouter: NavigationRouter
-@@ -21,22 +14,6 @@ class NavigateToSelectABSwapRecipientUseCase(
++    navigationRouter: NavigationRouter
+@@ -19 +10 @@ class NavigateToSelectABSwapRecipientUseCase(
+-    private val pipeline = MutableSharedFlow<SelectSwapRecipientPipelineResult>()
++    private val requests = PickerRequests<EnhancedABContact>(navigationRouter)
+@@ -21,27 +12,3 @@ class NavigateToSelectABSwapRecipientUseCase(
 -    suspend operator fun invoke(): EnhancedABContact? =
 -        try {
 -            biometricRepository.requestBiometrics(
@@ -75217,17 +75239,95 @@ index e9d94f210..d93e335b0 100644
 -            null
 -        } catch (_: BiometricsCancelledException) {
 -            null
-+    suspend operator fun invoke(network: String? = null): EnhancedABContact? {
-+        val args = SelectABSwapRecipientArgs(network = network)
-+        navigationRouter.forward(args)
-+        return when (val result = pipeline.first { it.args.requestId == args.requestId }) {
-+            is SelectSwapRecipientPipelineResult.Cancelled -> null
-+            is SelectSwapRecipientPipelineResult.Scanned -> result.contact
-@@ -44 +21 @@ class NavigateToSelectABSwapRecipientUseCase(
+-        }
 -
-+    }
-@@ -50,0 +28 @@ class NavigateToSelectABSwapRecipientUseCase(
+-    suspend fun onSelectionCancelled(args: SelectABSwapRecipientArgs) {
+-        pipeline.emit(SelectSwapRecipientPipelineResult.Cancelled(args))
+-        navigationRouter.back()
++    suspend operator fun invoke(network: String? = null, sourceEntryId: String? = null): EnhancedABContact? {
++        val args = SelectABSwapRecipientArgs(network = network)
++        return requests.open(args.requestId, args, sourceEntryId)
+@@ -49,0 +17,2 @@ class NavigateToSelectABSwapRecipientUseCase(
++    suspend fun onSelectionCancelled(args: SelectABSwapRecipientArgs) = requests.close(args.requestId)
++
+@@ -51,2 +20,2 @@ class NavigateToSelectABSwapRecipientUseCase(
+-        pipeline.emit(SelectSwapRecipientPipelineResult.Scanned(contact = contact, args = args))
+-        navigationRouter.back()
 +        if (args.network != null && !args.network.equals(contact.blockchain?.chainTicker, ignoreCase = true)) return
++        requests.close(args.requestId, contact)
+@@ -55,13 +23,0 @@ class NavigateToSelectABSwapRecipientUseCase(
+-
+-private sealed interface SelectSwapRecipientPipelineResult {
+-    val args: SelectABSwapRecipientArgs
+-
+-    data class Cancelled(
+-        override val args: SelectABSwapRecipientArgs
+-    ) : SelectSwapRecipientPipelineResult
+-
+-    data class Scanned(
+-        val contact: EnhancedABContact,
+-        override val args: SelectABSwapRecipientArgs
+-    ) : SelectSwapRecipientPipelineResult
+-}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCase.kt
+index c6ccd39e6..ac7e6310d 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCase.kt
+@@ -6,2 +5,0 @@ import co.electriccoin.zcash.ui.screen.exchangerate.picker.CurrencyConversionPic
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.first
+@@ -9,10 +7,3 @@ import kotlinx.coroutines.flow.first
+-/**
+- * Opens the currency conversion picker and suspends until the user either picks a [FiatCurrency]
+- * or dismisses the picker. The picked currency is simply returned to the caller; it is NOT persisted
+- * here (persistence happens only when the user taps Save / Enable). Modeled on
+- * [NavigateToSelectSwapBlockchainUseCase].
+- */
+-class NavigateToSelectFiatCurrencyUseCase(
+-    private val navigationRouter: NavigationRouter
+-) {
+-    private val pipeline = MutableSharedFlow<SelectFiatCurrencyPipelineResult>()
++/** Returns the currency to the caller, which saves it on explicit confirmation. */
++class NavigateToSelectFiatCurrencyUseCase(navigationRouter: NavigationRouter) {
++    private val requests = PickerRequests<FiatCurrency>(navigationRouter)
+@@ -20,2 +11 @@ class NavigateToSelectFiatCurrencyUseCase(
+-    suspend operator fun invoke(selected: FiatCurrency?): FiatCurrency? {
+-        // A missing preference defaults to USD, so the picker always highlights a concrete currency.
++    suspend operator fun invoke(selected: FiatCurrency?, sourceEntryId: String? = null): FiatCurrency? {
+@@ -23,6 +13 @@ class NavigateToSelectFiatCurrencyUseCase(
+-        navigationRouter.forward(args)
+-        val result = pipeline.first { it.args.requestId == args.requestId }
+-        return when (result) {
+-            is SelectFiatCurrencyPipelineResult.Cancelled -> null
+-            is SelectFiatCurrencyPipelineResult.Selected -> result.fiatCurrency
+-        }
++        return requests.open(args.requestId, args, sourceEntryId)
+@@ -31,17 +16 @@ class NavigateToSelectFiatCurrencyUseCase(
+-    suspend fun onSelectionCancelled(args: CurrencyConversionPickerArgs) {
+-        pipeline.emit(SelectFiatCurrencyPipelineResult.Cancelled(args))
+-        navigationRouter.back()
+-    }
+-
+-    suspend fun onSelected(fiatCurrency: FiatCurrency, args: CurrencyConversionPickerArgs) {
+-        pipeline.emit(SelectFiatCurrencyPipelineResult.Selected(fiatCurrency, args))
+-        navigationRouter.back()
+-    }
+-}
+-
+-private sealed interface SelectFiatCurrencyPipelineResult {
+-    val args: CurrencyConversionPickerArgs
+-
+-    data class Cancelled(
+-        override val args: CurrencyConversionPickerArgs
+-    ) : SelectFiatCurrencyPipelineResult
++    suspend fun onSelectionCancelled(args: CurrencyConversionPickerArgs) = requests.close(args.requestId)
+@@ -49,4 +18,2 @@ private sealed interface SelectFiatCurrencyPipelineResult {
+-    data class Selected(
+-        val fiatCurrency: FiatCurrency,
+-        override val args: CurrencyConversionPickerArgs
+-    ) : SelectFiatCurrencyPipelineResult
++    suspend fun onSelected(fiatCurrency: FiatCurrency, args: CurrencyConversionPickerArgs) =
++        requests.close(args.requestId, fiatCurrency)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt
 index e18b24ada..04235bb77 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt
@@ -75268,6 +75368,67 @@ index e18b24ada..04235bb77 100644
 +            NavigationCommand.Forward(listOf(SelectABRecipientArgs(sendEntryId)))
 @@ -33 +14,0 @@ class NavigateToSelectRecipientUseCase(
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCase.kt
+index afcd2f09f..92108ff0b 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCase.kt
+@@ -6,3 +5,0 @@ import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.first
+-import kotlinx.coroutines.flow.onSubscription
+@@ -10,4 +7,2 @@ import kotlinx.coroutines.flow.onSubscription
+-class NavigateToSelectSwapBlockchainUseCase(
+-    private val navigationRouter: NavigationRouter
+-) {
+-    private val pipeline = MutableSharedFlow<SelectSwapBlockchainPipelineResult>()
++class NavigateToSelectSwapBlockchainUseCase(navigationRouter: NavigationRouter) {
++    private val requests = PickerRequests<SwapBlockchain>(navigationRouter)
+@@ -15 +10 @@ class NavigateToSelectSwapBlockchainUseCase(
+-    suspend operator fun invoke(): SwapBlockchain? {
++    suspend operator fun invoke(sourceEntryId: String? = null): SwapBlockchain? {
+@@ -17,10 +12 @@ class NavigateToSelectSwapBlockchainUseCase(
+-        // Subscribe before forwarding so a result emitted as soon as the screen appears can never be
+-        // dropped (a bare SharedFlow emit with no collector is lost and would hang the caller).
+-        val result =
+-            pipeline
+-                .onSubscription { navigationRouter.forward(args) }
+-                .first { it.args.requestId == args.requestId }
+-        return when (result) {
+-            is SelectSwapBlockchainPipelineResult.Cancelled -> null
+-            is SelectSwapBlockchainPipelineResult.Scanned -> result.blockchain
+-        }
++        return requests.open(args.requestId, args, sourceEntryId)
+@@ -29,22 +15 @@ class NavigateToSelectSwapBlockchainUseCase(
+-    suspend fun onSelectionCancelled(args: SwapBlockchainPickerArgs) {
+-        pipeline.emit(SelectSwapBlockchainPipelineResult.Cancelled(args))
+-        navigationRouter.back()
+-    }
+-
+-    suspend fun onSelected(blockchain: SwapBlockchain, args: SwapBlockchainPickerArgs) {
+-        pipeline.emit(
+-            SelectSwapBlockchainPipelineResult.Scanned(
+-                blockchain = blockchain,
+-                args = args
+-            )
+-        )
+-        navigationRouter.back()
+-    }
+-}
+-
+-private sealed interface SelectSwapBlockchainPipelineResult {
+-    val args: SwapBlockchainPickerArgs
+-
+-    data class Cancelled(
+-        override val args: SwapBlockchainPickerArgs
+-    ) : SelectSwapBlockchainPipelineResult
++    suspend fun onSelectionCancelled(args: SwapBlockchainPickerArgs) = requests.close(args.requestId)
+@@ -52,4 +17,2 @@ private sealed interface SelectSwapBlockchainPipelineResult {
+-    data class Scanned(
+-        val blockchain: SwapBlockchain,
+-        override val args: SwapBlockchainPickerArgs
+-    ) : SelectSwapBlockchainPipelineResult
++    suspend fun onSelected(blockchain: SwapBlockchain, args: SwapBlockchainPickerArgs) =
++        requests.close(args.requestId, blockchain)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt
 index 8a2daaeb1..1741a7584 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt
@@ -75295,13 +75456,127 @@ index 8a2daaeb1..1741a7584 100644
 +        navigationRouter.commitFrom(sourceEntryId, permits) {
 +            val routes = if (hasExchangeRateError()) listOf(Send(), ExchangeRateUnavailableArgs) else listOf(Send())
 +            NavigationCommand.Forward(routes)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCase.kt
+index 7596e3038..8bcb27a15 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCase.kt
+@@ -6,3 +5,0 @@ import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.first
+-import kotlinx.coroutines.flow.onSubscription
+@@ -11,4 +8,2 @@ import java.math.BigDecimal
+-class NavigateToSlippageUseCase(
+-    private val navigationRouter: NavigationRouter
+-) {
+-    private val pipeline = MutableSharedFlow<SelectSlippagePipelineResult>()
++class NavigateToSlippageUseCase(navigationRouter: NavigationRouter) {
++    private val requests = PickerRequests<BigDecimal>(navigationRouter)
+@@ -19 +14,2 @@ class NavigateToSlippageUseCase(
+-        mode: SwapMode
++        mode: SwapMode,
++        sourceEntryId: String? = null,
+@@ -21,16 +17,6 @@ class NavigateToSlippageUseCase(
+-        val args =
+-            SwapSlippageArgs(
+-                currentSlippage = currentSlippage.toPlainString(),
+-                fiatAmount = fiatAmount?.toPlainString(),
+-                mode = mode
+-            )
+-        // Subscribe before forwarding so a result emitted as soon as the screen appears can never be
+-        // dropped (a bare SharedFlow emit with no collector is lost and would hang the caller).
+-        val result =
+-            pipeline
+-                .onSubscription { navigationRouter.forward(args) }
+-                .first { it.args.requestId == args.requestId }
+-        return when (result) {
+-            is SelectSlippagePipelineResult.Cancelled -> null
+-            is SelectSlippagePipelineResult.Selected -> result.slippage
+-        }
++        val args = SwapSlippageArgs(
++            currentSlippage = currentSlippage.toPlainString(),
++            fiatAmount = fiatAmount?.toPlainString(),
++            mode = mode,
++        )
++        return requests.open(args.requestId, args, sourceEntryId)
+@@ -39,17 +25 @@ class NavigateToSlippageUseCase(
+-    suspend fun onSelectionCancelled(args: SwapSlippageArgs) {
+-        pipeline.emit(SelectSlippagePipelineResult.Cancelled(args))
+-        navigationRouter.back()
+-    }
+-
+-    suspend fun onSelected(slippage: BigDecimal, args: SwapSlippageArgs) {
+-        pipeline.emit(SelectSlippagePipelineResult.Selected(slippage = slippage, args = args))
+-        navigationRouter.back()
+-    }
+-}
+-
+-private sealed interface SelectSlippagePipelineResult {
+-    val args: SwapSlippageArgs
+-
+-    data class Cancelled(
+-        override val args: SwapSlippageArgs
+-    ) : SelectSlippagePipelineResult
++    suspend fun onSelectionCancelled(args: SwapSlippageArgs) = requests.close(args.requestId)
+@@ -57,4 +27 @@ private sealed interface SelectSlippagePipelineResult {
+-    data class Selected(
+-        val slippage: BigDecimal,
+-        override val args: SwapSlippageArgs
+-    ) : SelectSlippagePipelineResult
++    suspend fun onSelected(slippage: BigDecimal, args: SwapSlippageArgs) = requests.close(args.requestId, slippage)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
-index 80a163cdc..c45553fa7 100644
+index 80a163cdc..76a652f51 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
-@@ -15 +15 @@ class NavigateToSwapAssetPickerUseCase(
+@@ -6,3 +5,0 @@ import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.first
+-import kotlinx.coroutines.flow.onSubscription
+@@ -11 +8 @@ class NavigateToSwapAssetPickerUseCase(
+-    private val navigationRouter: NavigationRouter
++    navigationRouter: NavigationRouter
+@@ -13 +10 @@ class NavigateToSwapAssetPickerUseCase(
+-    private val pipeline = MutableSharedFlow<SelectSwapAssetPipelineResult>()
++    private val requests = PickerRequests<SwapAsset>(navigationRouter)
+@@ -15 +12 @@ class NavigateToSwapAssetPickerUseCase(
 -    suspend operator fun invoke(onlyChainTicker: String?): SwapAsset? {
-+    suspend operator fun invoke(onlyChainTicker: String? = null): SwapAsset? {
++    suspend operator fun invoke(onlyChainTicker: String? = null, sourceEntryId: String? = null): SwapAsset? {
+@@ -17,10 +14 @@ class NavigateToSwapAssetPickerUseCase(
+-        // Subscribe before forwarding so a result emitted as soon as the screen appears can never be
+-        // dropped (a bare SharedFlow emit with no collector is lost and would hang the caller).
+-        val result =
+-            pipeline
+-                .onSubscription { navigationRouter.forward(args) }
+-                .first { it.args.requestId == args.requestId }
+-        return when (result) {
+-            is SelectSwapAssetPipelineResult.Cancelled -> null
+-            is SelectSwapAssetPipelineResult.Selected -> result.asset
+-        }
++        return requests.open(args.requestId, args, sourceEntryId)
+@@ -29,17 +17 @@ class NavigateToSwapAssetPickerUseCase(
+-    suspend fun onSelectionCancelled(args: SwapAssetPickerArgs) {
+-        pipeline.emit(SelectSwapAssetPipelineResult.Cancelled(args))
+-        navigationRouter.back()
+-    }
+-
+-    suspend fun onSelected(asset: SwapAsset, args: SwapAssetPickerArgs) {
+-        pipeline.emit(SelectSwapAssetPipelineResult.Selected(asset = asset, args = args))
+-        navigationRouter.back()
+-    }
+-}
+-
+-private sealed interface SelectSwapAssetPipelineResult {
+-    val args: SwapAssetPickerArgs
+-
+-    data class Cancelled(
+-        override val args: SwapAssetPickerArgs
+-    ) : SelectSwapAssetPipelineResult
++    suspend fun onSelectionCancelled(args: SwapAssetPickerArgs) = requests.close(args.requestId)
+@@ -47,4 +19 @@ private sealed interface SelectSwapAssetPipelineResult {
+-    data class Selected(
+-        val asset: SwapAsset,
+-        override val args: SwapAssetPickerArgs
+-    ) : SelectSwapAssetPipelineResult
++    suspend fun onSelected(asset: SwapAsset, args: SwapAssetPickerArgs) = requests.close(args.requestId, asset)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCase.kt
 deleted file mode 100644
 index f7385365c..000000000
@@ -76545,6 +76820,93 @@ index 9c8b54fdb..67230b9d5 100644
 @@ -40,0 +111,2 @@ class PersistServerSelectionUseCase(
 +
 +internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt
+new file mode 100644
+index 000000000..07f6011de
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt
+@@ -0,0 +1,81 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.isAtActivation
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.getAndUpdate
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.job
++import kotlinx.coroutines.launch
++
++/** A picker returns a result only after the original picker entry has closed. */
++internal class PickerRequests<T : Any>(private val router: NavigationRouter) {
++    private val pending = MutableStateFlow<Map<String, Request<T>>>(emptyMap())
++
++    suspend fun open(requestId: String, route: Any, sourceEntryId: String?): T? {
++        val caller = router.activeEntry.value?.takeIf {
++            it.hostResumed && (sourceEntryId == null || it.id == sourceEntryId)
++        } ?: return null
++        val response = CompletableDeferred<T?>(currentCoroutineContext().job)
++        val request = Request(caller.id, response)
++        val replaced = pending.getAndUpdate { waiting ->
++            waiting.filterValues { it.callerEntryId != caller.id } + (requestId to request)
++        }
++        replaced.values.filter { it.callerEntryId == caller.id }.forEach { it.response.complete(null) }
++        return try {
++            val canOpen = {
++                pending.value[requestId] === request && response.isActive &&
++                    router.isAtActivation(caller, continuousForeground = true)
++            }
++            var isFloating = false
++            val opened = router.commitFrom(caller.id, canOpen, onCommitted = {
++                isFloating = router.activeEntry.value?.let {
++                    it.pickerRequestId == requestId && it.isFloatingWindow
++                } == true
++            }) {
++                NavigationCommand.Forward(listOf(route))
++            }
++            when {
++                !opened -> null
++                isFloating -> awaitFloatingResponse(caller.id, response)
++                else -> response.await()
++            }
++        } finally {
++            pending.update { it - requestId }
++            response.cancel()
++        }
++    }
++
++    private suspend fun awaitFloatingResponse(callerEntryId: String, response: CompletableDeferred<T?>) =
++        coroutineScope {
++            val dismissed = launch {
++                // Opening another hosted destination removes every floating picker above the caller.
++                router.activeEntry.first { it != null && it.id != callerEntryId && !it.isFloatingWindow }
++                response.complete(null)
++            }
++            try {
++                response.await()
++            } finally {
++                dismissed.cancel()
++            }
++        }
++
++    suspend fun close(requestId: String, selection: T? = null) {
++        val picker = router.activeEntry.value?.takeIf { it.hostResumed && it.pickerRequestId == requestId }
++            ?: return
++        val response = pending.value[requestId]?.response
++        router.commitFrom(
++            picker.id,
++            isStillAllowed = { router.isAtActivation(picker, continuousForeground = true) },
++            onCommitted = { response?.complete(selection) },
++        ) { NavigationCommand.Back }
++    }
++
++    private data class Request<T>(val callerEntryId: String, val response: CompletableDeferred<T?>)
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
 index 37853a3b4..c0bc4fdd0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
@@ -82975,7 +83337,7 @@ index 6dee8189b..1f80b2ea8 100644
 +                vm.onSaveButtonClick(permits)
 +            }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
-index 674a344a8..cdf8e5288 100644
+index 674a344a8..8a8a157a5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -83062,8 +83424,10 @@ index 674a344a8..cdf8e5288 100644
 +        ) { address, name, saveButton, picker, storageError ->
 @@ -204,0 +216 @@ class AddGenericABContactVM(
 +                operationError = storageError,
-@@ -214,0 +227 @@ class AddGenericABContactVM(
+@@ -215 +227,2 @@ class AddGenericABContactVM(
+-            val result = navigateToSelectSwapBlockchain()
 +            if (isSavingContact.value) return@launch
++            val result = navigateToSelectSwapBlockchain(sourceEntryId)
 @@ -221 +234,3 @@ class AddGenericABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
@@ -83304,7 +83668,7 @@ index f4e6f63b7..765e2ed07 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..cfe429f63 100644
+index cf8c8cf1c..f0275c3ab 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -83591,10 +83955,11 @@ index cf8c8cf1c..cfe429f63 100644
 +        completionTitle.value = title
 +    }
 +
-@@ -332,0 +418 @@ class UpdateGenericABContactVM(
-+            if (!canEditDraft()) return@launch
-@@ -334 +420,2 @@ class UpdateGenericABContactVM(
+@@ -333,2 +418,4 @@ class UpdateGenericABContactVM(
+-            val result = navigateToSelectSwapBlockchain()
 -            if (result != null) {
++            if (!canEditDraft()) return@launch
++            val result = navigateToSelectSwapBlockchain(sourceEntryId)
 +            if (result != null && canEditDraft()) {
 +                pendingAddressClassification.value = null
 @@ -338,0 +426,7 @@ class UpdateGenericABContactVM(
@@ -86172,7 +86537,7 @@ index a39feddb9..330006cf9 100644
 +        ExchangeRateOptInView(state = content)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInVM.kt
-index b52dae825..bebb360fb 100644
+index b52dae825..84f50debb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInVM.kt
 @@ -6 +5,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -86243,6 +86608,9 @@ index b52dae825..bebb360fb 100644
 @@ -71 +82 @@ class ExchangeRateOptInVM(
 -    private fun dismissOptInExchangeRateUsd() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
+@@ -75 +86 @@ class ExchangeRateOptInVM(
+-            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
++            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
 index 5448c8223..f874fa657 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
@@ -86273,7 +86641,7 @@ index 0bae8adfd..a0d0af563 100644
 +        ExchangeRateSettingsView(state = content)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
-index 6efb88e63..e63f9357e 100644
+index 6efb88e63..4e348a8dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
 @@ -7 +6,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -86355,6 +86723,9 @@ index 6efb88e63..e63f9357e 100644
 +        val currency = selectedCurrency.value
 +        preference.execute { optInExchangeRate(optIn, currency, sourceEntryId = sourceEntryId) }
 +    }
+@@ -110 +128 @@ internal class ExchangeRateSettingsVM(
+-            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
++            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
 index 1ff687453..363beb343 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
@@ -89190,7 +89561,7 @@ index c2f3bd73f..4cd33e29a 100644
 @@ -30,0 +31 @@ internal data class PayState(
 +    val isRequestingQuote: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-index 5cf20b207..b68f65bd6 100644
+index 5cf20b207..068430ca9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -89293,7 +89664,7 @@ index 5cf20b207..b68f65bd6 100644
 +                    if (refreshed == selected) state else state.withAsset(refreshed)
 @@ -198 +208 @@ internal class PayVM(
 -            val selected = navigateToSelectSwapRecipient()
-+            val selected = navigateToSelectSwapRecipient(network = internalState.value.asset?.chainTicker)
++            val selected = navigateToSelectSwapRecipient(internalState.value.asset?.chainTicker, sourceEntryId)
 @@ -201 +211,5 @@ internal class PayVM(
 -                internalState.update { it.copy(selectedABContact = selected, address = "") }
 +                internalState.update {
@@ -89325,7 +89696,11 @@ index 5cf20b207..b68f65bd6 100644
 -                }
 +                if (sourceEntryId == null) navigationRouter.back()
 +                onAddressChange(result.rawInput ?: result.address)
-@@ -240,8 +248,19 @@ internal class PayVM(
+@@ -231 +239,2 @@ internal class PayVM(
+-                    mode = SwapMode.EXACT_OUTPUT
++                    mode = SwapMode.EXACT_OUTPUT,
++                    sourceEntryId = sourceEntryId,
+@@ -240,8 +249,19 @@ internal class PayVM(
 -            if (internalState.value.isRequestingQuote) {
 -                isCancelStateVisible.update { true }
 -            } else if (isCancelStateVisible.value) {
@@ -89353,12 +89728,12 @@ index 5cf20b207..b68f65bd6 100644
 +                    } finally {
 +                        isCancellingQuote = false
 +                    }
-@@ -249 +267,0 @@ internal class PayVM(
+@@ -249 +268,0 @@ internal class PayVM(
 -                cancelSwap()
-@@ -253 +271 @@ internal class PayVM(
+@@ -253 +272 @@ internal class PayVM(
 -    private fun onCancelSwapClick() =
 +    private fun onCancelSwapClick(owner: () -> Boolean) =
-@@ -255,2 +273,8 @@ internal class PayVM(
+@@ -255,2 +274,8 @@ internal class PayVM(
 -            if (isCancelStateVisible.value) {
 -                hideCancelBottomSheet()
 +            if (isCancellingQuote || cancelSheet.value !== owner || !owner()) return@launch
@@ -89369,17 +89744,17 @@ index 5cf20b207..b68f65bd6 100644
 +                cancelSwap.afterDismissal(owner, sourceEntryId) { dismissCancelSheet() }
 +            } finally {
 +                isCancellingQuote = false
-@@ -258 +281,0 @@ internal class PayVM(
+@@ -258 +282,0 @@ internal class PayVM(
 -            cancelSwap()
-@@ -261 +284 @@ internal class PayVM(
+@@ -261 +285 @@ internal class PayVM(
 -    private fun onDismissCancelClick() =
 +    private fun onDismissCancelClick(owner: () -> Boolean) =
-@@ -263,2 +286,2 @@ internal class PayVM(
+@@ -263,2 +287,2 @@ internal class PayVM(
 -            isCancelStateVisible.update { false }
 -            navigateToSwapQuoteIfAvailable { hideCancelBottomSheet() }
 +            if (isCancellingQuote || cancelSheet.value !== owner) return@launch
 +            dismissCancelSheet()
-@@ -267,4 +290,10 @@ internal class PayVM(
+@@ -267,4 +291,10 @@ internal class PayVM(
 -    @Suppress("MagicNumber")
 -    private suspend fun hideCancelBottomSheet() {
 -        isCancelStateVisible.update { false }
@@ -89394,7 +89769,7 @@ index 5cf20b207..b68f65bd6 100644
 +    private suspend fun awaitReviewNavigation(): Boolean {
 +        cancelSheetDismissal.awaitClosed()
 +        return canNavigateToReview()
-@@ -273,2 +302,8 @@ internal class PayVM(
+@@ -273,2 +303,8 @@ internal class PayVM(
 -    private fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) {
 -        internalState.update { it.copy(amount = amount, fiatAmount = fiat) }
 +    private fun onTokenAmountChange(amount: NumberTextFieldInnerState) {
@@ -89405,7 +89780,7 @@ index 5cf20b207..b68f65bd6 100644
 +                state.copy(amount = amount, isFiatEdited = false).withEditedAmount()
 +            }
 +        }
-@@ -276,0 +312,16 @@ internal class PayVM(
+@@ -276,0 +313,16 @@ internal class PayVM(
 +    private fun onFiatAmountChange(amount: NumberTextFieldInnerState) {
 +        internalState.update { state ->
 +            if (amount.isSelectionOnlyChange) {
@@ -89422,7 +89797,7 @@ index 5cf20b207..b68f65bd6 100644
 +    private fun InternalStateImpl.withEditedAmount() =
 +        copy(hasEditedRequestAmount = true, requestAmountAssetId = null).recomputeLinkedAmount()
 +
-@@ -278 +329,6 @@ internal class PayVM(
+@@ -278 +330,6 @@ internal class PayVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 +    private fun onRequestSwapQuoteClick(
 +        snapshot: InternalStateImpl,
@@ -89430,14 +89805,14 @@ index 5cf20b207..b68f65bd6 100644
 +        fiatAmount: BigDecimal?,
 +        address: String,
 +    ) =
-@@ -280,3 +336,3 @@ internal class PayVM(
+@@ -280,3 +337,3 @@ internal class PayVM(
 -            val asset = internalState.value.asset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            if (!navigateToSwapRefundWarning(fiatAmount = fiatAmount, mode = SwapMode.EXACT_OUTPUT)) {
 +            if (!canStartQuote(snapshot)) return@launch
 +            val asset = snapshot.asset ?: return@launch
 +            if (asset.positiveUsdPrice == null || swapRepository.assets.value.zecAsset.positiveUsdPrice == null) {
-@@ -285,9 +341,31 @@ internal class PayVM(
+@@ -285,9 +342,31 @@ internal class PayVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            requestSwapQuote.requestExactOutput(
 -                amount = amount,
@@ -89478,7 +89853,7 @@ index 5cf20b207..b68f65bd6 100644
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
 +            }
-@@ -296 +374,15 @@ internal class PayVM(
+@@ -296 +375,15 @@ internal class PayVM(
 -    private fun onInfoClick() = navigationRouter.forward(PayInfoArgs)
 +    private fun canStartQuote(snapshot: InternalStateImpl): Boolean =
 +        internalState.value === snapshot && !snapshot.isRequestingQuote &&
@@ -89495,7 +89870,7 @@ index 5cf20b207..b68f65bd6 100644
 +    }
 +
 +    internal fun canOpenSecondaryScreen() = !quoteActionInProgress && canNavigateToReview()
-@@ -299 +391,9 @@ internal class PayVM(
+@@ -299 +392,9 @@ internal class PayVM(
 -        internalState.update { it.copy(selectedABContact = null, address = new) }
 +        internalState.update { state ->
 +            val edited = (if (new == state.address) state else state.clearRequestAmount()).copy(
@@ -89506,7 +89881,7 @@ index 5cf20b207..b68f65bd6 100644
 +            val withRequestAmount = edited.applyRequestAmount()
 +            if (withRequestAmount == edited) edited else withRequestAmount.recomputeLinkedAmount()
 +        }
-@@ -303,7 +403 @@ internal class PayVM(
+@@ -303,7 +404 @@ internal class PayVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -89514,11 +89889,11 @@ index 5cf20b207..b68f65bd6 100644
 -                            ?.blockchain
 -                            ?.chainTicker
 -                )
-+            val asset = navigateToSwapAssetPicker()
-@@ -311 +405 @@ internal class PayVM(
++            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
+@@ -311 +406 @@ internal class PayVM(
 -                internalState.update { it.withAsset(asset) }
 +                internalState.update { it.selectAsset(asset) }
-@@ -315,7 +409,44 @@ internal class PayVM(
+@@ -315,7 +410,44 @@ internal class PayVM(
 -    /**
 -     * Sets the selected asset and atomically recomputes the fiat amount inner state in a single
 -     * update so the displayed fiat value always reflects the current asset's USD price — without an
@@ -89570,11 +89945,11 @@ index 5cf20b207..b68f65bd6 100644
 +
 +    private fun InternalStateImpl.recomputeLinkedAmount(): InternalStateImpl =
 +        if (isFiatEdited) {
-@@ -323 +453,0 @@ internal class PayVM(
+@@ -323 +454,0 @@ internal class PayVM(
 -                asset = asset,
-@@ -333 +462,0 @@ internal class PayVM(
+@@ -333 +463,0 @@ internal class PayVM(
 -                asset = asset,
-@@ -376 +505,6 @@ internal data class InternalStateImpl(
+@@ -376 +506,6 @@ internal data class InternalStateImpl(
 -    override val isEphemeralAddressLocked: Boolean
 +    override val isEphemeralAddressLocked: Boolean,
 +    val selectedAssetId: String? = null,
@@ -95917,7 +96292,7 @@ index 7d15dc3ae..c16c5af22 100644
 -    SwapCancelView(cancelState)
 +    SwapCancelView(cancelState, vm::onCancelSheetHidden)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..1845adc45 100644
+index 79f574053..42cc5a03f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -96027,7 +96402,7 @@ index 79f574053..1845adc45 100644
 +        val asset = state.swapAsset
 @@ -236 +254 @@ internal class SwapVM(
 -            val selected = navigateToSelectSwapRecipient()
-+            val selected = navigateToSelectSwapRecipient(network = internalState.value.swapAsset?.chainTicker)
++            val selected = navigateToSelectSwapRecipient(internalState.value.swapAsset?.chainTicker, sourceEntryId)
 @@ -245 +263 @@ internal class SwapVM(
 -        if (internalState.value.swapDirection != SWAP_INTO_ZEC) return
 +        if (internalState.value.swapAsset != null) return
@@ -96054,7 +96429,11 @@ index 79f574053..1845adc45 100644
 -                                it.amountTextState
 -                            }
 +                        addressText = result.rawInput ?: result.address
-@@ -296,8 +313,19 @@ internal class SwapVM(
+@@ -287 +304,2 @@ internal class SwapVM(
+-                    mode = internalState.value.swapDirection.toSwapMode()
++                    mode = internalState.value.swapDirection.toSwapMode(),
++                    sourceEntryId = sourceEntryId,
+@@ -296,8 +314,19 @@ internal class SwapVM(
 -            if (internalState.value.isRequestingQuote) {
 -                isCancelStateVisible.update { true }
 -            } else if (isCancelStateVisible.value) {
@@ -96082,12 +96461,12 @@ index 79f574053..1845adc45 100644
 +                    } finally {
 +                        isCancellingQuote = false
 +                    }
-@@ -305 +332,0 @@ internal class SwapVM(
+@@ -305 +333,0 @@ internal class SwapVM(
 -                cancelSwap()
-@@ -309 +336 @@ internal class SwapVM(
+@@ -309 +337 @@ internal class SwapVM(
 -    private fun onCancelSwapClick() =
 +    private fun onCancelSwapClick(owner: () -> Boolean) =
-@@ -311,2 +338,8 @@ internal class SwapVM(
+@@ -311,2 +339,8 @@ internal class SwapVM(
 -            if (isCancelStateVisible.value) {
 -                hideCancelBottomSheet()
 +            if (isCancellingQuote || cancelSheet.value !== owner || !owner()) return@launch
@@ -96098,17 +96477,17 @@ index 79f574053..1845adc45 100644
 +                cancelSwap.afterDismissal(owner, sourceEntryId) { dismissCancelSheet() }
 +            } finally {
 +                isCancellingQuote = false
-@@ -314 +346,0 @@ internal class SwapVM(
+@@ -314 +347,0 @@ internal class SwapVM(
 -            cancelSwap()
-@@ -317 +349 @@ internal class SwapVM(
+@@ -317 +350 @@ internal class SwapVM(
 -    private fun onDismissCancelClick() =
 +    private fun onDismissCancelClick(owner: () -> Boolean) =
-@@ -319,2 +351,2 @@ internal class SwapVM(
+@@ -319,2 +352,2 @@ internal class SwapVM(
 -            isCancelStateVisible.update { false }
 -            navigateToSwapQuoteIfAvailable { hideCancelBottomSheet() }
 +            if (isCancellingQuote || cancelSheet.value !== owner) return@launch
 +            dismissCancelSheet()
-@@ -323,4 +355,10 @@ internal class SwapVM(
+@@ -323,4 +356,10 @@ internal class SwapVM(
 -    @Suppress("MagicNumber")
 -    private suspend fun hideCancelBottomSheet() {
 -        isCancelStateVisible.update { false }
@@ -96123,12 +96502,12 @@ index 79f574053..1845adc45 100644
 +    private suspend fun awaitReviewNavigation(): Boolean {
 +        cancelSheetDismissal.awaitClosed()
 +        return canNavigateToReview()
-@@ -330,4 +367,0 @@ internal class SwapVM(
+@@ -330,4 +368,0 @@ internal class SwapVM(
 -        val value =
 -            newTextFieldAmount
 -                ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 -                ?: stringRes("")
-@@ -334,0 +369,12 @@ internal class SwapVM(
+@@ -334,0 +370,12 @@ internal class SwapVM(
 +            val isTokenInput = it.currencyType == CurrencyType.FIAT
 +            val decimals = if (it.swapDirection == SWAP_FROM_ZEC) ZEC_DECIMALS else it.swapAsset?.decimals
 +            val amount =
@@ -96141,19 +96520,19 @@ index 79f574053..1845adc45 100644
 +                amount?.let {
 +                    stringResByNumber(it, minDecimals = if (isTokenInput) 0 else 2, includeGroupingSeparator = false)
 +                } ?: stringRes("")
-@@ -339,2 +385,2 @@ internal class SwapVM(
+@@ -339,2 +386,2 @@ internal class SwapVM(
 -                        amount = newTextFieldAmount,
 -                        lastValidAmount = newTextFieldAmount
 +                        amount = amount,
 +                        lastValidAmount = amount
-@@ -342,5 +388 @@ internal class SwapVM(
+@@ -342,5 +389 @@ internal class SwapVM(
 -                currencyType =
 -                    when (it.currencyType) {
 -                        CurrencyType.TOKEN -> CurrencyType.FIAT
 -                        CurrencyType.FIAT -> CurrencyType.TOKEN
 -                    }
 +                currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
-@@ -355 +397,6 @@ internal class SwapVM(
+@@ -355 +398,6 @@ internal class SwapVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 +    private fun onRequestSwapQuoteClick(
 +        rendered: InternalStateImpl,
@@ -96161,7 +96540,7 @@ index 79f574053..1845adc45 100644
 +        fiatAmount: BigDecimal?,
 +        address: String,
 +    ) =
-@@ -357,4 +404,3 @@ internal class SwapVM(
+@@ -357,4 +405,3 @@ internal class SwapVM(
 -            val asset = internalState.value.swapAsset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            val direction = internalState.value.swapDirection.coerceFor(isSelectedAccountSpendable.value)
@@ -96169,7 +96548,7 @@ index 79f574053..1845adc45 100644
 +            val snapshot = currentQuoteDraft(rendered) ?: return@launch
 +            val asset = snapshot.swapAsset ?: return@launch
 +            if (asset.positiveUsdPrice == null || swapRepository.assets.value.zecAsset.positiveUsdPrice == null) {
-@@ -363,11 +409,26 @@ internal class SwapVM(
+@@ -363,11 +410,26 @@ internal class SwapVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            when (direction) {
 -                SWAP_FROM_ZEC -> {
@@ -96207,7 +96586,7 @@ index 79f574053..1845adc45 100644
 +                            sourceEntryId = sourceEntryId,
 +                        )
 +                    }
-@@ -375,8 +436,11 @@ internal class SwapVM(
+@@ -375,8 +437,11 @@ internal class SwapVM(
 -                SWAP_INTO_ZEC -> {
 -                    requestSwapQuote.requestFlexInputIntoZec(
 -                        amount = amount,
@@ -96227,14 +96606,14 @@ index 79f574053..1845adc45 100644
 +                            sourceEntryId = sourceEntryId,
 +                        )
 +                    }
-@@ -383,0 +448,4 @@ internal class SwapVM(
+@@ -383,0 +449,4 @@ internal class SwapVM(
 +            } finally {
 +                quoteRequestJob = null
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
-@@ -385 +452,0 @@ internal class SwapVM(
+@@ -385 +453,0 @@ internal class SwapVM(
 -            internalState.update { it.copy(isRequestingQuote = false) }
-@@ -388 +455,28 @@ internal class SwapVM(
+@@ -388 +456,28 @@ internal class SwapVM(
 -    private fun onSwapInfoClick() = navigateToSwapInfo()
 +    private fun currentQuoteDraft(rendered: InternalStateImpl, checkAction: Boolean = true): InternalStateImpl? {
 +        val current = internalState.value
@@ -96264,7 +96643,7 @@ index 79f574053..1845adc45 100644
 +    }
 +
 +    private fun canOpenInfo() = !quoteActionInProgress && canNavigateToReview()
-@@ -395,7 +489 @@ internal class SwapVM(
+@@ -395,7 +490 @@ internal class SwapVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -96272,18 +96651,18 @@ index 79f574053..1845adc45 100644
 -                            ?.blockchain
 -                            ?.chainTicker
 -                )
-+            val asset = navigateToSwapAssetPicker()
-@@ -403 +491 @@ internal class SwapVM(
++            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
+@@ -403 +492 @@ internal class SwapVM(
 -                internalState.update { it.copy(swapAsset = asset) }
 +                internalState.update { it.selectAsset(asset) }
-@@ -405,0 +494,6 @@ internal class SwapVM(
+@@ -405,0 +495,6 @@ internal class SwapVM(
 +
 +    private fun InternalStateImpl.selectAsset(asset: SwapAsset): InternalStateImpl =
 +        copy(
 +            selectedAssetId = asset.assetId,
 +            swapAsset = SwapPriceMarkets.findAsset(swapRepository.assets.value.data, asset.assetId)
 +        )
-@@ -452,0 +547 @@ internal data class InternalStateImpl(
+@@ -452,0 +548 @@ internal data class InternalStateImpl(
 +    val selectedAssetId: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 index d7080a80c..48568ef76 100644
@@ -96484,7 +96863,7 @@ index b3aed2335..a591498fb 100644
 +    val address: String?,
 +    val network: String? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
-index d615a4199..2aea9f705 100644
+index d615a4199..304e30dec 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -96575,10 +96954,11 @@ index d615a4199..2aea9f705 100644
 +        ) { address, name, saveButton, picker, storageError ->
 @@ -171,0 +179 @@ class AddSwapABContactVM(
 +                operationError = storageError,
-@@ -181,0 +190 @@ class AddSwapABContactVM(
-+            if (isSavingContact.value) return@launch
-@@ -183 +192,3 @@ class AddSwapABContactVM(
+@@ -182,2 +190,5 @@ class AddSwapABContactVM(
+-            val result = navigateToSelectSwapBlockchain()
 -            if (result != null) {
++            if (isSavingContact.value) return@launch
++            val result = navigateToSelectSwapBlockchain(sourceEntryId)
 +            if (result != null &&
 +                (args.network == null || args.network.equals(result.chainTicker, ignoreCase = true))
 +            ) {
@@ -110937,6 +111317,187 @@ index 000000000..b5f578d0c
 +            destination.value = null
 +        }
 +        compose.runOnIdle { assertEquals(0, security.referenceCount.value) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
+new file mode 100644
+index 000000000..5362f373d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
+@@ -0,0 +1,175 @@
++package co.electriccoin.zcash.ui
++
++import android.app.Activity
++import androidx.navigation.NavController
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.ComposeNavigator
++import androidx.navigation.compose.DialogNavigator
++import androidx.navigation.compose.composable
++import androidx.navigation.compose.dialog
++import androidx.navigation.createGraph
++import androidx.navigation.toRoute
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@OptIn(ExperimentalCoroutinesApi::class)
++class ScopedPickerNavigationTest {
++    @Test
++    fun coveredPickerLeavesTheScannerOpenAndReturnsOnlyToItsCaller() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph()
++            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller))
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val result = async { picker(onlyChainTicker = "eth", sourceEntryId = caller) }
++            try {
++                runCurrent()
++                val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
++                controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
++                val scanner = checkNotNull(controller.currentBackStackEntry).id
++                val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
++
++                picker.onSelected(asset, args)
++                assertEquals(scanner, controller.currentBackStackEntry?.id)
++                assertFalse(result.isCompleted)
++                assertNull(picker(sourceEntryId = caller))
++                assertEquals(scanner, controller.currentBackStackEntry?.id)
++
++                assertTrue(controller.popBackStack())
++                picker.onSelected(asset, args)
++                assertEquals(asset, result.await())
++                assertEquals(caller, controller.currentBackStackEntry?.id)
++
++                val restored = SwapAssetPickerArgs(onlyChainTicker = null)
++                controller.navigate(restored)
++                picker.onSelected(asset, restored)
++                assertEquals(caller, controller.currentBackStackEntry?.id)
++                controller.navigate(restored)
++                picker.onSelectionCancelled(restored)
++                assertEquals(caller, controller.currentBackStackEntry?.id)
++            } finally {
++                result.cancel()
++            }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun theLatestQueuedOpenKeepsItsLiveRequest() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph()
++            val resumeNavigation = CompletableDeferred<Unit>()
++            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller) { resumeNavigation.await() })
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val first = async { picker(onlyChainTicker = "eth", sourceEntryId = caller) }
++            val second = async { picker(onlyChainTicker = "sol", sourceEntryId = caller) }
++            runCurrent()
++
++            resumeNavigation.complete(Unit)
++            runCurrent()
++
++            val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
++            assertEquals("sol", args.onlyChainTicker)
++            assertNull(first.await())
++            val asset = SwapAssetTestFixture.asset(tokenTicker = "sol", chainTicker = "sol")
++            picker.onSelected(asset, args)
++            assertEquals(asset, second.await())
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun scannerReplacingADialogPickerCancelsItsPendingChoice() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph(floating = true)
++            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller))
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val result = async { picker(sourceEntryId = caller) }
++            runCurrent()
++            val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
++            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
++            val scanner = checkNotNull(controller.currentBackStackEntry).id
++            runCurrent()
++
++            assertTrue(result.isCompleted)
++            assertNull(result.await())
++            picker.onSelected(SwapAssetTestFixture.asset(tokenTicker = "eth"), args)
++            assertEquals(scanner, controller.currentBackStackEntry?.id)
++            assertTrue(controller.popBackStack())
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    private fun pickerGraph(floating: Boolean = false) = NavHostController(RuntimeEnvironment.getApplication()).apply {
++        navigatorProvider.addNavigator(ComposeNavigator())
++        navigatorProvider.addNavigator(DialogNavigator())
++        graph = createGraph(startDestination = HomeArgs) {
++            composable<HomeArgs> {}
++            if (floating) dialog<SwapAssetPickerArgs> {} else composable<SwapAssetPickerArgs> {}
++            composable<ScanGiftCardArgs> {}
++        }
++    }
++
++    private fun TestScope.collectNavigation(
++        controller: NavHostController,
++        awaitStart: suspend () -> Unit = {},
++    ): NavigationRouter {
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val listener = NavController.OnDestinationChangedListener { nav, _, _ ->
++            observer.update(nav.currentBackStackEntry?.toActiveNavigationEntry())
++        }
++        controller.addOnDestinationChangedListener(listener)
++        val navigator = NavigatorImpl(mockk<Activity>(), controller, KeyboardManager(false, null))
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            try {
++                awaitStart()
++                router.observePipeline().collect { command ->
++                    when (command) {
++                        is CustomNavigationCommand -> navigator.executeCommand(command)
++                        is NavigationCommand -> navigator.executeCommand(command)
++                    }
++                }
++            } finally {
++                controller.removeOnDestinationChangedListener(listener)
++                observer.close()
++            }
++        }
++        return router
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
@@ -130835,45 +131396,66 @@ index 3827b6ce8..f0e1357c9 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCaseTest.kt
-index 639d7ef33..bd1619a52 100644
+index 639d7ef33..8fe22caa3 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCaseTest.kt
-@@ -5,3 +5 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,3 +4 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
 -import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 -import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 -import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 +import co.electriccoin.zcash.ui.common.model.SwapBlockchain
-@@ -8,0 +7,2 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -8,0 +6,2 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.design.util.imageRes
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -10 +9,0 @@ import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
+@@ -10,4 +8,0 @@ import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
 -import io.mockk.coEvery
-@@ -24,5 +23 @@ import kotlin.time.Instant
+-import io.mockk.every
+-import io.mockk.mockk
+-import io.mockk.verify
+@@ -24,5 +19 @@ import kotlin.time.Instant
 -/**
 - * [NavigateToSelectABSwapRecipientUseCase] gates the address-book picker behind a biometric prompt:
 - * only on success does it navigate and suspend for a result. A failed/cancelled biometric, and a
 - * dismissed picker, all resolve to null — and a biometric failure must never navigate.
 - */
 +/** Contact selection runs inside the app-access gate and preserves picker cancellation and request matching. */
-@@ -38,2 +33 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+@@ -31,9 +22,2 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+-    private val forwarded = mutableListOf<Any>()
+-    private val router =
+-        mockk<NavigationRouter>(relaxed = true) {
+-            every { forward(*anyVararg()) } answers {
+-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+-            }
+-        }
 -    private val biometricRepository = mockk<BiometricRepository>(relaxed = true)
 -    private val useCase = NavigateToSelectABSwapRecipientUseCase(router, biometricRepository)
-+    private val useCase = NavigateToSelectABSwapRecipientUseCase(router)
-@@ -55 +49 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
++    private val navigation = PickerNavigationFixture()
++    private val useCase = NavigateToSelectABSwapRecipientUseCase(navigation.router)
+@@ -45 +29 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+-            val args = forwarded.single() as SelectABSwapRecipientArgs
++            val args = navigation.forwarded.single() as SelectABSwapRecipientArgs
+@@ -51 +35 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -55 +39 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -    fun cancellationResolvesToNullAndPopsBack() =
 +    fun networkContextRejectsMismatchedContactAndAcceptsMatchingContact() =
-@@ -57 +51 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+@@ -57,4 +41,3 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -            val result = async { useCase() }
-+            val result = async { useCase(network = "eth") }
-@@ -58,0 +53 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
-+            assertEquals("eth", args.network)
-@@ -60,3 +55,10 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
--            useCase.onSelectionCancelled(args)
+-            val args = forwarded.single() as SelectABSwapRecipientArgs
 -
+-            useCase.onSelectionCancelled(args)
++            val result = async { useCase(network = "eth") }
++            val args = navigation.forwarded.single() as SelectABSwapRecipientArgs
++            assertEquals("eth", args.network)
+@@ -62,2 +45,11 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -            assertNull(result.await())
+-            verify(exactly = 1) { router.back() }
 +            useCase.onSelected(contact("Other network"), args)
 +            assertTrue(result.isActive)
-+            verify(exactly = 0) { router.back() }
++            assertEquals(0, navigation.backCount)
 +
 +            val matching =
 +                contact("Alice").copy(
@@ -130881,10 +131463,11 @@ index 639d7ef33..bd1619a52 100644
 +                )
 +            useCase.onSelected(matching, args)
 +            assertEquals(matching, result.await())
-@@ -67 +69 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
++            assertEquals(1, navigation.backCount)
+@@ -67 +59 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -    fun biometricsFailureResolvesToNullWithoutNavigating() =
 +    fun cancellationResolvesToNullAndPopsBack() =
-@@ -69,6 +71,2 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+@@ -69,6 +61,2 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -            coEvery { biometricRepository.requestBiometrics(any()) } throws BiometricsFailureException()
 -
 -            assertNull(useCase())
@@ -130892,25 +131475,231 @@ index 639d7ef33..bd1619a52 100644
 -            verify(exactly = 0) { router.forward(*anyVararg()) }
 -        }
 +            val result = async { useCase() }
-+            val args = forwarded.single() as SelectABSwapRecipientArgs
-@@ -76,4 +74 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
++            val args = navigation.forwarded.single() as SelectABSwapRecipientArgs
+@@ -76,4 +64 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -    @Test
 -    fun biometricsCancellationResolvesToNullWithoutNavigating() =
 -        runTest(UnconfinedTestDispatcher()) {
 -            coEvery { biometricRepository.requestBiometrics(any()) } throws BiometricsCancelledException()
 +            useCase.onSelectionCancelled(args)
-@@ -81,3 +76,2 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+@@ -81,3 +66,2 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
 -            assertNull(useCase())
 -            assertTrue(forwarded.isEmpty())
 -            verify(exactly = 0) { router.forward(*anyVararg()) }
 +            assertNull(result.await())
-+            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -90 +74 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
+-            val args = forwarded.single() as SelectABSwapRecipientArgs
++            val args = navigation.forwarded.single() as SelectABSwapRecipientArgs
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCaseTest.kt
+index 0ff77b1d5..fe927e426 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCaseTest.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import androidx.navigation.NavBackStackEntry
+@@ -5,3 +3,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
+-import co.electriccoin.zcash.ui.BaseNavigationCommand
+-import co.electriccoin.zcash.ui.NavigationCommand
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -11,2 +6,0 @@ import kotlinx.coroutines.async
+-import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.emptyFlow
+@@ -15 +8,0 @@ import kotlinx.coroutines.test.runTest
+-import kotlin.reflect.KClass
+@@ -21,4 +14 @@ import kotlin.test.assertNull
+- * The currency picker returns its selection to the caller without persisting (MOB-1124): a pick
+- * resolves to that currency, a dismissal resolves to null, and the picker is opened with the
+- * caller's current selection. Uses [UnconfinedTestDispatcher] so the suspended [invoke] reaches the
+- * rendezvous before the result is emitted.
++ * The picker opens with the caller's current currency and returns the next choice after Back commits.
+@@ -31,2 +21,2 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val router = FakeSelectFiatNavigationRouter()
+-            val useCase = NavigateToSelectFiatCurrencyUseCase(router)
++            val router = PickerNavigationFixture()
++            val useCase = NavigateToSelectFiatCurrencyUseCase(router.router)
+@@ -36 +26 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
++            val args = router.forwarded.single() as CurrencyConversionPickerArgs
+@@ -48,2 +38,2 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val router = FakeSelectFiatNavigationRouter()
+-            val useCase = NavigateToSelectFiatCurrencyUseCase(router)
++            val router = PickerNavigationFixture()
++            val useCase = NavigateToSelectFiatCurrencyUseCase(router.router)
+@@ -53 +43 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
++            val args = router.forwarded.single() as CurrencyConversionPickerArgs
+@@ -65,2 +55,2 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val router = FakeSelectFiatNavigationRouter()
+-            val useCase = NavigateToSelectFiatCurrencyUseCase(router)
++            val router = PickerNavigationFixture()
++            val useCase = NavigateToSelectFiatCurrencyUseCase(router.router)
+@@ -71 +61 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-            val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
++            val args = router.forwarded.single() as CurrencyConversionPickerArgs
+@@ -78,28 +67,0 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
+-
+-private class FakeSelectFiatNavigationRouter : NavigationRouter {
+-    val forwardedRoutes = mutableListOf<Any>()
+-    var backCount = 0
+-        private set
+-
+-    override fun forward(vararg routes: Any) {
+-        forwardedRoutes.addAll(routes)
+-    }
+-
+-    override fun replace(vararg routes: Any) = Unit
+-
+-    override fun replaceAll(vararg routes: Any) = Unit
+-
+-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+-
+-    override fun back() {
+-        backCount++
+-    }
+-
+-    override fun backTo(route: KClass<*>) = Unit
+-
+-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+-
+-    override fun backToRoot() = Unit
+-
+-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+-}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCaseTest.kt
+index bf7af4a6a..5fe6fb73a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectSwapBlockchainUseCaseTest.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,3 +4,0 @@ import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
+-import io.mockk.every
+-import io.mockk.mockk
+-import io.mockk.verify
+@@ -24,8 +20,2 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-    private val forwarded = mutableListOf<Any>()
+-    private val router =
+-        mockk<NavigationRouter>(relaxed = true) {
+-            every { forward(*anyVararg()) } answers {
+-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+-            }
+-        }
+-    private val useCase = NavigateToSelectSwapBlockchainUseCase(router)
++    private val navigation = PickerNavigationFixture()
++    private val useCase = NavigateToSelectSwapBlockchainUseCase(navigation.router)
+@@ -38 +28 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-            val args = forwarded.single() as SwapBlockchainPickerArgs
++            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
+@@ -43 +33 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -51 +41 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-            val args = forwarded.single() as SwapBlockchainPickerArgs
++            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
+@@ -55 +45 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -62 +52 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
+-            val args = forwarded.single() as SwapBlockchainPickerArgs
++            val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
 index b3f0bef51..a84cd8f38 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
 @@ -85,0 +86 @@ private fun useCase(
 +    accounts = mockk(),
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCaseTest.kt
+index 1587f7d41..ac883dffa 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSlippageUseCaseTest.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,3 +4,0 @@ import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
+-import io.mockk.every
+-import io.mockk.mockk
+-import io.mockk.verify
+@@ -26,8 +22,2 @@ class NavigateToSlippageUseCaseTest {
+-    private val forwarded = mutableListOf<Any>()
+-    private val router =
+-        mockk<NavigationRouter>(relaxed = true) {
+-            every { forward(*anyVararg()) } answers {
+-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+-            }
+-        }
+-    private val useCase = NavigateToSlippageUseCase(router)
++    private val navigation = PickerNavigationFixture()
++    private val useCase = NavigateToSlippageUseCase(navigation.router)
+@@ -40 +30 @@ class NavigateToSlippageUseCaseTest {
+-            val args = forwarded.single() as SwapSlippageArgs
++            val args = navigation.forwarded.single() as SwapSlippageArgs
+@@ -47 +37 @@ class NavigateToSlippageUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -55 +45 @@ class NavigateToSlippageUseCaseTest {
+-            val args = forwarded.single() as SwapSlippageArgs
++            val args = navigation.forwarded.single() as SwapSlippageArgs
+@@ -59 +49 @@ class NavigateToSlippageUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -66 +56 @@ class NavigateToSlippageUseCaseTest {
+-            val args = forwarded.single() as SwapSlippageArgs
++            val args = navigation.forwarded.single() as SwapSlippageArgs
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCaseTest.kt
+index b117b0589..fd523a72d 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCaseTest.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,3 +4,0 @@ import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
+-import io.mockk.every
+-import io.mockk.mockk
+-import io.mockk.verify
+@@ -24,8 +20,2 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-    private val forwarded = mutableListOf<Any>()
+-    private val router =
+-        mockk<NavigationRouter>(relaxed = true) {
+-            every { forward(*anyVararg()) } answers {
+-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+-            }
+-        }
+-    private val useCase = NavigateToSwapAssetPickerUseCase(router)
++    private val navigation = PickerNavigationFixture()
++    private val useCase = NavigateToSwapAssetPickerUseCase(navigation.router)
+@@ -38 +28 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-            val args = forwarded.single() as SwapAssetPickerArgs
++            val args = navigation.forwarded.single() as SwapAssetPickerArgs
+@@ -45 +35 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -53 +43 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-            val args = forwarded.single() as SwapAssetPickerArgs
++            val args = navigation.forwarded.single() as SwapAssetPickerArgs
+@@ -57 +47 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-            verify(exactly = 1) { router.back() }
++            assertEquals(1, navigation.backCount)
+@@ -64 +54 @@ class NavigateToSwapAssetPickerUseCaseTest {
+-            val args = forwarded.single() as SwapAssetPickerArgs
++            val args = navigation.forwarded.single() as SwapAssetPickerArgs
+@@ -67,0 +58 @@ class NavigateToSwapAssetPickerUseCaseTest {
++            assertEquals(0, navigation.backCount)
+@@ -72,0 +64,18 @@ class NavigateToSwapAssetPickerUseCaseTest {
++
++    @Test
++    fun aRefusedBackLeavesTheSelectionPendingUntilRetry() = runTest(UnconfinedTestDispatcher()) {
++        val result = async { useCase() }
++        val args = navigation.forwarded.single() as SwapAssetPickerArgs
++        val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
++
++        navigation.permitBack = false
++        useCase.onSelected(asset, args)
++        assertTrue(result.isActive)
++        assertEquals(0, navigation.backCount)
++
++        navigation.permitBack = true
++        useCase.onSelected(asset, args)
++        assertEquals(asset, result.await())
++        useCase.onSelectionCancelled(args)
++        assertEquals(1, navigation.backCount)
++    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt
 deleted file mode 100644
 index c83f01bb7..000000000
@@ -131840,6 +132629,73 @@ index 5db80f520..3680ca3c0 100644
 +        useCase.persistAutomatic()
 +        assertTrue(transport.isRetired(replacement))
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PickerNavigationFixture.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PickerNavigationFixture.kt
+new file mode 100644
+index 000000000..80135a6ec
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PickerNavigationFixture.kt
+@@ -0,0 +1,61 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.screen.exchangerate.picker.CurrencyConversionPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++
++internal class PickerNavigationFixture {
++    private val caller = ActiveNavigationEntry("caller", null)
++    private val active = MutableStateFlow<ActiveNavigationEntry?>(caller)
++    val forwarded = mutableListOf<Any>()
++    var backCount = 0
++        private set
++    var permitBack = true
++
++    val router = mockk<NavigationRouter> {
++        every { activeEntry } returns active
++        every { custom(any()) } answers {
++            val source = active.value?.let { entry ->
++                mockk<NavBackStackEntry> { every { id } returns entry.id }
++            }
++            val scoped = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(source) as? NavigationCommand.ForEntry
++            if (scoped != null) {
++                scoped.acknowledge(scoped.isStillAllowed() && execute(scoped.buildCommand()))
++            }
++        }
++    }
++
++    private fun execute(command: NavigationCommand?): Boolean = when (command) {
++        is NavigationCommand.Forward -> {
++            val route = command.routes.single()
++            forwarded.add(route)
++            val request = when (route) {
++                is CurrencyConversionPickerArgs -> route.requestId
++                is SelectABSwapRecipientArgs -> route.requestId
++                is SwapAssetPickerArgs -> route.requestId
++                is SwapBlockchainPickerArgs -> route.requestId
++                is SwapSlippageArgs -> route.requestId
++                else -> error("Unexpected picker route")
++            }
++            active.value = ActiveNavigationEntry("picker-${forwarded.size}", null, pickerRequestId = request)
++            true
++        }
++        NavigationCommand.Back -> {
++            if (permitBack) {
++                backCount += 1
++                active.value = caller
++            }
++            permitBack
++        }
++        else -> false
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCaseTest.kt
 new file mode 100644
 index 000000000..1c130db7d
@@ -159106,15 +159962,14 @@ index 5d715d6d1..06af86aef 100644
 +            )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapPickerVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapPickerVMTest.kt
 new file mode 100644
-index 000000000..c70f37e9c
+index 000000000..b3bec5629
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapPickerVMTest.kt
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,179 @@
 +package co.electriccoin.zcash.ui.screen.swap.picker
 +
 +import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
-+import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 +import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
@@ -159127,13 +159982,12 @@ index 000000000..c70f37e9c
 +import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
 +import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
++import co.electriccoin.zcash.ui.common.usecase.PickerNavigationFixture
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
-+import io.mockk.slot
-+import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -159169,7 +160023,7 @@ index 000000000..c70f37e9c
 +@Config(sdk = [34])
 +class SwapPickerVMTest {
 +    private val context = RuntimeEnvironment.getApplication()
-+    private val navigation = mockk<NavigationRouter>(relaxed = true)
++    private val navigation = PickerNavigationFixture()
 +    private val dataSource = mockk<SwapDataSource>()
 +    private val viewModels = mutableListOf<ViewModel>()
 +    private val catalog = SwapCatalogTestFixture
@@ -159189,13 +160043,12 @@ index 000000000..c70f37e9c
 +        val unrelated = sol.copy(assetId = "test:unrecognized-usdc")
 +        val recovered = CompletableDeferred<List<SwapAsset>>()
 +        val repository = failedCatalog(recovered)
-+        val picker = NavigateToSwapAssetPickerUseCase(navigation)
++        val picker = NavigateToSwapAssetPickerUseCase(navigation.router)
 +        val selection = async { picker() }
 +        runCurrent()
-+        val args = slot<SwapAssetPickerArgs>()
-+        verify(exactly = 1) { navigation.forward(capture(args)) }
++        val args = navigation.forwarded.single() as SwapAssetPickerArgs
 +        val vm = SwapAssetPickerVM(
-+            args = args.captured,
++            args = args,
 +            getSwapAssets = GetCuratedSwapAssetsUseCase(repository, simpleAssets),
 +            metadataRepository = mockk { every { observeLastUsedAssetHistory() } returns flowOf(null) },
 +            navigateToSwapAssetPicker = picker,
@@ -159220,7 +160073,7 @@ index 000000000..c70f37e9c
 +
 +        assertSame(sol, selection.await())
 +        coVerify(exactly = 2) { dataSource.getSupportedTokens() }
-+        verify(exactly = 1) { navigation.back() }
++        assertEquals(1, navigation.backCount)
 +    }
 +
 +    @Test
@@ -159230,14 +160083,13 @@ index 000000000..c70f37e9c
 +        val sol = asset("SOL", "sol")
 +        val recovered = CompletableDeferred<List<SwapAsset>>()
 +        val repository = failedCatalog(recovered)
-+        val picker = NavigateToSelectSwapBlockchainUseCase(navigation)
++        val picker = NavigateToSelectSwapBlockchainUseCase(navigation.router)
 +        val selection = async { picker() }
 +        runCurrent()
-+        val args = slot<SwapBlockchainPickerArgs>()
-+        verify(exactly = 1) { navigation.forward(capture(args)) }
++        val args = navigation.forwarded.single() as SwapBlockchainPickerArgs
 +        val vm = SwapBlockchainPickerVM(
 +            getCuratedSwapAssets = GetCuratedSwapAssetsUseCase(repository, simpleAssets),
-+            args = args.captured,
++            args = args,
 +            navigateToSelectSwapBlockchain = picker,
 +            filterSwapBlockchains = FilterSwapBlockchainsUseCase(context, simpleAssets),
 +            swapRepository = repository,
@@ -159261,7 +160113,7 @@ index 000000000..c70f37e9c
 +        assertNotNull(row.onClick).invoke()
 +
 +        assertSame(sol.blockchain, selection.await())
-+        verify(exactly = 1) { navigation.back() }
++        assertEquals(1, navigation.backCount)
 +    }
 +
 +    private fun asset(symbol: String, chain: String): NearSwapAsset =

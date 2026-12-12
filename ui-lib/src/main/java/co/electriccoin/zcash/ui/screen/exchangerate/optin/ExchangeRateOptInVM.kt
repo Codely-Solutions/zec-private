@@ -83,7 +83,7 @@ class ExchangeRateOptInVM(
 
     private fun onSelectCurrencyClick() =
         viewModelScope.launch {
-            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
+            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
                 selectedCurrency.update { picked }
             }
         }

@@ -49,7 +49,12 @@ import co.electriccoin.zcash.ui.screen.error.ErrorDialog
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.StoredWalletUnavailableView
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
+import co.electriccoin.zcash.ui.screen.exchangerate.picker.CurrencyConversionPickerArgs
+import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
 import co.electriccoin.zcash.ui.screen.swap.refundwarning.SwapRefundWarningArgs
+import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
 import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 import co.electriccoin.zcash.ui.screen.tor.settings.TorRestartRequiredView
@@ -342,6 +347,15 @@ internal fun NavBackStackEntry.toActiveNavigationEntry(contentEntryId: String? =
     submissionProgressId = if (destination.hasRoute<BoundTransactionProgressArgs>()) {
         toRoute<BoundTransactionProgressArgs>().submissionId
     } else null,
+    pickerRequestId = when {
+        destination.hasRoute<SwapAssetPickerArgs>() -> toRoute<SwapAssetPickerArgs>().requestId
+        destination.hasRoute<SwapBlockchainPickerArgs>() -> toRoute<SwapBlockchainPickerArgs>().requestId
+        destination.hasRoute<SelectABSwapRecipientArgs>() -> toRoute<SelectABSwapRecipientArgs>().requestId
+        destination.hasRoute<CurrencyConversionPickerArgs>() -> toRoute<CurrencyConversionPickerArgs>().requestId
+        destination.hasRoute<SwapSlippageArgs>() -> toRoute<SwapSlippageArgs>().requestId
+        else -> null
+    },
+    isFloatingWindow = destination is FloatingWindow,
 )
 
 @Serializable

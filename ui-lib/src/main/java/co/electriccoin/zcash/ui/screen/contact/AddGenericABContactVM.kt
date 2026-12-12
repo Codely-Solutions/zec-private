@@ -225,7 +225,7 @@ class AddGenericABContactVM(
     private fun onBlockchainClick() =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
-            val result = navigateToSelectSwapBlockchain()
+            val result = navigateToSelectSwapBlockchain(sourceEntryId)
             if (result != null) {
                 selectedBlockchain.update { result }
             }
