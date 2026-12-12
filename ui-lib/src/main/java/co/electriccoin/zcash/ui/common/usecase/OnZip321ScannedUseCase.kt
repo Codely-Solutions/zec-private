@@ -78,7 +78,7 @@ class OnZip321ScannedUseCase(
     ): Delivery {
         val fromHome = scanArgs.flow == HOMEPAGE
         val owner = review.capture(sourceEntryId, isCurrentDraft = canDeliver) ?: return Delivery.REFUSED
-        val walletPermit = owner.permitsWallet
+        val draftPermit = owner.permitsEditableDraft
         return try {
             review.open(owner, PaymentDraft.Zip321(zip321.zip321Uri)) { route, prepared ->
                 val proposal = prepared as Zip321TransactionProposal
@@ -91,7 +91,7 @@ class OnZip321ScannedUseCase(
                             memos = proposal.memo.value.takeIf { it.isNotEmpty() }?.let { listOf(it) },
                         ),
                         scanArgs,
-                        walletPermit,
+                        draftPermit,
                     )
                 } else {
                     null
@@ -107,7 +107,7 @@ class OnZip321ScannedUseCase(
                 NavigationCommand.Replace(listOf(InsufficientFundsArgs))
             }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
-            editUnpreparedPayment(zip321, scanArgs, sourceEntryId, owner.permits, walletPermit)
+            editUnpreparedPayment(zip321, scanArgs, sourceEntryId, owner.permits, draftPermit)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -122,12 +122,12 @@ class OnZip321ScannedUseCase(
         scanArgs: ScanArgs,
         sourceEntryId: String?,
         isStillAllowed: () -> Boolean,
-        walletPermit: () -> Boolean,
+        draftPermit: () -> Boolean,
     ): Delivery {
         if (!isStillAllowed()) return Delivery.REFUSED
         return rejectUneditableMemo(zip321, sourceEntryId, isStillAllowed)
-            ?: navigationRouter.commitFrom(sourceEntryId, { isStillAllowed() && walletPermit() }) {
-                val send = stageEditableDraft(zip321.payment.toEditableSendDraft(), scanArgs, walletPermit)
+            ?: navigationRouter.commitFrom(sourceEntryId, { isStillAllowed() && draftPermit() }) {
+                val send = stageEditableDraft(zip321.payment.toEditableSendDraft(), scanArgs, draftPermit)
                 if (send == null) NavigationCommand.Back else NavigationCommand.Replace(listOf(send))
             }.delivery()
     }
@@ -135,10 +135,10 @@ class OnZip321ScannedUseCase(
     private fun stageEditableDraft(
         draft: PrefillSendData.All,
         scanArgs: ScanArgs,
-        walletPermit: () -> Boolean,
+        draftPermit: () -> Boolean,
     ): Send? {
-        if (scanArgs.flow == HOMEPAGE) return Send(prefillToken = prefillSend.forNewSend(draft, walletPermit))
-        scanArgs.sendEntryId?.let { prefillSend.forExistingSend(it, draft, walletPermit) }
+        if (scanArgs.flow == HOMEPAGE) return Send(prefillToken = prefillSend.forNewSend(draft, draftPermit))
+        scanArgs.sendEntryId?.let { prefillSend.forExistingSend(it, draft, draftPermit) }
         return null
     }
 

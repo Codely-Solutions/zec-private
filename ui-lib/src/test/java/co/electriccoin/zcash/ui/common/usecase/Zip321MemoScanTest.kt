@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.UneditableZip321MemoException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
@@ -116,17 +117,19 @@ class Zip321MemoScanTest {
         coEvery { getSynchronizer() } returns this@Zip321MemoScanTest.synchronizer
     }
     private val selectedAccounts = MutableStateFlow<List<WalletAccount>?>(listOf(account))
+    private var originalEngineCurrent = true
     private val accounts = mockk<AccountDataSource> {
         coEvery { getSelectedAccount() } returns account
         coEvery { confirmSelection(any()) } answers {
             val expected = firstArg<WalletAccount>()
             ConfirmedAccountSelection(
                 { selectedAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount == expected.sdkAccount },
-                { true },
+                { originalEngineCurrent },
             ).takeIf { it.canOperate() }
         }
         every { selectedAccount } returns flowOf(account)
         every { allAccounts } returns selectedAccounts
+        every { signingAuthorityChanges } returns flowOf(Unit)
     }
     private val proposalDataSource = ProposalDataSourceImpl(provider, mockk(), mockk())
     private val repository = ZashiProposalRepositoryImpl(
@@ -181,6 +184,7 @@ class Zip321MemoScanTest {
             verify(exactly = 1) { router.replace(capture(send), ofType<ReviewTransactionArgs>()) }
             assertNoDraft()
             val token = assertNotNull(send.captured.prefillToken)
+            originalEngineCurrent = false
             val draft = withTimeout(5_000) { prefill.observe("new-send-entry", token).first() }
             assertEquals(expectedTextDraft, draft)
         } finally {
@@ -235,6 +239,7 @@ class Zip321MemoScanTest {
             val unhydrated = mockk<AccountDataSource> {
                 every { selectedAccount } returns MutableStateFlow(null)
                 every { allAccounts } returns MutableStateFlow(null)
+                every { signingAuthorityChanges } returns flowOf(Unit)
             }
             val vm = newReviewVM(freshRepository, recoveryRouter, accountSource = unhydrated, args = reviewArgs)
             store.put("restored-review", vm)
@@ -587,7 +592,9 @@ class Zip321MemoScanTest {
                 router, accounts, repository, keystone, ledger, mockk(), mockk(), mockk(), mockk(), prefill, error,
                 appAccess, wallet,
             ),
-            reviewedPaymentStore = args?.let { ReviewedPaymentStore(accountSource, appAccess, wallet) },
+            reviewedPaymentStore = args?.let {
+                ReviewedPaymentStore(accountSource, WalletActionAccess(appAccess, wallet, accountSource))
+            },
             args = args,
         )
     }

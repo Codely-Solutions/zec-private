@@ -22,6 +22,7 @@ class PaymentDraftOwner(
     val account: WalletAccount,
     internal val entryId: String?,
     internal val permitsWallet: () -> Boolean = { false },
+    internal val permitsEditableDraft: () -> Boolean = permitsWallet,
     internal val permits: () -> Boolean,
 ) {
     fun requireCurrent() {

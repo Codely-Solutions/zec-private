@@ -47,8 +47,9 @@ class PreparePaymentReviewUseCase(
         return if (sameSession != null && ownsDraft()) {
             accounts.confirmSelection(account)?.let { selection ->
                 val walletPermit = { sameSession() && selection.canOperate() }
+                val draftPermit = { sameSession() && selection.isSameSelection() }
                 val permitted = { ownsDraft() && walletPermit() }
-                PaymentDraftOwner(account, entryId, walletPermit, permitted).takeIf { permitted() }
+                PaymentDraftOwner(account, entryId, walletPermit, draftPermit, permitted).takeIf { permitted() }
             }
         } else {
             null

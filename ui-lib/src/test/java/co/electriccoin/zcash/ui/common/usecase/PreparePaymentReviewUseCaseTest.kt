@@ -13,8 +13,10 @@ import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepositoryImpl
 import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionArgs
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,11 +127,19 @@ class PreparePaymentReviewUseCaseTest {
         assertTrue(h.open(send, "send"))
         val review = h.routes.single()
         val originalApproval = assertNotNull(h.store.captureApproval(review.reviewId, prepared))
+        val displayed = mutableListOf<SendTransactionProposal?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            h.store.observe(review.reviewId).collect { displayed.add(it) }
+        }
+        runCurrent()
+        assertSame(prepared, displayed.last())
 
         h.engineCurrent = false
+        h.authorityChanges.value += 1
+        runCurrent()
 
-        assertNull(h.store.observe(review.reviewId).first())
         assertFalse(originalApproval())
+        assertNull(displayed.last())
     }
 
     private suspend fun send(address: String) =
@@ -141,10 +152,12 @@ class PreparePaymentReviewUseCaseTest {
         val wallet = EditAccountFixtures.zodl()
         val appAccess = AppAccessSession().apply { unlock() }
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(wallet))
+        val authorityChanges = MutableStateFlow(0)
         var selectionCurrent = true
         var engineCurrent = true
         private val datasourceAccounts = mockk<AccountDataSource> {
             every { allAccounts } returns accounts
+            every { signingAuthorityChanges } returns authorityChanges
             coEvery { confirmSelection(wallet) } returns ConfirmedAccountSelection(
                 { selectionCurrent }, { engineCurrent },
             )
@@ -154,7 +167,9 @@ class PreparePaymentReviewUseCaseTest {
         val datasource = mockk<ProposalDataSource>()
         val repository = ZashiProposalRepositoryImpl(datasourceAccounts, datasource, mockk(), mockk())
         private val walletWriteAccess = WalletWriteAccess()
-        val store = ReviewedPaymentStore(datasourceAccounts, appAccess, walletWriteAccess)
+        val store = ReviewedPaymentStore(
+            datasourceAccounts, WalletActionAccess(appAccess, walletWriteAccess, datasourceAccounts),
+        )
         private val router = mockk<NavigationRouter> {
             every { activeEntry } returns entry
             every { custom(any()) } answers {

@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -280,8 +281,12 @@ class ReviewTransactionVMTest {
     @Test
     fun relockExpiresTheReviewAndItsRetainedConfirmAction() = runTest {
         val appAccess = AppAccessSession().apply { unlock() }
-        val accountSource = mockk<AccountDataSource> { every { allAccounts } returns accounts }
-        val store = ReviewedPaymentStore(accountSource, appAccess, WalletWriteAccess())
+        val accountSource = mockk<AccountDataSource> {
+            every { allAccounts } returns accounts
+            every { signingAuthorityChanges } returns flowOf(Unit)
+        }
+        val walletAccess = WalletActionAccess(appAccess, WalletWriteAccess(), accountSource)
+        val store = ReviewedPaymentStore(accountSource, walletAccess)
         val proposal = proposal()
         val route = store.bind(proposal, appAccess.captureCurrentGrant())
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)

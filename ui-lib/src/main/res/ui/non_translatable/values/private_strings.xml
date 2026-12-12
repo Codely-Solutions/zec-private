@@ -49,7 +49,7 @@
     <string name="private_error_unavailable_title">Error details unavailable</string>
     <string name="private_error_unavailable_message">Close this message to return to the previous screen.</string>
     <string name="private_review_unavailable_title">Payment review expired</string>
-    <string name="private_review_unavailable_message">Go back to prepare the payment again.</string>
+    <string name="private_review_unavailable_message">Go back to start a fresh review. Scan the payment code again if you used one.</string>
     <string name="private_viewing_key_unavailable_title">Viewing key unavailable</string>
     <string name="private_viewing_key_unavailable_message">Go back to review the viewing key again.</string>
     <string name="private_scan_title">Scan</string>
