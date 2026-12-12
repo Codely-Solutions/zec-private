@@ -391,7 +391,7 @@ class MigrationAppHooksResetTest {
     fun resetCancelsOwnedFallbackAlarmWithoutAnAccountSnapshot() = runTest {
         val preferences = mockk<SharedPreferences> {
             every { all } returns mapOf("next_wake_at_fixture" to 100L, "last_run_at_fixture" to 5L, "other" to 1L)
-            every { getBoolean("removal_pending_fixture", false) } returns false
+            every { getBoolean(any(), false) } returns false
         }
         val context = mockk<Context> {
             every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns preferences

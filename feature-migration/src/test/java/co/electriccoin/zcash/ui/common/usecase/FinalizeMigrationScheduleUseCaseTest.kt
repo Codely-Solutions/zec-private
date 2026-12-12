@@ -24,6 +24,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -161,15 +162,20 @@ class FinalizeMigrationScheduleUseCaseTest {
             every { noBackupFilesDir } returns noBackup.toFile()
             every { getSystemService(Context.ALARM_SERVICE) } returns null
             every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns mockk {
+                every { getBoolean(any(), false) } returns false
                 every { edit() } returns mockk(relaxed = true)
             }
         }
         val acknowledgement = SettableFuture.create<Operation.State.SUCCESS>()
         val operation = mockk<Operation> { every { result } returns acknowledgement }
+        val enqueued = CompletableDeferred<Unit>()
         val workId = MigrationScheduler.workId(account)
         val provider = currentSynchronizerProvider()
         val manager = mockk<WorkManager> {
-            every { enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>()) } returns operation
+            every { enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>()) } answers {
+                enqueued.complete(Unit)
+                operation
+            }
         }
         mockkObject(WorkManager.Companion)
         try {
@@ -178,7 +184,7 @@ class FinalizeMigrationScheduleUseCaseTest {
                 val result = async {
                     useCase(MigrationScheduler(context), provider)(schedule(), sdk, account)
                 }
-                runCurrent()
+                enqueued.await()
                 verify(exactly = 1) {
                     manager.enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
                 }

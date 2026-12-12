@@ -587,6 +587,7 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
             val router = FakeNavigationRouter()
             val drive = mockk<MigrationDriveOnce>(relaxed = true) {
                 every { permitsForeground("fixture-owner") } returns true
+                coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
                 coEvery { verifyAcknowledgedBroadcast(sdk, result, null) } returns true
                 coEvery { withExclusiveAccess<Any?>("fixture-owner", any()) } coAnswers {
                     secondArg<suspend () -> Any?>().invoke()
@@ -715,6 +716,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         val journal = MigrationBroadcastJournal(storage)
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(args.accountKeyId) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { withExclusiveAccess<Any?>(args.accountKeyId, any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
             }
@@ -862,6 +864,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         val ready = CompletableDeferred<Boolean>()
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
@@ -896,6 +899,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         }
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
@@ -923,6 +927,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         var quiet = true
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
@@ -955,6 +960,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         val finish = CompletableDeferred<Unit>()
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
@@ -993,6 +999,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         val armed = previous.copy(submissionUncertain = true)
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
             coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
@@ -1134,6 +1141,7 @@ abstract class MigrationSendingFixture {
         migrationDriveOnce: MigrationDriveOnce =
             mockk {
                 every { permitsForeground(any()) } returns true
+                coEvery { rearmCompletionIfActive(any(), any(), any()) } returns Unit
                 coEvery { readMigrationDecision(sdk, any(), any(), any()) } coAnswers { sdk.nextStep() }
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
                 coEvery { armBroadcastRecovery(any(), any(), any()) } returns MigrationBroadcastRecovery.legacy

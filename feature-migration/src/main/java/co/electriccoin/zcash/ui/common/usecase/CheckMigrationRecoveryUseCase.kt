@@ -5,6 +5,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -19,6 +20,7 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationAccountRetirement
+import co.electriccoin.zcash.work.MigrationCompletionAlerts
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
@@ -190,7 +192,10 @@ class CheckMigrationRecoveryUseCase(
                     if (cancelled != true || !ownsAccountRead()) return false
                     // A receiver that already read the wake finishes posting before this dismissal.
                     synchronized(MigrationAccountRetirement) { migrationNotifier.cancelStepDue(owner) }
-                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.eraseAccountRecovery(owner)
+                    if (ownsAccountRead()) {
+                        MigrationCompletionAlerts.clear(context, owner)
+                        pendingMigrationTorFailureStorageProvider.eraseAccountRecovery(owner)
+                    }
                 }
                 ownsAccountRead().also { current ->
                     if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)
@@ -215,8 +220,7 @@ class CheckMigrationRecoveryUseCase(
                     continue
                 }
                 if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && ownsRecovery(generation)) {
-                    migrationLiveDriver.startIfNotRunning(accountKey)
-                    reviveScheduledWorker(accountKey, wakeVersion)
+                    reconciled = reviveScheduledWorker(accountKey, wakeVersion, sdk, generation) && reconciled
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -228,14 +232,27 @@ class CheckMigrationRecoveryUseCase(
         return reconciled
     }
 
-    private suspend fun reviveScheduledWorker(accountKey: String, wakeVersion: Long) {
-        val state = getWorkerRunState(accountKey)
-        if (resetPending.value || MigrationScheduler.wakeVersion(accountKey) != wakeVersion) return
-        when (state) {
-            MigrationWorkerRunState.ABSENT -> scheduleNow(accountKey, wakeVersion)
-            MigrationWorkerRunState.SCHEDULED -> reconcileScheduledWake(accountKey, wakeVersion)
-            MigrationWorkerRunState.RUNNING -> Unit
+    private suspend fun reviveScheduledWorker(
+        accountKey: String,
+        wakeVersion: Long,
+        sdk: OrchardMigrationSdk,
+        generation: Long,
+    ): Boolean {
+        val wakeAdmitted = MigrationCompletionAlerts.prepareRecoveryWake(context, sdk, accountKey) {
+            ownsRecovery(generation) && MigrationScheduler.wakeVersion(accountKey) == wakeVersion
         }
+        if (!wakeAdmitted) return false
+        migrationLiveDriver.startIfNotRunning(accountKey)
+        val state = getWorkerRunState(accountKey)
+        val stillAdmitted = ownsRecovery(generation) && MigrationScheduler.wakeVersion(accountKey) == wakeVersion
+        if (stillAdmitted) {
+            when (state) {
+                MigrationWorkerRunState.ABSENT -> scheduleNow(accountKey, wakeVersion)
+                MigrationWorkerRunState.SCHEDULED -> reconcileScheduledWake(accountKey, wakeVersion)
+                MigrationWorkerRunState.RUNNING -> Unit
+            }
+        }
+        return stillAdmitted
     }
 
     private suspend fun recoverBroadcast(

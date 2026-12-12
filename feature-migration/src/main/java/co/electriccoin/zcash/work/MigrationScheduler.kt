@@ -17,11 +17,13 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
 import co.electriccoin.zcash.ui.common.usecase.migrationWorkerRunState
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 import java.util.UUID
 import kotlin.time.Duration
@@ -127,14 +129,17 @@ class MigrationScheduler(
     ): Boolean {
         val manager by lazy { WorkManager.getInstance(context) }
         val request by lazy { newWorkRequest(accountKeyId, delay) }
-        val (operation, version) = MigrationAccountRetirement.keepWake(accountKeyId) {
-            synchronized(wakeVersions) {
-                if (migrationResetPending(context)) return@synchronized null
-                val current = wakeVersion(accountKeyId)
-                if (startsPlan) completedPlans.remove(accountKeyId)
-                if (accountKeyId in completedPlans || expectedVersion != null && expectedVersion != current) {
-                    null
-                } else {
+        val (operation, version) = withContext(Dispatchers.IO) {
+            MigrationAccountRetirement.keepWake(accountKeyId) {
+                synchronized(wakeVersions) {
+                    if (migrationResetPending(context)) return@synchronized null
+                    val current = wakeVersion(accountKeyId)
+                    if (expectedVersion != null && expectedVersion != current) return@synchronized null
+                    if (startsPlan) {
+                        MigrationCompletionAlerts.clear(context, accountKeyId)
+                        completedPlans.remove(accountKeyId)
+                    }
+                    if (accountKeyId in completedPlans) return@synchronized null
                     val admitted =
                         if (policy == ExistingWorkPolicy.REPLACE) advanceWakeVersion(accountKeyId) else current
                     manager.enqueueUniqueWork(workId(accountKeyId), policy, request) to admitted
@@ -228,16 +233,24 @@ class MigrationScheduler(
                 if (walletWakeVersion.value == generation) wakeVersion(accountKeyId) else null
             }
 
-        internal fun recordWorkerStart(context: Context, accountKeyId: String, requestId: UUID, attempt: Int): Long? =
-            synchronized(wakeVersions) {
-                if (accountKeyId in completedPlans || migrationResetPending(context)) {
-                    null
-                } else {
+        internal fun recordWorkerStart(
+            context: Context,
+            accountKeyId: String,
+            requestId: UUID,
+            attempt: Int,
+            allowCompletionRecheck: Boolean = false,
+        ): Long? = synchronized(wakeVersions) {
+            when {
+                migrationResetPending(context) -> null
+                // Retain the version without writing a new wake. An active plan can reopen it.
+                accountKeyId in completedPlans -> wakeVersion(accountKeyId).takeIf { allowCompletionRecheck }
+                else -> {
                     MigrationWorkerHeartbeat.stampRun(context, accountKeyId, requestId, attempt)
                     refreshBootRegistration(context, MigrationDueAlarmScheduler(context))
                     advanceWakeVersion(accountKeyId)
                 }
             }
+        }
 
         internal suspend fun armRetry(
             context: Context,
@@ -313,6 +326,20 @@ class MigrationScheduler(
 // A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
 private val wakeVersions = mutableMapOf<String, Long>()
 private val completedPlans = mutableSetOf<String>()
+
+internal fun hasMigrationCompletionFence(accountKeyId: String): Boolean =
+    synchronized(wakeVersions) { accountKeyId in completedPlans }
+
+internal fun rearmMigrationCompletion(context: Context, accountKeyId: String, canRead: () -> Boolean) {
+    MigrationAccountRetirement.keepWake(accountKeyId) {
+        synchronized(wakeVersions) {
+            if (canRead() && !migrationResetPending(context)) {
+                MigrationCompletionAlerts.clear(context, accountKeyId)
+                completedPlans.remove(accountKeyId)
+            }
+        }
+    }
+}
 
 internal fun restoreMigrationFallbackAfterBoot(
     context: Context,

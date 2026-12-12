@@ -46,7 +46,9 @@ class MigrationWorker(
         var wakeAtEntry: Long? = null
         val result = try {
             wakeAtEntry = MigrationAccountRetirement.keepWake(accountKeyId) {
-                MigrationScheduler.recordWorkerStart(applicationContext, accountKeyId, id, runAttemptCount)
+                MigrationScheduler.recordWorkerStart(
+                    applicationContext, accountKeyId, id, runAttemptCount, allowCompletionRecheck = true,
+                )
             }
             runForOwner(accountKeyId, wakeAtEntry)
         } catch (e: CancellationException) {
@@ -88,6 +90,7 @@ class MigrationWorker(
             migrationNotifier.cancelStepDue(accountKeyId)
             migrationLog("Worker: account gone — cancelling the migration work chain.")
             MigrationScheduler(applicationContext).cancel(accountKeyId)
+            MigrationCompletionAlerts.clear(applicationContext, accountKeyId)
             migrationNotifier.cancel(accountKeyId)
         } ?: return retryWhileRemoving(accountKeyId)
         return Result.success()
@@ -103,11 +106,14 @@ class MigrationWorker(
             DriveOnceResult.RemovalManaged -> return retryWhileRemoving(accountKeyId)
             DriveOnceResult.Terminal -> null
         }
-        if (nextDelay != null && wakeVersion != null && !resetProgress.isPending.value) {
+        if (nextDelay != null && wakeVersion != null && canScheduleSuccessor(accountKeyId)) {
             MigrationScheduler(applicationContext).scheduleSuccessorAndAwait(accountKeyId, nextDelay, wakeVersion)
         }
         return Result.success()
     }
+
+    private fun canScheduleSuccessor(accountKeyId: String): Boolean =
+        !resetProgress.isPending.value && !hasMigrationCompletionFence(accountKeyId)
 
     private fun retryWhileRemoving(accountKeyId: String): Result =
         if (MigrationAccountRetirement.isRemoved(accountKeyId)) Result.success() else Result.retry()

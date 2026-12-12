@@ -30,6 +30,7 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
+import co.electriccoin.zcash.work.rearmMigrationCompletion
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -174,6 +175,7 @@ class CheckMigrationRecoveryUseCaseTest {
                 reconcileScheduledWake = { owner, _ -> reconciled += owner },
             ).invoke()
         } finally {
+            rearmMigrationCompletion(context, ownerKey) { true }
             Files.delete(noBackup)
         }
 

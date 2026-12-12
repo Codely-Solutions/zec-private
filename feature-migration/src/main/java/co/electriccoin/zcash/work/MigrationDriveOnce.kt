@@ -30,10 +30,12 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -147,8 +149,10 @@ class MigrationDriveOnce(
         canRead: () -> Boolean = { permitsForeground(accountKeyId) },
         onReplan: () -> Unit = {},
     ): MigrationAdvanceResult? {
-        currentCoroutineContext().ensureActive()
+        val caller = currentCoroutineContext().also { it.ensureActive() }
         return withContext(NonCancellable) {
+            if (!canRead() || !permitsForeground(accountKeyId)) return@withContext null
+            rearmCompletionIfActive(sdk, accountKeyId) { caller.isActive && canRead() }
             if (!canRead() || !permitsForeground(accountKeyId)) return@withContext null
             val decision = sdk.nextStep()
             if (decision?.step == MigrationAdvanceStep.Replan) {
@@ -164,6 +168,12 @@ class MigrationDriveOnce(
             decision
         }
     }
+
+    internal suspend fun rearmCompletionIfActive(
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        canRead: () -> Boolean,
+    ) = MigrationCompletionAlerts.rearmIfActive(applicationContext, sdk, accountKeyId, canRead)
 
     suspend fun run(sdk: OrchardMigrationSdk, accountKeyId: String): DriveOnceResult {
         if (!DRIVE_LOCK.tryLock()) {
@@ -1127,9 +1137,11 @@ private suspend fun handleCompleteStep(
 ): DriveOnceResult {
     // The caller holds the drive lock, so a new plan cannot replace this completion.
     if (isMigrationActuallyComplete(sdk.getMigrationState())) {
-        MigrationScheduler.withdrawCompletedFallback(context, accountKeyId) { firstCompletion ->
-            migrationNotifier.cancelStepDue(accountKeyId)
-            if (firstCompletion) migrationNotifier.notifyMigrationComplete(accountKeyId)
+        withContext(Dispatchers.IO) {
+            MigrationScheduler.withdrawCompletedFallback(context, accountKeyId) { firstCompletion ->
+                migrationNotifier.cancelStepDue(accountKeyId)
+                if (firstCompletion) MigrationCompletionAlerts.post(context, accountKeyId, migrationNotifier)
+            }
         }
         migrationLog("MigrationDriveOnce: migration complete. Stopping the work chain.")
     } else {

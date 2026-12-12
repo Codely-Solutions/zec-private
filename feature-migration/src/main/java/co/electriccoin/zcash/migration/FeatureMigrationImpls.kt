@@ -73,6 +73,7 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.MigrationAccountRetirement
+import co.electriccoin.zcash.work.MigrationCompletionAlerts
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
@@ -360,7 +361,10 @@ class MigrationAppHooksImpl(
             migrationDriveOnce.withIdleDrive {
                 if (walletWriteAccess.permits(generation)) {
                     migrationDriveOnce.forgetRetiredRecovery(accountKeyId)
-                    withContext(Dispatchers.IO) { MigrationWorkerHeartbeat.clearRemovalPending(context, accountKeyId) }
+                    withContext(Dispatchers.IO) {
+                        MigrationCompletionAlerts.clear(context, accountKeyId)
+                        MigrationWorkerHeartbeat.clearRemovalPending(context, accountKeyId)
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -388,7 +392,10 @@ class MigrationAppHooksImpl(
         }
         keys.forEach { key ->
             if (accountKeyId == null) scheduler.cancelAndWait(key) else scheduler.cancel(key)
-            withContext(Dispatchers.IO) { MigrationWorkerHeartbeat.clearRemovalPending(context, key) }
+            withContext(Dispatchers.IO) {
+                MigrationCompletionAlerts.clear(context, key)
+                MigrationWorkerHeartbeat.clearRemovalPending(context, key)
+            }
             migrationNotifier.cancel(key)
             migrationNotifier.cancelStepDue(key)
         }

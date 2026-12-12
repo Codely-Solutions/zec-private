@@ -46,6 +46,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -300,6 +301,9 @@ class MigrationSendingVM(
                 caller.ensureActive()
                 val submitted = withContext(NonCancellable) {
                     MigrationDriveOnce.withActiveBroadcast(args.accountKeyId) {
+                        migrationDriveOnce.rearmCompletionIfActive(currentSdk, args.accountKeyId) {
+                            caller.isActive && canEnterSend()
+                        }
                         executeReviewedBroadcast(currentSdk, target, useTor) {
                             caller.ensureActive()
                         }

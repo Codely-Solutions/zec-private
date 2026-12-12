@@ -388,9 +388,15 @@ class MigrationNotifier(
     /**
      * Terminal success notification: the whole migration finished.
      *
+     * Returns whether an enabled channel accepted a posting request.
+     *
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrated account.
      */
-    fun notifyMigrationComplete(accountKeyId: String) {
+    fun notifyMigrationComplete(accountKeyId: String): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        val importance = manager.getNotificationChannel(CHANNEL_ID)?.importance
+        val channelEnabled = importance != null && importance != NotificationManager.IMPORTANCE_NONE
+        if (!manager.areNotificationsEnabled() || !channelEnabled) return false
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
@@ -402,7 +408,8 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(accountKeyId, NOTIFICATION_ID_PROGRESS, notification)
+        manager.notify(accountKeyId, NOTIFICATION_ID_PROGRESS, notification)
+        return true
     }
 
     companion object {

@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import co.electriccoin.zcash.work.MigrationCompletionAlerts
 import co.electriccoin.zcash.work.MigrationScheduler
 import kotlin.time.Duration.Companion.seconds
 
@@ -64,6 +65,7 @@ class OnMigrationSyncCompletedUseCase(
         // The worker may have committed just before the scheduling process stopped.
         val wakeVersion = MigrationScheduler.wakeVersion(accountKeyId)
         if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress) {
+            MigrationCompletionAlerts.rearmIfActive(context, sdk, accountKeyId, isCurrent)
             val state = migrationWorkerRunState(context, accountKeyId)
             if (isCurrent()) {
                 when (state) {

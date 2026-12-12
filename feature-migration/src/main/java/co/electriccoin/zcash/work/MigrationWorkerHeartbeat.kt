@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.work
 
 import android.content.Context
+import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.core.content.edit
 import java.util.UUID
 
@@ -24,7 +31,7 @@ object MigrationWorkerHeartbeat {
                 key.startsWith(KEY_NEXT_WAKE) -> key.removePrefix(KEY_NEXT_WAKE)
                 key.startsWith(KEY_LAST_RUN) -> key.removePrefix(KEY_LAST_RUN)
                 key.startsWith(KEY_REMOVAL_PENDING) -> key.removePrefix(KEY_REMOVAL_PENDING)
-                else -> null
+                else -> MigrationCompletionAlerts.accountKeyFor(key)
             }?.takeIf { it.isNotEmpty() }
         }.toSet()
 
@@ -97,6 +104,63 @@ object MigrationWorkerHeartbeat {
     private const val KEY_NEXT_REQUEST = "next_wake_request_"
     private const val KEY_LAST_REQUEST = "last_run_request_"
     private const val KEY_REMOVAL_PENDING = "removal_pending_"
+}
+
+/** A confirmed completion alert survives the Android process that posted it. */
+internal object MigrationCompletionAlerts {
+    fun post(context: Context, accountKeyId: String, notifier: MigrationNotifier) {
+        if (wasPosted(context, accountKeyId) || !notifier.notifyMigrationComplete(accountKeyId)) return
+        if (!prefs(context).edit().putBoolean(KEY_POSTED + accountKeyId, true).commit()) {
+            migrationLog("Migration completion alert could not be recorded.")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // An alert failure cannot stop migration.
+    suspend fun rearmIfActive(
+        context: Context,
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        canRead: () -> Boolean,
+    ) {
+        try {
+            if (!canRead() || !needsRearm(context, accountKeyId)) return
+            if (!canRead() || sdk.getMigrationStateUnreconciled() !is MigrationState.InProgress) return
+            withContext(Dispatchers.IO) { rearmMigrationCompletion(context, accountKeyId, canRead) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            migrationLog("Migration completion alert rearm unavailable (${e.javaClass.simpleName}).")
+        }
+    }
+
+    suspend fun prepareRecoveryWake(
+        context: Context,
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        isCurrent: () -> Boolean,
+    ): Boolean {
+        if (!hasMigrationCompletionFence(accountKeyId)) return isCurrent()
+        return MigrationDriveOnce.tryDrive {
+            rearmIfActive(context, sdk, accountKeyId, isCurrent)
+            isCurrent() && !hasMigrationCompletionFence(accountKeyId)
+        } == true
+    }
+
+    private fun needsRearm(context: Context, accountKeyId: String): Boolean =
+        hasMigrationCompletionFence(accountKeyId) || wasPosted(context, accountKeyId)
+
+    private fun wasPosted(context: Context, accountKeyId: String): Boolean =
+        prefs(context).getBoolean(KEY_POSTED + accountKeyId, false)
+
+    fun clear(context: Context, accountKeyId: String) {
+        val storage = prefs(context)
+        val key = KEY_POSTED + accountKeyId
+        if (storage.getBoolean(key, false)) storage.edit().remove(key).commit()
+    }
+
+    fun accountKeyFor(key: String): String? = key.takeIf { it.startsWith(KEY_POSTED) }?.removePrefix(KEY_POSTED)
+
+    private const val KEY_POSTED = "completion_alert_posted_"
 }
 
 private fun prefs(context: Context) =
