@@ -127,12 +127,35 @@ jobs:
         run: |
           bash .private/run_tor_ci.sh --install-only
           python3 -B - <<'PY'
+          import json
           from pathlib import Path
           from tempfile import TemporaryDirectory
-          from core_faucet import node_executable, readiness
-          node_executable()
+          import core_faucet
+
+          request = core_faucet.request
+          def describe_public_status(client, method, path, body=None):
+              if (method, path, body) != ('GET', '/api/status', None):
+                  raise ValueError('The public readiness probe accepts only a status GET')
+              status, raw = request(client, method, path, body)
+              try:
+                  response = json.loads(raw)
+              except ValueError:
+                  response = None
+              fields = response if isinstance(response, dict) else {}
+              spendable = fields.get('spendableTaz')
+              print('Public faucet status ' + json.dumps(dict(
+                  http_status=status, json_object=isinstance(response, dict),
+                  testnet=fields.get('network') == 'testnet', healthy=fields.get('healthy') is True,
+                  proof_of_work=fields.get('auth') == 'pow',
+                  balance_covers_drip=type(spendable) in (int, float) and .1001 <= spendable < float('inf'),
+                  expected_drip=fields.get('dripTaz') == .1, claim_requests=0,
+              )), flush=True)
+              return status, raw
+
+          core_faucet.request = describe_public_status
+          core_faucet.node_executable()
           with TemporaryDirectory() as root:
-              receipt = readiness(Path(root))
+              receipt = core_faucet.readiness(Path(root))
               print(f"Testnet faucet healthy through Tor. Claims issued: {receipt['claim_requests']}.")
           PY
       - if: always()

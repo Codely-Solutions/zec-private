@@ -28,6 +28,28 @@ SOURCE, OLD, MAIN = 'a' * 40, 'b' * 40, 'c' * 40
 
 
 class QuoteRecoveryTests(unittest.TestCase):
+    def test_failed_public_faucet_readiness_requires_one_positive_zero_claim_report(self):
+        failure = b'Hosted lifecycle failed at faucet_readiness, claim state no-POST'
+        prefix = b'Hosted faucet readiness '
+        report = prefix + b'{"stage":"faucet_status","exception_class":"RuntimeError","http_status":200,"claim_requests":0}'
+        before = b'2026-12-12T18:27:42.9644471Z '
+        completed_log = b'\r\n'.join(before + line for line in (failure, report))
+        self.assertTrue(proved_no_post(completed_log))
+        for changes in (
+            (failure,), (report, failure), (failure, report, report), (failure, prefix + b'{'),
+            (failure, report.replace(b'faucet_status', b'local_setup')),
+            (failure, report.replace(b'claim_requests":0', b'claim_requests":1')),
+            (failure, report.replace(b'claim_requests":0', b'claim_requests":false')),
+            (failure, report.replace(b'claim_requests":0', b'claim_requests":1,"claim_requests":0')),
+            (failure, report.replace(b',"claim_requests":0', b'')),
+            (failure.replace(b'no-POST', b'uncertain'), report),
+            (b'CORE_STAGE recipient passed', failure, report),
+            (failure, report, b'CORE_STAGE fund passed'),
+            (failure, report, b'Hosted lifecycle failed at fund, claim state uncertain'),
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(proved_no_post(b'\n'.join(changes)))
+
     def test_failed_status_decode_is_bound_to_the_exact_preclaim_incident(self):
         def log(lines):
             return b'\r\n'.join(b'2026-12-01T10:18:55.2814102Z ' + line for line in lines)

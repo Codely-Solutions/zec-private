@@ -521,6 +521,8 @@ def proved_no_post(log, *, incident=None):
     stage = failures[0]
     if stage == b'networkTargets, claim state no-POST':
         return recipient not in lines and sender not in lines
+    if stage == b'faucet_readiness, claim state no-POST':
+        return proved_unused_faucet_status(lines, prefix + stage)
     if stage == b'preclaim_readiness, claim state no-POST':
         return sender in lines
     for retained_incident, trace in ((STATUS_DECODE_INCIDENT, STATUS_DECODE_TRACE),
@@ -533,6 +535,24 @@ def proved_no_post(log, *, incident=None):
             and all(lines.count(marker) == 1 for marker in (recipient, sender, DAILY_CAP_REFUSAL))
             and lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage)
             < lines.index(DAILY_CAP_REFUSAL))
+
+
+def proved_unused_faucet_status(lines, failure):
+    """The hosted driver checks public status before creating either acceptance wallet."""
+    prefix = b'Hosted faucet readiness '
+    reports = [(index, line.removeprefix(prefix)) for index, line in enumerate(lines) if line.startswith(prefix)]
+    if len(reports) != 1 or any(line.startswith(b'CORE_STAGE ') for line in lines):
+        return False
+    index, report = reports[0]
+    if index <= lines.index(failure) or not report.startswith(b'{'):
+        return False
+    try:
+        pairs = json.loads(report, object_pairs_hook=tuple)
+    except ValueError:
+        return False
+    status = dict(pairs)
+    return (len(status) == len(pairs) and status.get('stage') == 'faucet_status'
+            and type(status.get('claim_requests')) is int and status['claim_requests'] == 0)
 
 
 def resolve_quotes(root, source, controller, original, quote_run, metadata):
