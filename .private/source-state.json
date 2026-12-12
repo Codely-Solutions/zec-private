@@ -2968,7 +2968,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt": "8af91b115fe7b8437d6e0ea727faf946c4fb6ff105e9373dd8921d7161cea9c7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryImplTest.kt": "80e0907382020a49b55810ca73c42a171832295461be1964424b3ea69bc10731",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapReviewReadinessTest.kt": "3e9c52d9c21c405f6055b9ffd2de1b4164d718d2f7de91a494051e2e2d7cbbaf",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt": "96c01cb1861fcd410093de6042474865271ff31c3bd6f4edd897c8301a934524",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt": "33553a06699742be96e1931c345a9348b0f095549142fd431f93a0e991145307",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt": "becaab94ad3035fa25fcdc109e7320020933489429e133beae8ffa2eba58582f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySentTransactionAmountTest.kt": "961bf02ee75cce9629b6e58d4d2b7e057940334569cf627c4d4566ad92455904",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt": "904d8d7f9cf43ca7485a0e155174921e1e6582f2f56d240a9fe0af3298e4e9d2",

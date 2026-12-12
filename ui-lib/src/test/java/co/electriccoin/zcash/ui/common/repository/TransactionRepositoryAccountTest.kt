@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import android.content.Context
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -7,6 +8,7 @@ import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.TransactionState
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.di.repositoryModule
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -26,6 +28,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -80,17 +84,23 @@ class TransactionRepositoryAccountTest {
     fun retiredEngineCannotSupplyHistoryWhileItsReplacementIsStillStarting() = runTest {
         val fixture = HistoryReadinessFixture()
         val accountUuid = fixture.account.sdkAccount.accountUuid
-        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
-            fixture.repository.getTransactions(accountUuid)
-        } }
-        runCurrent()
-        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
-        fixture.transport.retire(fixture.engine)
-        fixture.rows.emit(emptyList())
-        export.await()
-        assertEquals(fixture.engine, fixture.current.value)
-        assertFailsWith<TransactionHistoryNotSyncedException> { fixture.repository.getTransactions(accountUuid) }
-        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+        val graph = fixture.repositoryGraph()
+        try {
+            val repository = graph.koin.get<TransactionRepository>()
+            val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
+                repository.getTransactions(accountUuid)
+            } }
+            runCurrent()
+            coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+            fixture.transport.retire(fixture.engine)
+            fixture.rows.emit(emptyList())
+            export.await()
+            assertEquals(fixture.engine, fixture.current.value)
+            assertFailsWith<TransactionHistoryNotSyncedException> { repository.getTransactions(accountUuid) }
+            coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+        } finally {
+            graph.close()
+        }
     }
 
     @Test
@@ -226,6 +236,16 @@ class TransactionRepositoryAccountTest {
         }
         val transport = WalletTransportAccess()
         val repository = TransactionRepositoryImpl(accounts, provider, transportAccess = transport)
+
+        fun repositoryGraph() = koinApplication {
+            modules(repositoryModule, module {
+                single<AccountDataSource> { accounts }
+                single<SynchronizerProvider> { provider }
+                single<WalletTransportAccess> { transport }
+                single<Context> { mockk(relaxed = true) }
+                single<MetadataRepository> { mockk(relaxed = true) }
+            })
+        }
     }
 
     private fun transaction(marker: Byte) =
