@@ -32,9 +32,12 @@ class QuoteRecoveryTests(unittest.TestCase):
         failure = b'Hosted lifecycle failed at faucet_readiness, claim state no-POST'
         prefix = b'Hosted faucet readiness '
         report = prefix + b'{"stage":"faucet_status","exception_class":"RuntimeError","http_status":200,"claim_requests":0}'
+        receipt = b'CORE_STAGE receiptProbe passed'
+        rpc = b'CORE_STAGE rpcProbe passed'
         before = b'2026-12-12T18:27:42.9644471Z '
-        completed_log = b'\r\n'.join(before + line for line in (failure, report))
+        completed_log = b'\r\n'.join(before + line for line in (receipt, rpc, failure, report))
         self.assertTrue(proved_no_post(completed_log))
+        self.assertTrue(proved_no_post(b'\n'.join((receipt, failure, report))))
         for changes in (
             (failure,), (report, failure), (failure, report, report), (failure, prefix + b'{'),
             (failure, report.replace(b'faucet_status', b'local_setup')),
@@ -48,7 +51,11 @@ class QuoteRecoveryTests(unittest.TestCase):
             (failure, report, b'Hosted lifecycle failed at fund, claim state uncertain'),
         ):
             with self.subTest(changes=changes):
-                self.assertFalse(proved_no_post(b'\n'.join(changes)))
+                self.assertFalse(proved_no_post(b'\n'.join((receipt, rpc, *changes))))
+        for stages in ((failure, report), (rpc, receipt, failure, report),
+                       (receipt, receipt, failure, report), (receipt, failure, rpc, report)):
+            with self.subTest(stages=stages):
+                self.assertFalse(proved_no_post(b'\n'.join(stages)))
 
     def test_failed_status_decode_is_bound_to_the_exact_preclaim_incident(self):
         def log(lines):

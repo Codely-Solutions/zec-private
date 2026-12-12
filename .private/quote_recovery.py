@@ -541,10 +541,14 @@ def proved_unused_faucet_status(lines, failure):
     """The hosted driver checks public status before creating either acceptance wallet."""
     prefix = b'Hosted faucet readiness '
     reports = [(index, line.removeprefix(prefix)) for index, line in enumerate(lines) if line.startswith(prefix)]
-    if len(reports) != 1 or any(line.startswith(b'CORE_STAGE ') for line in lines):
+    probe_stages = [line for line in lines if line.startswith(b'CORE_STAGE ')]
+    receipt = b'CORE_STAGE receiptProbe passed'
+    rpc = b'CORE_STAGE rpcProbe passed'
+    if len(reports) != 1 or probe_stages not in ([receipt], [receipt, rpc]):
         return False
     index, report = reports[0]
-    if index <= lines.index(failure) or not report.startswith(b'{'):
+    failed = lines.index(failure)
+    if lines.index(probe_stages[-1]) >= failed or index <= failed or not report.startswith(b'{'):
         return False
     try:
         pairs = json.loads(report, object_pairs_hook=tuple)
