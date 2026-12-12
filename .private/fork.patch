@@ -70061,7 +70061,7 @@ index 36d947b49..6630b3bc3 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..f67eba402 100644
+index 26bf877f4..4fced9296 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -70230,7 +70230,7 @@ index 26bf877f4..f67eba402 100644
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
 @@ -327,0 +386 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -377,0 +437,23 @@ class TransactionRepositoryImpl(
+@@ -377,0 +437,22 @@ class TransactionRepositoryImpl(
 +    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> {
 +        val engine = synchronizerProvider.synchronizer.value ?: throw TransactionHistoryNotSyncedException()
 +        requireCaughtUpHistory(engine)
@@ -70247,45 +70247,44 @@ index 26bf877f4..f67eba402 100644
 +        val status = engine.status.first()
 +        val tip = engine.networkHeight.value
 +        val scanned = engine.fullyScannedHeight.value
-+        if (status != Synchronizer.Status.SYNCED || tip == null || scanned == null ||
-+            scanned.value < tip.value || !synchronizerProvider.isCurrentEngine(engine)
-+        ) {
++        val scanCoversTip = tip != null && scanned != null && scanned.value >= tip.value
++        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
 +            throw TransactionHistoryNotSyncedException()
 +        }
 +    }
 +
-@@ -413,0 +496 @@ sealed interface Transaction {
+@@ -413,0 +495 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -423,0 +507,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +506,2 @@ sealed interface SendTransaction : Transaction {
 +    val canRepeatPayment: Boolean
 +
-@@ -432,0 +518,2 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +517,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -443,0 +531,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +530,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -454,0 +544,2 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +543,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -469,0 +561 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +560 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +572 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +571 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +583 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +582 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +597 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +596 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +609 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +608 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +621 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +620 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -533,0 +631 @@ private data class TxDetails(
+@@ -533,0 +630 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -556 +654 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -556 +653 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
 +    transaction.poolCrossingValue ?: if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
-@@ -576,0 +675,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
+@@ -576,0 +674,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
 +internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
 +    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
 +        it.accountUuid == null && !it.addressValue.isNullOrBlank()

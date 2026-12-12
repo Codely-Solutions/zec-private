@@ -1624,7 +1624,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRecoveryRouting.kt": "017bb482406f3a5aeef25eb2d1dca7d17ededf078dda5a53476f92c715e573fa",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt": "6e9638a4b7ad02e30631f671caeb0bc2ebcc835383f470bfc1217b017f6adcd8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionFilterRepository.kt": "1663b73afbe4bcfe8a89f052f99e354bdf0cc802d516a5d312e6d57cd507e05d",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt": "c700d8b8d8d26138baf96f62fd05be182d6904d66fafc0624db20fbeaa6dd416",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt": "6101ac3183e1b1eacdd06b13eee95f1f9f3cc646014006c475a19401fe7c2664",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt": "5754bdad2f532429d6a5e775f08e75cf03512cbf01ca0bdba287b7214740b789",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt": "d8ff5dcee4ce2d653bfdf430e943e79de15444ae36fa14073e65ac9d64c67535",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt": "0e127d2f8e097a3a4ce2a45d8ec69273c67624230aadd2108fc266c178c6730c",

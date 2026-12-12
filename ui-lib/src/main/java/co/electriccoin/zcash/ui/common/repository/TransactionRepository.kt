@@ -450,9 +450,8 @@ class TransactionRepositoryImpl(
         val status = engine.status.first()
         val tip = engine.networkHeight.value
         val scanned = engine.fullyScannedHeight.value
-        if (status != Synchronizer.Status.SYNCED || tip == null || scanned == null ||
-            scanned.value < tip.value || !synchronizerProvider.isCurrentEngine(engine)
-        ) {
+        val scanCoversTip = tip != null && scanned != null && scanned.value >= tip.value
+        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
             throw TransactionHistoryNotSyncedException()
         }
     }
