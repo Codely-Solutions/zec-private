@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -155,11 +157,16 @@ fun MigrationPrivacyView(
 @Suppress("MagicNumber")
 @Composable
 private fun TorToggleCard(state: CheckboxState) {
+    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
     Surface(
+        modifier = Modifier.clip(shape).toggleable(
+            value = state.isChecked,
+            role = Role.Switch,
+            onValueChange = { state.onClick() },
+        ),
         color = ZashiColors.Surfaces.bgPrimary,
         border = BorderStroke(1.dp, Color.Transparent),
-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
-        onClick = state.onClick,
+        shape = shape,
     ) {
         Row(
             modifier =

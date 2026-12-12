@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
@@ -181,10 +183,15 @@ private fun Switch(state: CheckboxState) {
         }
     )
 
+    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
     Surface(
+        modifier = Modifier.clip(shape).toggleable(
+            value = state.isChecked,
+            role = Role.Switch,
+            onValueChange = { state.onClick() },
+        ),
         border = BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
-        onClick = { state.onClick() }
+        shape = shape,
     ) {
         Row(
             modifier = Modifier.padding(20.dp)

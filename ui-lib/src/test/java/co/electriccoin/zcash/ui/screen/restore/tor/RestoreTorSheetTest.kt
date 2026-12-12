@@ -6,7 +6,13 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,11 +44,22 @@ class RestoreTorSheetTest {
 
     private val shown = mutableStateOf(true)
     private val restoring = mutableStateOf(false)
+    private val useTor = mutableStateOf(false)
     private val reopenRequest = mutableStateOf(0L)
     private var dismissalRequested = false
     private var starts = 0
     private lateinit var sheet: SheetState
     private lateinit var scope: CoroutineScope
+
+    @Test
+    fun torChoiceExposesItsLabelRoleAndCurrentState() {
+        install()
+        val toggle = compose.onNode(
+            hasText("Test transport option") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        )
+        toggle.assertIsOff().performClick()
+        toggle.assertIsOn()
+    }
 
     @Test
     fun pendingRestoreRejectsDismissalAndLeavesControlsVisibleAfterFailure() {
@@ -105,8 +122,8 @@ class RestoreTorSheetTest {
                         RestoreTorState(
                             checkbox = CheckboxState(
                                 title = stringRes("Test transport option"),
-                                isChecked = false,
-                                onClick = {},
+                                isChecked = useTor.value,
+                                onClick = { useTor.value = !useTor.value },
                             ),
                             primary = ButtonState(text = stringRes("Restore"), isLoading = restoring.value, onClick = {
                                 starts++
