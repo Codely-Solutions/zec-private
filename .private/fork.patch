@@ -56184,7 +56184,7 @@ index 9c294ca9d..78ff18d64 100644
 +            KrakenPriceProvider(get(), elapsedTimeMillis = get<GetMonotonicTimeProvider>()::invoke)
 +        } bind IndependentPriceProvider::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
-index 1c2a8787c..53d13e159 100644
+index 1c2a8787c..1d49d68ab 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
 @@ -18,2 +17,0 @@ import co.electriccoin.zcash.ui.common.repository.FiatCurrencyRepositoryImpl
@@ -56201,7 +56201,7 @@ index 1c2a8787c..53d13e159 100644
 -        singleOf(::FlexaRepositoryImpl) bind FlexaRepository::class
 @@ -56 +55 @@ val repositoryModule =
 -        singleOf(::TransactionRepositoryImpl) bind TransactionRepository::class
-+        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
++        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get(), transportAccess = get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 index c9262f680..57f72097e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
@@ -70061,34 +70061,37 @@ index 36d947b49..6630b3bc3 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..b2dd50cf5 100644
+index 26bf877f4..8c72ad825 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
 +import android.content.Context
 +import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 +import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
-@@ -55,0 +59 @@ interface TransactionRepository {
+@@ -20,0 +24 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+@@ -55,0 +60 @@ interface TransactionRepository {
 +    fun observeSelectedTransactions(accountUuid: AccountUuid): Flow<List<Transaction>?>
-@@ -60,0 +65,3 @@ interface TransactionRepository {
+@@ -60,0 +66,3 @@ interface TransactionRepository {
 +    // Rejects history snapshots before the current engine has caught up to its observed tip.
 +    suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction>
 +
-@@ -63,0 +71,3 @@ interface TransactionRepository {
+@@ -63,0 +72,3 @@ interface TransactionRepository {
 +class TransactionHistoryNotSyncedException : IllegalStateException()
 +
 +@Suppress("TooManyFunctions") // The selected-account feed and explicit snapshots share one repository.
-@@ -66,0 +77,3 @@ class TransactionRepositoryImpl(
+@@ -66,0 +78,4 @@ class TransactionRepositoryImpl(
 +    context: Context? = null,
 +    private val metadataRepository: MetadataRepository? = null,
 +    scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
-@@ -68 +81 @@ class TransactionRepositoryImpl(
++    private val transportAccess: WalletTransportAccess,
+@@ -68 +83 @@ class TransactionRepositoryImpl(
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 +    private val donationPreferences = context?.let(::DonationPreferences)
-@@ -78,0 +92,2 @@ class TransactionRepositoryImpl(
+@@ -78,0 +94,2 @@ class TransactionRepositoryImpl(
 +    private data class AccountHistory(val owner: AccountUuid, val items: List<Transaction>)
 +
-@@ -80,6 +95,34 @@ class TransactionRepositoryImpl(
+@@ -80,6 +97,34 @@ class TransactionRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override val transactions: Flow<List<Transaction>?> =
 -        accountDataSource
@@ -70129,14 +70132,14 @@ index 26bf877f4..b2dd50cf5 100644
 +        engines: Flow<Synchronizer?> = synchronizerProvider.synchronizer,
 +    ): Flow<List<Transaction>?> =
 +        accountUuids
-@@ -90,2 +133 @@ class TransactionRepositoryImpl(
+@@ -90,2 +135 @@ class TransactionRepositoryImpl(
 -                    synchronizerProvider
 -                        .synchronizer
 +                    engines
-@@ -138,0 +181,2 @@ class TransactionRepositoryImpl(
+@@ -138,0 +183,2 @@ class TransactionRepositoryImpl(
 +                                                            val recipients =
 +                                                                batchedRecipients[transaction.txId].orEmpty()
-@@ -144,14 +188,7 @@ class TransactionRepositoryImpl(
+@@ -144,14 +190,7 @@ class TransactionRepositoryImpl(
 -                                                                        batchedRecipients[transaction.txId]
 -                                                                            .orEmpty()
 -                                                                            .let { recipients ->
@@ -70158,7 +70161,7 @@ index 26bf877f4..b2dd50cf5 100644
 +                                                                                ownUnifiedAddress(synchronizer, it)
 +                                                                            },
 +                                                                    recipients = recipients,
-@@ -183 +220,20 @@ class TransactionRepositoryImpl(
+@@ -183 +222,20 @@ class TransactionRepositoryImpl(
 -                                                createTransaction(transaction, details)
 +                                                createTransaction(transaction, details, uuid).also { mapped ->
 +                                                    val recipient = mapped.recipient
@@ -70180,7 +70183,7 @@ index 26bf877f4..b2dd50cf5 100644
 +                                                        }
 +                                                    }
 +                                                }
-@@ -191,14 +247 @@ class TransactionRepositoryImpl(
+@@ -191,14 +249 @@ class TransactionRepositoryImpl(
 -            }.retryWhen { cause, attempt ->
 -                if (cause is CancellationException) {
 -                    false
@@ -70196,41 +70199,41 @@ index 26bf877f4..b2dd50cf5 100644
 -                initialValue = null
 -            )
 +            }
-@@ -206 +249,5 @@ class TransactionRepositoryImpl(
+@@ -206 +251,5 @@ class TransactionRepositoryImpl(
 -    private fun createTransaction(transaction: TransactionOverview, details: TxDetails): Transaction =
 +    private fun createTransaction(
 +        transaction: TransactionOverview,
 +        details: TxDetails,
 +        accountUuid: AccountUuid,
 +    ): Transaction =
-@@ -218,0 +266 @@ class TransactionRepositoryImpl(
+@@ -218,0 +268 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -232 +280,3 @@ class TransactionRepositoryImpl(
+@@ -232 +282,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -243,0 +294 @@ class TransactionRepositoryImpl(
+@@ -243,0 +296 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -260,0 +312 @@ class TransactionRepositoryImpl(
+@@ -260,0 +314 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -274 +326,3 @@ class TransactionRepositoryImpl(
+@@ -274 +328,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -285,0 +340 @@ class TransactionRepositoryImpl(
+@@ -285,0 +342 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -302,0 +358 @@ class TransactionRepositoryImpl(
+@@ -302,0 +360 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -316 +372,3 @@ class TransactionRepositoryImpl(
+@@ -316 +374,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -327,0 +386 @@ class TransactionRepositoryImpl(
+@@ -327,0 +388 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -377,0 +437,23 @@ class TransactionRepositoryImpl(
+@@ -377,0 +439,24 @@ class TransactionRepositoryImpl(
 +    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> {
 +        val engine = synchronizerProvider.synchronizer.value ?: throw TransactionHistoryNotSyncedException()
 +        val startingTip = requireCaughtUpHistory(engine)
@@ -70248,44 +70251,45 @@ index 26bf877f4..b2dd50cf5 100644
 +        val tip = engine.networkHeight.value ?: throw TransactionHistoryNotSyncedException()
 +        val scanned = engine.fullyScannedHeight.value
 +        val scanCoversTip = scanned != null && scanned.value >= tip.value
-+        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
++        val active = synchronizerProvider.isCurrentEngine(engine) && !transportAccess.isRetired(engine)
++        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !active) {
 +            throw TransactionHistoryNotSyncedException()
 +        }
 +        return tip
 +    }
 +
-@@ -413,0 +496 @@ sealed interface Transaction {
+@@ -413,0 +499 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -423,0 +507,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +510,2 @@ sealed interface SendTransaction : Transaction {
 +    val canRepeatPayment: Boolean
 +
-@@ -432,0 +518,2 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +521,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -443,0 +531,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +534,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -454,0 +544,2 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +547,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -469,0 +561 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +564 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +572 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +575 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +583 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +586 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +597 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +600 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +609 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +612 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +621 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +624 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -533,0 +631 @@ private data class TxDetails(
+@@ -533,0 +634 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -556 +654 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -556 +657 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
 +    transaction.poolCrossingValue ?: if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
-@@ -576,0 +675,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
+@@ -576,0 +678,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
 +internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
 +    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
 +        it.accountUuid == null && !it.addressValue.isNullOrBlank()
@@ -124700,10 +124704,10 @@ index 000000000..ec13dfb36
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
 new file mode 100644
-index 000000000..ae1cf502a
+index 000000000..54b1abaa3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,255 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -124716,6 +124720,7 @@ index 000000000..ae1cf502a
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import io.mockk.coEvery
 +import io.mockk.coVerify
@@ -124782,6 +124787,23 @@ index 000000000..ae1cf502a
 +    }
 +
 +    @Test
++    fun retiredEngineCannotSupplyHistoryWhileItsReplacementIsStillStarting() = runTest {
++        val fixture = HistoryReadinessFixture()
++        val accountUuid = fixture.account.sdkAccount.accountUuid
++        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
++            fixture.repository.getTransactions(accountUuid)
++        } }
++        runCurrent()
++        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
++        fixture.transport.retire(fixture.engine)
++        fixture.rows.emit(emptyList())
++        export.await()
++        assertEquals(fixture.engine, fixture.current.value)
++        assertFailsWith<TransactionHistoryNotSyncedException> { fixture.repository.getTransactions(accountUuid) }
++        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
++    }
++
++    @Test
 +    fun caughtUpNewTipDuringEnrichmentCannotApproveTheOlderRows() = runTest {
 +        val fixture = HistoryReadinessFixture()
 +        val enriching = CompletableDeferred<Unit>()
@@ -124823,7 +124845,8 @@ index 000000000..ae1cf502a
 +        val provider = mockk<SynchronizerProvider> {
 +            every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
 +        }
-+        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope)
++        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope,
++            transportAccess = WalletTransportAccess())
 +        val home = MutableStateFlow<List<Transaction>?>(null)
 +        val firstHistory = MutableStateFlow<List<Transaction>?>(null)
 +        val secondHistory = MutableStateFlow<List<Transaction>?>(null)
@@ -124872,7 +124895,7 @@ index 000000000..ae1cf502a
 +            every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
 +            every { isCurrentEngine(sdk) } returns true
 +        }
-+        val repository = TransactionRepositoryImpl(accounts, provider)
++        val repository = TransactionRepositoryImpl(accounts, provider, transportAccess = WalletTransportAccess())
 +        val pendingExport = async { repository.getTransactions(approvedUuid) }
 +        runCurrent()
 +        coVerify(exactly = 1) { sdk.getTransactions(approvedUuid) }
@@ -124911,7 +124934,8 @@ index 000000000..ae1cf502a
 +        private val accounts = mockk<AccountDataSource> {
 +            every { selectedAccount } returns MutableStateFlow<WalletAccount?>(account)
 +        }
-+        val repository = TransactionRepositoryImpl(accounts, provider)
++        val transport = WalletTransportAccess()
++        val repository = TransactionRepositoryImpl(accounts, provider, transportAccess = transport)
 +    }
 +
 +    private fun transaction(marker: Byte) =
@@ -124989,6 +125013,15 @@ index 70f0929ad..1cc4daef3 100644
 +        assertEquals(500_000L, sentTransactionAmount(overview).value)
 +    }
 +
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt
+index e84e8e2b1..ef3bd3098 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt
+@@ -19 +19,3 @@ class TransactionStateNormalizationTest {
+-    private val repository = TransactionRepositoryImpl(mockk(relaxed = true), mockk(relaxed = true))
++    private val repository = TransactionRepositoryImpl(
++        mockk(relaxed = true), mockk(relaxed = true), transportAccess = mockk(relaxed = true)
++    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 index 0bc7a1124..355e90c8c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt

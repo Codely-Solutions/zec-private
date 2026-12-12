@@ -10,6 +10,7 @@ import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -76,6 +77,23 @@ class TransactionRepositoryAccountTest {
     }
 
     @Test
+    fun retiredEngineCannotSupplyHistoryWhileItsReplacementIsStillStarting() = runTest {
+        val fixture = HistoryReadinessFixture()
+        val accountUuid = fixture.account.sdkAccount.accountUuid
+        val export = async { assertFailsWith<TransactionHistoryNotSyncedException> {
+            fixture.repository.getTransactions(accountUuid)
+        } }
+        runCurrent()
+        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+        fixture.transport.retire(fixture.engine)
+        fixture.rows.emit(emptyList())
+        export.await()
+        assertEquals(fixture.engine, fixture.current.value)
+        assertFailsWith<TransactionHistoryNotSyncedException> { fixture.repository.getTransactions(accountUuid) }
+        coVerify(exactly = 1) { fixture.engine.getTransactions(accountUuid) }
+    }
+
+    @Test
     fun caughtUpNewTipDuringEnrichmentCannotApproveTheOlderRows() = runTest {
         val fixture = HistoryReadinessFixture()
         val enriching = CompletableDeferred<Unit>()
@@ -117,7 +135,8 @@ class TransactionRepositoryAccountTest {
         val provider = mockk<SynchronizerProvider> {
             every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
         }
-        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope)
+        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope,
+            transportAccess = WalletTransportAccess())
         val home = MutableStateFlow<List<Transaction>?>(null)
         val firstHistory = MutableStateFlow<List<Transaction>?>(null)
         val secondHistory = MutableStateFlow<List<Transaction>?>(null)
@@ -166,7 +185,7 @@ class TransactionRepositoryAccountTest {
             every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
             every { isCurrentEngine(sdk) } returns true
         }
-        val repository = TransactionRepositoryImpl(accounts, provider)
+        val repository = TransactionRepositoryImpl(accounts, provider, transportAccess = WalletTransportAccess())
         val pendingExport = async { repository.getTransactions(approvedUuid) }
         runCurrent()
         coVerify(exactly = 1) { sdk.getTransactions(approvedUuid) }
@@ -205,7 +224,8 @@ class TransactionRepositoryAccountTest {
         private val accounts = mockk<AccountDataSource> {
             every { selectedAccount } returns MutableStateFlow<WalletAccount?>(account)
         }
-        val repository = TransactionRepositoryImpl(accounts, provider)
+        val transport = WalletTransportAccess()
+        val repository = TransactionRepositoryImpl(accounts, provider, transportAccess = transport)
     }
 
     private fun transaction(marker: Byte) =

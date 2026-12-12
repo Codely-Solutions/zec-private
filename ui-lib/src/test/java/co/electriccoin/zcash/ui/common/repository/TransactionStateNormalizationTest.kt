@@ -16,7 +16,9 @@ import kotlin.test.assertNull
  * progress. The fix makes `Expired` sticky by never normalizing it away.
  */
 class TransactionStateNormalizationTest {
-    private val repository = TransactionRepositoryImpl(mockk(relaxed = true), mockk(relaxed = true))
+    private val repository = TransactionRepositoryImpl(
+        mockk(relaxed = true), mockk(relaxed = true), transportAccess = mockk(relaxed = true)
+    )
 
     private val minedHeight = BlockHeight.new(1_000_000L)
 

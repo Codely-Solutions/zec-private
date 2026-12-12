@@ -21,6 +21,7 @@ import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +78,7 @@ class TransactionRepositoryImpl(
     context: Context? = null,
     private val metadataRepository: MetadataRepository? = null,
     scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+    private val transportAccess: WalletTransportAccess,
 ) : TransactionRepository {
     private val donationPreferences = context?.let(::DonationPreferences)
 
@@ -451,7 +453,8 @@ class TransactionRepositoryImpl(
         val tip = engine.networkHeight.value ?: throw TransactionHistoryNotSyncedException()
         val scanned = engine.fullyScannedHeight.value
         val scanCoversTip = scanned != null && scanned.value >= tip.value
-        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !synchronizerProvider.isCurrentEngine(engine)) {
+        val active = synchronizerProvider.isCurrentEngine(engine) && !transportAccess.isRetired(engine)
+        if (status != Synchronizer.Status.SYNCED || !scanCoversTip || !active) {
             throw TransactionHistoryNotSyncedException()
         }
         return tip

@@ -52,7 +52,7 @@ val repositoryModule =
         singleOf(::FiatCurrencyRepositoryImpl) bind FiatCurrencyRepository::class
         singleOf(::BiometricRepositoryImpl) bind BiometricRepository::class
         singleOf(::KeystoneProposalRepositoryImpl) bind KeystoneProposalRepository::class
-        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
+        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get(), transportAccess = get()) }
         singleOf(::TransactionFilterRepositoryImpl) bind TransactionFilterRepository::class
         singleOf(::ZashiProposalRepositoryImpl) bind ZashiProposalRepository::class
         singleOf(::HomeMessageCacheRepositoryImpl) bind HomeMessageCacheRepository::class
