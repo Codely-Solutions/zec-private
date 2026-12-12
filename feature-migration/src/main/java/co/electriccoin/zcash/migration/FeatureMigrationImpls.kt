@@ -200,16 +200,32 @@ class MigrationAppHooksImpl(
     override fun restoreNotificationProgress(ownerKey: String?, scope: CoroutineScope, retiredPlan: Boolean) =
         openNotificationProgress(ownerKey, scope, retiredPlan)
 
+    override fun resumeNotificationProgress(notice: LaunchNavigationRequests.MigrationNotice, scope: CoroutineScope) =
+        openNotificationProgress(notice.ownerKey, scope, notice.retiredPlan, notice)
+
     @Suppress("TooGenericExceptionCaught") // A failed owner lookup returns to ordinary wallet navigation.
-    private fun openNotificationProgress(ownerKey: String?, scope: CoroutineScope, retiredPlan: Boolean) {
-        val key = ownerKey?.takeIf { !resetProgress.isPending.value && ACCOUNT_KEY.matches(it) } ?: return
+    private fun openNotificationProgress(
+        ownerKey: String?,
+        scope: CoroutineScope,
+        retiredPlan: Boolean,
+        interrupted: LaunchNavigationRequests.MigrationNotice? = null,
+    ) {
+        val key = ownerKey?.takeIf(ACCOUNT_KEY::matches) ?: return
         val generation = walletWriteAccess.token()
         val notice = MigrationAccountRetirement.admit(key) {
-            launchNavigation.beginMigrationProgress(key, retiredPlan)
-        } ?: return
+            when {
+                resetProgress.isPending.value -> null
+                interrupted == null -> launchNavigation.beginMigrationProgress(key, retiredPlan)
+                else -> launchNavigation.resumeMigrationLookup(interrupted)
+            }
+        }
+        if (notice == null) {
+            interrupted?.let(launchNavigation::abandonMigrationLookup)
+            return
+        }
         scope.launch {
             try {
-                val sameVisit = awaitNotificationAccess()
+                val sameVisit = awaitNotificationAccess(navigationRouter, appAccess)
                 val permits = {
                     sameVisit() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
                         !MigrationAccountRetirement.blocks(key)
@@ -248,17 +264,6 @@ class MigrationAppHooksImpl(
     }
 
     private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)
-
-    private suspend fun awaitNotificationAccess(): () -> Boolean {
-        val (original, grant) = combine(navigationRouter.activeEntry, appAccess.authorizedGrants()) { entry, grant ->
-            entry?.takeIf { it.hostResumed && grant() }?.let { it to grant }
-        }.filterNotNull().first()
-        return {
-            grant() && navigationRouter.activeEntry.value?.let {
-                it.id == original.id && it.routeActivation == original.routeActivation
-            } == true
-        }
-    }
 
     override suspend fun checkRecovery() {
         if (!resetProgress.isPending.value) {
@@ -393,6 +398,20 @@ class MigrationAppHooksImpl(
 
     private companion object {
         val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
+    }
+}
+
+private suspend fun awaitNotificationAccess(
+    navigationRouter: NavigationRouter,
+    appAccess: AppAccessSession,
+): () -> Boolean {
+    val (original, grant) = combine(navigationRouter.activeEntry, appAccess.authorizedGrants()) { entry, grant ->
+        entry?.takeIf { it.hostResumed && grant() }?.let { it to grant }
+    }.filterNotNull().first()
+    return {
+        grant() && navigationRouter.activeEntry.value?.let {
+            it.id == original.id && it.routeActivation == original.routeActivation
+        } == true
     }
 }
 

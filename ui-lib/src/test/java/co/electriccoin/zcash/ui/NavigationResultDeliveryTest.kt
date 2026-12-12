@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.screen.error.SeedRecoveryResetArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import co.electriccoin.zcash.ui.screen.swap.SwapReportHandoff
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
@@ -617,6 +618,59 @@ class NavigationResultDeliveryTest {
         }
     }
 
+    @Test
+    fun retiringOnlyAnInterruptedLookupReleasesQueuedScansInOrder() {
+        install()
+        compose.runOnIdle {
+            runTest {
+                val keyboard = KeyboardManager(isOpen = false, rootSoftwareKeyboardController = null)
+                val navigator = NavigatorImpl(mockk<Activity>(), controller, keyboard)
+                val requests = LaunchNavigationRequests()
+                val delivered = mutableListOf<NavigationCommand>()
+                suspend fun deliver() {
+                    requests.deliver(walletReady = true, hasAppAccess = { true }) { command, isCurrent ->
+                        navigator.executeLaunchCommand(command, isCurrent).also { if (it) delivered += command }
+                    }
+                }
+
+                requests.requestGiftScan()
+                val interrupted = requests.beginMigrationProgress("original")
+                requests.requestThirdPartyScan()
+                deliver()
+                assertTrue(delivered.isEmpty())
+
+                val replacement = assertNotNull(requests.resumeMigrationLookup(interrupted))
+                val progress = NavigationCommand.ReplaceAll(listOf(DeliveryMigrationArgs("original")))
+                requests.finishMigrationProgress(interrupted, progress)
+                requests.abandonMigrationLookup(interrupted)
+                assertEquals(replacement, requests.resolvingMigrationNotice)
+                assertEquals(null, requests.resumeMigrationLookup(interrupted))
+                deliver()
+                assertTrue(delivered.isEmpty())
+
+                requests.finishMigrationProgress(replacement, progress)
+                requests.abandonMigrationLookup(replacement)
+                assertEquals(progress, requests.changes.value.single { it.migrationNotice === replacement }.command)
+                assertEquals(null, requests.resumeMigrationLookup(replacement))
+
+                val newer = requests.beginMigrationProgress("other")
+                requests.abandonMigrationLookup(replacement)
+                assertEquals(newer, requests.resolvingMigrationNotice)
+
+                requests.abandonMigrationLookup(newer)
+                deliver()
+                deliver()
+                assertEquals(
+                    listOf<NavigationCommand>(
+                        NavigationCommand.Forward(listOf(ScanGiftCardArgs(true))),
+                        NavigationCommand.Forward(listOf(ThirdPartyScan)),
+                    ),
+                    delivered,
+                )
+            }
+        }
+    }
+
     private fun install() {
         compose.setContent {
             controller = rememberNavController()
@@ -630,6 +684,7 @@ class NavigationResultDeliveryTest {
                 dialog<ColorPickerArgs> { Text("Color picker") }
                 dialog<ErrorDialog> { Text("Seed recovery") }
                 composable<ScanGiftCardArgs> { Text("External scan") }
+                composable<ThirdPartyScan> { Text("Payment scan") }
                 composable<ActivityHistoryArgs> { Text("Activity history") }
                 composable<BoundTransactionProgressArgs> { Text("Transaction progress") }
             }

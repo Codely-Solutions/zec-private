@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -65,6 +66,24 @@ class LaunchNavigationRequests {
 
     val resolvingMigrationNotice: MigrationNotice?
         get() = pending.value.firstOrNull { it.kind == Kind.MIGRATION_PROGRESS && it.command == null }?.migrationNotice
+
+    fun resumeMigrationLookup(interrupted: MigrationNotice): MigrationNotice? {
+        val replacement = MigrationNotice(interrupted.ownerKey, interrupted.retiredPlan)
+        val queue = pending.updateAndGet { requests ->
+            requests.map { request ->
+                if (request.migrationNotice === interrupted && request.command == null) {
+                    request.copy(migrationNotice = replacement)
+                } else request
+            }
+        }
+        return replacement.takeIf { queue.any { it.migrationNotice === replacement } }
+    }
+
+    fun abandonMigrationLookup(interrupted: MigrationNotice) {
+        pending.update { requests ->
+            requests.filterNot { it.migrationNotice === interrupted && it.command == null }
+        }
+    }
 
     fun finishMigrationProgress(
         notice: MigrationNotice,

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.migration
 
 import android.content.Intent
 import androidx.navigation.NavGraphBuilder
+import co.electriccoin.zcash.ui.LaunchNavigationRequests
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.screen.home.HomeMessageState
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +61,11 @@ interface MigrationAppHooks {
      */
     fun handleIntent(intent: Intent, scope: CoroutineScope): Boolean
 
-    /** Restores pending notification navigation after process recreation. */
+    /** Restores a saved notification request in a fresh process. */
     fun restoreNotificationProgress(ownerKey: String?, scope: CoroutineScope, retiredPlan: Boolean = false)
+
+    /** Takes over the exact lookup interrupted by destruction of the previous Activity. */
+    fun resumeNotificationProgress(notice: LaunchNavigationRequests.MigrationNotice, scope: CoroutineScope)
 
     /** App-open / foreground migration catch-up (recovery routing + lane revival). */
     suspend fun checkRecovery()

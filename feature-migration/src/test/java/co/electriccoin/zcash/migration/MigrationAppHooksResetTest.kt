@@ -51,6 +51,9 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -534,6 +537,67 @@ class MigrationAppHooksResetTest {
             verify(exactly = 0) { WorkManager.getInstance(any()) }
         } finally {
             unmockkObject(WorkManager.Companion)
+        }
+    }
+
+    @Test
+    fun recreationDuringFailedRemovalDoesNotLeaveAnUnresolvedNotice() = runTest {
+        val uuid = AccountUuid.new(ByteArray(16) { 7 })
+        val owner = uuid.toStorageKeyId()
+        val navigation = LaunchNavigationRequests()
+        val context = retirementContext()
+        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
+        val driver = mockk<MigrationLiveDriver>(relaxed = true)
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val drive = mockk<MigrationDriveOnce>(relaxed = true) {
+            coEvery { withIdleDrive<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
+        }
+        val accounts = mockk<AccountDataSource>()
+        val hooks = MigrationAppHooksImpl(
+            mockk(), mockk(), navigation, accounts, notifier, context, reset, driver, drive,
+            mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
+            appAccess = notificationAccess(MutableSharedFlow()), navigationRouter = resumedRouter(),
+        )
+        val oldActivity = CoroutineScope(coroutineContext + Job())
+        val releaseDeletion = CompletableDeferred<Unit>()
+        val enteredDeletion = CompletableDeferred<Unit>()
+
+        mockkConstructor(MigrationScheduler::class)
+        try {
+            hooks.restoreNotificationProgress(owner, oldActivity)
+            runCurrent()
+            val interrupted = checkNotNull(navigation.resolvingMigrationNotice)
+
+            val removal = async {
+                hooks.retireHardwareAccount(owner, { true }) { beforeDelete ->
+                    assertTrue(beforeDelete())
+                    enteredDeletion.complete(Unit)
+                    releaseDeletion.await()
+                    false
+                }
+            }
+            enteredDeletion.await()
+            assertTrue(MigrationAccountRetirement.blocks(owner))
+            oldActivity.cancel()
+            runCurrent()
+
+            hooks.resumeNotificationProgress(interrupted, this)
+
+            releaseDeletion.complete(Unit)
+            assertFalse(removal.await())
+            assertEquals(null, navigation.resolvingMigrationNotice)
+            assertFalse(MigrationAccountRetirement.blocks(owner))
+            assertFalse(MigrationWorkerHeartbeat.removalPending(context, owner))
+            coVerify(exactly = 0) { anyConstructed<MigrationScheduler>().cancelAndWait(any()) }
+            coVerify(exactly = 1) { driver.startIfNotRunning(owner) }
+            verify(exactly = 0) { notifier.cancel(any()) }
+            verify(exactly = 0) { notifier.cancelStepDue(any()) }
+            coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
+        } finally {
+            oldActivity.cancel()
+            releaseDeletion.complete(Unit)
+            MigrationAccountRetirement.restore(owner)
+            unmockkConstructor(MigrationScheduler::class)
         }
     }
 

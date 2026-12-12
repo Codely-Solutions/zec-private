@@ -94,16 +94,15 @@ class MainActivity : FragmentActivity() {
         val restoredInNewProcess = launchNavigation.restoreExternalScans(
             savedInstanceState?.getStringArrayList(PENDING_EXTERNAL_SCANS).orEmpty(),
         )
-        val migrationNotice = if (restoredInNewProcess) {
+        if (restoredInNewProcess) {
             savedInstanceState?.getString(PENDING_MIGRATION_NOTICE)?.let { ownerKey ->
                 val retiredPlan = savedInstanceState.getBoolean(PENDING_MIGRATION_REPLAN)
-                LaunchNavigationRequests.MigrationNotice(ownerKey, retiredPlan)
+                migrationAppHooks.restoreNotificationProgress(ownerKey, lifecycleScope, retiredPlan)
             }
         } else {
-            launchNavigation.pendingMigrationLookup
-        }
-        migrationNotice?.let {
-            migrationAppHooks.restoreNotificationProgress(it.ownerKey, lifecycleScope, it.retiredPlan)
+            launchNavigation.pendingMigrationLookup?.let {
+                migrationAppHooks.resumeNotificationProgress(it, lifecycleScope)
+            }
         }
 
         setAllowedScreenOrientation()
