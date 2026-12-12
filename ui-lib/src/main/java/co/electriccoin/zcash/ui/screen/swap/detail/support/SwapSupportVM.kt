@@ -40,7 +40,7 @@ class SwapSupportVM(
     private val sendEmailUseCase: SendEmailUseCase,
     private val metadataRepository: MetadataRepository,
     private val appAccessSession: AppAccessSession,
-    accountDataSource: AccountDataSource,
+    private val accountDataSource: AccountDataSource,
     private val walletWriteAccess: WalletWriteAccess,
 ) : ViewModel() {
     private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
@@ -104,25 +104,37 @@ class SwapSupportVM(
 
     private fun onReportIssue(swapData: SwapData, canShare: () -> Boolean) {
         viewModelScope.launch {
-            if (canShare() && sendEmailUseCase(swapData, canShare) && canShare()) onBack()
+            val isAllowed = confirmShare(swapData.savedMetadata, canShare) ?: return@launch
+            if (sendEmailUseCase(swapData, isAllowed) && isAllowed()) onBack()
         }
     }
 
     private fun onShareOriginalQuote(expected: TransactionSwapMetadata, canShare: () -> Boolean) {
         val owner = expected.ownerAccount?.sdkAccount?.accountUuid ?: return
         viewModelScope.launch {
-            if (!canShare()) return@launch
+            val isAllowed = confirmShare(expected, canShare) ?: return@launch
             val evidence = runCatchingRecoverable {
                 metadataRepository.reloadSwapMetadata(expected)?.signedQuoteEvidence
             }.getOrNull() ?: return@launch
-            if (!canShare()) return@launch
+            if (!isAllowed()) return@launch
             val selected = runCatchingRecoverable {
                 metadataRepository.getSwapMetadata(expected.depositAddress, expected.ownerAccount)
             }.getOrNull() ?: return@launch
             if (selected.ownerAccount?.sdkAccount?.accountUuid != owner ||
                 selected.walletWriteToken != expected.walletWriteToken || selected.signedQuoteEvidence != evidence
             ) return@launch
-            if (canShare()) sendEmailUseCase.shareOriginalQuote(evidence)
+            sendEmailUseCase.shareOriginalQuote(evidence, isAllowed)
+        }
+    }
+
+    private suspend fun confirmShare(
+        saved: TransactionSwapMetadata?,
+        canShare: () -> Boolean,
+    ): (() -> Boolean)? {
+        val owner = saved?.ownerAccount?.takeIf { canShare() } ?: return null
+        return accountDataSource.confirmSelection(owner)?.let { selection ->
+            val isAllowed = { canShare() && selection.canOperate() }
+            isAllowed.takeIf { it() }
         }
     }
 }

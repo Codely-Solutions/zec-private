@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.SelectedAccountDisplay
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -21,6 +22,7 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchType
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchVM
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.near.NearSignedQuoteEvidence
 import co.electriccoin.zcash.ui.common.model.near.syntheticSignedQuote
@@ -250,7 +252,7 @@ class SwapSupportVMTest {
 
     @Test
     fun pendingGenericReportRequiresTheOriginalGrantAccountAndWallet() = runTest {
-        for (revoke in listOf("relock", "account", "wallet", "entry", "background", "dismiss")) {
+        for (revoke in listOf("relock", "account", "committed account", "wallet", "entry", "background", "dismiss")) {
             assertRevokedReport(revoke)
         }
     }
@@ -271,7 +273,8 @@ class SwapSupportVMTest {
         }
         val owner = reportOwner(0)
         val selection = MutableStateFlow<ZodlAccount?>(owner)
-        val accounts = accountSource(selection)
+        var committed = owner
+        val accounts = accountSource(selection, committedAccount = { committed })
         val writeAccess = WalletWriteAccess()
         val tracked = saved.copy(ownerAccount = owner, walletWriteToken = writeAccess.token())
         val getStatus = mockk<GetSwapStatusUseCase> {
@@ -304,6 +307,7 @@ class SwapSupportVMTest {
                     session.unlock()
                 }
                 "account" -> selection.value = reportOwner(1)
+                "committed account" -> committed = reportOwner(1)
                 "wallet" -> writeAccess.beginReset()
                 "entry" -> entry.value = ActiveNavigationEntry("another-screen", null)
                 "background" -> entry.value = entry.value?.copy(hostResumed = false)
@@ -393,8 +397,37 @@ class SwapSupportVMTest {
         }
     }
 
+    @Test
+    fun aCommittedSelectionChangeRevokesQuoteSharingBeforeTheDisplayedAccountUpdates() = runTest {
+        var ownerIsCommitted = true
+        withQuoteSupport(ownerIsCommitted = { ownerIsCommitted }) {
+            val share = assertNotNull(vm.state.value?.shareQuoteButton)
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } coAnswers {
+                entered.complete(Unit)
+                release.await()
+                tracked
+            }
+
+            share.onClick()
+            runCurrent()
+            assertTrue(entered.isCompleted)
+            ownerIsCommitted = false
+            release.complete(Unit)
+            runCurrent()
+            assertNull(nextChooser())
+
+            share.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { metadata.reloadSwapMetadata(tracked) }
+            assertNull(nextChooser())
+        }
+    }
+
     private fun TestScope.withQuoteSupport(
         entry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("support", null)),
+        ownerIsCommitted: () -> Boolean = { true },
         test: QuoteSupportFixture.() -> Unit,
     ) {
         val application = RuntimeEnvironment.getApplication()
@@ -416,7 +449,10 @@ class SwapSupportVMTest {
             coEvery { reloadSwapMetadata(tracked) } returns tracked
         }
         val session = AppAccessSession().apply { unlock() }
-        val accounts = accountSource(MutableStateFlow(owner))
+        val accounts = accountSource(
+            MutableStateFlow(owner),
+            committedAccount = { owner.takeIf { ownerIsCommitted() } },
+        )
         val pendingReset = MutableStateFlow(false)
         val progress = mockk<co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore> {
             every { isPending } returns pendingReset
@@ -457,8 +493,16 @@ class SwapSupportVMTest {
         every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { id }))
     }
 
-    private fun accountSource(selection: MutableStateFlow<out ZodlAccount?>) = mockk<AccountDataSource> {
+    private fun accountSource(
+        selection: MutableStateFlow<out ZodlAccount?>,
+        committedAccount: () -> ZodlAccount? = { selection.value },
+    ) = mockk<AccountDataSource> {
         every { selectedAccount } returns selection
+        coEvery { confirmSelection(any()) } answers {
+            val account = firstArg<WalletAccount>().sdkAccount.accountUuid
+            val stillSelected = { committedAccount()?.sdkAccount?.accountUuid == account }
+            ConfirmedAccountSelection(stillSelected, usesCurrentSynchronizer = { true }).takeIf { it.canOperate() }
+        }
         every { selectedAccountDisplay } returns selection.map {
             SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, it)
         }

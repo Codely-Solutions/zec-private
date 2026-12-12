@@ -229,8 +229,9 @@ class SendEmailUseCase(
         )
     }
 
-    internal fun shareOriginalQuote(evidence: NearSignedQuoteEvidence) {
+    internal fun shareOriginalQuote(evidence: NearSignedQuoteEvidence, isAllowed: () -> Boolean) {
         sendSupportEmail(
+            isAllowed = isAllowed,
             subject = context.getString(R.string.reportSwap_shareQuote),
             messageBody = evidence.originalJson,
         )
