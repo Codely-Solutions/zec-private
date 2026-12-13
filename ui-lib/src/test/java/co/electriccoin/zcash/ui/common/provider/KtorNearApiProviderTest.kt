@@ -9,6 +9,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.ResponseException
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
@@ -18,13 +19,19 @@ import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.math.BigDecimal
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -48,6 +55,8 @@ class KtorNearApiProviderTest {
     private var responseAge: String? = null
 
     private var beforeClientCreated: suspend () -> Unit = {}
+    private var onClientClose: () -> Unit = {}
+    private val closeProbe = createClientPlugin("DepositCloseProbe") { onClose { onClientClose() } }
     private var createCalls = 0
     private var createTorCalls = 0
 
@@ -164,6 +173,38 @@ class KtorNearApiProviderTest {
         assertTrue(requests.isEmpty())
         assertRespectsTorPreference()
         assertTrue(diagnosticEvents.any { it.startsWith("stage=CLIENT_CLOSE ") })
+    }
+
+    @Test
+    fun resetDrainsTheAdmittedProviderClientBeforeCompleting() = runBlocking {
+        val wallet = WalletWriteAccess()
+        val owner = SwapDepositNotificationOwner(wallet, wallet.token())
+        val closing = CompletableDeferred<Unit>()
+        val finishClose = CountDownLatch(1)
+        onClientClose = {
+            closing.complete(Unit)
+            check(finishClose.await(5, TimeUnit.SECONDS))
+        }
+        val notification = async {
+            withContext(SwapRequestAdmission(depositOwner = owner)) {
+                provider.submitDepositTransaction(
+                    SubmitDepositTransactionRequest(txHash = "synthetic-hash", depositAddress = "synthetic-deposit")
+                )
+            }
+        }
+        try {
+            withTimeout(5_000) { closing.await() }
+            val reset = async(start = CoroutineStart.UNDISPATCHED) { wallet.beginReset() }
+            assertFalse(reset.isCompleted)
+            assertFalse(owner.permits())
+            finishClose.countDown()
+            reset.await()
+            notification.await()
+        } finally {
+            finishClose.countDown()
+        }
+        assertEquals(1, requests.size)
+        assertEquals(1, diagnosticEvents.count { it.startsWith("stage=CLIENT_CLOSE ") })
     }
 
     @Test
@@ -331,6 +372,7 @@ class KtorNearApiProviderTest {
                 }
             ) {
                 install(ContentNegotiation) { json() }
+                install(closeProbe)
                 // Mirrors the production client so non-2xx responses surface as ResponseExceptions.
                 expectSuccess = true
             }

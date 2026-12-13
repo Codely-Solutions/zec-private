@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
@@ -8,6 +12,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -66,13 +71,39 @@ internal class PickerRequests<T : Any>(private val router: NavigationRouter) {
             }
         }
 
+    @Composable
+    fun Content(requestId: String, entryId: String, content: @Composable () -> Unit) {
+        val waiting by pending.collectAsStateWithLifecycle()
+        if (waiting[requestId]?.response?.isActive == true) {
+            content()
+        } else {
+            LaunchedEffect(requestId, entryId) { retireOrphan(requestId, entryId) }
+        }
+    }
+
+    suspend fun retireOrphan(requestId: String, entryId: String) {
+        val picker = router.activeEntry.filterNotNull().first {
+            it.id == entryId && it.hostResumed && it.pickerRequestId == requestId
+        }
+        router.commitFrom(
+            entryId,
+            isStillAllowed = {
+                pending.value[requestId]?.response?.isActive != true &&
+                    router.isAtActivation(picker, continuousForeground = true)
+            },
+        ) { NavigationCommand.Back }
+    }
+
     suspend fun close(requestId: String, selection: T? = null) {
         val picker = router.activeEntry.value?.takeIf { it.hostResumed && it.pickerRequestId == requestId }
             ?: return
         val response = pending.value[requestId]?.response
         router.commitFrom(
             picker.id,
-            isStillAllowed = { router.isAtActivation(picker, continuousForeground = true) },
+            isStillAllowed = {
+                router.isAtActivation(picker, continuousForeground = true) &&
+                    (selection == null || response?.isActive == true)
+            },
             onCommitted = { response?.complete(selection) },
         ) { NavigationCommand.Back }
     }

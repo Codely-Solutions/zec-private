@@ -26,6 +26,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
@@ -58,12 +59,16 @@ class MigrationNoticeRecoveryTest {
             coEvery { getAllAccounts() } returns listOf(known, unselected)
         }
         val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
+        val appAccess = mockk<AppAccessSession> {
+            every { authorizedGrants() } returns grants
+            every { grantChanges() } returns grants.map { Unit }
+        }
         val navigation = spyk(LaunchNavigationRequests())
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
         val hooks = MigrationAppHooksImpl(
             mockk(), mockk(), navigation, accounts, mockk(), context, reset,
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
-            appAccess = mockk<AppAccessSession> { every { authorizedGrants() } returns grants },
+            appAccess = appAccess,
             navigationRouter = mockk<NavigationRouter> {
                 every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("home", null))
             },

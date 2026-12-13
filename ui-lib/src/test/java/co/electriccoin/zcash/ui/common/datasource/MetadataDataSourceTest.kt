@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import android.content.Context
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -21,13 +22,16 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
+import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
+import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.serialization.UnknownEncryptionVersionException
 import co.electriccoin.zcash.ui.common.serialization.metadata.DecryptionException
+import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataEncryptor
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.common.usecase.GetSwapStatusUseCase
 import com.google.crypto.tink.InsecureSecretKeyAccess
@@ -57,10 +61,12 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.math.BigDecimal
 import java.nio.file.NoSuchFileException
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -85,6 +91,7 @@ class MetadataDataSourceTest {
     private val metadataStorageProvider =
         mockk<MetadataStorageProvider> {
             every { getOrCreateStorageFile(key) } returns canonicalFile
+            every { getStorageFile(key) } returns canonicalFile
             every { sizeOf(any()) } returns 1L
             every { lastModifiedOf(any()) } returns 1L
         }
@@ -1020,7 +1027,39 @@ class MetadataDataSourceTest {
         }
 
         assertFalse(dataSource().setAccountColor(Color(0x80BE38F3), key) { permitted })
+        verify(exactly = 0) { metadataStorageProvider.getStorageFile(any()) }
         verify(exactly = 0) { metadataStorageProvider.getOrCreateStorageFile(any()) }
+    }
+
+    @Test
+    fun firstColorEditRevokedDuringPreparationLeavesNoMetadataFile() = runTest {
+        val storageRoot = createTempDirectory("first-color-edit").toFile()
+        try {
+            val context = mockk<Context> { every { filesDir } returns storageRoot }
+            val storage = MetadataStorageProviderImpl(context, directorySync = {})
+            var permitted = true
+            var revokeDuringEncryption = true
+            val encryptor = mockk<MetadataEncryptor> {
+                every { encrypt(any(), any(), any()) } answers {
+                    secondArg<OutputStream>().write("synthetic".toByteArray())
+                    if (revokeDuringEncryption) permitted = false
+                }
+                every { decrypt(any(), any()) } returns metadata(lastUpdated = 1)
+            }
+            val dataSource = dataSource(storage, MetadataProviderImpl(encryptor, directorySync = {}))
+            val color = Color(0x80BE38F3)
+
+            assertFalse(dataSource.setAccountColor(color, key) { permitted })
+            assertFalse(permitted)
+            assertEquals(emptyList(), storage.getStorageFile(key).parentFile?.list()?.toList())
+
+            permitted = true
+            revokeDuringEncryption = false
+            assertTrue(dataSource.setAccountColor(color, key) { permitted })
+            assertEquals("synthetic", storage.getStorageFile(key).readText())
+        } finally {
+            storageRoot.deleteRecursively()
+        }
     }
 
     @Test
@@ -1364,10 +1403,13 @@ class MetadataDataSourceTest {
 
     private fun MetadataV3.history() = accountMetadata.swaps.lastUsedAssetHistory.toList()
 
-    private fun TestScope.dataSource() =
+    private fun TestScope.dataSource(
+        storage: MetadataStorageProvider = metadataStorageProvider,
+        provider: MetadataProvider = metadataProvider,
+    ) =
         MetadataDataSourceImpl(
-            metadataStorageProvider = metadataStorageProvider,
-            metadataProvider = metadataProvider,
+            metadataStorageProvider = storage,
+            metadataProvider = provider,
             simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
             ioDispatcher = StandardTestDispatcher(testScheduler)
         )

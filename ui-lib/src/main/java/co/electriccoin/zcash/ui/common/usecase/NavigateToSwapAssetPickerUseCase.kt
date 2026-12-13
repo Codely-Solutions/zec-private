@@ -7,7 +7,7 @@ import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
 class NavigateToSwapAssetPickerUseCase(
     navigationRouter: NavigationRouter
 ) {
-    private val requests = PickerRequests<SwapAsset>(navigationRouter)
+    internal val requests = PickerRequests<SwapAsset>(navigationRouter)
 
     suspend operator fun invoke(onlyChainTicker: String? = null, sourceEntryId: String? = null): SwapAsset? {
         val args = SwapAssetPickerArgs(onlyChainTicker = onlyChainTicker)

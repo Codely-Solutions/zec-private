@@ -70,6 +70,34 @@ class WalletDepositNotificationTest {
     }
 
     @Test
+    fun resetWaitsForTheClientDrainAfterThePostBudgetExpires() = runTest {
+        val wallet = WalletWriteAccess()
+        val owner = SwapDepositNotificationOwner(wallet, wallet.token())
+        val closing = CompletableDeferred<Unit>()
+        val drained = CompletableDeferred<Unit>()
+        val notification = async {
+            runCatching {
+                owner.sendWhileCurrent(drain = {
+                    closing.complete(Unit)
+                    drained.await()
+                }) { awaitCancellation() }
+            }
+        }
+        runCurrent()
+        val reset = async { wallet.beginReset() }
+
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertTrue(closing.isCompleted)
+        assertFalse(reset.isCompleted)
+        assertFalse(owner.permits())
+
+        drained.complete(Unit)
+        assertIs<IllegalStateException>(notification.await().exceptionOrNull())
+        reset.await()
+    }
+
+    @Test
     fun replacementWaitsForThePreviouslyAdmittedNotification() = runTest {
         val wallet = WalletWriteAccess()
         val owner = SwapDepositNotificationOwner(wallet, wallet.token())

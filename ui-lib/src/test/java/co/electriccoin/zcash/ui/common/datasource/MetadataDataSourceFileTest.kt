@@ -586,9 +586,14 @@ class MetadataDataSourceFileTest {
             every { selectedAccount } returns selected
             every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(listOf(original, other))
             coEvery { getSelectedAccount() } answers { checkNotNull(selected.value) }
-            coEvery { requestNextShieldedAddress(requireFresh = true, account = original) } coAnswers {
+            coEvery {
+                requestNextShieldedAddress(requireFresh = true, account = original, canRotate = any())
+            } coAnswers {
+                val permit = thirdArg<() -> Boolean>()
+                assertTrue(permit())
                 addressEntered.complete(Unit)
                 addressReady.await()
+                assertTrue(permit())
                 quote.destinationAddress.address
             }
         }

@@ -55,12 +55,18 @@ internal class SwapRequestAdmission(
 internal class SwapDepositNotificationOwner(private val wallet: WalletWriteAccess, private val generation: Long) {
     fun permits() = wallet.permits(generation)
 
-    suspend fun sendWhileCurrent(send: suspend () -> Unit) = wallet.withDepositNotification(generation) {
-        val sent = withTimeoutOrNull(DEPOSIT_NOTIFICATION_TIMEOUT) {
-            send()
-            true
+    suspend fun sendWhileCurrent(
+        drain: suspend () -> Unit = {},
+        send: suspend () -> Unit,
+    ) = wallet.withDepositNotification(generation) {
+        // The native Tor call can outlive a cancelled Ktor waiter. Keep its client drain in the wallet fence.
+        finishAfter(drain) {
+            val sent = withTimeoutOrNull(DEPOSIT_NOTIFICATION_TIMEOUT) {
+                send()
+                true
+            }
+            check(sent == true) { "Swap deposit notification timed out" }
         }
-        check(sent == true) { "Swap deposit notification timed out" }
     }
 }
 
@@ -122,12 +128,18 @@ class KtorNearApiProvider(
         }
         val owner = checkNotNull(admission.depositOwner) { "Swap deposit notification is no longer active" }
         check(admission.permits()) { "Swap deposit notification is no longer active" }
-        execute {
-            val sent = owner.sendWhileCurrent {
+        var drained = false
+        withNearClient(needsClose = { !drained }) {
+            val sent = owner.sendWhileCurrent(drain = {
+                drained = true
+                closeNearClient(this)
+            }) {
                 check(admission.permits()) { "Swap deposit notification is no longer active" }
-                post("https://1click.chaindefuser.com/v0/deposit/submit") {
-                    contentType(ContentType.Application.Json)
-                    setBody(request)
+                translateNearResponse {
+                    post("https://1click.chaindefuser.com/v0/deposit/submit") {
+                        contentType(ContentType.Application.Json)
+                        setBody(request)
+                    }
                 }
             }
             check(sent) { "Swap deposit notification is no longer active" }
@@ -149,39 +161,49 @@ class KtorNearApiProvider(
             response.body<SwapStatusResponseDto>().copy(observedAtProvider = response.freshProviderTime())
         }
 
-    // Cleanup preserves the primary failure; a close-only failure must still reach the caller.
-    @Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
     @Throws(ResponseException::class)
-    private suspend inline fun <T> execute(
-        crossinline block: suspend HttpClient.() -> T
-    ): T =
-        withContext(Dispatchers.IO) {
-            val client = diagnostics.trace(QuoteRequestStage.CLIENT_CREATE) { httpClientProvider.create() }
-            var failure: Throwable? = null
-            try {
-                try {
-                    block(client)
-                } catch (e: ResponseException) {
-                    val response = e.response
-                    val error: ErrorDto? = runCatching { response.body<ErrorDto?>() }.getOrNull()
-                    if (error != null) {
-                        throw ResponseWithNearErrorException(error = error, cause = e)
-                    } else {
-                        throw e
-                    }
-                }
-            } catch (e: Throwable) {
-                failure = e
-                throw e
-            } finally {
-                try {
-                    diagnostics.trace(QuoteRequestStage.CLIENT_CLOSE) { client.close() }
-                } catch (closeFailure: Throwable) {
-                    val primaryFailure = failure ?: throw closeFailure
-                    primaryFailure.addSuppressed(closeFailure)
-                }
-            }
+    private suspend inline fun <T> execute(crossinline block: suspend HttpClient.() -> T): T =
+        withNearClient { translateNearResponse { block() } }
+
+    private suspend inline fun <T> withNearClient(
+        crossinline needsClose: () -> Boolean = { true },
+        crossinline block: suspend HttpClient.() -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val client = diagnostics.trace(QuoteRequestStage.CLIENT_CREATE) { httpClientProvider.create() }
+        finishAfter({ if (needsClose()) closeNearClient(client) }) { block(client) }
+    }
+
+    private suspend fun closeNearClient(client: HttpClient) {
+        diagnostics.trace(QuoteRequestStage.CLIENT_CLOSE) { client.close() }
+    }
+
+    private suspend inline fun <T> translateNearResponse(block: () -> T): T =
+        try {
+            block()
+        } catch (e: ResponseException) {
+            val error: ErrorDto? = runCatching { e.response.body<ErrorDto?>() }.getOrNull()
+            if (error != null) throw ResponseWithNearErrorException(error = error, cause = e)
+            throw e
         }
+}
+
+// Cleanup preserves the primary failure; a close-only failure must still reach the caller.
+@Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
+private suspend inline fun <T> finishAfter(finish: suspend () -> Unit, block: () -> T): T {
+    var failure: Throwable? = null
+    try {
+        return block()
+    } catch (e: Throwable) {
+        failure = e
+        throw e
+    } finally {
+        try {
+            finish()
+        } catch (finishFailure: Throwable) {
+            val primaryFailure = failure ?: throw finishFailure
+            if (primaryFailure !== finishFailure) primaryFailure.addSuppressed(finishFailure)
+        }
+    }
 }
 
 private fun HttpResponse.freshProviderTime(): kotlin.time.Instant? {

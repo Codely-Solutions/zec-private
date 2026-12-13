@@ -6,7 +6,7 @@ import co.electriccoin.zcash.ui.screen.exchangerate.picker.CurrencyConversionPic
 
 /** Returns the currency to the caller, which saves it on explicit confirmation. */
 class NavigateToSelectFiatCurrencyUseCase(navigationRouter: NavigationRouter) {
-    private val requests = PickerRequests<FiatCurrency>(navigationRouter)
+    internal val requests = PickerRequests<FiatCurrency>(navigationRouter)
 
     suspend operator fun invoke(selected: FiatCurrency?, sourceEntryId: String? = null): FiatCurrency? {
         val args = CurrencyConversionPickerArgs(selectedCode = (selected ?: FiatCurrency.USD).code)

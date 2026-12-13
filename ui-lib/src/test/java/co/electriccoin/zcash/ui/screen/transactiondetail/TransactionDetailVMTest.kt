@@ -250,16 +250,17 @@ class TransactionDetailVMTest {
 
     @Test
     fun unavailableOutgoingProviderKeepsLocalFundingDetailsAndRetriesLookup() = runTest(dispatcher) {
-        val state = state(
-            data(
-                sent,
-                swapMetadata(SwapStatus.PENDING),
-                SwapQuoteStatusData(
-                    isLoading = false,
-                    error = IllegalStateException("fixture-provider-unavailable")
-                )
+        val detail = data(
+            sent,
+            swapMetadata(SwapStatus.PENDING),
+            SwapQuoteStatusData(
+                isLoading = false,
+                error = IllegalStateException("fixture-provider-unavailable")
             )
         )
+        val viewModel = viewModel(detail, flowOf(detail))
+        backgroundScope.launch { viewModel.state.collect {} }
+        val state = withTimeout(10_000) { viewModel.state.first { it.info != null } }
         assertEquals(stringRes(R.string.swapStatus_swapping), state.header?.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
         val info = assertIs<SendSwapState>(state.info)

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.NearSwapDataSource
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -99,7 +100,10 @@ class CrossPayCatalogDriftReviewTest {
             assertFalse(automaticSelection.isCompleted)
 
             val router = mockk<NavigationRouter>(relaxed = true)
-            val account = mockk<WalletAccount> { every { canSpend(any()) } returns true }
+            val account = mockk<WalletAccount> {
+                every { canSpend(any()) } returns true
+                every { isSpendable } returns true
+            }
             val request = RequestSwapQuoteUseCase(
                 navigationRouter = router,
                 navigateToErrorUseCase = mockk(relaxed = true),
@@ -109,8 +113,12 @@ class CrossPayCatalogDriftReviewTest {
                 ledgerProposalPipeline = mockk(),
                 accountDataSource = mockk<AccountDataSource> {
                     coEvery { getSelectedAccount() } returns account
-                    coEvery { requestNextShieldedAddress(requireFresh = true, account = account) } returns
-                        "synthetic-refund-address"
+                    coEvery { confirmSelection(account) } returns ConfirmedAccountSelection({ true }, { true })
+                    coEvery {
+                        requestNextShieldedAddress(requireFresh = true, account = account, canRotate = any())
+                    } coAnswers {
+                        if (thirdArg<() -> Boolean>()()) "synthetic-refund-address" else null
+                    }
                 },
                 synchronizerProvider = mockk(),
                 appAccessSession = AppAccessSession().apply { unlock() },

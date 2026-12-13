@@ -14,6 +14,11 @@ import co.electriccoin.zcash.ui.common.migration.MigrationNavContributor
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavContributor
 import co.electriccoin.zcash.ui.common.voting.VotingNavContributor
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectFiatCurrencyUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.screen.about.AboutArgs
 import co.electriccoin.zcash.ui.screen.about.AboutScreen
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
@@ -225,6 +230,7 @@ import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
 import co.electriccoin.zcash.ui.screen.warning.WrapNotEnoughSpace
 import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+import org.koin.compose.koinInject
 
 fun NavGraphBuilder.walletNavGraph(
     storageCheckViewModel: StorageCheckViewModel,
@@ -329,18 +335,43 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it.id) }
         composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen(it.id) }
         composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute(), it.id) }
-        dialogComposable<SwapAssetPickerArgs> { SwapAssetPickerScreen(it.toRoute()) }
-        dialogComposable<SwapBlockchainPickerArgs> { SwapBlockchainPickerScreen(it.toRoute()) }
-        dialogComposable<CurrencyConversionPickerArgs> { CurrencyConversionPickerScreen(it.toRoute()) }
+        dialogComposable<SwapAssetPickerArgs> {
+            val args = it.toRoute<SwapAssetPickerArgs>()
+            koinInject<NavigateToSwapAssetPickerUseCase>().requests.Content(args.requestId, it.id) {
+                SwapAssetPickerScreen(args)
+            }
+        }
+        dialogComposable<SwapBlockchainPickerArgs> {
+            val args = it.toRoute<SwapBlockchainPickerArgs>()
+            koinInject<NavigateToSelectSwapBlockchainUseCase>().requests.Content(args.requestId, it.id) {
+                SwapBlockchainPickerScreen(args)
+            }
+        }
+        dialogComposable<CurrencyConversionPickerArgs> {
+            val args = it.toRoute<CurrencyConversionPickerArgs>()
+            koinInject<NavigateToSelectFiatCurrencyUseCase>().requests.Content(args.requestId, it.id) {
+                CurrencyConversionPickerScreen(args)
+            }
+        }
         composable<SwapArgs> { SwapScreen(it.id) }
-        dialogComposable<SwapSlippageArgs> { SwapSlippageScreen(it.toRoute()) }
+        dialogComposable<SwapSlippageArgs> {
+            val args = it.toRoute<SwapSlippageArgs>()
+            koinInject<NavigateToSlippageUseCase>().requests.Content(args.requestId, it.id) {
+                SwapSlippageScreen(args)
+            }
+        }
         dialogComposable<ColorPickerArgs> { ColorPickerScreen(it.toRoute(), it.id) }
         dialogComposable<SwapRefundWarningArgs> { SwapRefundWarningScreen(it.toRoute()) }
         dialogComposable<SwapInfoArgs> { SwapInfoScreen() }
         dialogComposable<DepositSwapInfoArgs> { DepositSwapInfoScreen() }
         dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it.id) }
         composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute(), it.id) }
-        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), it.id) }
+        composable<SelectABSwapRecipientArgs> {
+            val args = it.toRoute<SelectABSwapRecipientArgs>()
+            koinInject<NavigateToSelectABSwapRecipientUseCase>().requests.Content(args.requestId, it.id) {
+                SelectSwapABRecipientScreen(args, it.id)
+            }
+        }
         composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it.id) }
         composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute(), it.id) }
         composable<UpdateGenericABContactArgs> {

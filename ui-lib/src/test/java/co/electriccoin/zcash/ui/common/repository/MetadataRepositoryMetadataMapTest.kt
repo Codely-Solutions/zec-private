@@ -132,6 +132,11 @@ class MetadataRepositoryMetadataMapTest {
                         stores.getOrPut(firstArg()) { AtomicInteger() }.incrementAndGet()
                         stored[firstArg()] = secondArg()
                     }
+                    coEvery { provider.storeIfAllowed(any(), any(), any()) } coAnswers {
+                        val allowed = thirdArg<() -> Boolean>()()
+                        if (allowed) provider.store(firstArg(), secondArg())
+                        allowed
+                    }
                 }
             mockkObject(MetadataKey.Companion)
             coEvery { MetadataKey.derive(any(), any(), any(), any()) } coAnswers {

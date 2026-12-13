@@ -10,16 +10,22 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.createGraph
 import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.design.KeyboardManager
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.swap.ab.AddSwapABContactArgs
+import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
+import co.electriccoin.zcash.ui.screen.swap.ab.SelectSwapABRecipientVM
 import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -52,7 +58,10 @@ class ScopedPickerNavigationTest {
             val result = async { picker(onlyChainTicker = "eth", sourceEntryId = caller) }
             try {
                 runCurrent()
-                val args = checkNotNull(controller.currentBackStackEntry).toRoute<SwapAssetPickerArgs>()
+                val pickerEntry = checkNotNull(controller.currentBackStackEntry)
+                val args = pickerEntry.toRoute<SwapAssetPickerArgs>()
+                picker.requests.retireOrphan(args.requestId, pickerEntry.id)
+                assertEquals(pickerEntry.id, controller.currentBackStackEntry?.id)
                 controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
                 val scanner = checkNotNull(controller.currentBackStackEntry).id
                 val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
@@ -70,7 +79,10 @@ class ScopedPickerNavigationTest {
 
                 val restored = SwapAssetPickerArgs(onlyChainTicker = null)
                 controller.navigate(restored)
+                val orphan = checkNotNull(controller.currentBackStackEntry).id
                 picker.onSelected(asset, restored)
+                assertEquals(orphan, controller.currentBackStackEntry?.id)
+                picker.requests.retireOrphan(restored.requestId, orphan)
                 assertEquals(caller, controller.currentBackStackEntry?.id)
                 controller.navigate(restored)
                 picker.onSelectionCancelled(restored)
@@ -135,6 +147,46 @@ class ScopedPickerNavigationTest {
         }
     }
 
+    @Test
+    fun aQueuedManualEntryDoesNotFollowThePickerIntoANewVisit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val args = SelectABSwapRecipientArgs(network = "btc")
+            controller.navigate(args)
+            val picker = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val router = collectNavigation(controller) { resumeNavigation.await() }
+            val viewModel = SelectSwapABRecipientVM(
+                getAddressBookSwapContacts = mockk<GetABSwapContactsUseCase> {
+                    every { observe() } returns flowOf(emptyList())
+                },
+                args = args,
+                navigateToSelectSwapRecipient = mockk(),
+                navigationRouter = router,
+                navigateToScanAddress = mockk(),
+                sourceEntryId = picker,
+            )
+
+            viewModel.state.value.manualButton.onClick()
+            runCurrent()
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            assertTrue(controller.popBackStack())
+            resumeNavigation.complete(Unit)
+            runCurrent()
+
+            assertEquals(picker, controller.currentBackStackEntry?.id)
+            viewModel.state.value.manualButton.onClick()
+            runCurrent()
+            assertEquals(
+                AddSwapABContactArgs(address = null, network = "btc"),
+                checkNotNull(controller.currentBackStackEntry).toRoute<AddSwapABContactArgs>()
+            )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun pickerGraph(floating: Boolean = false) = NavHostController(RuntimeEnvironment.getApplication()).apply {
         navigatorProvider.addNavigator(ComposeNavigator())
         navigatorProvider.addNavigator(DialogNavigator())
@@ -142,6 +194,8 @@ class ScopedPickerNavigationTest {
             composable<HomeArgs> {}
             if (floating) dialog<SwapAssetPickerArgs> {} else composable<SwapAssetPickerArgs> {}
             composable<ScanGiftCardArgs> {}
+            composable<SelectABSwapRecipientArgs> {}
+            composable<AddSwapABContactArgs> {}
         }
     }
 

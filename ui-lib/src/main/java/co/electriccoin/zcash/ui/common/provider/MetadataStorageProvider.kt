@@ -21,6 +21,9 @@ interface MetadataStorageProvider {
      */
     fun getStorageFiles(key: MetadataKey): List<File>
 
+    /** Resolves the canonical path without creating a metadata file. */
+    fun getStorageFile(key: MetadataKey): File
+
     fun getOrCreateStorageFile(key: MetadataKey): File
 
     /**
@@ -73,8 +76,11 @@ class MetadataStorageProviderImpl(
             }
     }
 
+    override fun getStorageFile(key: MetadataKey): File =
+        File(getOrCreateMetadataDir(), key.fileIdentifier())
+
     override fun getOrCreateStorageFile(key: MetadataKey): File {
-        val file = File(getOrCreateMetadataDir(), key.fileIdentifier())
+        val file = getStorageFile(key)
         if (!file.exists()) {
             file.createNewFile()
         }

@@ -79,7 +79,7 @@ class ViewOnlySpendGuardTest {
             coEvery { getSelectedAccount() } returns viewOnly
             coEvery { confirmSelection(viewOnly) } returns ConfirmedAccountSelection({ true }, { true })
             every { allAccounts } returns MutableStateFlow(listOf(viewOnly))
-            coEvery { requestNextShieldedAddress(requireFresh = true, account = any()) } returns "u"
+            coEvery { requestNextShieldedAddress(requireFresh = true, account = any(), canRotate = any()) } returns "u"
         }
 
     private val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)

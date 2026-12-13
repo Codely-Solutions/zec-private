@@ -7,7 +7,7 @@ import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
 class NavigateToSelectABSwapRecipientUseCase(
     navigationRouter: NavigationRouter
 ) {
-    private val requests = PickerRequests<EnhancedABContact>(navigationRouter)
+    internal val requests = PickerRequests<EnhancedABContact>(navigationRouter)
 
     suspend operator fun invoke(network: String? = null, sourceEntryId: String? = null): EnhancedABContact? {
         val args = SelectABSwapRecipientArgs(network = network)

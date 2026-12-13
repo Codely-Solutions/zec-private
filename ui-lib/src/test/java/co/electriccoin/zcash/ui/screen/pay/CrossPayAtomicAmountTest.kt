@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.NearSwapDataSource
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -86,11 +87,16 @@ class CrossPayAtomicAmountTest(private val decimals: Int) {
             }
             val account = mockk<WalletAccount> {
                 every { canSpend(any()) } returns true
+                every { isSpendable } returns true
             }
             val accountDataSource = mockk<AccountDataSource> {
                 coEvery { getSelectedAccount() } returns account
-                coEvery { requestNextShieldedAddress(requireFresh = true, account = account) } returns
-                    "synthetic-refund-address"
+                coEvery { confirmSelection(account) } returns ConfirmedAccountSelection({ true }, { true })
+                coEvery {
+                    requestNextShieldedAddress(requireFresh = true, account = account, canRotate = any())
+                } coAnswers {
+                    if (thirdArg<() -> Boolean>()()) "synthetic-refund-address" else null
+                }
             }
             val dataSource = NearSwapDataSource(near, mockk(), mockk(), mockk(), mockk())
             val swapRepository = SwapRepositoryImpl(dataSource, mockk()).also {
@@ -179,7 +185,7 @@ class CrossPayAtomicAmountTest(private val decimals: Int) {
                     }
                 }
                 coVerify(exactly = 0) { accountDataSource.getSelectedAccount() }
-                coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any()) }
+                coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
                 coVerify(exactly = 0) { near.requestQuote(any()) }
 
                 val ordinary = enterAmount(BigDecimal("12"))
@@ -206,7 +212,7 @@ class CrossPayAtomicAmountTest(private val decimals: Int) {
                 fiatReview.onClick()
                 runCurrent()
                 assertEquals(listOf("1", expected.movePointRight(decimals).toBigIntegerExact().toString()), wireAmounts)
-                coVerify(exactly = 2) { accountDataSource.requestNextShieldedAddress(true, account) }
+                coVerify(exactly = 2) { accountDataSource.requestNextShieldedAddress(true, account, any()) }
             } finally {
                 vm.viewModelScope.cancel()
             }

@@ -504,8 +504,8 @@ class MetadataDataSourceImpl(
      * files cannot be listed, the canonical file cannot be created, the canonical file does not
      * decode and cannot be set aside, or the canonical file is unreadable: a [SecurityException] or
      * an unexpected exception on the first attempt, or another [IOException] after every retry. A
-     * missing canonical file may still be created empty first, since creating it does not depend on
-     * the listing.
+     * missing canonical file may be created empty by an unscoped read. Scoped edits resolve its
+     * path and create the canonical file only when their guarded replacement commits.
      */
     private suspend fun readMetadata(key: MetadataKey, permits: (() -> Boolean)? = null): MetadataRead =
         withContext(ioDispatcher) {
@@ -516,7 +516,7 @@ class MetadataDataSourceImpl(
             val canonicalFile =
                 runCatchingRecoverable {
                     metadataWriteTarget(key, permits)
-                }.onFailure { e -> Twig.warn { "Failed to create metadata file (${e.javaClass.simpleName})" } }
+                }.onFailure { e -> Twig.warn { "Failed to resolve metadata file (${e.javaClass.simpleName})" } }
                     .getOrNull()
 
             if (existingFiles == null || canonicalFile == null) {
@@ -747,7 +747,11 @@ class MetadataDataSourceImpl(
 
     private fun metadataWriteTarget(key: MetadataKey, permits: (() -> Boolean)?): File? {
         if (permits?.invoke() == false) return null
-        return metadataStorageProvider.getOrCreateStorageFile(key)
+        return if (permits == null) {
+            metadataStorageProvider.getOrCreateStorageFile(key)
+        } else {
+            metadataStorageProvider.getStorageFile(key)
+        }
     }
 
     private suspend fun updateMetadataAnnotation(

@@ -6,7 +6,7 @@ import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageArgs
 import java.math.BigDecimal
 
 class NavigateToSlippageUseCase(navigationRouter: NavigationRouter) {
-    private val requests = PickerRequests<BigDecimal>(navigationRouter)
+    internal val requests = PickerRequests<BigDecimal>(navigationRouter)
 
     suspend operator fun invoke(
         currentSlippage: BigDecimal,

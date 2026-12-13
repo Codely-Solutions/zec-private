@@ -6,6 +6,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
@@ -112,13 +114,14 @@ class SelectSwapABRecipientVM(
     private fun onContactClick(contact: EnhancedABContact) =
         viewModelScope.launch { navigateToSelectSwapRecipient.onSelected(contact, args) }
 
-    private fun onAddContactManuallyClick() =
-        navigationRouter.forward(
-            AddSwapABContactArgs(
-                address = null,
-                network = args.network
-            )
-        )
+    private fun onAddContactManuallyClick() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) {
+                NavigationCommand.Forward(listOf(AddSwapABContactArgs(address = null, network = args.network)))
+            }
+        }
+    }
 
     private fun onScanContactClick() =
         viewModelScope.launch {
