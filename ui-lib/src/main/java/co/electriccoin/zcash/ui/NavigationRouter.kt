@@ -316,14 +316,15 @@ class NavigationRouterImpl : NavigationRouter {
 
     private val channel = Channel<BaseNavigationCommand>()
     private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
+    private val visitState = MutableStateFlow<ActiveNavigationEntry?>(null)
     private var entryObserver: ActiveNavigationEntryObserver? = null
     private var configurationEntry: ActiveNavigationEntry? = null
-    internal val recreatingEntry get() = configurationEntry
     private var routeActivation = 0L
     private var foregroundActivation = 0L
     private var hostActivation = 0L
 
     override val activeEntry = entryState.asStateFlow()
+    internal val retainedVisit = visitState.asStateFlow()
     override val pendingNavigation = PendingNavigation()
 
     override fun registerEntryObserver(): ActiveNavigationEntryObserver =
@@ -356,7 +357,7 @@ class NavigationRouterImpl : NavigationRouter {
         val previous = entryState.value
         if (previous?.hostResumed != entry?.hostResumed) hostActivation += 1
         if (previous?.id != entry?.id || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
-        entryState.value = entry?.let {
+        val current = entry?.let {
             val sameVisit = (previous ?: configurationEntry)?.takeIf { old -> old.id == it.id }
             configurationEntry = null
             it.copy(
@@ -365,6 +366,8 @@ class NavigationRouterImpl : NavigationRouter {
                 hostActivation = hostActivation,
             )
         }
+        visitState.value = current ?: configurationEntry
+        entryState.value = current
     }
 
     override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))

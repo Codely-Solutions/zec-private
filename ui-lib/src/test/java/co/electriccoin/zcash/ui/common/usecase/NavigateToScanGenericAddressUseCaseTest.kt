@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -29,7 +30,7 @@ class NavigateToScanGenericAddressUseCaseTest {
                 (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
             }
         }
-    private val useCase = NavigateToScanGenericAddressUseCase(router)
+    private val useCase = NavigateToScanGenericAddressUseCase(router, AppAccessSession())
 
     @Test
     fun scanResolvesToAddressAndAmount() =

@@ -133,7 +133,7 @@ interface MetadataRepository {
     /**
      * A background write: a failure is only logged.
      */
-    fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String, account: WalletAccount? = null)
+    fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String, account: WalletAccount, walletWriteToken: Long)
 
     fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 
@@ -350,10 +350,19 @@ class MetadataRepositoryImpl(
     //         metadataDataSource.deleteSwap(depositAddress = depositAddress, key = it)
     //     }
 
-    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String, account: WalletAccount?) =
-        updateMetadata(account) {
-            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
+    override fun addSwapAssetToHistory(
+        tokenTicker: String,
+        chainTicker: String,
+        account: WalletAccount,
+        walletWriteToken: Long,
+    ) {
+        scope.launch {
+            if (!walletWriteAccess.permits(walletWriteToken)) return@launch
+            updateMetadataLocked(account, walletWriteToken) { key ->
+                metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = key)
+            }
         }
+    }
 
     override fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata> {
         val txId = transaction.id.txIdString()

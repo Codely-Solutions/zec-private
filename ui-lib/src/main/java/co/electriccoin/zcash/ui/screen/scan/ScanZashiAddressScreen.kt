@@ -11,8 +11,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.backFromForeground
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
@@ -36,7 +35,7 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, sourceEntryId: String) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigationRouter = koinInject<NavigationRouter>()
     val onBack: () -> Unit = {
-        scope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+        navigationRouter.backFromForeground(scope, sourceEntryId)
     }
 
     LifecycleResumeEffect(viewModel) {

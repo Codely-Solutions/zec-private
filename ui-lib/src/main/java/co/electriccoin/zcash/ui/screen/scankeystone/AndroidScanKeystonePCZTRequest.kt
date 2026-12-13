@@ -11,9 +11,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
-import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.backFromForeground
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
@@ -38,7 +37,7 @@ internal fun WrapScanKeystonePCZTRequest(args: ScanKeystonePCZTRequest, sourceEn
     val activeEntry by navigationRouter.activeEntry.collectAsStateWithLifecycle()
     val scanVisit = activeEntry?.takeIf { it.id == sourceEntryId && it.hostResumed }
     KeystoneSignatureScanner(args, viewModel, synchronizer != null && scanVisit != null, scanVisit) {
-        scope.launch { navigationRouter.commitFrom(sourceEntryId, viewModel::canLeave) { NavigationCommand.Back } }
+        navigationRouter.backFromForeground(scope, sourceEntryId, viewModel::canLeave)
     }
 }
 

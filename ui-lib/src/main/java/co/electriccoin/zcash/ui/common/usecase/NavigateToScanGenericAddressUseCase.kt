@@ -1,16 +1,21 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.activeVisit
 import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -24,7 +29,8 @@ import java.math.BigDecimal
 import kotlin.time.Duration.Companion.seconds
 
 class NavigateToScanGenericAddressUseCase(
-    private val navigationRouter: NavigationRouter
+    private val navigationRouter: NavigationRouter,
+    private val appAccess: AppAccessSession,
 ) {
     private val pipeline = MutableSharedFlow<ScanAddressPipelineResult>()
     private val ownedRequests = MutableStateFlow<Map<String, Channel<ScanAddressPipelineResult.Scanned>>>(emptyMap())
@@ -52,14 +58,18 @@ class NavigateToScanGenericAddressUseCase(
         onAccepted: (ScanResult) -> NavigationCommand = { NavigationCommand.Back },
     ): ScanResult? {
         val canOpen = ownsVisit?.takeIf { it() } ?: return null
+        val permits = appAccess.captureCurrentGrant()
+        if (!permits()) return null
         val args = ScanGenericAddressArgs()
         val scans = Channel<ScanAddressPipelineResult.Scanned>(capacity = 1)
         ownedRequests.update { it + (args.requestId to scans) }
         return try {
-            val active = navigationRouter.commitFrom(sourceEntryId, canOpen) { NavigationCommand.Forward(listOf(args)) }
-            val scanner = navigationRouter.activeEntry.value
+            val active = navigationRouter.commitFrom(sourceEntryId, { canOpen() && permits() }) {
+                NavigationCommand.Forward(listOf(args))
+            }
+            val scanner = navigationRouter.activeVisit().value
             if (active && scanner?.genericScanRequestId == args.requestId) {
-                acceptFromScanner(scanner.id, scans, onAccepted)
+                acceptFromScanner(scanner, scans, permits, onAccepted)
             } else {
                 null
             }
@@ -71,21 +81,25 @@ class NavigateToScanGenericAddressUseCase(
     }
 
     private suspend fun acceptFromScanner(
-        sourceEntryId: String,
+        scanner: ActiveNavigationEntry,
         scans: Channel<ScanAddressPipelineResult.Scanned>,
+        permits: () -> Boolean,
         onAccepted: (ScanResult) -> NavigationCommand,
     ): ScanResult? = coroutineScope {
-        val left = async { navigationRouter.activeEntry.first { it?.id != sourceEntryId } }
+        val ownsRequest = { permits() && navigationRouter.retainsVisit(scanner) }
+        val left = async {
+            merge(navigationRouter.activeVisit().map { Unit }, appAccess.grantChanges()).first { !ownsRequest() }
+        }
         try {
             var accepted: ScanResult? = null
-            while (accepted == null && navigationRouter.isAtEntry(sourceEntryId)) {
+            while (accepted == null && ownsRequest()) {
                 val event = select<ScanAddressPipelineResult.Scanned?> {
                     scans.onReceive { it }
                     left.onAwait { null }
                 } ?: break
                 val result = ScanResult(event.address, event.amount, event.rawInput)
-                val delivered = event.sourceEntryId == sourceEntryId &&
-                    navigationRouter.commitFrom(sourceEntryId, isStillAllowed = event.canDeliver) {
+                val delivered = event.sourceEntryId == scanner.id &&
+                    navigationRouter.commitFrom(scanner.id, isStillAllowed = { ownsRequest() && event.canDeliver() }) {
                         onAccepted(result)
                     }
                 event.acknowledge?.complete(delivered)

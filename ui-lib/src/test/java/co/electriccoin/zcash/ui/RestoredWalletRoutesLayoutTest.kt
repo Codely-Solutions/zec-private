@@ -372,7 +372,7 @@ class RestoredWalletRoutesLayoutTest {
         compose.runOnIdle {
             runTest {
                 val router = collectOwnedNavigation()
-                val scanner = NavigateToScanGenericAddressUseCase(router)
+                val scanner = NavigateToScanGenericAddressUseCase(router, AppAccessSession().apply { unlock() })
                 val form = checkNotNull(controller.currentBackStackEntry).id
                 val first = async { scanner.scanFrom(form) }
                 runCurrent()

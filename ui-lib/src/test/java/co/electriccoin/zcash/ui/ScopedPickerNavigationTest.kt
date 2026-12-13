@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.dialog
 import androidx.navigation.createGraph
 import androidx.navigation.toRoute
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
@@ -227,7 +228,7 @@ class ScopedPickerNavigationTest {
             val caller = checkNotNull(controller.currentBackStackEntry).id
             val resumeNavigation = CompletableDeferred<Unit>()
             val router = collectNavigation(controller) { resumeNavigation.await() }
-            val scanner = NavigateToScanGenericAddressUseCase(router)
+            val scanner = NavigateToScanGenericAddressUseCase(router, AppAccessSession().apply { unlock() })
             val stale = async { scanner.scanFrom(caller) }
             runCurrent()
 
@@ -262,7 +263,7 @@ class ScopedPickerNavigationTest {
             val entry = checkNotNull(controller.currentBackStackEntry).id
             val resumeNavigation = CompletableDeferred<Unit>()
             val router = collectNavigation(controller) { resumeNavigation.await() }
-            val scanner = NavigateToScanGenericAddressUseCase(router)
+            val scanner = NavigateToScanGenericAddressUseCase(router, AppAccessSession().apply { unlock() })
             val stale = launch { scanner.onScanCancelled(args, entry) }
             runCurrent()
 
@@ -274,6 +275,93 @@ class ScopedPickerNavigationTest {
 
             scanner.onScanCancelled(args, entry)
             assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun scannerBackRequiresTheSameForegroundAndChecksWhetherItCanLeave() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            controller.navigate(ScanGenericAddressArgs())
+            val entry = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val router = collectNavigation(controller) { resumeNavigation.await() }
+            var canLeave = true
+
+            router.backFromForeground(this, entry) { canLeave }
+            runCurrent()
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            assertTrue(controller.popBackStack())
+            resumeNavigation.complete(Unit)
+            runCurrent()
+            assertEquals(entry, controller.currentBackStackEntry?.id)
+
+            router.backFromForeground(this, entry) { canLeave }
+            canLeave = false
+            runCurrent()
+            assertEquals(entry, controller.currentBackStackEntry?.id)
+
+            canLeave = true
+            router.backFromForeground(this, entry) { canLeave }
+            runCurrent()
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun genericScannerKeepsItsRequestThroughHostRecreation() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val router = NavigationRouterImpl()
+            val scanner = NavigateToScanGenericAddressUseCase(router, AppAccessSession().apply { unlock() })
+            lateinit var host: ActiveNavigationEntryObserver
+            collectNavigation(controller, router, onObserver = { host = it })
+            val result = async { scanner.scanFrom(caller) }
+            runCurrent()
+            val current = checkNotNull(controller.currentBackStackEntry)
+            val args = current.toRoute<ScanGenericAddressArgs>()
+
+            host.closeForConfigurationChange()
+            runCurrent()
+            assertNull(router.activeEntry.value)
+            assertTrue(scanner.owns(args))
+
+            router.registerEntryObserver().update(current.toActiveNavigationEntry())
+            assertTrue(scanner.onScanned("test-address", null, args, sourceEntryId = current.id))
+            assertEquals("test-address", result.await()?.address)
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun genericScannerCannotKeepTheRequestAfterRelock() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val router = collectNavigation(controller)
+            val access = AppAccessSession().apply { unlock() }
+            val scanner = NavigateToScanGenericAddressUseCase(router, access)
+            val result = async { scanner.scanFrom(caller) }
+            runCurrent()
+            val current = checkNotNull(controller.currentBackStackEntry)
+            val args = current.toRoute<ScanGenericAddressArgs>()
+
+            access.lock()
+            access.unlock()
+            assertNull(result.await())
+            assertFalse(scanner.owns(args))
+            assertFalse(scanner.onScanned("test-address", null, args, sourceEntryId = current.id))
         } finally {
             Dispatchers.resetMain()
         }
@@ -330,10 +418,12 @@ class ScopedPickerNavigationTest {
 
     private fun TestScope.collectNavigation(
         controller: NavHostController,
+        router: NavigationRouterImpl = NavigationRouterImpl(),
+        onObserver: (ActiveNavigationEntryObserver) -> Unit = {},
         awaitStart: suspend () -> Unit = {},
     ): NavigationRouter {
-        val router = NavigationRouterImpl()
         val observer = router.registerEntryObserver()
+        onObserver(observer)
         val listener = NavController.OnDestinationChangedListener { nav, _, _ ->
             observer.update(nav.currentBackStackEntry?.toActiveNavigationEntry())
         }

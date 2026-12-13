@@ -1,12 +1,15 @@
 package co.electriccoin.zcash.ui
 
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 
 fun NavigationRouter.isForegroundAtEntry(sourceEntryId: String?): Boolean =
     sourceEntryId == null || activeEntry.value?.let { it.id == sourceEntryId && it.hostResumed } == true
@@ -19,9 +22,12 @@ fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousFo
 
 /** Recognizes the same navigation visit while its host is being recreated. */
 fun NavigationRouter.retainsVisit(visit: ActiveNavigationEntry): Boolean =
-    (activeEntry.value ?: (this as? NavigationRouterImpl)?.recreatingEntry)?.let {
+    activeVisit().value?.let {
         it.id == visit.id && it.routeActivation == visit.routeActivation
     } == true
+
+internal fun NavigationRouter.activeVisit(): StateFlow<ActiveNavigationEntry?> =
+    (this as? NavigationRouterImpl)?.retainedVisit ?: activeEntry
 
 /** Captures a user action before it queues work for the current foreground visit. */
 internal fun NavigationRouter.captureForegroundAction(sourceEntryId: String?): (() -> Boolean)? {
@@ -36,6 +42,17 @@ internal fun NavigationRouter.captureForegroundAction(
     if (sourceEntryId == null) return { true }
     return displayedEntry?.takeIf { it.id == sourceEntryId && it.hostResumed }?.let { origin ->
         { isAtActivation(origin, continuousForeground = true) }
+    }
+}
+
+internal fun NavigationRouter.backFromForeground(
+    scope: CoroutineScope,
+    sourceEntryId: String,
+    isStillAllowed: () -> Boolean = { true },
+) {
+    val ownsVisit = captureForegroundAction(sourceEntryId) ?: return
+    scope.launch {
+        commitFrom(sourceEntryId, { ownsVisit() && isStillAllowed() }) { NavigationCommand.Back }
     }
 }
 

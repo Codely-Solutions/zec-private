@@ -59,6 +59,7 @@ class ProcessSwapTransactionUseCase(
             tokenTicker = selectedSwapAsset.tokenTicker,
             chainTicker = selectedSwapAsset.chainTicker,
             account = transactionProposal.fundingAccount,
+            walletWriteToken = walletWriteToken,
         )
         createdAt
     }

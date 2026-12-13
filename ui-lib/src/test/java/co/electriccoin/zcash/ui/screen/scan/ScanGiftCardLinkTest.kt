@@ -145,7 +145,7 @@ class ScanGiftCardLinkTest {
             val parser = Zip321ParseUriValidationUseCase(engine)
             val scanner = if (generic) {
                 val vm = ScanGenericAddressVM(
-                    ScanGenericAddressArgs(), parser, NavigateToScanGenericAddressUseCase(router),
+                    ScanGenericAddressArgs(), parser, NavigateToScanGenericAddressUseCase(router, access),
                     navigateToRedeemGiftCard, router, access, entry.id,
                 )
                 AddressScannerFixture(assertNotNull(vm.inputOwner), vm.state, vm::onScanned, vm::onImageScanned)
@@ -182,7 +182,7 @@ class ScanGiftCardLinkTest {
             val vm = ScanGenericAddressVM(
                 args = ScanGenericAddressArgs(),
                 parseZip321 = zip321Parser,
-                navigateToScanAddress = NavigateToScanGenericAddressUseCase(router),
+                navigateToScanAddress = NavigateToScanGenericAddressUseCase(router, AppAccessSession()),
                 navigateToRedeemGiftCard = navigateToRedeemGiftCard,
                 navigationRouter = router,
                 appAccess = AppAccessSession().apply { unlock() },
@@ -207,7 +207,7 @@ class ScanGiftCardLinkTest {
     @Test
     fun theGenericScannerResolvesAsCancelledAndOpensTheRedeemFlow() =
         runTest(dispatcher) {
-            val navigateToScanAddress = NavigateToScanGenericAddressUseCase(router)
+            val navigateToScanAddress = NavigateToScanGenericAddressUseCase(router, AppAccessSession())
             val scan = async { navigateToScanAddress() }
             runCurrent()
             val scanArgs = assertIs<ScanGenericAddressArgs>(router.forwardedRoutes.single())

@@ -20,6 +20,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -82,6 +83,34 @@ class ProcessSwapTransactionUseCaseTest {
             )
         } returns true
         fx.reserve(proposal) {}
+    }
+
+    @Test
+    fun assetHistoryKeepsTheReservationWalletWhenResetFinishesBeforeAcknowledgement() = runTest {
+        val fx = Fixtures()
+        val fundingAccount = mockk<WalletAccount>()
+        val proposal = swapProposal(fundingAccount)
+        val originalWallet = fx.wallet.token()
+        coEvery {
+            fx.metadataRepository.markTxAsSwap(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = originalWallet, reservationCreatedAt = any(),
+            )
+        } coAnswers {
+            fx.wallet.beginReset()
+            fx.wallet.finishReset()
+            fx.wallet.replaceWallet {}
+            true
+        }
+
+        assertFailsWith<IllegalStateException> { fx.reserve(proposal) {} }
+        assertFalse(fx.wallet.permits(originalWallet))
+        verify(exactly = 1) {
+            fx.metadataRepository.addSwapAssetToHistory("eth", "eth", fundingAccount, originalWallet)
+        }
+        verify(exactly = 0) {
+            fx.metadataRepository.addSwapAssetToHistory(any(), any(), any(), fx.wallet.token())
+        }
     }
 
     @Test
