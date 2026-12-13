@@ -295,6 +295,50 @@ class SubmitProposalUseCaseTest {
     }
 
     @Test
+    fun replacedQuoteCannotStartAuthenticationFromTheOldPayAction() = runTest {
+        val fx = useCase()
+        val proposal = swapProposal("eth", "eth")
+        fx.givenZashi(proposal)
+        val reviewed = fx.authorized(SwapQuoteData.Success(proposal.quote), proposal)
+        fx.publication.value = reviewed
+        val pay: suspend () -> Unit = { fx.useCase(proposal, reviewed) }
+
+        val replacement = swapProposal("btc", "btc")
+        fx.givenZashi(replacement)
+        val replacementReview = fx.authorized(SwapQuoteData.Success(replacement.quote), replacement)
+        fx.publication.value = replacementReview
+        pay()
+
+        coVerify(exactly = 0) { fx.biometricRepository.requestBiometrics(any()) }
+        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
+        fx.useCase(replacement, replacementReview)
+        coVerify(exactly = 1) { fx.zashiProposalRepository.submit(replacement, refEq(replacementReview), any()) }
+    }
+
+    @Test
+    fun elapsedQuoteCannotStartAuthenticationFromTheOldPayAction() = runTest {
+        val fx = useCase()
+        val proposal = swapProposal("eth", "eth")
+        fx.givenZashi(proposal)
+        val wall = Instant.parse("2099-12-31T23:59:59Z")
+        val clock = object : kotlin.time.Clock { override fun now() = wall }
+        var elapsed = 10_000L
+        every { proposal.quote.deadline } returns Instant.parse("2100-01-01T00:00:00Z")
+        val reviewed = fx.authorized(
+            SwapQuoteData.Success(proposal.quote, fundingClock = clock, elapsedRealtime = { elapsed }), proposal,
+        )
+        fx.publication.value = reviewed
+        val pay: suspend () -> Unit = { fx.useCase(proposal, reviewed) }
+
+        assertTrue(reviewed.canFund())
+        elapsed = 11_000L
+        pay()
+
+        coVerify(exactly = 0) { fx.biometricRepository.requestBiometrics(any()) }
+        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
+    }
+
+    @Test
     fun expirationDuringAuthenticationCannotStartFunding() = runTest {
         val fx = useCase()
         val proposal = swapProposal("eth", "eth")
@@ -321,7 +365,9 @@ class SubmitProposalUseCaseTest {
         val fx = useCase()
         val proposal = swapProposal(tokenTicker = "eth", chainTicker = "eth")
         fx.givenZashi(proposal)
-        every { proposal.fundingAccount } returns EditAccountFixtures.keystone()
+        coEvery { fx.biometricRepository.requestBiometrics(any()) } coAnswers {
+            every { proposal.fundingAccount } returns EditAccountFixtures.keystone()
+        }
 
         fx.submitReviewed(proposal)
 

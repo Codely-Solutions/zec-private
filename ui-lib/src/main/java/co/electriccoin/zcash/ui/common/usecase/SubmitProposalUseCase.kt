@@ -91,7 +91,7 @@ class SubmitProposalUseCase(
         try {
             val requiresForeground = reviewedProposal is MigrationSweepTransactionProposal
             val account = navigationRouter.whileAtEntry(sourceEntryId) {
-                if (sameSession()) authenticate() else null
+                if (sameSession()) authenticateReview(reviewedProposal, reviewedQuote) else null
             }?.takeIf { awaitSubmissionEntry(sourceEntryId, requiresForeground) } ?: return
             val selection = accountDataSource.confirmSelection(account)
             val canSubmit = { sameSession() && selection?.canOperate() == true }
@@ -132,7 +132,16 @@ class SubmitProposalUseCase(
             navigationRouter.isAtEntry(sourceEntryId)
         }
 
-    private suspend fun authenticate(): WalletAccount {
+    private suspend fun authenticateReview(
+        proposal: TransactionProposal?,
+        quote: SwapQuoteData.Success?,
+    ): WalletAccount {
+        if (proposal is SwapTransactionProposal) {
+            check(currentProposal(proposal.fundingAccount) === proposal) {
+                "The reviewed transaction changed. Review it again before sending."
+            }
+            swapRepository.requireCurrentQuote(proposal, quote)
+        }
         biometricRepository.requestBiometrics(
             request = BiometricRequest(
                 message = stringRes(
@@ -173,8 +182,7 @@ class SubmitProposalUseCase(
             check(proposal.fundingAccount.sdkAccount.accountUuid == account.sdkAccount.accountUuid) {
                 "The reviewed swap belongs to a different funding account."
             }
-            check(swapRepository.quote.value === reviewedQuote) { "The reviewed swap quote changed." }
-            proposal.requireFundingApproval(reviewedQuote)
+            swapRepository.requireCurrentQuote(proposal, reviewedQuote)
         }
         val canSign = { canSubmit() && currentProposal(account) === proposal }
         when (account) {
@@ -281,4 +289,9 @@ fun NavigationRouter.showTransactionProgress(
     } else {
         NavigationCommand.Replace(listOf(route))
     }
+}
+
+private fun SwapRepository.requireCurrentQuote(proposal: SwapTransactionProposal, reviewed: SwapQuoteData.Success?) {
+    check(quote.value === reviewed) { "The reviewed swap quote changed." }
+    proposal.requireFundingApproval(reviewed)
 }
