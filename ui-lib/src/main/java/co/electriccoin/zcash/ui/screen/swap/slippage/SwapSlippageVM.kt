@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
 import co.electriccoin.zcash.ui.common.repository.DEFAULT_SLIPPAGE
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -142,7 +143,7 @@ class SwapSlippageVM(
     private fun createButtonState(amount: BigDecimal?) =
         ButtonState(
             text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
-            isEnabled = amount != null && amount in SWAP_SLIPPAGE_RANGE,
+            isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
             onClick = ::onConfirmClick
         )
 
@@ -155,6 +156,8 @@ class SwapSlippageVM(
                 percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
                     stringRes(R.string.swap_slippage_max_threshold)
                 }
+
+                percent.toSwapSlippageBpsOrNull() == null -> stringRes(R.string.private_swap_slippage_precision)
 
                 fiatAmount == null -> {
                     when (args.mode) {
@@ -202,7 +205,7 @@ class SwapSlippageVM(
     private fun onSlippageChanged(new: BigDecimal?) = slippageSelection.update { new }
 
     private fun onConfirmClick() {
-        val selected = slippageSelection.value?.takeIf { it in SWAP_SLIPPAGE_RANGE } ?: return
+        val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
         viewModelScope.launch { navigateToSlippage.onSelected(selected, args) }
     }
 

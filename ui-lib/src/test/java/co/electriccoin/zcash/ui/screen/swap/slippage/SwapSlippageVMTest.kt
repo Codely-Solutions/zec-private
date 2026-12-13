@@ -1,7 +1,9 @@
 package co.electriccoin.zcash.ui.screen.swap.slippage
 
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,10 @@ class SwapSlippageVMTest {
         assertTrue(staleConfirm.isEnabled)
         vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
         assertFalse(vm.state.value.primary.isEnabled)
+        staleConfirm.onClick()
+        vm.state.value.picker.onAmountChange(BigDecimal("0.009"))
+        assertFalse(vm.state.value.primary.isEnabled)
+        assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
         staleConfirm.onClick()
         coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.R
@@ -276,13 +277,14 @@ internal class SwapVM(
         }
     }
 
-    private fun onQrCodeScannerClick() =
+    private fun onQrCodeScannerClick() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
             if (!canOpenInfo()) return@launch
             val result = if (sourceEntryId == null) {
                 navigateToScanAddress()
             } else {
-                navigateToScanAddress.scanFrom(sourceEntryId)
+                navigateToScanAddress.scanFrom(sourceEntryId, ownsVisit)
             }
             if (result != null) {
                 if (sourceEntryId == null) navigationRouter.back()
@@ -294,6 +296,7 @@ internal class SwapVM(
                 }
             }
         }
+    }
 
     private fun onSlippageClick(fiatAmount: BigDecimal?) =
         viewModelScope.launch {

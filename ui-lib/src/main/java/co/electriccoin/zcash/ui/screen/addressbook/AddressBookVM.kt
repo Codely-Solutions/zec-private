@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.navigationIdentity
@@ -84,25 +86,32 @@ class AddressBookVM(
                 .joinToString(separator = "")
         )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigate(NavigationCommand.Back)
 
-    private fun onContactClick(contact: EnhancedABContact) {
-        navigationRouter.forward(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))
+    private fun onContactClick(contact: EnhancedABContact) =
+        navigate(NavigationCommand.Forward(listOf(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))))
+
+    private fun onAddContactManuallyClick() =
+        navigate(NavigationCommand.Forward(listOf(AddGenericABContactArgs(null))))
+
+    private fun navigate(command: NavigationCommand) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId, ownsVisit) { command } }
     }
 
-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddGenericABContactArgs(null))
-
-    private fun onScanContactClick() =
+    private fun onScanContactClick() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
             if (sourceEntryId == null) {
                 val contact = navigateToScanGenericAddressUseCase()
                 if (contact != null) navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
             } else {
-                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId) { contact ->
+                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId, ownsVisit) { contact ->
                     NavigationCommand.Replace(listOf(AddGenericABContactArgs(address = contact.address)))
                 }
             }
         }
+    }
 }
 
 const val ADDRESS_MAX_LENGTH = 20

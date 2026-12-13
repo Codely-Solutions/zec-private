@@ -57,4 +57,5 @@
     <string name="private_scan_unavailable_message">Go back and start the scan again.</string>
     <string name="private_swap_funding_unconfirmed" translatable="false">Funding unconfirmed</string>
     <string name="private_swap_funding_not_sent" translatable="false">Funding not sent</string>
+    <string name="private_swap_slippage_precision">Enter a percentage from 0 to 30 with up to two decimal places.</string>
 </resources>

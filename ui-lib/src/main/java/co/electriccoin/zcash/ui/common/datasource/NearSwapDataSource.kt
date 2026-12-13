@@ -4,7 +4,6 @@ import android.os.SystemClock
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
-import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
 import co.electriccoin.zcash.ui.common.model.SwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -16,6 +15,7 @@ import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashSwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
 import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
 import co.electriccoin.zcash.ui.common.model.near.NearSwapQuote
 import co.electriccoin.zcash.ui.common.model.near.NearSwapQuoteStatus
@@ -41,7 +41,6 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
-import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -86,11 +85,13 @@ class NearSwapDataSource(
         destinationAsset: SwapAsset,
         slippage: BigDecimal
     ): SwapQuote {
-        require(slippage in SWAP_SLIPPAGE_RANGE) { "Slippage is outside the supported range" }
         if (mayContainGiftCardSecret(destinationAddress) || mayContainGiftCardSecret(refundAddress)) {
             throw GiftCardAddressNotAllowedException()
         }
 
+        val slippageToleranceBps = requireNotNull(slippage.toSwapSlippageBpsOrNull()) {
+            "Slippage must be between 0 and 30 percent in whole basis points"
+        }
         val decimals =
             when (swapMode) {
                 SwapMode.EXACT_INPUT, SwapMode.FLEX_INPUT -> originAsset.decimals
@@ -104,8 +105,6 @@ class NearSwapDataSource(
                 "Quote amount must be a positive whole number of base units"
             }
         }
-
-        val slippageToleranceBps = slippage.multiply(BigDecimal(100), MathContext.DECIMAL128).toInt()
 
         val request =
             QuoteRequest(

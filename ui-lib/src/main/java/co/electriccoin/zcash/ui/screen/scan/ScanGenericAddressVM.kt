@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.scan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.isAtEntry
@@ -160,5 +161,8 @@ internal class ScanGenericAddressVM(
             }
         }
 
-    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId) }
+    fun onBack() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+        viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId, ownsVisit) }
+    }
 }

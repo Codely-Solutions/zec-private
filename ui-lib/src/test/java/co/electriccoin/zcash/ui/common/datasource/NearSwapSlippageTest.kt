@@ -21,7 +21,7 @@ class NearSwapSlippageTest {
 
     @Test
     fun rejectsOutOfRangeSlippageBeforeRequestingAQuote() = runBlocking {
-        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"))) {
+        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"), BigDecimal("0.009"))) {
             assertFailsWith<IllegalArgumentException> { request(percent) }
         }
         coVerify(exactly = 0) { provider.requestQuote(any()) }
@@ -31,6 +31,9 @@ class NearSwapSlippageTest {
         coEvery { provider.requestQuote(capture(captured)) } throws accepted
         assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("30")) })
         assertEquals(3_000, captured.captured.slippageTolerance)
+
+        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("0.010")) })
+        assertEquals(1, captured.captured.slippageTolerance)
     }
 
     private suspend fun request(slippage: BigDecimal) = dataSource.requestQuote(

@@ -123,7 +123,8 @@ class SelectSwapABRecipientVM(
         }
     }
 
-    private fun onScanContactClick() =
+    private fun onScanContactClick() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
             if (sourceEntryId == null) {
                 val contact = navigateToScanAddress()
@@ -133,7 +134,7 @@ class SelectSwapABRecipientVM(
                     )
                 }
             } else {
-                navigateToScanAddress.scanFrom(sourceEntryId) { contact ->
+                navigateToScanAddress.scanFrom(sourceEntryId, ownsVisit) { contact ->
                     val added = AddSwapABContactArgs(
                         address = contact.rawInput ?: contact.address, network = args.network
                     )
@@ -141,4 +142,5 @@ class SelectSwapABRecipientVM(
                 }
             }
         }
+    }
 }

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
@@ -47,13 +48,15 @@ class NavigateToScanGenericAddressUseCase(
 
     internal suspend fun scanFrom(
         sourceEntryId: String,
+        ownsVisit: (() -> Boolean)? = navigationRouter.captureForegroundAction(sourceEntryId),
         onAccepted: (ScanResult) -> NavigationCommand = { NavigationCommand.Back },
     ): ScanResult? {
+        val canOpen = ownsVisit?.takeIf { it() } ?: return null
         val args = ScanGenericAddressArgs()
         val scans = Channel<ScanAddressPipelineResult.Scanned>(capacity = 1)
         ownedRequests.update { it + (args.requestId to scans) }
         return try {
-            val active = navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(args)) }
+            val active = navigationRouter.commitFrom(sourceEntryId, canOpen) { NavigationCommand.Forward(listOf(args)) }
             val scanner = navigationRouter.activeEntry.value
             if (active && scanner?.genericScanRequestId == args.requestId) {
                 acceptFromScanner(scanner.id, scans, onAccepted)
@@ -94,9 +97,14 @@ class NavigateToScanGenericAddressUseCase(
         }
     }
 
-    suspend fun onScanCancelled(args: ScanGenericAddressArgs, sourceEntryId: String? = null) {
+    suspend fun onScanCancelled(
+        args: ScanGenericAddressArgs,
+        sourceEntryId: String? = null,
+        ownsVisit: (() -> Boolean)? = navigationRouter.captureForegroundAction(sourceEntryId),
+    ) {
         if (sourceEntryId != null) {
-            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
+            val canClose = ownsVisit ?: return
+            navigationRouter.commitFrom(sourceEntryId, canClose) { NavigationCommand.Back }
             return
         }
         pipeline.emit(ScanAddressPipelineResult.Cancelled(args))

@@ -45,7 +45,8 @@ class SlippagePickerSemanticsTest {
 
         val field = compose.onNode(hasSetTextAction())
         field.assertIsDisplayed()
-        assertTrue(field.getUnclippedBoundsInRoot().height > 40.dp)
+        val bounds = field.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top > 40.dp)
         field.performTextReplacement("25")
         compose.runOnIdle { assertEquals(BigDecimal("25"), amount) }
     }

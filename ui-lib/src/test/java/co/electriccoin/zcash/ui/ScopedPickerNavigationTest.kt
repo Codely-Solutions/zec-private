@@ -10,11 +10,16 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.createGraph
 import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.design.KeyboardManager
+import co.electriccoin.zcash.ui.screen.addressbook.AddressBookVM
+import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
 import co.electriccoin.zcash.ui.screen.swap.ab.AddSwapABContactArgs
 import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
 import co.electriccoin.zcash.ui.screen.swap.ab.SelectSwapABRecipientVM
@@ -214,6 +219,101 @@ class ScopedPickerNavigationTest {
         }
     }
 
+    @Test
+    fun aQueuedQrTapCannotOpenTheScannerDuringAReturnedVisit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val router = collectNavigation(controller) { resumeNavigation.await() }
+            val scanner = NavigateToScanGenericAddressUseCase(router)
+            val stale = async { scanner.scanFrom(caller) }
+            runCurrent()
+
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            assertTrue(controller.popBackStack())
+            resumeNavigation.complete(Unit)
+            runCurrent()
+
+            assertNull(stale.await())
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+            val retry = async { scanner.scanFrom(caller) }
+            runCurrent()
+            val current = checkNotNull(controller.currentBackStackEntry)
+            val args = current.toRoute<ScanGenericAddressArgs>()
+            assertTrue(scanner.owns(args))
+            scanner.onScanCancelled(args, current.id)
+            assertNull(retry.await())
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun aQueuedBackCannotDismissAScannerAfterItReturnsToForeground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val args = ScanGenericAddressArgs()
+            controller.navigate(args)
+            val entry = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val router = collectNavigation(controller) { resumeNavigation.await() }
+            val scanner = NavigateToScanGenericAddressUseCase(router)
+            val stale = launch { scanner.onScanCancelled(args, entry) }
+            runCurrent()
+
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            assertTrue(controller.popBackStack())
+            resumeNavigation.complete(Unit)
+            stale.join()
+            assertEquals(entry, controller.currentBackStackEntry?.id)
+
+            scanner.onScanCancelled(args, entry)
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun ordinaryAddressBookOnlyOpensManualEntryForTheCurrentVisit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph()
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val router = collectNavigation(controller) { resumeNavigation.await() }
+            val viewModel = AddressBookVM(
+                getAddressBookContacts = mockk<GetABContactsUseCase> {
+                    every { observe(zcashContactsOnly = false) } returns flowOf(emptyList())
+                },
+                navigationRouter = router,
+                navigateToScanGenericAddressUseCase = mockk(),
+                sourceEntryId = caller,
+            )
+            viewModel.state.value.manualButton.onClick()
+            runCurrent()
+            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
+            assertTrue(controller.popBackStack())
+            resumeNavigation.complete(Unit)
+            runCurrent()
+
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+            viewModel.state.value.manualButton.onClick()
+            runCurrent()
+            assertEquals(
+                AddGenericABContactArgs(address = null),
+                checkNotNull(controller.currentBackStackEntry).toRoute<AddGenericABContactArgs>(),
+            )
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun pickerGraph(floating: Boolean = false) = NavHostController(RuntimeEnvironment.getApplication()).apply {
         navigatorProvider.addNavigator(ComposeNavigator())
         navigatorProvider.addNavigator(DialogNavigator())
@@ -221,8 +321,10 @@ class ScopedPickerNavigationTest {
             composable<HomeArgs> {}
             if (floating) dialog<SwapAssetPickerArgs> {} else composable<SwapAssetPickerArgs> {}
             composable<ScanGiftCardArgs> {}
+            composable<ScanGenericAddressArgs> {}
             composable<SelectABSwapRecipientArgs> {}
             composable<AddSwapABContactArgs> {}
+            composable<AddGenericABContactArgs> {}
         }
     }
 

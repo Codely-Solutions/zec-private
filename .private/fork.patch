@@ -61322,16 +61322,16 @@ index c38424cc6..31eed37bb 100644
 -            .firstOrNull { !it.grpcError }
 +            .firstOrNull { it.grpcError }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..ef1f6d9ff 100644
+index a5bcffdcd..630578b0c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
 +import android.os.SystemClock
-@@ -4,0 +6,2 @@ import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 +import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
-+import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
-@@ -16 +18,0 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
+@@ -16 +18 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
 -import co.electriccoin.zcash.ui.common.model.near.AppFee
++import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
 @@ -26,0 +29,5 @@ import co.electriccoin.zcash.ui.common.model.near.SwapType
 +import co.electriccoin.zcash.ui.common.model.near.requireNearTokenDecimals
 +import co.electriccoin.zcash.ui.common.model.near.requireNoAffiliateFees
@@ -61340,26 +61340,32 @@ index a5bcffdcd..ef1f6d9ff 100644
 +import co.electriccoin.zcash.ui.common.model.near.toNearProviderDecimalOrNull
 @@ -34 +40,0 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
 -import co.electriccoin.zcash.ui.util.loggableNot
-@@ -41,0 +48 @@ import kotlin.time.Duration.Companion.hours
+@@ -38 +43,0 @@ import java.math.BigDecimal
+-import java.math.MathContext
+@@ -41,0 +47 @@ import kotlin.time.Duration.Companion.hours
 +import kotlin.time.Duration.Companion.seconds
-@@ -50 +57,2 @@ class NearSwapDataSource(
+@@ -50 +56,2 @@ class NearSwapDataSource(
 -    private val log = loggableNot("NearSwapDataSourceImpl")
 +
 +    internal var elapsedRealtime: () -> Long = SystemClock::elapsedRealtime
-@@ -56 +63,0 @@ class NearSwapDataSource(
+@@ -56 +62,0 @@ class NearSwapDataSource(
 -                .distinctBy { Triple(it.symbol, it.blockchain, it.decimals) }
-@@ -67,0 +75 @@ class NearSwapDataSource(
+@@ -67,0 +74 @@ class NearSwapDataSource(
 +            contractAddress = dto.contractAddress,
-@@ -79,2 +87 @@ class NearSwapDataSource(
+@@ -79,2 +86 @@ class NearSwapDataSource(
 -        slippage: BigDecimal,
 -        affiliateAddress: String
 +        slippage: BigDecimal
-@@ -81,0 +89 @@ class NearSwapDataSource(
-+        require(slippage in SWAP_SLIPPAGE_RANGE) { "Slippage is outside the supported range" }
-@@ -92,3 +100,7 @@ class NearSwapDataSource(
+@@ -85,0 +92,3 @@ class NearSwapDataSource(
++        val slippageToleranceBps = requireNotNull(slippage.toSwapSlippageBpsOrNull()) {
++            "Slippage must be between 0 and 30 percent in whole basis points"
++        }
+@@ -92,5 +101,7 @@ class NearSwapDataSource(
 -        val shifted = amount.movePointRight(decimals)
 -        val integer = shifted.toBigInteger().toBigDecimal()
 -        val normalizedAmount = shifted.round(MathContext(integer.precision(), RoundingMode.DOWN))
+-
+-        val slippageToleranceBps = slippage.multiply(BigDecimal(100), MathContext.DECIMAL128).toInt()
 +        requireNearTokenDecimals(decimals)
 +        val normalizedAmount = when (swapMode) {
 +            SwapMode.EXACT_INPUT, SwapMode.FLEX_INPUT -> amount.movePointRight(decimals).setScale(0, RoundingMode.DOWN)
@@ -61367,7 +61373,7 @@ index a5bcffdcd..ef1f6d9ff 100644
 +                "Quote amount must be a positive whole number of base units"
 +            }
 +        }
-@@ -118,8 +130 @@ class NearSwapDataSource(
+@@ -118,8 +129 @@ class NearSwapDataSource(
 -                appFees =
 -                    listOf(
 -                        AppFee(
@@ -61377,17 +61383,17 @@ index a5bcffdcd..ef1f6d9ff 100644
 -                    ),
 -                referral = "zodl"
 +                appFees = emptyList()
-@@ -127,0 +133 @@ class NearSwapDataSource(
+@@ -127,0 +132 @@ class NearSwapDataSource(
 +        val requestStartedElapsed = elapsedRealtime()
-@@ -136,3 +142,2 @@ class NearSwapDataSource(
+@@ -136,3 +141,2 @@ class NearSwapDataSource(
 -                                .split(" ")
 -                                .lastOrNull()
 -                                ?.toBigDecimalOrNull() ?: throw e
 +                                .substringAfterLast(' ')
 +                                .toNearProviderDecimalOrNull() ?: throw e
-@@ -166,0 +172 @@ class NearSwapDataSource(
+@@ -166,0 +171 @@ class NearSwapDataSource(
 +            require(!response.quoteRequest.dry) { "A simulation response cannot authorize swap funding" }
-@@ -174,0 +181,20 @@ class NearSwapDataSource(
+@@ -174,0 +180,20 @@ class NearSwapDataSource(
 +            val depositType =
 +                if (originAsset.isZCashAsset) {
 +                    synchronizerProvider.getSynchronizer().validateAddress(response.quote.depositAddress)
@@ -61408,7 +61414,7 @@ index a5bcffdcd..ef1f6d9ff 100644
 +                    RecipientAddressPolicy.Validation.Valid) {
 +                "Swap quote deposit address does not match the selected network"
 +            }
-@@ -183 +209,9 @@ class NearSwapDataSource(
+@@ -183 +208,9 @@ class NearSwapDataSource(
 -            )
 +                fundingDeadlineElapsed = response.fundingDeadlineAt(requestStartedElapsed),
 +            ).also {
@@ -61419,22 +61425,22 @@ index a5bcffdcd..ef1f6d9ff 100644
 +                    )
 +                }
 +            }
-@@ -202,0 +237,2 @@ class NearSwapDataSource(
+@@ -202,0 +236,2 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
 +        require(!response.quoteResponse.quoteRequest.dry) { "A simulation response cannot settle a swap" }
-@@ -209 +244,0 @@ class NearSwapDataSource(
+@@ -209 +243,0 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
-@@ -220,3 +254,0 @@ class NearSwapDataSource(
+@@ -220,3 +253,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +256 @@ class NearSwapDataSource(
+@@ -224,4 +255 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -256,2 +285,7 @@ class NearSwapDataSource(
+@@ -256,2 +284,7 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +
@@ -63211,13 +63217,19 @@ index f57f2066d..24dfec2dc 100644
 +    get() = this?.usdPrice?.takeIf { it.signum() > 0 }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
-index 7402a484f..364d57416 100644
+index 7402a484f..55fcfc7a6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
-@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.model
+@@ -2,0 +3,10 @@ package co.electriccoin.zcash.ui.common.model
 +import java.math.BigDecimal
 +
 +internal val SWAP_SLIPPAGE_RANGE = BigDecimal.ZERO..BigDecimal("30")
++private const val BASIS_POINT_DECIMAL_PLACES = 2
++
++internal fun BigDecimal.toSwapSlippageBpsOrNull(): Int? =
++    takeIf { it in SWAP_SLIPPAGE_RANGE && it.stripTrailingZeros().scale() <= BASIS_POINT_DECIMAL_PLACES }
++        ?.movePointRight(BASIS_POINT_DECIMAL_PLACES)
++        ?.intValueExact()
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt
 new file mode 100644
@@ -76017,17 +76029,18 @@ index db2346d13..e8b124fa5 100644
 +    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
-index 3a33ec79d..12ea2fe7d 100644
+index 3a33ec79d..01c1c0d8f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +5,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.isAtEntry
-@@ -5,0 +9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
+@@ -5,0 +10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -6,0 +11,11 @@ import kotlinx.coroutines.flow.first
+@@ -6,0 +12,11 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.onSubscription
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.update
@@ -76039,37 +76052,38 @@ index 3a33ec79d..12ea2fe7d 100644
 +import kotlinx.coroutines.job
 +import kotlinx.coroutines.selects.select
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -7,0 +23 @@ import java.math.BigDecimal
+@@ -7,0 +24 @@ import java.math.BigDecimal
 +import kotlin.time.Duration.Companion.seconds
-@@ -12,0 +29,4 @@ class NavigateToScanGenericAddressUseCase(
+@@ -12,0 +30,4 @@ class NavigateToScanGenericAddressUseCase(
 +    private val ownedRequests = MutableStateFlow<Map<String, Channel<ScanAddressPipelineResult.Scanned>>>(emptyMap())
 +
 +    internal fun observeOwnership(args: ScanGenericAddressArgs) = ownedRequests.map { args.requestId in it }
 +    internal fun owns(args: ScanGenericAddressArgs) = args.requestId in ownedRequests.value
-@@ -16,2 +36,2 @@ class NavigateToScanGenericAddressUseCase(
+@@ -16,2 +37,2 @@ class NavigateToScanGenericAddressUseCase(
 -        navigationRouter.forward(args)
 -        val result = pipeline.first { it.args.requestId == args.requestId }
 +        val result = pipeline.onSubscription { navigationRouter.forward(args) }
 +            .first { it.args.requestId == args.requestId }
-@@ -20 +40,27 @@ class NavigateToScanGenericAddressUseCase(
+@@ -20 +41,5 @@ class NavigateToScanGenericAddressUseCase(
 -            is ScanAddressPipelineResult.Scanned -> ScanResult(address = result.address, amount = result.amount)
 +            is ScanAddressPipelineResult.Scanned -> ScanResult(
 +                address = result.address,
 +                amount = result.amount,
 +                rawInput = result.rawInput
 +            )
-+        }
-+    }
-+
+@@ -24 +49,61 @@ class NavigateToScanGenericAddressUseCase(
+-    suspend fun onScanCancelled(args: ScanGenericAddressArgs) {
 +    internal suspend fun scanFrom(
 +        sourceEntryId: String,
++        ownsVisit: (() -> Boolean)? = navigationRouter.captureForegroundAction(sourceEntryId),
 +        onAccepted: (ScanResult) -> NavigationCommand = { NavigationCommand.Back },
 +    ): ScanResult? {
++        val canOpen = ownsVisit?.takeIf { it() } ?: return null
 +        val args = ScanGenericAddressArgs()
 +        val scans = Channel<ScanAddressPipelineResult.Scanned>(capacity = 1)
 +        ownedRequests.update { it + (args.requestId to scans) }
 +        return try {
-+            val active = navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(args)) }
++            val active = navigationRouter.commitFrom(sourceEntryId, canOpen) { NavigationCommand.Forward(listOf(args)) }
 +            val scanner = navigationRouter.activeEntry.value
 +            if (active && scanner?.genericScanRequestId == args.requestId) {
 +                acceptFromScanner(scanner.id, scans, onAccepted)
@@ -76080,8 +76094,9 @@ index 3a33ec79d..12ea2fe7d 100644
 +            ownedRequests.update { it - args.requestId }
 +            scans.close()
 +            scans.tryReceive().getOrNull()?.acknowledge?.complete(false)
-@@ -24 +70,32 @@ class NavigateToScanGenericAddressUseCase(
--    suspend fun onScanCancelled(args: ScanGenericAddressArgs) {
++        }
++    }
++
 +    private suspend fun acceptFromScanner(
 +        sourceEntryId: String,
 +        scans: Channel<ScanAddressPipelineResult.Scanned>,
@@ -76109,12 +76124,17 @@ index 3a33ec79d..12ea2fe7d 100644
 +        }
 +    }
 +
-+    suspend fun onScanCancelled(args: ScanGenericAddressArgs, sourceEntryId: String? = null) {
++    suspend fun onScanCancelled(
++        args: ScanGenericAddressArgs,
++        sourceEntryId: String? = null,
++        ownsVisit: (() -> Boolean)? = navigationRouter.captureForegroundAction(sourceEntryId),
++    ) {
 +        if (sourceEntryId != null) {
-+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
++            val canClose = ownsVisit ?: return
++            navigationRouter.commitFrom(sourceEntryId, canClose) { NavigationCommand.Back }
 +            return
 +        }
-@@ -40,3 +117,21 @@ class NavigateToScanGenericAddressUseCase(
+@@ -40,3 +125,21 @@ class NavigateToScanGenericAddressUseCase(
 -        args: ScanGenericAddressArgs
 -    ) {
 -        pipeline.emit(ScanAddressPipelineResult.Scanned(address, amount, args))
@@ -76139,14 +76159,14 @@ index 3a33ec79d..12ea2fe7d 100644
 +            navigationRouter.isAtEntry(sourceEntryId) && canDeliver() && request?.trySend(scanned)?.isSuccess == true &&
 +                acknowledged.await()
 +        } == true
-@@ -56 +151,5 @@ private sealed interface ScanAddressPipelineResult {
+@@ -56 +159,5 @@ private sealed interface ScanAddressPipelineResult {
 -        override val args: ScanGenericAddressArgs
 +        override val args: ScanGenericAddressArgs,
 +        val rawInput: String? = null,
 +        val sourceEntryId: String? = null,
 +        val acknowledge: CompletableDeferred<Boolean>? = null,
 +        val canDeliver: () -> Boolean = { true },
-@@ -62 +161,2 @@ data class ScanResult(
+@@ -62 +169,2 @@ data class ScanResult(
 -    val amount: BigDecimal?
 +    val amount: BigDecimal?,
 +    val rawInput: String? = null
@@ -82433,29 +82453,50 @@ index 78b833300..a1497f2d7 100644
 +internal fun AddressBookScreen(sourceEntryId: String) {
 +    val viewModel = koinViewModel<AddressBookVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
-index 792f6224a..8f261c9f8 100644
+index 792f6224a..43354c8c4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
-@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,0 +7,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -7,0 +11 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.navigationIdentity
-@@ -17 +19 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
+@@ -17 +21 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
 -import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
 +import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
-@@ -29 +31,2 @@ class AddressBookVM(
+@@ -29 +33,2 @@ class AddressBookVM(
 -    private val navigateToScanGenericAddressUseCase: NavigateToScanGenericAddressUseCase
 +    private val navigateToScanGenericAddressUseCase: NavigateToScanGenericAddressUseCase,
 +    private val sourceEntryId: String? = null,
-@@ -87,6 +90 @@ class AddressBookVM(
+@@ -84 +89 @@ class AddressBookVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigate(NavigationCommand.Back)
+@@ -86,8 +91,2 @@ class AddressBookVM(
+-    private fun onContactClick(contact: EnhancedABContact) {
 -        navigationRouter.forward(
 -            UpdateGenericABContactArgs(
 -                address = contact.address,
 -                chain = contact.blockchain?.chainTicker
 -            )
 -        )
-+        navigationRouter.forward(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))
-@@ -99,3 +97,7 @@ class AddressBookVM(
+-    }
++    private fun onContactClick(contact: EnhancedABContact) =
++        navigate(NavigationCommand.Forward(listOf(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))))
+@@ -95 +94,2 @@ class AddressBookVM(
+-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddGenericABContactArgs(null))
++    private fun onAddContactManuallyClick() =
++        navigate(NavigationCommand.Forward(listOf(AddGenericABContactArgs(null))))
+@@ -97 +97,7 @@ class AddressBookVM(
+-    private fun onScanContactClick() =
++    private fun navigate(command: NavigationCommand) {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
++        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId, ownsVisit) { command } }
++    }
++
++    private fun onScanContactClick() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+@@ -99,3 +105,7 @@ class AddressBookVM(
 -            val contact = navigateToScanGenericAddressUseCase()
 -            if (contact != null) {
 -                navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
@@ -82463,9 +82504,11 @@ index 792f6224a..8f261c9f8 100644
 +                val contact = navigateToScanGenericAddressUseCase()
 +                if (contact != null) navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
 +            } else {
-+                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId) { contact ->
++                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId, ownsVisit) { contact ->
 +                    NavigationCommand.Replace(listOf(AddGenericABContactArgs(address = contact.address)))
 +                }
+@@ -103,0 +114 @@ class AddressBookVM(
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
 index 9eff13f86..4ad242cb2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
@@ -90743,84 +90786,85 @@ index c2f3bd73f..4cd33e29a 100644
 @@ -30,0 +31 @@ internal data class PayState(
 +    val isRequestingQuote: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-index 5cf20b207..068430ca9 100644
+index 5cf20b207..324e508e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtEntry
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
+@@ -9,0 +14 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.positiveUsdPrice
-@@ -10,0 +15 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
+@@ -10,0 +16 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapPriceMarkets
-@@ -26 +30,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
+@@ -26 +31,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
-@@ -28,0 +33 @@ import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
+@@ -28,0 +34 @@ import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 +import co.electriccoin.zcash.ui.common.usecase.awaitQuoteOrigin
-@@ -30,0 +36 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+@@ -30,0 +37 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 +import co.electriccoin.zcash.ui.design.component.TextSelection
-@@ -34,0 +41 @@ import co.electriccoin.zcash.ui.screen.swap.SwapCancelState
+@@ -34,0 +42 @@ import co.electriccoin.zcash.ui.screen.swap.SwapCancelState
 +import co.electriccoin.zcash.ui.screen.swap.SwapCancelSheetDismissal
-@@ -36 +43 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -36 +44 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.delay
 +import kotlinx.coroutines.Job
-@@ -45,0 +53 @@ import kotlinx.coroutines.flow.update
+@@ -45,0 +54 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.job
-@@ -48 +55,0 @@ import java.math.BigDecimal
+@@ -48 +56,0 @@ import java.math.BigDecimal
 -import kotlin.time.Duration.Companion.milliseconds
-@@ -58 +64,0 @@ internal class PayVM(
+@@ -58 +65,0 @@ internal class PayVM(
 -    private val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
-@@ -66,0 +73 @@ internal class PayVM(
+@@ -66,0 +74 @@ internal class PayVM(
 +    private val sourceEntryId: String? = null,
-@@ -67,0 +75,5 @@ internal class PayVM(
+@@ -67,0 +76,5 @@ internal class PayVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
 +
-@@ -87 +99,5 @@ internal class PayVM(
+@@ -87 +100,5 @@ internal class PayVM(
 -    private val isCancelStateVisible = MutableStateFlow(false)
 +    private val cancelSheet = MutableStateFlow<(() -> Boolean)?>(null)
 +    private val cancelSheetDismissal = SwapCancelSheetDismissal()
 +    private var quoteActionInProgress = false
 +    private var quoteRequestJob: Job? = null
 +    private var isCancellingQuote = false
-@@ -99,3 +115,3 @@ internal class PayVM(
+@@ -99,3 +116,3 @@ internal class PayVM(
 -        isCancelStateVisible
 -            .map { isVisible ->
 -                if (isVisible) {
 +        cancelSheet
 +            .map { owner ->
 +                if (owner != null) {
-@@ -109 +125 @@ internal class PayVM(
+@@ -109 +126 @@ internal class PayVM(
 -                                onClick = ::onCancelSwapClick
 +                                onClick = { onCancelSwapClick(owner) }
-@@ -114 +130 @@ internal class PayVM(
+@@ -114 +131 @@ internal class PayVM(
 -                                onClick = ::onDismissCancelClick
 +                                onClick = { onDismissCancelClick(owner) }
-@@ -116 +132 @@ internal class PayVM(
+@@ -116 +133 @@ internal class PayVM(
 -                        onBack = ::onBack
 +                        onBack = { onDismissCancelClick(owner) }
-@@ -127,2 +143,2 @@ internal class PayVM(
+@@ -127,2 +144,2 @@ internal class PayVM(
 -    // Stable method references — created once and reused across every state emission.
 -    private val callbacks =
 +    // Stable handlers; quote dispatch adds a guard for the state used by each rendered button.
 +    private fun callbacks(state: InternalStateImpl) =
-@@ -134 +150,3 @@ internal class PayVM(
+@@ -134 +151,3 @@ internal class PayVM(
 -            onRequestSwapQuoteClick = ::onRequestSwapQuoteClick,
 +            onRequestSwapQuoteClick = { amount, fiatAmount, address ->
 +                onRequestSwapQuoteClick(state, amount, fiatAmount, address)
 +            },
-@@ -137 +155,2 @@ internal class PayVM(
+@@ -137 +156,2 @@ internal class PayVM(
 -            onTextFieldChange = ::onTextFieldChange,
 +            onTokenAmountChange = ::onTokenAmountChange,
 +            onFiatAmountChange = ::onFiatAmountChange,
-@@ -157 +176 @@ internal class PayVM(
+@@ -157 +177 @@ internal class PayVM(
 -                callbacks = callbacks
 +                callbacks = callbacks(state)
-@@ -168,5 +187,3 @@ internal class PayVM(
+@@ -168,5 +188,3 @@ internal class PayVM(
 -            val currentAssets = swapRepository.assets.value
 -            val resolvedAsset =
 -                currentAssets.data?.firstOrNull { it.assetId == asset.assetId }
@@ -90829,9 +90873,9 @@ index 5cf20b207..068430ca9 100644
 +            internalState.update {
 +                if (it.selectedAssetId == null) it.selectAsset(asset) else it
 +            }
-@@ -176 +192,0 @@ internal class PayVM(
+@@ -176 +193,0 @@ internal class PayVM(
 -                val catalog = assets.data ?: return@collect
-@@ -178,9 +194,3 @@ internal class PayVM(
+@@ -178,9 +195,3 @@ internal class PayVM(
 -                    val selected = state.asset ?: return@update state
 -                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
 -                    when {
@@ -90844,25 +90888,29 @@ index 5cf20b207..068430ca9 100644
 +                    val selected = state.asset
 +                    val refreshed = SwapPriceMarkets.findAsset(assets.data, state.selectedAssetId)
 +                    if (refreshed == selected) state else state.withAsset(refreshed)
-@@ -198 +208 @@ internal class PayVM(
+@@ -198 +209 @@ internal class PayVM(
 -            val selected = navigateToSelectSwapRecipient()
 +            val selected = navigateToSelectSwapRecipient(internalState.value.asset?.chainTicker, sourceEntryId)
-@@ -201 +211,5 @@ internal class PayVM(
+@@ -201 +212,5 @@ internal class PayVM(
 -                internalState.update { it.copy(selectedABContact = selected, address = "") }
 +                internalState.update {
 +                    it.clearRequestAmount().copy(
 +                        address = "", selectedABContact = selected, hasEditedRequestAmount = false
 +                    )
 +                }
-@@ -207 +221,6 @@ internal class PayVM(
+@@ -205 +220,2 @@ internal class PayVM(
+-    private fun onQrCodeScannerClick() =
++    private fun onQrCodeScannerClick() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+@@ -207 +223,6 @@ internal class PayVM(
 -            val result = navigateToScanAddress()
 +            if (!canOpenSecondaryScreen()) return@launch
 +            val result = if (sourceEntryId == null) {
 +                navigateToScanAddress()
 +            } else {
-+                navigateToScanAddress.scanFrom(sourceEntryId)
++                navigateToScanAddress.scanFrom(sourceEntryId, ownsVisit)
 +            }
-@@ -209,13 +228,2 @@ internal class PayVM(
+@@ -209,13 +230,2 @@ internal class PayVM(
 -                navigationRouter.back()
 -                internalState.update {
 -                    it.copy(
@@ -90878,11 +90926,13 @@ index 5cf20b207..068430ca9 100644
 -                }
 +                if (sourceEntryId == null) navigationRouter.back()
 +                onAddressChange(result.rawInput ?: result.address)
-@@ -231 +239,2 @@ internal class PayVM(
+@@ -223,0 +234 @@ internal class PayVM(
++    }
+@@ -231 +242,2 @@ internal class PayVM(
 -                    mode = SwapMode.EXACT_OUTPUT
 +                    mode = SwapMode.EXACT_OUTPUT,
 +                    sourceEntryId = sourceEntryId,
-@@ -240,8 +249,19 @@ internal class PayVM(
+@@ -240,8 +252,19 @@ internal class PayVM(
 -            if (internalState.value.isRequestingQuote) {
 -                isCancelStateVisible.update { true }
 -            } else if (isCancelStateVisible.value) {
@@ -90910,12 +90960,12 @@ index 5cf20b207..068430ca9 100644
 +                    } finally {
 +                        isCancellingQuote = false
 +                    }
-@@ -249 +268,0 @@ internal class PayVM(
+@@ -249 +271,0 @@ internal class PayVM(
 -                cancelSwap()
-@@ -253 +272 @@ internal class PayVM(
+@@ -253 +275 @@ internal class PayVM(
 -    private fun onCancelSwapClick() =
 +    private fun onCancelSwapClick(owner: () -> Boolean) =
-@@ -255,2 +274,8 @@ internal class PayVM(
+@@ -255,2 +277,8 @@ internal class PayVM(
 -            if (isCancelStateVisible.value) {
 -                hideCancelBottomSheet()
 +            if (isCancellingQuote || cancelSheet.value !== owner || !owner()) return@launch
@@ -90926,17 +90976,17 @@ index 5cf20b207..068430ca9 100644
 +                cancelSwap.afterDismissal(owner, sourceEntryId) { dismissCancelSheet() }
 +            } finally {
 +                isCancellingQuote = false
-@@ -258 +282,0 @@ internal class PayVM(
+@@ -258 +285,0 @@ internal class PayVM(
 -            cancelSwap()
-@@ -261 +285 @@ internal class PayVM(
+@@ -261 +288 @@ internal class PayVM(
 -    private fun onDismissCancelClick() =
 +    private fun onDismissCancelClick(owner: () -> Boolean) =
-@@ -263,2 +287,2 @@ internal class PayVM(
+@@ -263,2 +290,2 @@ internal class PayVM(
 -            isCancelStateVisible.update { false }
 -            navigateToSwapQuoteIfAvailable { hideCancelBottomSheet() }
 +            if (isCancellingQuote || cancelSheet.value !== owner) return@launch
 +            dismissCancelSheet()
-@@ -267,4 +291,10 @@ internal class PayVM(
+@@ -267,4 +294,10 @@ internal class PayVM(
 -    @Suppress("MagicNumber")
 -    private suspend fun hideCancelBottomSheet() {
 -        isCancelStateVisible.update { false }
@@ -90951,7 +91001,7 @@ index 5cf20b207..068430ca9 100644
 +    private suspend fun awaitReviewNavigation(): Boolean {
 +        cancelSheetDismissal.awaitClosed()
 +        return canNavigateToReview()
-@@ -273,2 +303,8 @@ internal class PayVM(
+@@ -273,2 +306,8 @@ internal class PayVM(
 -    private fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) {
 -        internalState.update { it.copy(amount = amount, fiatAmount = fiat) }
 +    private fun onTokenAmountChange(amount: NumberTextFieldInnerState) {
@@ -90962,7 +91012,7 @@ index 5cf20b207..068430ca9 100644
 +                state.copy(amount = amount, isFiatEdited = false).withEditedAmount()
 +            }
 +        }
-@@ -276,0 +313,16 @@ internal class PayVM(
+@@ -276,0 +316,16 @@ internal class PayVM(
 +    private fun onFiatAmountChange(amount: NumberTextFieldInnerState) {
 +        internalState.update { state ->
 +            if (amount.isSelectionOnlyChange) {
@@ -90979,7 +91029,7 @@ index 5cf20b207..068430ca9 100644
 +    private fun InternalStateImpl.withEditedAmount() =
 +        copy(hasEditedRequestAmount = true, requestAmountAssetId = null).recomputeLinkedAmount()
 +
-@@ -278 +330,6 @@ internal class PayVM(
+@@ -278 +333,6 @@ internal class PayVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 +    private fun onRequestSwapQuoteClick(
 +        snapshot: InternalStateImpl,
@@ -90987,14 +91037,14 @@ index 5cf20b207..068430ca9 100644
 +        fiatAmount: BigDecimal?,
 +        address: String,
 +    ) =
-@@ -280,3 +337,3 @@ internal class PayVM(
+@@ -280,3 +340,3 @@ internal class PayVM(
 -            val asset = internalState.value.asset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            if (!navigateToSwapRefundWarning(fiatAmount = fiatAmount, mode = SwapMode.EXACT_OUTPUT)) {
 +            if (!canStartQuote(snapshot)) return@launch
 +            val asset = snapshot.asset ?: return@launch
 +            if (asset.positiveUsdPrice == null || swapRepository.assets.value.zecAsset.positiveUsdPrice == null) {
-@@ -285,9 +342,31 @@ internal class PayVM(
+@@ -285,9 +345,31 @@ internal class PayVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            requestSwapQuote.requestExactOutput(
 -                amount = amount,
@@ -91035,7 +91085,7 @@ index 5cf20b207..068430ca9 100644
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
 +            }
-@@ -296 +375,15 @@ internal class PayVM(
+@@ -296 +378,15 @@ internal class PayVM(
 -    private fun onInfoClick() = navigationRouter.forward(PayInfoArgs)
 +    private fun canStartQuote(snapshot: InternalStateImpl): Boolean =
 +        internalState.value === snapshot && !snapshot.isRequestingQuote &&
@@ -91052,7 +91102,7 @@ index 5cf20b207..068430ca9 100644
 +    }
 +
 +    internal fun canOpenSecondaryScreen() = !quoteActionInProgress && canNavigateToReview()
-@@ -299 +392,9 @@ internal class PayVM(
+@@ -299 +395,9 @@ internal class PayVM(
 -        internalState.update { it.copy(selectedABContact = null, address = new) }
 +        internalState.update { state ->
 +            val edited = (if (new == state.address) state else state.clearRequestAmount()).copy(
@@ -91063,7 +91113,7 @@ index 5cf20b207..068430ca9 100644
 +            val withRequestAmount = edited.applyRequestAmount()
 +            if (withRequestAmount == edited) edited else withRequestAmount.recomputeLinkedAmount()
 +        }
-@@ -303,7 +404 @@ internal class PayVM(
+@@ -303,7 +407 @@ internal class PayVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -91072,10 +91122,10 @@ index 5cf20b207..068430ca9 100644
 -                            ?.chainTicker
 -                )
 +            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
-@@ -311 +406 @@ internal class PayVM(
+@@ -311 +409 @@ internal class PayVM(
 -                internalState.update { it.withAsset(asset) }
 +                internalState.update { it.selectAsset(asset) }
-@@ -315,7 +410,44 @@ internal class PayVM(
+@@ -315,7 +413,44 @@ internal class PayVM(
 -    /**
 -     * Sets the selected asset and atomically recomputes the fiat amount inner state in a single
 -     * update so the displayed fiat value always reflects the current asset's USD price — without an
@@ -91127,11 +91177,11 @@ index 5cf20b207..068430ca9 100644
 +
 +    private fun InternalStateImpl.recomputeLinkedAmount(): InternalStateImpl =
 +        if (isFiatEdited) {
-@@ -323 +454,0 @@ internal class PayVM(
+@@ -323 +457,0 @@ internal class PayVM(
 -                asset = asset,
-@@ -333 +463,0 @@ internal class PayVM(
+@@ -333 +466,0 @@ internal class PayVM(
 -                asset = asset,
-@@ -376 +506,6 @@ internal data class InternalStateImpl(
+@@ -376 +509,6 @@ internal data class InternalStateImpl(
 -    override val isEphemeralAddressLocked: Boolean
 +    override val isEphemeralAddressLocked: Boolean,
 +    val selectedAssetId: String? = null,
@@ -94840,35 +94890,36 @@ index 2bea2d16f..d7bef0a98 100644
 +        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
 +        inputOwner = vm.inputOwner,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
-index 7cbe1420c..2b88341a5 100644
+index 7cbe1420c..f8860c3c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
-@@ -4,0 +5,5 @@ import androidx.lifecycle.viewModelScope
+@@ -4,0 +5,6 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.whileAtEntry
-@@ -9,0 +15,2 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -9,0 +16,2 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.SharingStarted
 +import kotlinx.coroutines.flow.stateIn
-@@ -20,0 +28,3 @@ internal class ScanGenericAddressVM(
+@@ -20,0 +29,3 @@ internal class ScanGenericAddressVM(
 +    private val navigationRouter: NavigationRouter,
 +    appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -22,0 +33,6 @@ internal class ScanGenericAddressVM(
+@@ -22,0 +34,6 @@ internal class ScanGenericAddressVM(
 +    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
 +    val isOwned = navigateToScanAddress.observeOwnership(args).stateIn(
 +        viewModelScope,
 +        SharingStarted.WhileSubscribed(),
 +        navigateToScanAddress.owns(args),
 +    )
-@@ -26,0 +43 @@ internal class ScanGenericAddressVM(
+@@ -26,0 +44 @@ internal class ScanGenericAddressVM(
 +    private val acceptsScan get() = !hasBeenScannedSuccessfully && navigationRouter.isAtEntry(sourceEntryId)
-@@ -32 +49 @@ internal class ScanGenericAddressVM(
+@@ -32 +50 @@ internal class ScanGenericAddressVM(
 -    fun onScanned(result: String) =
 +    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
-@@ -34,13 +51,18 @@ internal class ScanGenericAddressVM(
+@@ -34,13 +52,18 @@ internal class ScanGenericAddressVM(
 -            mutex.withLock {
 -                if (!hasBeenScannedSuccessfully) {
 -                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
@@ -94900,9 +94951,9 @@ index 7cbe1420c..2b88341a5 100644
 +                    is Zip321ParseUriValidation.SingleAddress ->
 +                        onZip321SingleAddressScanned(parsed, result, canDeliver)
 +                    else -> onAddressScanned(result, canDeliver)
-@@ -49,0 +72 @@ internal class ScanGenericAddressVM(
+@@ -49,0 +73 @@ internal class ScanGenericAddressVM(
 +    }
-@@ -51,5 +74,4 @@ internal class ScanGenericAddressVM(
+@@ -51,5 +75,4 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
 -        hasBeenScannedSuccessfully = true
@@ -94912,21 +94963,21 @@ index 7cbe1420c..2b88341a5 100644
 +        if (sourceEntryId == null) navigateToScanAddress.onScanRedirected(args)
 +        val delivered = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver)
 +        updateResult(delivered, canDeliver)
-@@ -58,3 +80,2 @@ internal class ScanGenericAddressVM(
+@@ -58,3 +81,2 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onAddressScanned(result: String) {
 -        state.update { ScanValidationState.VALID }
 -        navigateToScanAddress.onScanned(
 +    private suspend fun onAddressScanned(result: String, canDeliver: () -> Boolean) {
 +        val delivered = navigateToScanAddress.onScanned(
-@@ -63 +84,3 @@ internal class ScanGenericAddressVM(
+@@ -63 +85,3 @@ internal class ScanGenericAddressVM(
 -            args = args
 +            args = args,
 +            sourceEntryId = sourceEntryId,
 +            canDeliver = canDeliver,
-@@ -65 +88 @@ internal class ScanGenericAddressVM(
+@@ -65 +89 @@ internal class ScanGenericAddressVM(
 -        hasBeenScannedSuccessfully = true
 +        updateResult(delivered, canDeliver)
-@@ -68,3 +91,6 @@ internal class ScanGenericAddressVM(
+@@ -68,3 +92,6 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onZip321SingleAddressScanned(result: Zip321ParseUriValidation.SingleAddress) {
 -        state.update { ScanValidationState.VALID }
 -        navigateToScanAddress.onScanned(
@@ -94936,16 +94987,16 @@ index 7cbe1420c..2b88341a5 100644
 +        canDeliver: () -> Boolean,
 +    ) {
 +        val delivered = navigateToScanAddress.onScanned(
-@@ -73 +99,4 @@ internal class ScanGenericAddressVM(
+@@ -73 +100,4 @@ internal class ScanGenericAddressVM(
 -            args = args
 +            args = args,
 +            rawInput = raw,
 +            sourceEntryId = sourceEntryId,
 +            canDeliver = canDeliver,
-@@ -75 +104 @@ internal class ScanGenericAddressVM(
+@@ -75 +105 @@ internal class ScanGenericAddressVM(
 -        hasBeenScannedSuccessfully = true
 +        updateResult(delivered, canDeliver)
-@@ -78,2 +107,5 @@ internal class ScanGenericAddressVM(
+@@ -78,2 +108,5 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onZip321Scanned(result: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 +    private suspend fun onZip321Scanned(
@@ -94953,7 +95004,7 @@ index 7cbe1420c..2b88341a5 100644
 +        raw: String,
 +        canDeliver: () -> Boolean,
 +    ) {
-@@ -88,2 +120,9 @@ internal class ScanGenericAddressVM(
+@@ -88,2 +121,9 @@ internal class ScanGenericAddressVM(
 -        navigateToScanAddress.onScanned(address, amount, args)
 -        hasBeenScannedSuccessfully = true
 +        val delivered = navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver)
@@ -94965,21 +95016,24 @@ index 7cbe1420c..2b88341a5 100644
 +        if (delivered || canDeliver()) {
 +            state.value = if (delivered) ScanValidationState.VALID else ScanValidationState.NONE
 +        }
-@@ -95 +134 @@ internal class ScanGenericAddressVM(
+@@ -95 +135 @@ internal class ScanGenericAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan) {
-@@ -101 +140 @@ internal class ScanGenericAddressVM(
+@@ -101 +141 @@ internal class ScanGenericAddressVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
-@@ -104 +143 @@ internal class ScanGenericAddressVM(
+@@ -104 +144 @@ internal class ScanGenericAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan && canDeliver()) {
-@@ -107 +146 @@ internal class ScanGenericAddressVM(
+@@ -107 +147 @@ internal class ScanGenericAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, canDeliver)
-@@ -124 +163 @@ internal class ScanGenericAddressVM(
+@@ -124 +164,4 @@ internal class ScanGenericAddressVM(
 -    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args) }
-+    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId) }
++    fun onBack() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
++        viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId, ownsVisit) }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 index b9bf8e78f..c11bf7fcf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
@@ -97474,69 +97528,70 @@ index 7d15dc3ae..c16c5af22 100644
 -    SwapCancelView(cancelState)
 +    SwapCancelView(cancelState, vm::onCancelSheetHidden)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..42cc5a03f 100644
+index 79f574053..bcef7f0bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtEntry
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
+@@ -9,0 +14 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.positiveUsdPrice
-@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_INTO_ZEC
+@@ -12,0 +18 @@ import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_INTO_ZEC
 +import co.electriccoin.zcash.ui.common.model.SwapPriceMarkets
-@@ -29 +33,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapInfoUseCase
+@@ -29 +34,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapInfoUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
-@@ -31,0 +36 @@ import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
+@@ -31,0 +37 @@ import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 +import co.electriccoin.zcash.ui.common.usecase.awaitQuoteOrigin
-@@ -38 +43 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -38 +44 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByNumber
-@@ -40 +45 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoArgs
+@@ -40 +46 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoArgs
 -import kotlinx.coroutines.delay
 +import kotlinx.coroutines.Job
-@@ -48,0 +54 @@ import kotlinx.coroutines.flow.update
+@@ -48,0 +55 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.job
-@@ -51 +57,3 @@ import java.math.BigDecimal
+@@ -51 +58,3 @@ import java.math.BigDecimal
 -import kotlin.time.Duration.Companion.milliseconds
 +import java.math.RoundingMode
 +
 +private const val ZEC_DECIMALS = 8
-@@ -63 +70,0 @@ internal class SwapVM(
+@@ -63 +71,0 @@ internal class SwapVM(
 -    private val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
-@@ -69,0 +77 @@ internal class SwapVM(
+@@ -69,0 +78 @@ internal class SwapVM(
 +    private val sourceEntryId: String? = null,
-@@ -70,0 +79,5 @@ internal class SwapVM(
+@@ -70,0 +80,5 @@ internal class SwapVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
 +
-@@ -90 +103,5 @@ internal class SwapVM(
+@@ -90 +104,5 @@ internal class SwapVM(
 -    private val isCancelStateVisible = MutableStateFlow(false)
 +    private val cancelSheet = MutableStateFlow<(() -> Boolean)?>(null)
 +    private val cancelSheetDismissal = SwapCancelSheetDismissal()
 +    private var quoteActionInProgress = false
 +    private var quoteRequestJob: Job? = null
 +    private var isCancellingQuote = false
-@@ -100,3 +117,3 @@ internal class SwapVM(
+@@ -100,3 +118,3 @@ internal class SwapVM(
 -        isCancelStateVisible
 -            .map { isVisible ->
 -                if (isVisible) {
 +        cancelSheet
 +            .map { owner ->
 +                if (owner != null) {
-@@ -110 +127 @@ internal class SwapVM(
+@@ -110 +128 @@ internal class SwapVM(
 -                                onClick = ::onCancelSwapClick
 +                                onClick = { onCancelSwapClick(owner) }
-@@ -115 +132 @@ internal class SwapVM(
+@@ -115 +133 @@ internal class SwapVM(
 -                                onClick = ::onDismissCancelClick
 +                                onClick = { onDismissCancelClick(owner) }
-@@ -117 +134 @@ internal class SwapVM(
+@@ -117 +135 @@ internal class SwapVM(
 -                        onBack = ::onBack
 +                        onBack = { onDismissCancelClick(owner) }
-@@ -160,5 +177,3 @@ internal class SwapVM(
+@@ -160,5 +178,3 @@ internal class SwapVM(
 -            val currentAssets = swapRepository.assets.value
 -            val resolvedAsset =
 -                currentAssets.data?.firstOrNull { it.assetId == asset.assetId }
@@ -97545,9 +97600,9 @@ index 79f574053..42cc5a03f 100644
 +            internalState.update {
 +                if (it.selectedAssetId == null) it.selectAsset(asset) else it
 +            }
-@@ -168 +182,0 @@ internal class SwapVM(
+@@ -168 +183,0 @@ internal class SwapVM(
 -                val catalog = assets.data ?: return@collect
-@@ -170,8 +184 @@ internal class SwapVM(
+@@ -170,8 +185 @@ internal class SwapVM(
 -                    val selected = state.swapAsset ?: return@update state
 -                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
 -                    when {
@@ -97557,15 +97612,15 @@ index 79f574053..42cc5a03f 100644
 -                        else -> state
 -                    }
 +                    state.copy(swapAsset = SwapPriceMarkets.findAsset(assets.data, state.selectedAssetId))
-@@ -183 +190 @@ internal class SwapVM(
+@@ -183 +191 @@ internal class SwapVM(
 -    // Stable method references — created once and reused across every state emission.
 +    // Stable handlers; quote dispatch adds a guard for the state used by each rendered button.
-@@ -191 +198,3 @@ internal class SwapVM(
+@@ -191 +199,3 @@ internal class SwapVM(
 -            onRequestSwapQuoteClick = ::onRequestSwapQuoteClick,
 +            onRequestSwapQuoteClick = { amount, fiatAmount, address ->
 +                onRequestSwapQuoteClick(internalState.value, amount, fiatAmount, address)
 +            },
-@@ -203,2 +212,9 @@ internal class SwapVM(
+@@ -203,2 +213,9 @@ internal class SwapVM(
 -    private fun createState(internalState: InternalStateImpl): SwapState =
 -        swapVMMapper.createState(internalState = internalState, callbacks = callbacks)
 +    private fun createState(rendered: InternalStateImpl): SwapState =
@@ -97577,32 +97632,36 @@ index 79f574053..42cc5a03f 100644
 +                }
 +            )
 +        )
-@@ -224 +240,3 @@ internal class SwapVM(
+@@ -224 +241,3 @@ internal class SwapVM(
 -        val asset = internalState.value.swapAsset
 +        val state = internalState.value
 +        if (state.swapDirection != SWAP_INTO_ZEC || !canOpenInfo()) return
 +        val asset = state.swapAsset
-@@ -236 +254 @@ internal class SwapVM(
+@@ -236 +255 @@ internal class SwapVM(
 -            val selected = navigateToSelectSwapRecipient()
 +            val selected = navigateToSelectSwapRecipient(internalState.value.swapAsset?.chainTicker, sourceEntryId)
-@@ -245 +263 @@ internal class SwapVM(
+@@ -245 +264 @@ internal class SwapVM(
 -        if (internalState.value.swapDirection != SWAP_INTO_ZEC) return
 +        if (internalState.value.swapAsset != null) return
-@@ -257 +275 @@ internal class SwapVM(
+@@ -257 +276 @@ internal class SwapVM(
 -            internalState.update { it.copy(swapAsset = matchingAssets.singleOrNull()) }
 +            matchingAssets.singleOrNull()?.let { asset -> internalState.update { it.selectAsset(asset) } }
-@@ -263 +281,6 @@ internal class SwapVM(
+@@ -261 +280,2 @@ internal class SwapVM(
+-    private fun onQrCodeScannerClick() =
++    private fun onQrCodeScannerClick() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+@@ -263 +283,6 @@ internal class SwapVM(
 -            val result = navigateToScanAddress()
 +            if (!canOpenInfo()) return@launch
 +            val result = if (sourceEntryId == null) {
 +                navigateToScanAddress()
 +            } else {
-+                navigateToScanAddress.scanFrom(sourceEntryId)
++                navigateToScanAddress.scanFrom(sourceEntryId, ownsVisit)
 +            }
-@@ -265 +288 @@ internal class SwapVM(
+@@ -265 +290 @@ internal class SwapVM(
 -                navigationRouter.back()
 +                if (sourceEntryId == null) navigationRouter.back()
-@@ -269,7 +292 @@ internal class SwapVM(
+@@ -269,7 +294 @@ internal class SwapVM(
 -                        addressText = result.address,
 -                        amountTextState =
 -                            if (result.amount != null) {
@@ -97611,11 +97670,13 @@ index 79f574053..42cc5a03f 100644
 -                                it.amountTextState
 -                            }
 +                        addressText = result.rawInput ?: result.address
-@@ -287 +304,2 @@ internal class SwapVM(
+@@ -279,0 +299 @@ internal class SwapVM(
++    }
+@@ -287 +307,2 @@ internal class SwapVM(
 -                    mode = internalState.value.swapDirection.toSwapMode()
 +                    mode = internalState.value.swapDirection.toSwapMode(),
 +                    sourceEntryId = sourceEntryId,
-@@ -296,8 +314,19 @@ internal class SwapVM(
+@@ -296,8 +317,19 @@ internal class SwapVM(
 -            if (internalState.value.isRequestingQuote) {
 -                isCancelStateVisible.update { true }
 -            } else if (isCancelStateVisible.value) {
@@ -97643,12 +97704,12 @@ index 79f574053..42cc5a03f 100644
 +                    } finally {
 +                        isCancellingQuote = false
 +                    }
-@@ -305 +333,0 @@ internal class SwapVM(
+@@ -305 +336,0 @@ internal class SwapVM(
 -                cancelSwap()
-@@ -309 +337 @@ internal class SwapVM(
+@@ -309 +340 @@ internal class SwapVM(
 -    private fun onCancelSwapClick() =
 +    private fun onCancelSwapClick(owner: () -> Boolean) =
-@@ -311,2 +339,8 @@ internal class SwapVM(
+@@ -311,2 +342,8 @@ internal class SwapVM(
 -            if (isCancelStateVisible.value) {
 -                hideCancelBottomSheet()
 +            if (isCancellingQuote || cancelSheet.value !== owner || !owner()) return@launch
@@ -97659,17 +97720,17 @@ index 79f574053..42cc5a03f 100644
 +                cancelSwap.afterDismissal(owner, sourceEntryId) { dismissCancelSheet() }
 +            } finally {
 +                isCancellingQuote = false
-@@ -314 +347,0 @@ internal class SwapVM(
+@@ -314 +350,0 @@ internal class SwapVM(
 -            cancelSwap()
-@@ -317 +350 @@ internal class SwapVM(
+@@ -317 +353 @@ internal class SwapVM(
 -    private fun onDismissCancelClick() =
 +    private fun onDismissCancelClick(owner: () -> Boolean) =
-@@ -319,2 +352,2 @@ internal class SwapVM(
+@@ -319,2 +355,2 @@ internal class SwapVM(
 -            isCancelStateVisible.update { false }
 -            navigateToSwapQuoteIfAvailable { hideCancelBottomSheet() }
 +            if (isCancellingQuote || cancelSheet.value !== owner) return@launch
 +            dismissCancelSheet()
-@@ -323,4 +356,10 @@ internal class SwapVM(
+@@ -323,4 +359,10 @@ internal class SwapVM(
 -    @Suppress("MagicNumber")
 -    private suspend fun hideCancelBottomSheet() {
 -        isCancelStateVisible.update { false }
@@ -97684,12 +97745,12 @@ index 79f574053..42cc5a03f 100644
 +    private suspend fun awaitReviewNavigation(): Boolean {
 +        cancelSheetDismissal.awaitClosed()
 +        return canNavigateToReview()
-@@ -330,4 +368,0 @@ internal class SwapVM(
+@@ -330,4 +371,0 @@ internal class SwapVM(
 -        val value =
 -            newTextFieldAmount
 -                ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 -                ?: stringRes("")
-@@ -334,0 +370,12 @@ internal class SwapVM(
+@@ -334,0 +373,12 @@ internal class SwapVM(
 +            val isTokenInput = it.currencyType == CurrencyType.FIAT
 +            val decimals = if (it.swapDirection == SWAP_FROM_ZEC) ZEC_DECIMALS else it.swapAsset?.decimals
 +            val amount =
@@ -97702,19 +97763,19 @@ index 79f574053..42cc5a03f 100644
 +                amount?.let {
 +                    stringResByNumber(it, minDecimals = if (isTokenInput) 0 else 2, includeGroupingSeparator = false)
 +                } ?: stringRes("")
-@@ -339,2 +386,2 @@ internal class SwapVM(
+@@ -339,2 +389,2 @@ internal class SwapVM(
 -                        amount = newTextFieldAmount,
 -                        lastValidAmount = newTextFieldAmount
 +                        amount = amount,
 +                        lastValidAmount = amount
-@@ -342,5 +389 @@ internal class SwapVM(
+@@ -342,5 +392 @@ internal class SwapVM(
 -                currencyType =
 -                    when (it.currencyType) {
 -                        CurrencyType.TOKEN -> CurrencyType.FIAT
 -                        CurrencyType.FIAT -> CurrencyType.TOKEN
 -                    }
 +                currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
-@@ -355 +398,6 @@ internal class SwapVM(
+@@ -355 +401,6 @@ internal class SwapVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 +    private fun onRequestSwapQuoteClick(
 +        rendered: InternalStateImpl,
@@ -97722,7 +97783,7 @@ index 79f574053..42cc5a03f 100644
 +        fiatAmount: BigDecimal?,
 +        address: String,
 +    ) =
-@@ -357,4 +405,3 @@ internal class SwapVM(
+@@ -357,4 +408,3 @@ internal class SwapVM(
 -            val asset = internalState.value.swapAsset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            val direction = internalState.value.swapDirection.coerceFor(isSelectedAccountSpendable.value)
@@ -97730,7 +97791,7 @@ index 79f574053..42cc5a03f 100644
 +            val snapshot = currentQuoteDraft(rendered) ?: return@launch
 +            val asset = snapshot.swapAsset ?: return@launch
 +            if (asset.positiveUsdPrice == null || swapRepository.assets.value.zecAsset.positiveUsdPrice == null) {
-@@ -363,11 +410,26 @@ internal class SwapVM(
+@@ -363,11 +413,26 @@ internal class SwapVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            when (direction) {
 -                SWAP_FROM_ZEC -> {
@@ -97768,7 +97829,7 @@ index 79f574053..42cc5a03f 100644
 +                            sourceEntryId = sourceEntryId,
 +                        )
 +                    }
-@@ -375,8 +437,11 @@ internal class SwapVM(
+@@ -375,8 +440,11 @@ internal class SwapVM(
 -                SWAP_INTO_ZEC -> {
 -                    requestSwapQuote.requestFlexInputIntoZec(
 -                        amount = amount,
@@ -97788,14 +97849,14 @@ index 79f574053..42cc5a03f 100644
 +                            sourceEntryId = sourceEntryId,
 +                        )
 +                    }
-@@ -383,0 +449,4 @@ internal class SwapVM(
+@@ -383,0 +452,4 @@ internal class SwapVM(
 +            } finally {
 +                quoteRequestJob = null
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
-@@ -385 +453,0 @@ internal class SwapVM(
+@@ -385 +456,0 @@ internal class SwapVM(
 -            internalState.update { it.copy(isRequestingQuote = false) }
-@@ -388 +456,28 @@ internal class SwapVM(
+@@ -388 +459,28 @@ internal class SwapVM(
 -    private fun onSwapInfoClick() = navigateToSwapInfo()
 +    private fun currentQuoteDraft(rendered: InternalStateImpl, checkAction: Boolean = true): InternalStateImpl? {
 +        val current = internalState.value
@@ -97825,7 +97886,7 @@ index 79f574053..42cc5a03f 100644
 +    }
 +
 +    private fun canOpenInfo() = !quoteActionInProgress && canNavigateToReview()
-@@ -395,7 +490 @@ internal class SwapVM(
+@@ -395,7 +493 @@ internal class SwapVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -97834,17 +97895,17 @@ index 79f574053..42cc5a03f 100644
 -                            ?.chainTicker
 -                )
 +            val asset = navigateToSwapAssetPicker(sourceEntryId = sourceEntryId)
-@@ -403 +492 @@ internal class SwapVM(
+@@ -403 +495 @@ internal class SwapVM(
 -                internalState.update { it.copy(swapAsset = asset) }
 +                internalState.update { it.selectAsset(asset) }
-@@ -405,0 +495,6 @@ internal class SwapVM(
+@@ -405,0 +498,6 @@ internal class SwapVM(
 +
 +    private fun InternalStateImpl.selectAsset(asset: SwapAsset): InternalStateImpl =
 +        copy(
 +            selectedAssetId = asset.assetId,
 +            swapAsset = SwapPriceMarkets.findAsset(swapRepository.assets.value.data, asset.assetId)
 +        )
-@@ -452,0 +548 @@ internal data class InternalStateImpl(
+@@ -452,0 +551 @@ internal data class InternalStateImpl(
 +    val selectedAssetId: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 index d7080a80c..48568ef76 100644
@@ -98202,7 +98263,7 @@ index 8458fbd36..2cbec02a7 100644
 +    val requestId: String = UUID.randomUUID().toString(),
 +    val network: String? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVM.kt
-index 1ff62de27..36cea6a2c 100644
+index 1ff62de27..ce0b0295c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVM.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -98257,7 +98318,11 @@ index 1ff62de27..36cea6a2c 100644
 +            }
 +        }
 +    }
-@@ -103,3 +128,14 @@ class SelectSwapABRecipientVM(
+@@ -101 +126,2 @@ class SelectSwapABRecipientVM(
+-    private fun onScanContactClick() =
++    private fun onScanContactClick() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+@@ -103,3 +129,14 @@ class SelectSwapABRecipientVM(
 -            val contact = navigateToScanAddress()
 -            if (contact != null) {
 -                navigationRouter.replace(AddSwapABContactArgs(address = contact.address))
@@ -98269,12 +98334,14 @@ index 1ff62de27..36cea6a2c 100644
 +                    )
 +                }
 +            } else {
-+                navigateToScanAddress.scanFrom(sourceEntryId) { contact ->
++                navigateToScanAddress.scanFrom(sourceEntryId, ownsVisit) { contact ->
 +                    val added = AddSwapABContactArgs(
 +                        address = contact.rawInput ?: contact.address, network = args.network
 +                    )
 +                    NavigationCommand.Replace(listOf(added))
 +                }
+@@ -107,0 +145 @@ class SelectSwapABRecipientVM(
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
 index 2e9fcdef9..238b1bff8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
@@ -100441,20 +100508,25 @@ index 1c881a2c9..68eae1f9c 100644
 +                    selected = isSelected,
 +                    role = Role.RadioButton,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
-index e9a82f687..64a87ca2d 100644
+index e9a82f687..a91fbd0a2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
-@@ -144 +145 @@ class SwapSlippageVM(
+@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
++import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
+@@ -144 +146 @@ class SwapSlippageVM(
 -            isEnabled = amount != null,
-+            isEnabled = amount != null && amount in SWAP_SLIPPAGE_RANGE,
-@@ -154 +155 @@ class SwapSlippageVM(
++            isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
+@@ -154 +156 @@ class SwapSlippageVM(
 -                percent > BigDecimal("30") -> {
 +                percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
-@@ -204 +205 @@ class SwapSlippageVM(
+@@ -157,0 +160,2 @@ class SwapSlippageVM(
++                percent.toSwapSlippageBpsOrNull() == null -> stringRes(R.string.private_swap_slippage_precision)
++
+@@ -204 +208 @@ class SwapSlippageVM(
 -        val selected = slippageSelection.value ?: return
-+        val selected = slippageSelection.value?.takeIf { it in SWAP_SLIPPAGE_RANGE } ?: return
++        val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
 index 51961dd24..659943432 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
@@ -109099,10 +109171,10 @@ index 000000000..bdaf3e5ab
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..9429020ca
+index 000000000..37658d0a5
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee" translatable="false">Zcash network fee</string>
 +    <string name="private_provider_costs" translatable="false">NEAR platform fee</string>
@@ -109162,6 +109234,7 @@ index 000000000..9429020ca
 +    <string name="private_scan_unavailable_message">Go back and start the scan again.</string>
 +    <string name="private_swap_funding_unconfirmed" translatable="false">Funding unconfirmed</string>
 +    <string name="private_swap_funding_not_sent" translatable="false">Funding not sent</string>
++    <string name="private_swap_slippage_precision">Enter a percentage from 0 to 30 with up to two decimal places.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/strings.xml
 index 813f56457..972dcc8f8 100644
@@ -112632,10 +112705,10 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
 new file mode 100644
-index 000000000..d61e80821
+index 000000000..7952803c6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,358 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -112648,11 +112721,16 @@ index 000000000..d61e80821
 +import androidx.navigation.createGraph
 +import androidx.navigation.toRoute
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
++import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 +import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 +import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.addressbook.AddressBookVM
++import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
 +import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
++import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
 +import co.electriccoin.zcash.ui.screen.swap.ab.AddSwapABContactArgs
 +import co.electriccoin.zcash.ui.screen.swap.ab.SelectABSwapRecipientArgs
 +import co.electriccoin.zcash.ui.screen.swap.ab.SelectSwapABRecipientVM
@@ -112852,6 +112930,101 @@ index 000000000..d61e80821
 +        }
 +    }
 +
++    @Test
++    fun aQueuedQrTapCannotOpenTheScannerDuringAReturnedVisit() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph()
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val resumeNavigation = CompletableDeferred<Unit>()
++            val router = collectNavigation(controller) { resumeNavigation.await() }
++            val scanner = NavigateToScanGenericAddressUseCase(router)
++            val stale = async { scanner.scanFrom(caller) }
++            runCurrent()
++
++            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
++            assertTrue(controller.popBackStack())
++            resumeNavigation.complete(Unit)
++            runCurrent()
++
++            assertNull(stale.await())
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++            val retry = async { scanner.scanFrom(caller) }
++            runCurrent()
++            val current = checkNotNull(controller.currentBackStackEntry)
++            val args = current.toRoute<ScanGenericAddressArgs>()
++            assertTrue(scanner.owns(args))
++            scanner.onScanCancelled(args, current.id)
++            assertNull(retry.await())
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun aQueuedBackCannotDismissAScannerAfterItReturnsToForeground() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph()
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val args = ScanGenericAddressArgs()
++            controller.navigate(args)
++            val entry = checkNotNull(controller.currentBackStackEntry).id
++            val resumeNavigation = CompletableDeferred<Unit>()
++            val router = collectNavigation(controller) { resumeNavigation.await() }
++            val scanner = NavigateToScanGenericAddressUseCase(router)
++            val stale = launch { scanner.onScanCancelled(args, entry) }
++            runCurrent()
++
++            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
++            assertTrue(controller.popBackStack())
++            resumeNavigation.complete(Unit)
++            stale.join()
++            assertEquals(entry, controller.currentBackStackEntry?.id)
++
++            scanner.onScanCancelled(args, entry)
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun ordinaryAddressBookOnlyOpensManualEntryForTheCurrentVisit() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph()
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val resumeNavigation = CompletableDeferred<Unit>()
++            val router = collectNavigation(controller) { resumeNavigation.await() }
++            val viewModel = AddressBookVM(
++                getAddressBookContacts = mockk<GetABContactsUseCase> {
++                    every { observe(zcashContactsOnly = false) } returns flowOf(emptyList())
++                },
++                navigationRouter = router,
++                navigateToScanGenericAddressUseCase = mockk(),
++                sourceEntryId = caller,
++            )
++            viewModel.state.value.manualButton.onClick()
++            runCurrent()
++            controller.navigate(ScanGiftCardArgs(isFromExternalLink = true))
++            assertTrue(controller.popBackStack())
++            resumeNavigation.complete(Unit)
++            runCurrent()
++
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++            viewModel.state.value.manualButton.onClick()
++            runCurrent()
++            assertEquals(
++                AddGenericABContactArgs(address = null),
++                checkNotNull(controller.currentBackStackEntry).toRoute<AddGenericABContactArgs>(),
++            )
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
 +    private fun pickerGraph(floating: Boolean = false) = NavHostController(RuntimeEnvironment.getApplication()).apply {
 +        navigatorProvider.addNavigator(ComposeNavigator())
 +        navigatorProvider.addNavigator(DialogNavigator())
@@ -112859,8 +113032,10 @@ index 000000000..d61e80821
 +            composable<HomeArgs> {}
 +            if (floating) dialog<SwapAssetPickerArgs> {} else composable<SwapAssetPickerArgs> {}
 +            composable<ScanGiftCardArgs> {}
++            composable<ScanGenericAddressArgs> {}
 +            composable<SelectABSwapRecipientArgs> {}
 +            composable<AddSwapABContactArgs> {}
++            composable<AddGenericABContactArgs> {}
 +        }
 +    }
 +
@@ -117972,10 +118147,10 @@ index c0be20563..a5b03d905 100644
 +                            every { dry } returns false
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
 new file mode 100644
-index 000000000..44477f167
+index 000000000..201a15d86
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,48 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -117999,7 +118174,7 @@ index 000000000..44477f167
 +
 +    @Test
 +    fun rejectsOutOfRangeSlippageBeforeRequestingAQuote() = runBlocking {
-+        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"))) {
++        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"), BigDecimal("0.009"))) {
 +            assertFailsWith<IllegalArgumentException> { request(percent) }
 +        }
 +        coVerify(exactly = 0) { provider.requestQuote(any()) }
@@ -118009,6 +118184,9 @@ index 000000000..44477f167
 +        coEvery { provider.requestQuote(capture(captured)) } throws accepted
 +        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("30")) })
 +        assertEquals(3_000, captured.captured.slippageTolerance)
++
++        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("0.010")) })
++        assertEquals(1, captured.captured.slippageTolerance)
 +    }
 +
 +    private suspend fun request(slippage: BigDecimal) = dataSource.requestQuote(
@@ -163431,10 +163609,10 @@ index 3027e6cda..177e8b80d 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
 new file mode 100644
-index 000000000..b3b286914
+index 000000000..558ef7084
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
 +package co.electriccoin.zcash.ui.screen.swap.slippage
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -163482,7 +163660,8 @@ index 000000000..b3b286914
 +
 +        val field = compose.onNode(hasSetTextAction())
 +        field.assertIsDisplayed()
-+        assertTrue(field.getUnclippedBoundsInRoot().height > 40.dp)
++        val bounds = field.getUnclippedBoundsInRoot()
++        assertTrue(bounds.bottom - bounds.top > 40.dp)
 +        field.performTextReplacement("25")
 +        compose.runOnIdle { assertEquals(BigDecimal("25"), amount) }
 +    }
@@ -163504,14 +163683,18 @@ index 000000000..b3b286914
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
-index 6b3aed4d0..ad2aca41f 100644
+index 6b3aed4d0..e5ae109ba 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
-@@ -18,0 +19 @@ import kotlin.test.assertEquals
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.slippage
++import co.electriccoin.zcash.ui.R
+@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -18,0 +21 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -20,0 +22 @@ import kotlin.test.assertNull
+@@ -20,0 +24 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -71,0 +74,20 @@ class SwapSlippageVMTest {
+@@ -71,0 +76,24 @@ class SwapSlippageVMTest {
 +    @Test
 +    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
 +        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
@@ -163523,6 +163706,10 @@ index 6b3aed4d0..ad2aca41f 100644
 +        assertTrue(staleConfirm.isEnabled)
 +        vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
 +        assertFalse(vm.state.value.primary.isEnabled)
++        staleConfirm.onClick()
++        vm.state.value.picker.onAmountChange(BigDecimal("0.009"))
++        assertFalse(vm.state.value.primary.isEnabled)
++        assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
 +        staleConfirm.onClick()
 +        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
 +
