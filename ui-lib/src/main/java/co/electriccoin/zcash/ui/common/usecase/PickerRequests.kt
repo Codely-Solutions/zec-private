@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.isAtActivation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+
+private val ORPHAN_CLOSE_RETRY = 500.milliseconds
 
 /** A picker returns a result only after the original picker entry has closed. */
 internal class PickerRequests<T : Any>(private val router: NavigationRouter) {
@@ -82,16 +86,19 @@ internal class PickerRequests<T : Any>(private val router: NavigationRouter) {
     }
 
     suspend fun retireOrphan(requestId: String, entryId: String) {
-        val picker = router.activeEntry.filterNotNull().first {
-            it.id == entryId && it.hostResumed && it.pickerRequestId == requestId
+        val isOrphan = { pending.value[requestId]?.response?.isActive != true }
+        while (isOrphan()) {
+            val picker = router.activeEntry.filterNotNull().first {
+                it.id == entryId && it.hostResumed && it.pickerRequestId == requestId
+            }
+            val closed = router.commitFrom(
+                entryId,
+                isStillAllowed = { isOrphan() && router.isAtActivation(picker, continuousForeground = true) },
+            ) { NavigationCommand.Back }
+            if (closed) return
+            // A queued Back can expire during a pause or behind another navigation command.
+            delay(ORPHAN_CLOSE_RETRY)
         }
-        router.commitFrom(
-            entryId,
-            isStillAllowed = {
-                pending.value[requestId]?.response?.isActive != true &&
-                    router.isAtActivation(picker, continuousForeground = true)
-            },
-        ) { NavigationCommand.Back }
     }
 
     suspend fun close(requestId: String, selection: T? = null) {

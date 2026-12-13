@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -141,6 +142,32 @@ class ScopedPickerNavigationTest {
             picker.onSelected(SwapAssetTestFixture.asset(tokenTicker = "eth"), args)
             assertEquals(scanner, controller.currentBackStackEntry?.id)
             assertTrue(controller.popBackStack())
+            assertEquals(caller, controller.currentBackStackEntry?.id)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun anOrphanedPickerClosesAfterTheFirstBackCommandTimesOut() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val controller = pickerGraph(floating = true)
+            val caller = checkNotNull(controller.currentBackStackEntry).id
+            val restored = SwapAssetPickerArgs(onlyChainTicker = null)
+            controller.navigate(restored)
+            val orphan = checkNotNull(controller.currentBackStackEntry).id
+            val resumeNavigation = CompletableDeferred<Unit>()
+            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller) { resumeNavigation.await() })
+            backgroundScope.launch { picker.requests.retireOrphan(restored.requestId, orphan) }
+
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(orphan, controller.currentBackStackEntry?.id)
+
+            resumeNavigation.complete(Unit)
+            advanceTimeBy(500)
+            runCurrent()
             assertEquals(caller, controller.currentBackStackEntry?.id)
         } finally {
             Dispatchers.resetMain()

@@ -77766,10 +77766,10 @@ index 9c8b54fdb..67230b9d5 100644
 +internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt
 new file mode 100644
-index 000000000..5d209d0c5
+index 000000000..4a54c2903
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PickerRequests.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,119 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.compose.runtime.Composable
@@ -77783,6 +77783,7 @@ index 000000000..5d209d0c5
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
@@ -77790,6 +77791,9 @@ index 000000000..5d209d0c5
 +import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.job
 +import kotlinx.coroutines.launch
++import kotlin.time.Duration.Companion.milliseconds
++
++private val ORPHAN_CLOSE_RETRY = 500.milliseconds
 +
 +/** A picker returns a result only after the original picker entry has closed. */
 +internal class PickerRequests<T : Any>(private val router: NavigationRouter) {
@@ -77854,16 +77858,19 @@ index 000000000..5d209d0c5
 +    }
 +
 +    suspend fun retireOrphan(requestId: String, entryId: String) {
-+        val picker = router.activeEntry.filterNotNull().first {
-+            it.id == entryId && it.hostResumed && it.pickerRequestId == requestId
++        val isOrphan = { pending.value[requestId]?.response?.isActive != true }
++        while (isOrphan()) {
++            val picker = router.activeEntry.filterNotNull().first {
++                it.id == entryId && it.hostResumed && it.pickerRequestId == requestId
++            }
++            val closed = router.commitFrom(
++                entryId,
++                isStillAllowed = { isOrphan() && router.isAtActivation(picker, continuousForeground = true) },
++            ) { NavigationCommand.Back }
++            if (closed) return
++            // A queued Back can expire during a pause or behind another navigation command.
++            delay(ORPHAN_CLOSE_RETRY)
 +        }
-+        router.commitFrom(
-+            entryId,
-+            isStillAllowed = {
-+                pending.value[requestId]?.response?.isActive != true &&
-+                    router.isAtActivation(picker, continuousForeground = true)
-+            },
-+        ) { NavigationCommand.Back }
 +    }
 +
 +    suspend fun close(requestId: String, selection: T? = null) {
@@ -112534,10 +112541,10 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
 new file mode 100644
-index 000000000..d1ab7beb7
+index 000000000..d61e80821
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScopedPickerNavigationTest.kt
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,256 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -112570,6 +112577,7 @@ index 000000000..d1ab7beb7
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.TestScope
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.advanceTimeBy
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
@@ -112681,6 +112689,32 @@ index 000000000..d1ab7beb7
 +            picker.onSelected(SwapAssetTestFixture.asset(tokenTicker = "eth"), args)
 +            assertEquals(scanner, controller.currentBackStackEntry?.id)
 +            assertTrue(controller.popBackStack())
++            assertEquals(caller, controller.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun anOrphanedPickerClosesAfterTheFirstBackCommandTimesOut() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val controller = pickerGraph(floating = true)
++            val caller = checkNotNull(controller.currentBackStackEntry).id
++            val restored = SwapAssetPickerArgs(onlyChainTicker = null)
++            controller.navigate(restored)
++            val orphan = checkNotNull(controller.currentBackStackEntry).id
++            val resumeNavigation = CompletableDeferred<Unit>()
++            val picker = NavigateToSwapAssetPickerUseCase(collectNavigation(controller) { resumeNavigation.await() })
++            backgroundScope.launch { picker.requests.retireOrphan(restored.requestId, orphan) }
++
++            advanceTimeBy(2_000)
++            runCurrent()
++            assertEquals(orphan, controller.currentBackStackEntry?.id)
++
++            resumeNavigation.complete(Unit)
++            advanceTimeBy(500)
++            runCurrent()
 +            assertEquals(caller, controller.currentBackStackEntry?.id)
 +        } finally {
 +            Dispatchers.resetMain()
