@@ -196,11 +196,14 @@ def instrumentation_diagnostics(root):
     markers = sorted(set(re.findall(r'CoreWalletAcceptance\.kt:\d+|^(?:java\.lang|kotlinx\.coroutines)\.\w+',
                                      '\n'.join(stage_error.get('lines', [])), re.MULTILINE)))
     print('Hosted instrumentation markers ' + json.dumps(markers[:16]), flush=True)
-    print('Hosted result channel ' + json.dumps(stage_error.get('result_channel')), flush=True)
+    result = stage_error.get('result_channel', {})
+    keys = ('exit_code', 'junit_passed', 'direct_receipts', 'legacy_receipts')
+    print('Hosted result channel ' + json.dumps({key: result[key] for key in keys if key in result}), flush=True)
     sync = stage_error.get('sync', [])
     if sync:
         keys = ('phase', 'elapsed_ms', 'probe_only', 'exception_class', 'status', 'error_type', 'cause_class',
-                'http_status', 'wallet_behind_tip', 'scan_stalled', 'sync_restarted')
+                'http_status', 'wallet_behind_tip', 'scan_stalled', 'sync_restarted',
+                'readiness', 'attempt', 'result_class')
         data = [{key: item[key] for key in keys if key in item} for item in sync]
         print('Hosted synchronization markers ' + json.dumps(data), flush=True)
     submission = stage_error.get('submission', [])

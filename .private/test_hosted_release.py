@@ -1,6 +1,6 @@
+from contextlib import redirect_stdout
 import hashlib
 import io
-from contextlib import redirect_stdout
 import json
 from pathlib import Path
 import tempfile
@@ -26,8 +26,9 @@ class HostedReleaseTests(unittest.TestCase):
         private = 'synthetic-private-wallet-data'
         diagnostic = dict(
             lines=['java.lang.IllegalStateException: ' + private, 'CoreWalletAcceptance.kt:42'],
-            result_channel=dict(exit_code=1, junit_passed=False, direct_receipts=0, legacy_receipts=0),
-            sync=[dict(phase='endpoint_validation', exception_class='MismatchedConsensusBranch', address=private)],
+            result_channel=dict(exit_code=1, junit_passed=False, direct_receipts=0, legacy_receipts=0, raw=private),
+            sync=[dict(readiness='restore_probe', attempt=3, result_class='InValid',
+                       cause_class='MismatchedConsensusBranch', address=private)],
             submission=[dict(type='rejected', tx_ids=[private], rpc_failure=dict(raw_message=private))],
             native_engine=[private],
         )
@@ -38,6 +39,7 @@ class HostedReleaseTests(unittest.TestCase):
         log = output.getvalue()
         self.assertIn('CoreWalletAcceptance.kt:42', log)
         self.assertIn('MismatchedConsensusBranch', log)
+        self.assertIn('"attempt": 3', log)
         self.assertIn('"junit_passed": false', log)
         self.assertIn('"tx_id_count": 1', log)
         self.assertNotIn(private, log)

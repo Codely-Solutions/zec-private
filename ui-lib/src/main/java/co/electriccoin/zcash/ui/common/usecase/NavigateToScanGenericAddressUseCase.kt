@@ -57,9 +57,8 @@ class NavigateToScanGenericAddressUseCase(
         ownsVisit: (() -> Boolean)? = navigationRouter.captureForegroundAction(sourceEntryId),
         onAccepted: (ScanResult) -> NavigationCommand = { NavigationCommand.Back },
     ): ScanResult? {
-        val canOpen = ownsVisit?.takeIf { it() } ?: return null
         val permits = appAccess.captureCurrentGrant()
-        if (!permits()) return null
+        val canOpen = ownsVisit?.takeIf { it() && permits() } ?: return null
         val args = ScanGenericAddressArgs()
         val scans = Channel<ScanAddressPipelineResult.Scanned>(capacity = 1)
         ownedRequests.update { it + (args.requestId to scans) }
@@ -67,7 +66,7 @@ class NavigateToScanGenericAddressUseCase(
             val active = navigationRouter.commitFrom(sourceEntryId, { canOpen() && permits() }) {
                 NavigationCommand.Forward(listOf(args))
             }
-            val scanner = navigationRouter.activeVisit().value
+            val scanner = navigationRouter.activeVisit.value
             if (active && scanner?.genericScanRequestId == args.requestId) {
                 acceptFromScanner(scanner, scans, permits, onAccepted)
             } else {
@@ -88,7 +87,7 @@ class NavigateToScanGenericAddressUseCase(
     ): ScanResult? = coroutineScope {
         val ownsRequest = { permits() && navigationRouter.retainsVisit(scanner) }
         val left = async {
-            merge(navigationRouter.activeVisit().map { Unit }, appAccess.grantChanges()).first { !ownsRequest() }
+            merge(navigationRouter.activeVisit.map { Unit }, appAccess.grantChanges()).first { !ownsRequest() }
         }
         try {
             var accepted: ScanResult? = null

@@ -22,12 +22,12 @@ fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousFo
 
 /** Recognizes the same navigation visit while its host is being recreated. */
 fun NavigationRouter.retainsVisit(visit: ActiveNavigationEntry): Boolean =
-    activeVisit().value?.let {
+    activeVisit.value?.let {
         it.id == visit.id && it.routeActivation == visit.routeActivation
     } == true
 
-internal fun NavigationRouter.activeVisit(): StateFlow<ActiveNavigationEntry?> =
-    (this as? NavigationRouterImpl)?.retainedVisit ?: activeEntry
+internal val NavigationRouter.activeVisit: StateFlow<ActiveNavigationEntry?>
+    get() = (this as? NavigationRouterImpl)?.retainedVisit ?: activeEntry
 
 /** Captures a user action before it queues work for the current foreground visit. */
 internal fun NavigationRouter.captureForegroundAction(sourceEntryId: String?): (() -> Boolean)? {

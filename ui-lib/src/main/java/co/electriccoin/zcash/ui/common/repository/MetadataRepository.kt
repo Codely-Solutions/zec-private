@@ -359,7 +359,11 @@ class MetadataRepositoryImpl(
         scope.launch {
             if (!walletWriteAccess.permits(walletWriteToken)) return@launch
             updateMetadataLocked(account, walletWriteToken) { key ->
-                metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = key)
+                metadataDataSource.addSwapAssetToHistory(
+                    tokenTicker = tokenTicker,
+                    chainTicker = chainTicker,
+                    key = key,
+                )
             }
         }
     }
@@ -524,11 +528,6 @@ class MetadataRepositoryImpl(
         mutex.withLock {
             metadataDataSource.delete()
         }
-    }
-
-    private fun updateMetadata(account: WalletAccount? = null, block: suspend (MetadataKey) -> Boolean) {
-        val token = walletWriteAccess.token()
-        scope.launch { updateMetadataLocked(account = account, block = block, token = token) }
     }
 
     private suspend fun updateMetadataAndAwait(
