@@ -82889,6 +82889,40 @@ index 61d54cff3..de2df8981 100644
 +                isEnabled = state.primaryButton.isEnabled && stillSelected(),
 +                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
 +            ),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/PickerBottomSheet.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/PickerBottomSheet.kt
+new file mode 100644
+index 000000000..8f3fc2d46
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/PickerBottomSheet.kt
+@@ -0,0 +1,28 @@
++package co.electriccoin.zcash.ui.screen.common
++
++import androidx.compose.foundation.layout.ColumnScope
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.ModalBottomSheetProperties
++import androidx.compose.runtime.Composable
++import co.electriccoin.zcash.ui.design.component.ModalBottomSheetState
++import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++internal fun <T : ModalBottomSheetState> PickerBottomSheet(
++    state: T?,
++    content: @Composable ColumnScope.(T, PaddingValues) -> Unit,
++) {
++    ZashiScreenModalBottomSheet(
++        state = state,
++        // The full-screen picker owns dismissal through its toolbar and BackHandler.
++        properties = ModalBottomSheetProperties(
++            shouldDismissOnBackPress = false,
++            shouldDismissOnClickOutside = false,
++        ),
++        sheetGesturesEnabled = false,
++        dragHandle = null,
++        content = content,
++    )
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/UnavailableWalletAction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/UnavailableWalletAction.kt
 new file mode 100644
 index 000000000..22983379d
@@ -86885,12 +86919,22 @@ index b52dae825..84f50debb 100644
 -            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
 +            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
-index 5448c8223..f874fa657 100644
+index 5448c8223..8bacecede 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
 @@ -23,0 +24 @@ import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.ColorFilter
-@@ -173 +174,2 @@ private fun CurrencyItem(item: CurrencyConversionPickerItemState) {
+@@ -32 +32,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
+-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
+@@ -43,0 +44 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
+@@ -50 +51 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
+-    ZashiScreenModalBottomSheet(
++    PickerBottomSheet(
+@@ -52,2 +52,0 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
+-        dragHandle = null,
+-        sheetGesturesEnabled = false,
+@@ -173 +172,2 @@ private fun CurrencyItem(item: CurrencyConversionPickerItemState) {
 -            contentDescription = null
 +            contentDescription = null,
 +            colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
@@ -98428,6 +98472,20 @@ index 9a10fcfcb..640217762 100644
 +                    colorFilter = ColorFilter.tint(ZashiColors.Text.textPrimary)
 +                )
 +            }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
+index c8e2c2258..64fc36cb9 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
+@@ -47 +46,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
+-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
+@@ -62,0 +62 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
+@@ -71 +71 @@ fun SwapAssetPickerView(state: SwapAssetPickerState?) {
+-    ZashiScreenModalBottomSheet(
++    PickerBottomSheet(
+@@ -73,2 +72,0 @@ fun SwapAssetPickerView(state: SwapAssetPickerState?) {
+-        dragHandle = null,
+-        sheetGesturesEnabled = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/MinimumDeposit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/MinimumDeposit.kt
 new file mode 100644
 index 000000000..952d9746f
@@ -99432,6 +99490,20 @@ index 1fa0df8d6..6a6e9f982 100644
 @@ -316 +340 @@ private fun SuccessPreview() =
 -                                description = stringRes("ZEC transaction fee"),
 +                                description = stringRes(R.string.private_wallet_transaction_fee),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
+index 51961dd24..659943432 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
+@@ -33 +32,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
+-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
+@@ -46,0 +46 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
++import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
+@@ -54 +54 @@ fun SwapSlippageView(state: SwapSlippageState?) {
+-    ZashiScreenModalBottomSheet(
++    PickerBottomSheet(
+@@ -56,2 +55,0 @@ fun SwapSlippageView(state: SwapSlippageState?) {
+-        dragHandle = null,
+-        sheetGesturesEnabled = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 index 9ab88c494..913b2b463 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
@@ -146782,6 +146854,95 @@ index 000000000..2ef6c3eed
 +
 +    private fun unavailableCurrency() = mockk<PreferredFiatProvider> {
 +        coEvery { get() } throws IOException("Synthetic stored currency read failure") andThen FiatCurrency.USD
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt
+new file mode 100644
+index 000000000..befe6cf88
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt
+@@ -0,0 +1,83 @@
++package co.electriccoin.zcash.ui.screen.exchangerate.picker
++
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performSemanticsAction
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@OptIn(ExperimentalMaterial3Api::class)
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS")
++class CurrencyPickerDismissalTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun aRefusedDismissalKeepsTheCurrencyPickerVisible() {
++        var previousRequests = 0
++        var dismissalRequests = 0
++        var close by mutableStateOf<() -> Unit>({ previousRequests++ })
++        compose.setContent {
++            ZcashTheme {
++                CurrencyConversionPickerView(
++                    CurrencyConversionPickerState.preview.copy(onBack = close)
++                )
++            }
++        }
++        val displayedCurrency = compose.onNodeWithText("USD")
++        displayedCurrency.assertIsDisplayed()
++        compose.runOnIdle {
++            assertEquals(0, previousRequests)
++            close = { dismissalRequests++ }
++        }
++        requestDismissal()
++
++        compose.runOnIdle {
++            assertEquals(0, previousRequests)
++            assertEquals(1, dismissalRequests)
++        }
++        displayedCurrency.assertIsDisplayed()
++    }
++
++    @Test
++    fun anApprovedDismissalLetsNavigationRemoveThePickerOnce() {
++        var open by mutableStateOf(true)
++        var dismissalRequests = 0
++        compose.setContent {
++            ZcashTheme {
++                CurrencyConversionPickerView(
++                    CurrencyConversionPickerState.preview.copy(onBack = {
++                        dismissalRequests++
++                        open = false
++                    }).takeIf { open }
++                )
++            }
++        }
++        compose.onNodeWithText("USD").assertIsDisplayed()
++        compose.runOnIdle { assertEquals(0, dismissalRequests) }
++
++        requestDismissal()
++
++        compose.onNodeWithText("USD").assertDoesNotExist()
++        compose.runOnIdle { assertEquals(1, dismissalRequests) }
++    }
++
++    private fun requestDismissal() {
++        compose.onNodeWithContentDescription("Close sheet", useUnmergedTree = true).assertDoesNotExist()
++        compose.onNodeWithContentDescription("Back")
++            .performSemanticsAction(SemanticsActions.OnClick) { it() }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/ExchangeRatePresentationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/ExchangeRatePresentationTest.kt

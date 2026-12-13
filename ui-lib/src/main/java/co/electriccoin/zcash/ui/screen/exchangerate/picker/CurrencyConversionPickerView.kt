@@ -30,7 +30,6 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarTags
 import co.electriccoin.zcash.ui.design.component.TransparentBgScaffold
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarCloseNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -42,16 +41,15 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
 import co.electriccoin.zcash.ui.screen.home.common.CommonErrorScreen
 import co.electriccoin.zcash.ui.screen.home.common.CommonShimmerLoadingScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
-    ZashiScreenModalBottomSheet(
+    PickerBottomSheet(
         state = state,
-        dragHandle = null,
-        sheetGesturesEnabled = false,
         content = { innerState, _ ->
             val hazeState = rememberZashiFrostState()
             TransparentBgScaffold(

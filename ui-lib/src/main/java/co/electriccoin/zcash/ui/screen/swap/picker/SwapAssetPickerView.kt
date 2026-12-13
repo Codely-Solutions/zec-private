@@ -44,7 +44,6 @@ import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.component.TransparentBgScaffold
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.component.ZashiTextFieldDefaults
@@ -60,6 +59,7 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
 import co.electriccoin.zcash.ui.screen.home.common.CommonEmptyScreen
 import co.electriccoin.zcash.ui.screen.home.common.CommonErrorScreen
 import co.electriccoin.zcash.ui.screen.home.common.CommonShimmerLoadingScreen
@@ -68,10 +68,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwapAssetPickerView(state: SwapAssetPickerState?) {
-    ZashiScreenModalBottomSheet(
+    PickerBottomSheet(
         state = state,
-        dragHandle = null,
-        sheetGesturesEnabled = false,
         content = { innerState, _ ->
             val hazeState = rememberZashiFrostState()
             TransparentBgScaffold(

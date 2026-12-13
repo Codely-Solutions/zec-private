@@ -30,7 +30,6 @@ import co.electriccoin.zcash.ui.design.component.ZashiCard
 import co.electriccoin.zcash.ui.design.component.ZashiDisclaimer
 import co.electriccoin.zcash.ui.design.component.ZashiDisclaimerState
 import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarCloseNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -44,6 +43,7 @@ import co.electriccoin.zcash.ui.design.util.asScaffoldPaddingValues
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.styledStringResource
+import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
 import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageInfoState.Mode.HIGH
 import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageInfoState.Mode.LOW
 import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageInfoState.Mode.MEDIUM
@@ -51,10 +51,8 @@ import co.electriccoin.zcash.ui.screen.swap.slippage.SwapSlippageInfoState.Mode.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwapSlippageView(state: SwapSlippageState?) {
-    ZashiScreenModalBottomSheet(
+    PickerBottomSheet(
         state = state,
-        dragHandle = null,
-        sheetGesturesEnabled = false,
         content = { innerState, _ ->
             val hazeState = rememberZashiFrostState()
             TransparentBgScaffold(
