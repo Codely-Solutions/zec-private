@@ -55,7 +55,10 @@ class SaveORSwapUseCase(
         check(owner == null || walletWriteAccess.permits(owner.walletWriteToken)) { "Swap wallet changed" }
         val identity = quote.reviewedIdentity()
         val deposit = quote.depositAddress.address
-        if (identity == null && metadataRepository.getSwapMetadata(deposit, owner?.account) != null) return
+        if (identity == null) {
+            val tracked = metadataRepository.getSwapMetadata(deposit, owner?.account, owner?.walletWriteToken)
+            if (tracked != null) return
+        }
         check(metadataRepository.markTxAsSwap(
                 depositAddress = deposit,
                 provider = quote.provider,

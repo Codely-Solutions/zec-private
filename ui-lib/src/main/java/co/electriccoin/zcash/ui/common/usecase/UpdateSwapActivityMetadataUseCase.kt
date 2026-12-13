@@ -61,11 +61,11 @@ class UpdateSwapActivityMetadataUseCase(
             is ActivityData.ByTransaction -> activity.metadata.swapMetadata to activity.transaction.accountUuid
         }
         if (metadata != null && !metadata.status.isTerminal && owner != null) {
-            enqueueWhenActive(owner, metadata.depositAddress)
+            enqueueWhenActive(owner, metadata.depositAddress, metadata.walletWriteToken)
         }
     }
 
-    private fun enqueueWhenActive(owner: AccountUuid, depositAddress: String) {
+    private fun enqueueWhenActive(owner: AccountUuid, depositAddress: String, walletWriteToken: Long?) {
         val request = owner to depositAddress
         if (!awaitingSession.add(request)) return
         scope.launch {
@@ -73,7 +73,7 @@ class UpdateSwapActivityMetadataUseCase(
                 val (selected, session) = combine(selectedAccounts, active, ::Pair).first { (account, polling) ->
                     account?.sdkAccount?.accountUuid != owner || polling?.account?.sdkAccount?.accountUuid == owner
                 }
-                if (selected?.sdkAccount?.accountUuid == owner) session?.enqueue(depositAddress)
+                if (selected?.sdkAccount?.accountUuid == owner) session?.enqueue(depositAddress, walletWriteToken)
             } finally {
                 awaitingSession.remove(request)
             }
@@ -85,20 +85,20 @@ class UpdateSwapActivityMetadataUseCase(
         private val requests = Mutex()
 
         @Synchronized
-        fun enqueue(depositAddress: String) {
+        fun enqueue(depositAddress: String, walletWriteToken: Long?) {
             if (pending.add(depositAddress)) {
-                scope.launch { poll(depositAddress) }.invokeOnCompletion {
+                scope.launch { poll(depositAddress, walletWriteToken) }.invokeOnCompletion {
                     synchronized(this) { pending.remove(depositAddress) }
                 }
             }
         }
 
-        private suspend fun poll(depositAddress: String) {
+        private suspend fun poll(depositAddress: String, walletWriteToken: Long?) {
             while (true) {
                 val (pendingStatus, started) = requests.withLock {
                     val started = timeSource.markNow()
                     val keepPolling = runCatchingRecoverable {
-                        val saved = metadataRepository.getSwapMetadata(depositAddress, account)
+                        val saved = metadataRepository.getSwapMetadata(depositAddress, account, walletWriteToken)
                         if (saved == null || saved.status.isTerminal) {
                             false
                         } else {

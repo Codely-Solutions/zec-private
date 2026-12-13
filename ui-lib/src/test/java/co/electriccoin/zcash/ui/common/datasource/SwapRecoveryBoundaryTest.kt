@@ -162,7 +162,7 @@ class SwapRecoveryBoundaryTest {
         coEvery { cache.get() } returns listOf(zec.copy(usdPrice = null))
         coEvery { api.getSupportedTokens() } throws java.io.IOException("Synthetic catalog outage")
         coEvery { api.checkSwapStatus("tracked-deposit") } returns response("tracked-deposit")
-        coEvery { metadata.getSwapMetadata("tracked-deposit") } returns stored
+        coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns stored
         val repository = SwapRepositoryImpl(dataSource, cache).also { it.scope = this }
         val status = GetSwapStatusUseCase(metadata, repository)
         val offline = status("tracked-deposit")
@@ -192,11 +192,11 @@ class SwapRecoveryBoundaryTest {
             response("tracked-deposit", swapType = "EXACT_INPUT"),
         )
         for (different in cases) {
-            coEvery { metadata.getSwapMetadata("tracked-deposit") } returns stored
+            coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns stored
             coEvery { api.checkSwapStatus("tracked-deposit") } returns different
             assertEquals(SwapStatus.SUCCESS, useCase("tracked-deposit").status?.status)
 
-            coEvery { metadata.getSwapMetadata("tracked-deposit") } returns bound
+            coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns bound
             val rejected = useCase("tracked-deposit")
             assertIs<IllegalArgumentException>(rejected.error)
             assertEquals(bound, rejected.savedMetadata)
@@ -214,7 +214,7 @@ class SwapRecoveryBoundaryTest {
         val original = response("tracked-deposit")
         val echo = original.quoteResponse
         val bound = stored.copy(reviewedIdentity = echo.reviewedIdentity(), quotedAmountOut = BigDecimal("2.00"))
-        coEvery { metadata.getSwapMetadata("tracked-deposit") } returns bound
+        coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns bound
         val repository = SwapRepositoryImpl(dataSource, cache).also { it.scope = this }
         val useCase = GetSwapStatusUseCase(metadata, repository)
         val dry = original.copy(quoteResponse = echo.copy(quoteRequest = echo.quoteRequest.copy(dry = true)))
@@ -248,7 +248,7 @@ class SwapRecoveryBoundaryTest {
         coEvery { api.getSupportedTokens() } returns listOf(eth.dto(), zec.dto())
         val original = response("tracked-deposit")
         val legacy = stored.copy(reviewedIdentity = "638f20c229e5df364ff75b845024c9ace70f79b229eb788b184f95299ea98dcc")
-        coEvery { metadata.getSwapMetadata("tracked-deposit") } returns legacy
+        coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns legacy
         coEvery { api.checkSwapStatus("tracked-deposit") } returns original
         val repository = SwapRepositoryImpl(dataSource, cache).also { it.scope = this }
 
@@ -265,7 +265,7 @@ class SwapRecoveryBoundaryTest {
         for (rows in listOf(listOf(eth.dto(), conflicting, zec.dto()), listOf(conflicting, eth.dto(), zec.dto()))) {
             coEvery { api.getSupportedTokens() } returns rows
             coEvery { api.checkSwapStatus("tracked-deposit") } returns response("tracked-deposit")
-            coEvery { metadata.getSwapMetadata("tracked-deposit") } returns stored
+            coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns stored
             val repository = SwapRepositoryImpl(dataSource, cache).also {
                 it.scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
             }
@@ -315,7 +315,7 @@ class SwapRecoveryBoundaryTest {
 
     private suspend fun readStatus(echoedAddress: String = "tracked-deposit", scope: CoroutineScope) =
         SwapRepositoryImpl(dataSource, cache).also { it.scope = scope }.let { repository ->
-            coEvery { metadata.getSwapMetadata("tracked-deposit") } returns stored
+            coEvery { metadata.getSwapMetadata("tracked-deposit", walletWriteToken = any()) } returns stored
             coEvery { api.checkSwapStatus("tracked-deposit") } returns response(echoedAddress)
             GetSwapStatusUseCase(metadata, repository)("tracked-deposit")
         }

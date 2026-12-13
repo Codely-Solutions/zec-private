@@ -230,7 +230,7 @@ class ZashiProposalRepositoryTest {
         val expected = SubmitResult.Success(listOf("synthetic-tx"))
         repository.transactionProposal.value = reviewed
         coEvery { keys.getZashiSpendingKey() } returns key
-        coEvery { metadata.getSwapMetadata(any(), any()) } returns null
+        coEvery { metadata.getSwapMetadata(any(), any(), walletWriteToken = any()) } returns null
         coEvery {
             metadata.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(),
@@ -255,7 +255,7 @@ class ZashiProposalRepositoryTest {
         val reviewed = swapProposal()
         repository.transactionProposal.value = reviewed
         coEvery { keys.getZashiSpendingKey() } returns mockk()
-        coEvery { metadata.getSwapMetadata(any(), any()) } returns null
+        coEvery { metadata.getSwapMetadata(any(), any(), walletWriteToken = any()) } returns null
         val trackingStarted = CompletableDeferred<Unit>()
         val finishTracking = CompletableDeferred<Unit>()
         coEvery {

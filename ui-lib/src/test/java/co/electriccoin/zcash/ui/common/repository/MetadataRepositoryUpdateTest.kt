@@ -10,8 +10,10 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +23,7 @@ import java.io.IOException
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -32,6 +35,10 @@ class MetadataRepositoryUpdateTest {
     private val ownedAccount = mockk<WalletAccount> { every { sdkAccount } returns Account.new(owner) }
     private val key = mockk<MetadataKey>()
     private val metadataDataSource = mockk<MetadataDataSource>()
+    private val walletWriteAccess = WalletWriteAccess()
+    private val keyStorage = mockk<MetadataKeyStorageProvider> {
+        coEvery { get(any()) } returns key
+    }
     private val repository =
         MetadataRepositoryImpl(
             accountDataSource =
@@ -41,13 +48,25 @@ class MetadataRepositoryUpdateTest {
                     coEvery { getSelectedAccount() } returns mockk<WalletAccount>(relaxed = true)
                 },
             metadataDataSource = metadataDataSource,
-            metadataKeyStorageProvider =
-                mockk<MetadataKeyStorageProvider>().also { provider ->
-                    coEvery { provider.get(any()) } returns key
-                },
+            metadataKeyStorageProvider = keyStorage,
             persistableWalletProvider = mockk(),
-            simpleSwapAssetProvider = mockk(relaxed = true)
+            simpleSwapAssetProvider = mockk(relaxed = true),
+            walletWriteAccess = walletWriteAccess,
         )
+
+    @Test
+    fun retiredSwapLookupCannotOpenMetadataForAReplacementWallet() = runTest {
+        val originalWallet = walletWriteAccess.token()
+        walletWriteAccess.beginReset()
+        walletWriteAccess.finishReset()
+        walletWriteAccess.replaceWallet {}
+
+        assertNull(repository.getSwapMetadata("deposit", ownedAccount, originalWallet))
+        coVerify(exactly = 0) {
+            keyStorage.get(any())
+            metadataDataSource.read(any())
+        }
+    }
 
     @Test
     fun aSavedEditReportsTrue() =

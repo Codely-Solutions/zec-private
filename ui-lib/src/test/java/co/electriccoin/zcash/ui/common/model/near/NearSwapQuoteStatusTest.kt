@@ -254,7 +254,7 @@ class NearSwapQuoteStatusTest {
             every { executedAmountOut } returns accepted.executedAmountOut
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(DEPOSIT_ADDRESS) } returns saved
+            coEvery { getSwapMetadata(DEPOSIT_ADDRESS, walletWriteToken = any()) } returns saved
         }
         val swaps = mockk<SwapRepository> {
             coEvery { checkSwapStatus(saved, any()) } answers {

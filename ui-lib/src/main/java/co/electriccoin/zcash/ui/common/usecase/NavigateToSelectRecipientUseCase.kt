@@ -8,8 +8,8 @@ import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientArgs
 class NavigateToSelectRecipientUseCase(
     private val navigationRouter: NavigationRouter
 ) {
-    suspend operator fun invoke(sendEntryId: String) =
-        navigationRouter.commitFrom(sendEntryId) {
+    suspend operator fun invoke(sendEntryId: String, ownsVisit: () -> Boolean) =
+        navigationRouter.commitFrom(sendEntryId, ownsVisit) {
             NavigationCommand.Forward(listOf(SelectABRecipientArgs(sendEntryId)))
         }
 }

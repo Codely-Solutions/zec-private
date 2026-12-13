@@ -120,7 +120,9 @@ class SwapSupportVM(
             }.getOrNull() ?: return@launch
             if (!isAllowed()) return@launch
             val selected = runCatchingRecoverable {
-                metadataRepository.getSwapMetadata(expected.depositAddress, expected.ownerAccount)
+                metadataRepository.getSwapMetadata(
+                    expected.depositAddress, expected.ownerAccount, expected.walletWriteToken,
+                )
             }.getOrNull() ?: return@launch
             if (selected.ownerAccount?.sdkAccount?.accountUuid != owner ||
                 selected.walletWriteToken != expected.walletWriteToken || selected.signedQuoteEvidence != evidence

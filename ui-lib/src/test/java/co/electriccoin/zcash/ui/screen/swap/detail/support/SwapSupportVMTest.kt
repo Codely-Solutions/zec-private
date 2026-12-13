@@ -156,7 +156,9 @@ class SwapSupportVMTest {
     @Test
     fun sharesOnlyTheExplicitlyRequestedQuoteFromTheCurrentWalletGeneration() = runTest {
         withQuoteSupport {
-            coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } returns
+            coEvery {
+                metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount, tracked.walletWriteToken)
+            } returns
                 tracked.copy(walletWriteToken = 3L)
             val shareQuote = assertNotNull(vm.state.value?.shareQuoteButton)
             assertEquals(stringRes(R.string.reportSwap_shareQuote), shareQuote.text)
@@ -165,7 +167,9 @@ class SwapSupportVMTest {
             runCurrent()
             assertNull(nextChooser())
 
-            coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } returns tracked
+            coEvery {
+                metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount, tracked.walletWriteToken)
+            } returns tracked
             shareQuote.onClick()
             runCurrent()
             val chooser = assertNotNull(nextChooser())
@@ -234,7 +238,9 @@ class SwapSupportVMTest {
                 if (pauseDuringReload) {
                     coEvery { metadata.reloadSwapMetadata(tracked) } coAnswers { pausedRead() }
                 } else {
-                    coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } coAnswers {
+                    coEvery {
+                        metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount, tracked.walletWriteToken)
+                    } coAnswers {
                         pausedRead()
                     }
                 }
@@ -384,7 +390,9 @@ class SwapSupportVMTest {
         withQuoteSupport {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } coAnswers {
+            coEvery {
+                metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount, tracked.walletWriteToken)
+            } coAnswers {
                 entered.complete(Unit)
                 release.await()
                 tracked
@@ -408,7 +416,9 @@ class SwapSupportVMTest {
             val share = assertNotNull(vm.state.value?.shareQuoteButton)
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
-            coEvery { metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount) } coAnswers {
+            coEvery {
+                metadata.getSwapMetadata(tracked.depositAddress, tracked.ownerAccount, tracked.walletWriteToken)
+            } coAnswers {
                 entered.complete(Unit)
                 release.await()
                 tracked
@@ -479,7 +489,7 @@ class SwapSupportVMTest {
                 flowOf(SwapQuoteStatusData(savedMetadata = tracked))
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(saved.depositAddress, owner) } returns tracked
+            coEvery { getSwapMetadata(saved.depositAddress, owner, saved.walletWriteToken) } returns tracked
             coEvery { reloadSwapMetadata(tracked) } returns tracked
         }
         val session = AppAccessSession().apply { unlock() }

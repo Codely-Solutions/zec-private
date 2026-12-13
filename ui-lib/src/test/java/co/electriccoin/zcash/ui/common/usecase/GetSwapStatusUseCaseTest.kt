@@ -55,7 +55,7 @@ class GetSwapStatusUseCaseTest {
         for (outcome in listOf(SwapStatus.PAYMENT_SHORTFALL, SwapStatus.SUCCESS)) {
             val accepted = mockk<TransactionSwapMetadata> { every { status } returns outcome }
             val metadata = mockk<MetadataRepository> {
-                coEvery { getSwapMetadata("deposit") } returns accepted
+                coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns accepted
                 coEvery { updateSwap(accepted, any()) } returns accepted
             }
             val settled = swapStatusResult(swapStatus = SwapStatus.SUCCESS)
@@ -83,7 +83,7 @@ class GetSwapStatusUseCaseTest {
         val failure = java.io.IOException("fixture storage unavailable")
         var reads = 0
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit", account) } coAnswers {
+            coEvery { getSwapMetadata("deposit", account, walletWriteToken = any()) } coAnswers {
                 if (++reads == 1) throw failure
                 saved
             }
@@ -111,7 +111,7 @@ class GetSwapStatusUseCaseTest {
             every { amountOutFormatted } returns BigDecimal("1.23")
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit") } returns expected
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns expected
             coEvery { updateSwap(expected, any()) } returnsMany listOf(accepted, null)
             coEvery { reloadSwapMetadata(expected) } returns accepted
         }
@@ -135,7 +135,8 @@ class GetSwapStatusUseCaseTest {
         runTest {
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns mockk<TransactionSwapMetadata>()
+                    coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns
+                        mockk<TransactionSwapMetadata>()
                     coEvery { updateSwap(any(), any()) } coAnswers { firstArg() }
                 }
             val status = swapStatusResult()
@@ -159,7 +160,7 @@ class GetSwapStatusUseCaseTest {
         for (status in listOf(SwapStatus.PENDING, SwapStatus.SUCCESS)) {
             val saved = mockk<TransactionSwapMetadata> { every { this@mockk.status } returns status }
             val metadata = mockk<MetadataRepository>(relaxed = true) {
-                coEvery { getSwapMetadata("deposit") } returns saved
+                coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
                 coEvery { reloadSwapMetadata(saved) } returns saved
             }
             val failure = AssetNotFoundException("nep141:btc.omft.near")
@@ -180,7 +181,7 @@ class GetSwapStatusUseCaseTest {
         val earlier = mockk<TransactionSwapMetadata>()
         val accepted = mockk<TransactionSwapMetadata> { every { status } returns SwapStatus.SUCCESS }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit") } returns earlier
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns earlier
             coEvery { reloadSwapMetadata(earlier) } returns accepted
         }
         val failure = SwapAssetsUnavailableException()
@@ -198,7 +199,9 @@ class GetSwapStatusUseCaseTest {
     @Test
     fun savedDetailsAreAvailableBeforeTheProviderFinishesAndCancellationStopsPolling() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
-        val metadata = mockk<MetadataRepository> { coEvery { getSwapMetadata("deposit") } returns saved }
+        val metadata = mockk<MetadataRepository> {
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
+        }
         val delayed = CompletableDeferred<SwapQuoteStatus>()
         val repository = mockk<SwapRepository> {
             coEvery { checkSwapStatus(saved, any()) } coAnswers { delayed.await() }
@@ -222,7 +225,7 @@ class GetSwapStatusUseCaseTest {
             val saved = mockk<TransactionSwapMetadata>()
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns saved
+                    coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
                     coEvery { reloadSwapMetadata(saved) } returns null
                 }
             val failure = SwapAssetsUnavailableException()
@@ -244,7 +247,7 @@ class GetSwapStatusUseCaseTest {
         runTest {
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns null
+                    coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns null
                 }
             val swapRepository = mockk<SwapRepository>()
 
@@ -264,7 +267,7 @@ class GetSwapStatusUseCaseTest {
             val saved = mockk<TransactionSwapMetadata>()
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns saved
+                    coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
                     coEvery { updateSwap(saved, any()) } returns saved
                 }
             val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
@@ -292,7 +295,7 @@ class GetSwapStatusUseCaseTest {
             runCurrent()
             assertEquals(SwapStatus.REFUNDED, resumed.last().status?.status)
             assertNull(resumed.last().error)
-            coVerify(exactly = 2) { metadataRepository.getSwapMetadata("deposit") }
+            coVerify(exactly = 2) { metadataRepository.getSwapMetadata("deposit", walletWriteToken = any()) }
             coVerify(exactly = 3) { swapRepository.checkSwapStatus(saved, any()) }
             coVerify(exactly = 1) { metadataRepository.updateSwap(saved, refunded) }
             advanceTimeBy(120_000)
@@ -305,7 +308,7 @@ class GetSwapStatusUseCaseTest {
     fun retriesTransientStatusFailureAndAcceptsLateSettlement() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository>(relaxed = true) {
-            coEvery { getSwapMetadata("deposit") } returns saved
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
             coEvery { updateSwap(saved, any()) } returns saved
             coEvery { reloadSwapMetadata(saved) } returns saved
         }
@@ -344,7 +347,7 @@ class GetSwapStatusUseCaseTest {
     fun incompleteFundingGuidanceClosesOnFailureAndExpiresDuringAnUnchangedPoll() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit") } returns saved
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
             coEvery { updateSwap(saved, any()) } returns saved
             coEvery { reloadSwapMetadata(saved) } returns saved
         }
@@ -408,7 +411,7 @@ class GetSwapStatusUseCaseTest {
         val clock = object : Clock { override fun now() = wall }
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit") } returns saved
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
             coEvery { updateSwap(saved, any()) } returns saved
         }
         val status = swapStatusResult(swapStatus = SwapStatus.INCOMPLETE_DEPOSIT)
@@ -439,7 +442,7 @@ class GetSwapStatusUseCaseTest {
         }
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata("deposit") } returns saved
+            coEvery { getSwapMetadata("deposit", walletWriteToken = any()) } returns saved
             coEvery { updateSwap(saved, any()) } coAnswers {
                 delay(2_000.milliseconds)
                 saved

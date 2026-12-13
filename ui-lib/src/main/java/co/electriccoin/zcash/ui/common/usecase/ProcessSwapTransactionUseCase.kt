@@ -42,9 +42,10 @@ class ProcessSwapTransactionUseCase(
     ): Instant = fundingMutex.withLock {
         validateFunding()
         val reference = transactionProposal.destination.address
+        val fundingAccount = transactionProposal.fundingAccount
         check(
             reference !in reservedReferences &&
-                metadataRepository.getSwapMetadata(reference, transactionProposal.fundingAccount) == null
+                metadataRepository.getSwapMetadata(reference, fundingAccount, walletWriteToken) == null
         ) {
             "This swap is already tracked. Check its status before funding."
         }
@@ -58,7 +59,7 @@ class ProcessSwapTransactionUseCase(
         metadataRepository.addSwapAssetToHistory(
             tokenTicker = selectedSwapAsset.tokenTicker,
             chainTicker = selectedSwapAsset.chainTicker,
-            account = transactionProposal.fundingAccount,
+            account = fundingAccount,
             walletWriteToken = walletWriteToken,
         )
         createdAt

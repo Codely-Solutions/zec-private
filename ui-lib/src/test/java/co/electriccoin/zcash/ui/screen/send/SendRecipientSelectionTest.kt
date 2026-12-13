@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -132,6 +133,12 @@ class SendRecipientSelectionTest {
 
         try {
             send.sendAddressBookState.value.onButtonClick()
+            navigator.entry = "covered-send"
+            navigator.entry = "fixture-send"
+            runCurrent()
+            assertEquals(emptyList(), navigator.actions)
+
+            send.sendAddressBookState.value.onButtonClick()
             runCurrent()
             assertEquals(listOf(restoredRoute), (navigator.actions.single() as NavigationCommand.Forward).routes)
 
@@ -144,6 +151,17 @@ class SendRecipientSelectionTest {
             assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
 
             navigator.entry = "picker"
+            val pickerState = picker.state.value
+            initial.last().state.onClick()
+            pickerState.manualButton.onClick()
+            pickerState.scanButton.onClick()
+            pickerState.onBack()
+            navigator.entry = "covered-picker"
+            navigator.entry = "picker"
+            runCurrent()
+            assertEquals(1, navigator.actions.size)
+            assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
+
             initial.last().state.onClick()
             allowed = false
             runCurrent()
@@ -235,6 +253,12 @@ class SendRecipientSelectionTest {
             contacts.value = emptyList()
             runCurrent()
             send.sendAddressBookState.value.onButtonClick()
+            navigator.entry = "covered-send"
+            navigator.entry = "fixture-send"
+            runCurrent()
+            assertEquals(emptyList(), navigator.actions)
+
+            send.sendAddressBookState.value.onButtonClick()
             runCurrent()
             val addSecondAddress = NavigationCommand.Forward(listOf(AddZashiABContactArgs("second-address")))
             assertEquals(listOf<NavigationCommand>(addSecondAddress), navigator.actions)
@@ -244,9 +268,18 @@ class SendRecipientSelectionTest {
     }
 
     private class TestNavigator {
-        var entry = "fixture-send"
+        private val visit = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("fixture-send", null))
+        var entry: String
+            get() = checkNotNull(visit.value).id
+            set(value) {
+                val current = checkNotNull(visit.value)
+                if (value != current.id) {
+                    visit.value = current.copy(id = value, foregroundActivation = current.foregroundActivation + 1)
+                }
+            }
         val actions = mutableListOf<NavigationCommand>()
         val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns visit
             every { custom(any()) } answers {
                 val active = mockk<NavBackStackEntry> { every { id } returns entry }
                 val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(active)

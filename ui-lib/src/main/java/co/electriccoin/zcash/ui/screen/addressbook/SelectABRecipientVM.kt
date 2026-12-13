@@ -8,6 +8,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -165,11 +166,9 @@ class SelectABRecipientVM(
 
     private fun selectRecipient(address: String) {
         val permit = preparePaymentReview.captureWalletOwner() ?: return
-        viewModelScope.launch {
-            navigationRouter.commitFrom(entryId, permit) {
-                prefillSend.forExistingSend(args.sendEntryId, PrefillSendData.RecipientOnly(address), permit)
-                NavigationCommand.Back
-            }
+        navigate(permit) {
+            prefillSend.forExistingSend(args.sendEntryId, PrefillSendData.RecipientOnly(address), permit)
+            NavigationCommand.Back
         }
     }
 
@@ -191,7 +190,10 @@ class SelectABRecipientVM(
     private fun onScanContactClick() =
         navigate { NavigationCommand.Forward(listOf(ScanArgs(ScanFlow.ADDRESS_BOOK))) }
 
-    private fun navigate(command: () -> NavigationCommand) {
-        viewModelScope.launch { navigationRouter.commitFrom(entryId, buildCommand = command) }
+    private fun navigate(isStillAllowed: () -> Boolean = { true }, command: () -> NavigationCommand) {
+        val ownsVisit = navigationRouter.captureForegroundAction(entryId) ?: return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(entryId, { ownsVisit() && isStillAllowed() }, buildCommand = command)
+        }
     }
 }

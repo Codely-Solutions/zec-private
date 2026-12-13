@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -19,7 +20,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.model.toZecString
 import co.electriccoin.zcash.di.koinActivityViewModel
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFromForeground
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -46,6 +51,7 @@ import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import co.electriccoin.zcash.ui.screen.send.view.Send
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -55,6 +61,7 @@ internal fun WrapSend(args: Send, sendEntryId: String) {
     val activity = LocalActivity.current
 
     val navigationRouter = koinInject<NavigationRouter>()
+    val scope = rememberCoroutineScope()
 
     val balanceWidgetVM =
         koinViewModel<BalanceWidgetVM> {
@@ -83,16 +90,20 @@ internal fun WrapSend(args: Send, sendEntryId: String) {
         sendEntryId = sendEntryId,
         balanceWidgetState = balanceState,
         exchangeRateState = exchangeRateState,
-        goToQrScanner = {
-            navigationRouter.forward(
-                ScanArgs(
-                    ScanFlow.SEND,
-                    isScanZip321Enabled = args.isScanZip321Enabled,
-                    sendEntryId = sendEntryId,
-                )
-            )
+        goToQrScanner = scan@{
+            val ownsVisit = navigationRouter.captureForegroundAction(sendEntryId) ?: return@scan
+            scope.launch {
+                navigationRouter.commitFrom(sendEntryId, ownsVisit) {
+                    val scan = ScanArgs(
+                        ScanFlow.SEND,
+                        isScanZip321Enabled = args.isScanZip321Enabled,
+                        sendEntryId = sendEntryId,
+                    )
+                    NavigationCommand.Forward(listOf(scan))
+                }
+            }
         },
-        goBack = { navigationRouter.back() },
+        goBack = { navigationRouter.backFromForeground(scope, sendEntryId) },
         hasCameraFeature = hasCameraFeature,
         sendArguments = args,
         selectedAccount = selectedAccount

@@ -783,7 +783,7 @@ class SwapStatusRequestAdmissionTest {
             }
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(saved.depositAddress, owner) } returns saved
+            coEvery { getSwapMetadata(saved.depositAddress, owner, saved.walletWriteToken) } returns saved
         }
         val repository = SwapRepositoryImpl(dataSource, mockk(relaxed = true)).apply { scope = backgroundScope }
         val status = GetSwapStatusUseCase(metadata, repository, walletWriteAccess = wallet)

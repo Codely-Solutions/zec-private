@@ -54,7 +54,9 @@ class ProcessSwapTransactionUseCaseTest {
         val fx = Fixtures()
         val proposal = swapProposal()
         fx.reserve(proposal) {}
-        coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } returns mockk<TransactionSwapMetadata>()
+        coEvery {
+            fx.metadataRepository.getSwapMetadata(any(), any(), walletWriteToken = any())
+        } returns mockk<TransactionSwapMetadata>()
         fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
         coVerify(exactly = 1) {
             fx.metadataRepository.markTxAsSwap(
@@ -149,7 +151,9 @@ class ProcessSwapTransactionUseCaseTest {
     @Test
     fun existingDurableTrackingRejectsAFundingAttemptAfterRestart() = runTest {
         val fx = Fixtures()
-        coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } returns mockk<TransactionSwapMetadata>()
+        coEvery {
+            fx.metadataRepository.getSwapMetadata(any(), any(), walletWriteToken = any())
+        } returns mockk<TransactionSwapMetadata>()
 
         assertFailsWith<IllegalStateException> { fx.reserve(swapProposal()) {} }
 
@@ -167,7 +171,7 @@ class ProcessSwapTransactionUseCaseTest {
         val lookupStarted = CompletableDeferred<Unit>()
         val finishLookup = CompletableDeferred<Unit>()
         var stillReviewed = true
-        coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } coAnswers {
+        coEvery { fx.metadataRepository.getSwapMetadata(any(), any(), walletWriteToken = any()) } coAnswers {
             lookupStarted.complete(Unit)
             finishLookup.await()
             null
@@ -201,7 +205,9 @@ class ProcessSwapTransactionUseCaseTest {
             fx.reserve(proposal) {}
             fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
 
-            coVerify(exactly = 1) { fx.metadataRepository.getSwapMetadata("deposit-address", reviewedAccount) }
+            coVerify(exactly = 1) {
+                fx.metadataRepository.getSwapMetadata("deposit-address", reviewedAccount, fx.wallet.token())
+            }
             coVerify(exactly = 1) {
                 fx.metadataRepository.markTxAsSwap(
                     depositAddress = "deposit-address",
@@ -413,7 +419,7 @@ class ProcessSwapTransactionUseCaseTest {
         }
 
         init {
-            coEvery { metadataRepository.getSwapMetadata(any(), any()) } returns null
+            coEvery { metadataRepository.getSwapMetadata(any(), any(), walletWriteToken = any()) } returns null
             coEvery {
                 metadataRepository.markTxAsSwap(
                     any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),

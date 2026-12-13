@@ -9,6 +9,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
@@ -128,16 +129,17 @@ class SendViewModel(
     }
 
     private fun onAddressBookButtonClicked(mode: SendAddressBookState.Mode, recipient: RecipientAddressState) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sendEntryId) ?: return
         cancelProposalPreparation()
         when (mode) {
             SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK -> {
-                viewModelScope.launch { navigateToSelectRecipient(sendEntryId) }
+                viewModelScope.launch { navigateToSelectRecipient(sendEntryId, ownsVisit) }
             }
 
             SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
                 viewModelScope.launch {
                     navigationRouter.commitFrom(sendEntryId, isStillAllowed = {
-                        recipientState.value === recipient && sendAddressBookState.value.mode == mode
+                        ownsVisit() && recipientState.value === recipient && sendAddressBookState.value.mode == mode
                     }) {
                         NavigationCommand.Forward(listOf(AddZashiABContactArgs(recipient.address)))
                     }

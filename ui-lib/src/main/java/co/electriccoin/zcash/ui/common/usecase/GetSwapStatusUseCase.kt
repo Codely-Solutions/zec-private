@@ -87,7 +87,7 @@ class GetSwapStatusUseCase(
                 val loaded = runCatchingRecoverable {
                     check(canRequest()) { "Swap status refresh is no longer active" }
                     initial ?: metadataRepository.loadExpectedMetadata(
-                        depositAddress, account, data, canRequest,
+                        depositAddress, account, generation, data, canRequest,
                     )
                 }
                 val expectedMetadata = loaded.getOrNull()
@@ -244,12 +244,13 @@ private fun SwapQuoteStatus.fundingDeadline(requestStartedAt: Instant): Instant?
 private suspend fun MetadataRepository.loadExpectedMetadata(
     depositAddress: String,
     account: WalletAccount?,
+    generation: Long,
     data: MutableStateFlow<SwapQuoteStatusData>,
     canRequest: () -> Boolean,
 ): TransactionSwapMetadata? {
     while (canRequest()) {
         try {
-            val saved = getSwapMetadata(depositAddress, account)
+            val saved = getSwapMetadata(depositAddress, account, generation)
             return saved.takeIf { canRequest() }
         } catch (e: MetadataReadUnavailableException) {
             data.update { it.copy(isLoading = false, error = e) }

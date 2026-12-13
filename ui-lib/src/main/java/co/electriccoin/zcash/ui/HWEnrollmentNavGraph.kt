@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
 
 internal fun NavGraphBuilder.hardwareEnrollmentScreens() {
-    composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
+    composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest(it.id) }
     composable<SelectKeystoneAccount> { entry ->
         val args = entry.toRoute<SelectKeystoneAccount>()
         WithPendingEnrollment(entry, args.sessionId) { AndroidSelectKeystoneAccount(args) }

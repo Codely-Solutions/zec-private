@@ -102,7 +102,7 @@ class SwapActivityStatusTest {
             every { destinationAsset } returns destination
         }
         val metadataRepository = mockk<MetadataRepository>(relaxed = true) {
-            coEvery { getSwapMetadata(deposit, owner) } returns storedSwap
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } returns storedSwap
             every { observeTransactionMetadata(failed) } returns metadata
             coEvery { updateSwap(storedSwap, any()) } answers {
                 val status = secondArg<SwapQuoteStatus>()
@@ -390,8 +390,8 @@ class SwapActivityStatusTest {
         val pendingSecond = pendingFirst.copy(ownerAccount = second)
         val result = mockk<SwapQuoteStatus>(relaxed = true) { every { status } returns SwapStatus.PENDING }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, first) } returns pendingFirst
-            coEvery { getSwapMetadata(deposit, second) } returns pendingSecond
+            coEvery { getSwapMetadata(deposit, first, walletWriteToken = any()) } returns pendingFirst
+            coEvery { getSwapMetadata(deposit, second, walletWriteToken = any()) } returns pendingSecond
             coEvery { updateSwap(pendingSecond, result) } returns pendingSecond
         }
         val swaps = mockk<SwapRepository> {
@@ -429,7 +429,7 @@ class SwapActivityStatusTest {
         val result = mockk<SwapQuoteStatus>(relaxed = true) { every { status } returns SwapStatus.SUCCESS }
         var readable = false
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, owner) } coAnswers {
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } coAnswers {
                 if (!readable) throw MetadataReadUnavailableException()
                 pending
             }
@@ -442,7 +442,7 @@ class SwapActivityStatusTest {
 
         poll(ActivityData.BySwap(pending))
         runCurrent()
-        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner) }
+        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
         coVerify(exactly = 0) { swaps.checkSwapStatus(any(), any()) }
 
         readable = true
@@ -451,7 +451,7 @@ class SwapActivityStatusTest {
         coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
         advanceTimeBy(16_000)
         runCurrent()
-        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner) }
+        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
         coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
     }
 
@@ -463,7 +463,7 @@ class SwapActivityStatusTest {
         val result = mockk<SwapQuoteStatus>(relaxed = true) { every { status } returns SwapStatus.SUCCESS }
         var readable = false
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, owner) } coAnswers {
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } coAnswers {
                 if (!readable) throw MetadataReadUnavailableException()
                 pending
             }
@@ -502,7 +502,7 @@ class SwapActivityStatusTest {
 
         val observed = useCase.observeForAccount(deposit, owner).first { !it.isLoading }
         assertNotNull(observed.error)
-        coVerify(exactly = 0) { metadata.getSwapMetadata(any(), any()) }
+        coVerify(exactly = 0) { metadata.getSwapMetadata(any(), any(), walletWriteToken = any()) }
         coVerify(exactly = 0) { swaps.checkSwapStatus(any(), any()) }
     }
 
@@ -521,7 +521,7 @@ class SwapActivityStatusTest {
             every { isCurrent(any()) } answers { firstArg<SelectedAccountSelection>().version == selectionVersion }
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, owner) } returns pending
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } returns pending
         }
         val transportReady = CompletableDeferred<Unit>()
         val enteredRequest = CompletableDeferred<() -> Boolean>()
@@ -576,7 +576,7 @@ class SwapActivityStatusTest {
         val ioStarted = CompletableDeferred<Unit>()
         val ioFinished = CompletableDeferred<Unit>()
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, owner) } returns pending
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } returns pending
             coEvery { updateSwap(pending, remote) } coAnswers {
                 ioStarted.complete(Unit)
                 ioFinished.await()

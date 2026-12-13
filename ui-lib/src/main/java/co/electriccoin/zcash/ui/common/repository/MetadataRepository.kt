@@ -139,7 +139,11 @@ interface MetadataRepository {
 
     fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?>
 
-    suspend fun getSwapMetadata(depositAddress: String, account: WalletAccount? = null): TransactionSwapMetadata?
+    suspend fun getSwapMetadata(
+        depositAddress: String,
+        account: WalletAccount? = null,
+        walletWriteToken: Long? = null,
+    ): TransactionSwapMetadata?
 
     /** Reloads only the original wallet generation, account and saved route that owned a refresh. */
     suspend fun reloadSwapMetadata(expected: TransactionSwapMetadata): TransactionSwapMetadata?
@@ -405,8 +409,12 @@ class MetadataRepositoryImpl(
             }
         }.distinctUntilChanged()
 
-    override suspend fun getSwapMetadata(depositAddress: String, account: WalletAccount?): TransactionSwapMetadata? {
-        val token = walletWriteAccess.token()
+    override suspend fun getSwapMetadata(
+        depositAddress: String,
+        account: WalletAccount?,
+        walletWriteToken: Long?,
+    ): TransactionSwapMetadata? {
+        val token = walletWriteToken ?: walletWriteAccess.token()
         val owner = account ?: accountDataSource.selectedAccount.filterNotNull().first()
         val key = lookupSwapMetadataKey(owner, token) ?: return null
         val content = mutex.withLock { walletWriteAccess.write(token) { metadataDataSource.read(key) } }

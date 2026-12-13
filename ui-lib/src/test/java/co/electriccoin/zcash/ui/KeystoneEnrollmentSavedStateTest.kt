@@ -116,6 +116,47 @@ class KeystoneEnrollmentSavedStateTest {
     }
 
     @Test
+    fun queuedEnrollmentBackCannotDismissACompletedAccountHandoff() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val controller = newController().also { it.installGraph() }
+            controller.navigate(ScanKeystoneSignInRequest)
+            val entry = assertNotNull(controller.currentBackStackEntry)
+            val routing = NavigationRouterImpl()
+            val host = routing.registerEntryObserver()
+            host.update(entry.toActiveNavigationEntry())
+            val session = KeystoneEnrollmentSession(EditAccountFixtures.enrollmentAccess())
+            val account = mockk<ZcashAccount>()
+            val accounts = mockk<ZcashAccounts> { every { this@mockk.accounts } returns listOf(account) }
+            val sdk = mockk<KeystoneSDKProvider> {
+                every { parseZcashAccounts(any()) } returns accounts
+                every { decodeQR("frame") } returns DecodeResult(100, mockk())
+            }
+            val scanner = ParseKeystoneSignInRequestUseCase(routing, sdk, session)
+            val handoff = async(start = CoroutineStart.UNDISPATCHED) {
+                routing.observePipeline().first() as CustomNavigationCommand
+            }
+            scanner("frame", scanner.beginPresentation())
+            val back = async(start = CoroutineStart.UNDISPATCHED) {
+                routing.observePipeline().first() as CustomNavigationCommand
+            }
+            routing.backFromForeground(this, entry.id)
+
+            val navigator = newNavigator(controller)
+            navigator.executeCommand(handoff.await())
+            val selected = assertNotNull(controller.currentBackStackEntry)
+            host.update(selected.toActiveNavigationEntry())
+            navigator.executeCommand(back.await())
+
+            assertSame(selected, controller.currentBackStackEntry)
+            assertSame(accounts, session.resolve(selected.toRoute<SelectKeystoneAccount>().sessionId))
+            scanner.close()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun resumingTheScannerRejectsAnInterruptedHandoffAndAcceptsANewScan() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         try {

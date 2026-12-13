@@ -214,7 +214,7 @@ class SwapBroadcastDeadlineTest {
         private lateinit var reviewed: TransactionProposal
 
         init {
-            coEvery { metadata.getSwapMetadata(any(), any()) } returns null
+            coEvery { metadata.getSwapMetadata(any(), any(), walletWriteToken = any()) } returns null
             coEvery {
                 metadata.markTxAsSwap(
                     any(), any(), any(), any(), any(), any(), any(), any(), any(),
