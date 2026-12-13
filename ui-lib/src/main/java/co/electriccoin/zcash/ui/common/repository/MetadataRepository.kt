@@ -500,8 +500,9 @@ class MetadataRepositoryImpl(
         if (!permits()) return false
         val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, permits) }
         return when {
-            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), save, permits)
-            walletWriteAccess.permits(enrollment.wallet) -> updateMetadataLocked(account, enrollment.wallet, save)
+            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), permits, save)
+            walletWriteAccess.permits(enrollment.wallet) ->
+                updateMetadataLocked(account, enrollment.wallet, block = save)
             else -> false
         }
     }
@@ -522,7 +523,7 @@ class MetadataRepositoryImpl(
         token: Long = walletWriteAccess.token(),
         block: suspend (MetadataKey) -> Boolean
     ): Boolean {
-        return scope.async { updateMetadataLocked(account, token, block) }.await()
+        return scope.async { updateMetadataLocked(account, token, block = block) }.await()
     }
 
     /**
@@ -533,8 +534,8 @@ class MetadataRepositoryImpl(
     private suspend fun updateMetadataLocked(
         account: WalletAccount? = null,
         token: Long,
-        block: suspend (MetadataKey) -> Boolean,
         permits: () -> Boolean = { true },
+        block: suspend (MetadataKey) -> Boolean,
     ): Boolean =
         try {
             val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)

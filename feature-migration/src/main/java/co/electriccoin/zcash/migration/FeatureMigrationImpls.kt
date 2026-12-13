@@ -78,6 +78,9 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -88,6 +91,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 class MigrationGateImpl(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
@@ -254,7 +260,15 @@ class MigrationAppHooksImpl(
         permits: () -> Boolean,
     ): NoticeDestination? {
         val account = if (permits()) {
-            accountDataSource.getAllAccounts().firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == owner }
+            val changes = combine(
+                navigationRouter.activeEntry.filterNotNull(), appAccess.grantChanges(),
+                walletWriteAccess.version, resetProgress.isPending,
+            ) { _, _, _, _ -> permits() }
+            awaitNotificationLookup(changes) {
+                accountDataSource.getAllAccounts().firstOrNull {
+                    it.sdkAccount.accountUuid.toStorageKeyId() == owner
+                }
+            }
         } else {
             null
         }
@@ -405,6 +419,25 @@ class MigrationAppHooksImpl(
 
     private companion object {
         val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
+    }
+}
+
+private val NOTIFICATION_LOOKUP_TIMEOUT = 8.seconds
+
+private suspend fun <T> awaitNotificationLookup(
+    hasAccess: Flow<Boolean>,
+    resolve: suspend () -> T?,
+): T? = withTimeoutOrNull(NOTIFICATION_LOOKUP_TIMEOUT) {
+    val revoked = async(start = CoroutineStart.UNDISPATCHED) { hasAccess.first { !it } }
+    val lookup = async { resolve() }
+    try {
+        select {
+            revoked.onAwait { null }
+            lookup.onAwait { it }
+        }
+    } finally {
+        revoked.cancel()
+        lookup.cancel()
     }
 }
 

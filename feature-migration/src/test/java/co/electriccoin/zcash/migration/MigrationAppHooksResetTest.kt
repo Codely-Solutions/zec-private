@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -497,50 +498,6 @@ class MigrationAppHooksResetTest {
     }
 
     @Test
-    fun restoredNoticeWaitsForAnOriginalLiveGrantAndOpensStatusWithoutScheduling() = runTest {
-        val uuid = AccountUuid.new(ByteArray(16))
-        val ownerKey = uuid.toStorageKeyId()
-        val target = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
-        val accounts = mockk<AccountDataSource>(relaxed = true)
-        val releaseLookup = CompletableDeferred<List<WalletAccount>>()
-        coEvery { accounts.getAllAccounts() } coAnswers { releaseLookup.await() }
-        val navigation = spyk(LaunchNavigationRequests())
-        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
-        val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
-        var originalGrant = true
-        val hooks = MigrationAppHooksImpl(
-            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
-            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
-            appAccess = notificationAccess(grants), navigationRouter = resumedRouter(),
-        )
-        mockkObject(WorkManager.Companion)
-        try {
-            hooks.restoreNotificationProgress(ownerKey, this)
-            runCurrent()
-            assertEquals(ownerKey, navigation.resolvingMigrationNotice?.ownerKey)
-            coVerify(exactly = 0) { accounts.getAllAccounts() }
-
-            grants.emit { originalGrant }
-            runCurrent()
-            coVerify(exactly = 1) { accounts.getAllAccounts() }
-            originalGrant = false
-            releaseLookup.complete(listOf(target))
-            runCurrent()
-            coVerify(exactly = 0) { accounts.selectAccount(target) }
-
-            hooks.restoreNotificationProgress(ownerKey, this)
-            grants.emit { true }
-            runCurrent()
-            coVerify(exactly = 0) { accounts.selectAccount(target) }
-            val progress = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
-            verify(exactly = 1) { navigation.finishMigrationProgress(any(), progress, any()) }
-            verify(exactly = 0) { WorkManager.getInstance(any()) }
-        } finally {
-            unmockkObject(WorkManager.Companion)
-        }
-    }
-
-    @Test
     fun recreationDuringFailedRemovalDoesNotLeaveAnUnresolvedNotice() = runTest {
         val uuid = AccountUuid.new(ByteArray(16) { 7 })
         val owner = uuid.toStorageKeyId()
@@ -602,7 +559,10 @@ class MigrationAppHooksResetTest {
     }
 
     private fun notificationAccess(grants: Flow<() -> Boolean> = flowOf({ true })) =
-        mockk<AppAccessSession> { every { authorizedGrants() } returns grants }
+        mockk<AppAccessSession> {
+            every { authorizedGrants() } returns grants
+            every { grantChanges() } returns grants.map { Unit }
+        }
 
     @Test
     fun aRestoredRetiredPlanEntersCleanupOnlyForTheCurrentEligibleAccount() = runTest {

@@ -8059,7 +8059,7 @@ index a86423914..f20452d20 100644
 +        </receiver>
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..125920e90 100644
+index 294506ed1..055f7ec50 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.migration
@@ -8089,7 +8089,10 @@ index 294506ed1..125920e90 100644
 +import co.electriccoin.zcash.work.MigrationDriveOnce
 +import co.electriccoin.zcash.work.MigrationLiveDriver
 +import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
-@@ -67,0 +81,9 @@ import kotlinx.coroutines.CoroutineScope
+@@ -67,0 +81,12 @@ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
@@ -8099,13 +8102,17 @@ index 294506ed1..125920e90 100644
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
-@@ -116 +137,0 @@ class MigrationSyncedHookImpl(
+@@ -68,0 +94,3 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.selects.select
++import kotlinx.coroutines.withTimeoutOrNull
++import kotlin.time.Duration.Companion.seconds
+@@ -116 +143,0 @@ class MigrationSyncedHookImpl(
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-@@ -118 +139,2 @@ class MigrationSyncedHookImpl(
+@@ -118 +145,2 @@ class MigrationSyncedHookImpl(
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
 +    private val accountDataSource: AccountDataSource,
 +    private val resetProgress: ResetProgressStore,
-@@ -120,10 +142,6 @@ class MigrationSyncedHookImpl(
+@@ -120,10 +148,6 @@ class MigrationSyncedHookImpl(
 -    override suspend fun onSynced() {
 -        // Engine state is the only "migration active" signal — no plan cache exists anymore.
 -        // getMigrationStateUnreconciled(): this gate never mutates (2026-08-07 read/write-
@@ -8122,10 +8129,10 @@ index 294506ed1..125920e90 100644
 +            ?.takeIf { isCurrent() } ?: return
 +        val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
 +        onMigrationSyncCompleted(accountKeyId, isCurrent)
-@@ -136 +154 @@ class MigrationAppHooksImpl(
+@@ -136 +160 @@ class MigrationAppHooksImpl(
 -    private val navigationRouter: NavigationRouter,
 +    private val launchNavigation: LaunchNavigationRequests,
-@@ -139,0 +158,10 @@ class MigrationAppHooksImpl(
+@@ -139,0 +164,10 @@ class MigrationAppHooksImpl(
 +    private val resetProgress: ResetProgressStore,
 +    private val migrationLiveDriver: MigrationLiveDriver,
 +    private val migrationDriveOnce: MigrationDriveOnce,
@@ -8136,12 +8143,12 @@ index 294506ed1..125920e90 100644
 +    private val appAccess: AppAccessSession,
 +    private val navigationRouter: NavigationRouter,
 +    private val replanAccess: MigrationReplanAccess? = null,
-@@ -146 +174,3 @@ class MigrationAppHooksImpl(
+@@ -146 +180,3 @@ class MigrationAppHooksImpl(
 -            BuildConfig.DEBUG &&
 +            resetProgress.isPending.value -> false
 +
 +            DebugStartMigrationE2EUseCase.isAllowed &&
-@@ -153,8 +183,10 @@ class MigrationAppHooksImpl(
+@@ -153,8 +189,10 @@ class MigrationAppHooksImpl(
 -            intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) -> {
 -                // replaceAll ensures Home is always on the back stack regardless of how the app
 -                // was opened. Account selection first — the migration screens read the SELECTED
@@ -8160,7 +8167,7 @@ index 294506ed1..125920e90 100644
 +                    scope,
 +                    intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_REPLAN, false),
 +                )
-@@ -164,11 +196,43 @@ class MigrationAppHooksImpl(
+@@ -164,11 +202,43 @@ class MigrationAppHooksImpl(
 -            intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> {
 -                // Dead-man's-switch tap: everything is pre-signed, so no review UI exists — the
 -                // app open exists purely to give the OS a live process. RE-KICK the worker
@@ -8215,9 +8222,9 @@ index 294506ed1..125920e90 100644
 +                val offered = MigrationAccountRetirement.admit(key) {
 +                    launchNavigation.finishMigrationProgress(notice, command) {
 +                        destination?.canDeliver?.invoke() == true
-@@ -176 +239,0 @@ class MigrationAppHooksImpl(
+@@ -176 +245,0 @@ class MigrationAppHooksImpl(
 -                    navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
-@@ -178 +241,6 @@ class MigrationAppHooksImpl(
+@@ -178 +247,6 @@ class MigrationAppHooksImpl(
 -                true
 +                if (offered == null) launchNavigation.finishMigrationProgress(notice, null)
 +            } catch (e: CancellationException) {
@@ -8225,10 +8232,10 @@ index 294506ed1..125920e90 100644
 +            } catch (e: Exception) {
 +                launchNavigation.finishMigrationProgress(notice, null)
 +                migrationLog("Migration notification unavailable (${e.javaClass.simpleName}).")
-@@ -179,0 +248,2 @@ class MigrationAppHooksImpl(
+@@ -179,0 +254,2 @@ class MigrationAppHooksImpl(
 +        }
 +    }
-@@ -181,2 +251,33 @@ class MigrationAppHooksImpl(
+@@ -181,2 +257,14 @@ class MigrationAppHooksImpl(
 -            else -> {
 -                false
 +    private suspend fun notificationDestination(
@@ -8237,36 +8244,24 @@ index 294506ed1..125920e90 100644
 +        permits: () -> Boolean,
 +    ): NoticeDestination? {
 +        val account = if (permits()) {
-+            accountDataSource.getAllAccounts().firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == owner }
++            val changes = combine(
++                navigationRouter.activeEntry.filterNotNull(), appAccess.grantChanges(),
++                walletWriteAccess.version, resetProgress.isPending,
++            ) { _, _, _, _ -> permits() }
++            awaitNotificationLookup(changes) {
++                accountDataSource.getAllAccounts().firstOrNull {
++                    it.sdkAccount.accountUuid.toStorageKeyId() == owner
++                }
+@@ -183,0 +272,2 @@ class MigrationAppHooksImpl(
 +        } else {
 +            null
-+        }
+@@ -184,0 +275,5 @@ class MigrationAppHooksImpl(
 +        if (account == null || !permits()) return null
 +        val replan = if (retiredPlan) replanAccess?.capture(owner) else null
 +        val route = if (replan != null) MigrationTransferInvalidArgs(owner) else MigrationProgressArgs(owner)
 +        return NoticeDestination(route) { permits() && replan?.invoke() != false }
 +    }
-+
-+    private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)
-+
-+    override suspend fun checkRecovery() {
-+        if (!resetProgress.isPending.value) {
-+            val wallet = walletWriteAccess.token()
-+            checkMigrationRecovery { ownerKey, sameRecovery ->
-+                MigrationAccountRetirement.admit(ownerKey) {
-+                    launchNavigation.requestMigrationRecovery(
-+                        ownerKey,
-+                        NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
-+                    ) {
-+                        val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
-+                        selected?.sdkAccount?.accountUuid?.toStorageKeyId() == ownerKey &&
-+                            walletWriteAccess.token() == wallet && !resetProgress.isPending.value &&
-+                            !MigrationAccountRetirement.blocks(ownerKey) && sameRecovery()
-+                    }
-+                }
-@@ -184,0 +286 @@ class MigrationAppHooksImpl(
-+    }
-@@ -186,23 +288,42 @@ class MigrationAppHooksImpl(
+@@ -186,23 +281,63 @@ class MigrationAppHooksImpl(
 -    /**
 -     * Selects the account the tapped notification belongs to (its storage-key id travels in
 -     * [MigrationNotifier.EXTRA_ACCOUNT_KEY_ID]) before the migration screens — which all read the
@@ -8290,6 +8285,27 @@ index 294506ed1..125920e90 100644
 -            ) {
 -                migrationLog("AppHooks: notification tap — switching to account $accountKeyId")
 -                accountDataSource.selectAccount(target)
++    private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)
++
++    override suspend fun checkRecovery() {
++        if (!resetProgress.isPending.value) {
++            val wallet = walletWriteAccess.token()
++            checkMigrationRecovery { ownerKey, sameRecovery ->
++                MigrationAccountRetirement.admit(ownerKey) {
++                    launchNavigation.requestMigrationRecovery(
++                        ownerKey,
++                        NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
++                    ) {
++                        val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
++                        selected?.sdkAccount?.accountUuid?.toStorageKeyId() == ownerKey &&
++                            walletWriteAccess.token() == wallet && !resetProgress.isPending.value &&
++                            !MigrationAccountRetirement.blocks(ownerKey) && sameRecovery()
++                    }
++                }
++            }
++        }
++    }
++
 +    override suspend fun retireHardwareAccount(
 +        accountKeyId: String,
 +        canRemove: () -> Boolean,
@@ -8332,12 +8348,12 @@ index 294506ed1..125920e90 100644
 +        } finally {
 +            if (retirementStarted && !deleted) {
 +                restoreRetirement(accountKeyId, generation)
-@@ -210,4 +330,0 @@ class MigrationAppHooksImpl(
+@@ -210,4 +344,0 @@ class MigrationAppHooksImpl(
 -        }.onFailure {
 -            migrationLog(
 -                "AppHooks: notification account switch failed (${it.message}) — navigating on the selected account."
 -            )
-@@ -217 +334,40 @@ class MigrationAppHooksImpl(
+@@ -217 +348,40 @@ class MigrationAppHooksImpl(
 -    override suspend fun checkRecovery() = checkMigrationRecovery()
 +    private suspend fun restoreRetirement(accountKeyId: String, generation: Long) {
 +        withContext(NonCancellable) {
@@ -8379,7 +8395,7 @@ index 294506ed1..125920e90 100644
 +            migrationLog("Removed account worker cleanup unavailable (${e.javaClass.simpleName}).")
 +        }
 +    }
-@@ -220,5 +376,17 @@ class MigrationAppHooksImpl(
+@@ -220,5 +390,17 @@ class MigrationAppHooksImpl(
 -        val keys =
 -            accountKeyId?.let { listOf(it) }
 -                ?: runCatching {
@@ -8402,16 +8418,16 @@ index 294506ed1..125920e90 100644
 +            pendingKeystone.peek(accountKeyId)?.let { pendingKeystone.clear(accountKeyId, it) }
 +            listOf(accountKeyId)
 +        }
-@@ -226 +394,5 @@ class MigrationAppHooksImpl(
+@@ -226 +408,5 @@ class MigrationAppHooksImpl(
 -            MigrationScheduler(context).cancel(key)
 +            if (accountKeyId == null) scheduler.cancelAndWait(key) else scheduler.cancel(key)
 +            withContext(Dispatchers.IO) {
 +                MigrationCompletionAlerts.clear(context, key)
 +                MigrationWorkerHeartbeat.clearRemovalPending(context, key)
 +            }
-@@ -227,0 +400 @@ class MigrationAppHooksImpl(
+@@ -227,0 +414 @@ class MigrationAppHooksImpl(
 +            migrationNotifier.cancelStepDue(key)
-@@ -229,6 +402 @@ class MigrationAppHooksImpl(
+@@ -229,6 +416 @@ class MigrationAppHooksImpl(
 -        // Belt-and-braces (wallet reset): WorkManager auto-tags every request with its worker
 -        // class name, so a tag sweep also catches jobs whose account key we can no longer resolve.
 -        if (accountKeyId == null) {
@@ -8419,12 +8435,31 @@ index 294506ed1..125920e90 100644
 -            wm.cancelAllWorkByTag(MigrationWorker::class.java.name)
 -        }
 +        if (accountKeyId == null) migrationNotifier.cancelWalletMigrationNotices()
-@@ -236,0 +405,4 @@ class MigrationAppHooksImpl(
+@@ -236,0 +419,23 @@ class MigrationAppHooksImpl(
 +
 +    private companion object {
 +        val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
 +    }
-@@ -238,0 +411,30 @@ class MigrationAppHooksImpl(
++}
++
++private val NOTIFICATION_LOOKUP_TIMEOUT = 8.seconds
++
++private suspend fun <T> awaitNotificationLookup(
++    hasAccess: Flow<Boolean>,
++    resolve: suspend () -> T?,
++): T? = withTimeoutOrNull(NOTIFICATION_LOOKUP_TIMEOUT) {
++    val revoked = async(start = CoroutineStart.UNDISPATCHED) { hasAccess.first { !it } }
++    val lookup = async { resolve() }
++    try {
++        select {
++            revoked.onAwait { null }
++            lookup.onAwait { it }
++        }
++    } finally {
++        revoked.cancel()
++        lookup.cancel()
++    }
+@@ -238,0 +444,30 @@ class MigrationAppHooksImpl(
 +private suspend fun awaitNotificationAccess(
 +    navigationRouter: NavigationRouter,
 +    appAccess: AppAccessSession,
@@ -8455,12 +8490,12 @@ index 294506ed1..125920e90 100644
 +    }
 +}) { "The wallet changed before the account could be removed" }
 +
-@@ -242,3 +444 @@ class MigrationNavigatorImpl(
+@@ -242,3 +477 @@ class MigrationNavigatorImpl(
 -    override fun backToMigrationReview() = navigationRouter.backTo(MigrationReviewArgs::class)
 -
 -    override fun forwardToRestartMigration() = navigationRouter.forward(MigrationRestartArgs)
 +    override fun forwardToRestartMigration() = navigationRouter.forward(MigrationRestartArgs())
-@@ -250,7 +450,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -250,7 +483,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationSetupArgs> { MigrationSetupScreen() }
 -            composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen() }
 -            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute()) }
@@ -8475,13 +8510,13 @@ index 294506ed1..125920e90 100644
 +            composable<MigrationKeystoneScanArgs> { MigrationKeystoneScanScreen(it.toRoute(), it.id) }
 +            composable<MigrationBatteryArgs> { MigrationBatteryScreen(it.toRoute()) }
 +            composable<MigrationNotificationArgs> { MigrationNotificationScreen(it.toRoute()) }
-@@ -259 +459 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -259 +492 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            dialogComposable<MigrationTorFailureArgs> { MigrationTorFailureScreen() }
 +            dialogComposable<MigrationTorFailureArgs> { entry -> MigrationTorFailureScreen(entry.toRoute(), entry.id) }
-@@ -261 +461 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -261 +494 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationSendingArgs> { MigrationSendingScreen() }
 +            composable<MigrationSendingArgs> { MigrationSendingScreen(it.toRoute(), it.id) }
-@@ -263,5 +463,5 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -263,5 +496,5 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationScheduledArgs> { MigrationScheduledScreen() }
 -            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute()) }
 -            composable<MigrationProgressArgs> { MigrationProgressScreen() }
@@ -8492,7 +8527,7 @@ index 294506ed1..125920e90 100644
 +            composable<MigrationProgressArgs> { entry -> MigrationProgressScreen(entry.toRoute(), entry.id) }
 +            composable<MigrationTransferInvalidArgs> { MigrationTransferInvalidScreen(it.toRoute(), it.id) }
 +            composable<MigrationRestartArgs> { MigrationRestartScreen(it.toRoute(), it.id) }
-@@ -281,4 +481,3 @@ class MigrationDebugActionsImpl(
+@@ -281,4 +514,3 @@ class MigrationDebugActionsImpl(
 -    override suspend fun restartMigration(): String {
 -        restartMigrationUseCase()
 -        return "Migration reset. Propose a new migration to test."
@@ -18560,10 +18595,10 @@ index 698a60fbd..96d782e09 100644
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
 new file mode 100644
-index 000000000..24d24d1f8
+index 000000000..922a8c599
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
-@@ -0,0 +1,709 @@
+@@ -0,0 +1,669 @@
 +package co.electriccoin.zcash.migration
 +
 +import android.content.Context
@@ -18625,6 +18660,7 @@ index 000000000..24d24d1f8
 +import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
@@ -19063,50 +19099,6 @@ index 000000000..24d24d1f8
 +    }
 +
 +    @Test
-+    fun restoredNoticeWaitsForAnOriginalLiveGrantAndOpensStatusWithoutScheduling() = runTest {
-+        val uuid = AccountUuid.new(ByteArray(16))
-+        val ownerKey = uuid.toStorageKeyId()
-+        val target = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
-+        val accounts = mockk<AccountDataSource>(relaxed = true)
-+        val releaseLookup = CompletableDeferred<List<WalletAccount>>()
-+        coEvery { accounts.getAllAccounts() } coAnswers { releaseLookup.await() }
-+        val navigation = spyk(LaunchNavigationRequests())
-+        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
-+        val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
-+        var originalGrant = true
-+        val hooks = MigrationAppHooksImpl(
-+            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
-+            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
-+            appAccess = notificationAccess(grants), navigationRouter = resumedRouter(),
-+        )
-+        mockkObject(WorkManager.Companion)
-+        try {
-+            hooks.restoreNotificationProgress(ownerKey, this)
-+            runCurrent()
-+            assertEquals(ownerKey, navigation.resolvingMigrationNotice?.ownerKey)
-+            coVerify(exactly = 0) { accounts.getAllAccounts() }
-+
-+            grants.emit { originalGrant }
-+            runCurrent()
-+            coVerify(exactly = 1) { accounts.getAllAccounts() }
-+            originalGrant = false
-+            releaseLookup.complete(listOf(target))
-+            runCurrent()
-+            coVerify(exactly = 0) { accounts.selectAccount(target) }
-+
-+            hooks.restoreNotificationProgress(ownerKey, this)
-+            grants.emit { true }
-+            runCurrent()
-+            coVerify(exactly = 0) { accounts.selectAccount(target) }
-+            val progress = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
-+            verify(exactly = 1) { navigation.finishMigrationProgress(any(), progress, any()) }
-+            verify(exactly = 0) { WorkManager.getInstance(any()) }
-+        } finally {
-+            unmockkObject(WorkManager.Companion)
-+        }
-+    }
-+
-+    @Test
 +    fun recreationDuringFailedRemovalDoesNotLeaveAnUnresolvedNotice() = runTest {
 +        val uuid = AccountUuid.new(ByteArray(16) { 7 })
 +        val owner = uuid.toStorageKeyId()
@@ -19168,7 +19160,10 @@ index 000000000..24d24d1f8
 +    }
 +
 +    private fun notificationAccess(grants: Flow<() -> Boolean> = flowOf({ true })) =
-+        mockk<AppAccessSession> { every { authorizedGrants() } returns grants }
++        mockk<AppAccessSession> {
++            every { authorizedGrants() } returns grants
++            every { grantChanges() } returns grants.map { Unit }
++        }
 +
 +    @Test
 +    fun aRestoredRetiredPlanEntersCleanupOnlyForTheCurrentEligibleAccount() = runTest {
@@ -19377,6 +19372,130 @@ index 000000000..813e3290a
 +        verify(exactly = 3) { navigation.finishMigrationProgress(any(), status, any()) }
 +
 +        coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
++    }
++}
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationLookupTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationLookupTest.kt
+new file mode 100644
+index 000000000..1f81234b5
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationLookupTest.kt
+@@ -0,0 +1,118 @@
++package co.electriccoin.zcash.migration
++
++import androidx.work.WorkManager
++import cash.z.ecc.android.sdk.model.Account
++import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.LaunchNavigationRequests
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.toStorageKeyId
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
++import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.spyk
++import io.mockk.unmockkObject
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class MigrationNotificationLookupTest {
++    @Test
++    fun restoredNoticeWaitsForAnOriginalLiveGrantAndOpensStatusWithoutScheduling() = runTest {
++        val uuid = AccountUuid.new(ByteArray(16))
++        val ownerKey = uuid.toStorageKeyId()
++        val target = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
++        val accounts = mockk<AccountDataSource>(relaxed = true)
++        val releaseLookup = CompletableDeferred<List<WalletAccount>>()
++        coEvery { accounts.getAllAccounts() } coAnswers { releaseLookup.await() }
++        val navigation = spyk(LaunchNavigationRequests())
++        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
++        val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
++        var originalGrant = true
++        val hooks = MigrationAppHooksImpl(
++            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
++            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
++            appAccess = notificationAccess(grants), navigationRouter = resumedRouter(),
++        )
++        mockkObject(WorkManager.Companion)
++        try {
++            hooks.restoreNotificationProgress(ownerKey, this)
++            runCurrent()
++            assertEquals(ownerKey, navigation.resolvingMigrationNotice?.ownerKey)
++            coVerify(exactly = 0) { accounts.getAllAccounts() }
++
++            grants.emit { originalGrant }
++            runCurrent()
++            coVerify(exactly = 1) { accounts.getAllAccounts() }
++            originalGrant = false
++            grants.emit { false }
++            runCurrent()
++            assertEquals(null, navigation.resolvingMigrationNotice)
++            releaseLookup.complete(listOf(target))
++            coVerify(exactly = 0) { accounts.selectAccount(target) }
++
++            hooks.restoreNotificationProgress(ownerKey, this)
++            grants.emit { true }
++            runCurrent()
++            coVerify(exactly = 0) { accounts.selectAccount(target) }
++            val progress = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
++            verify(exactly = 1) { navigation.finishMigrationProgress(any(), progress, any()) }
++            verify(exactly = 0) { WorkManager.getInstance(any()) }
++        } finally {
++            unmockkObject(WorkManager.Companion)
++        }
++    }
++
++    @Test
++    fun stalledAccountHydrationReleasesNotificationPriority() = runTest {
++        val owner = AccountUuid.new(ByteArray(16)).toStorageKeyId()
++        val accounts = mockk<AccountDataSource> { coEvery { getAllAccounts() } coAnswers { awaitCancellation() } }
++        val navigation = LaunchNavigationRequests()
++        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
++        val hooks = MigrationAppHooksImpl(
++            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
++            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
++            appAccess = notificationAccess(), navigationRouter = resumedRouter(),
++        )
++        hooks.restoreNotificationProgress(owner, this)
++        runCurrent()
++        assertEquals(owner, navigation.resolvingMigrationNotice?.ownerKey)
++
++        advanceTimeBy(8_000)
++        runCurrent()
++
++        assertEquals(null, navigation.resolvingMigrationNotice)
++        coVerify(exactly = 1) { accounts.getAllAccounts() }
++    }
++
++    private fun notificationAccess(grants: Flow<() -> Boolean> = flowOf({ true })) =
++        mockk<AppAccessSession> {
++            every { authorizedGrants() } returns grants
++            every { grantChanges() } returns grants.map { Unit }
++        }
++
++    private fun resumedRouter(): NavigationRouter = mockk {
++        every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("home", null))
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt
@@ -60470,7 +60589,7 @@ index cd30d81f4..f86808413 100644
 +private val CARD_WALLET_CLOSE_TIMEOUT = 30.seconds
 +private val CARD_WALLET_CLOSE_CONFIRMATION_TIMEOUT = 28.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..84e8743ca 100644
+index abf14322d..ca3ed28b0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -0,0 +1,2 @@
@@ -60768,7 +60887,7 @@ index abf14322d..84e8743ca 100644
 @@ -402 +543,3 @@ class MetadataDataSourceImpl(
 -            otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
 +            otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) ->
-+                if (permits?.invoke() != false) deleteLogged(file)
++                deleteLogged(file, permits)
 +            }
 @@ -404,0 +548,2 @@ class MetadataDataSourceImpl(
 +            // Quarantine preserves potentially recoverable history. It cannot establish absence.
@@ -60793,7 +60912,7 @@ index abf14322d..84e8743ca 100644
 +    ) {
 @@ -426 +575 @@ class MetadataDataSourceImpl(
 -            merged.forEach { (file, _) -> deleteLogged(file) }
-+            merged.forEach { (file, _) -> if (permits?.invoke() != false) deleteLogged(file) }
++            merged.forEach { (file, _) -> deleteLogged(file, permits) }
 @@ -454 +603 @@ class MetadataDataSourceImpl(
 -            isWritable = false
 +            isComplete = false
@@ -60813,14 +60932,18 @@ index abf14322d..84e8743ca 100644
 @@ -480 +633 @@ class MetadataDataSourceImpl(
 -                    Twig.warn(e) { "Failed to flush the metadata directory" }
 +                    Twig.warn { "Failed to flush the metadata directory (${e.javaClass.simpleName})" }
-@@ -542 +695 @@ class MetadataDataSourceImpl(
+@@ -484 +637,2 @@ class MetadataDataSourceImpl(
+-    private fun deleteLogged(file: File) {
++    private fun deleteLogged(file: File, permits: (() -> Boolean)? = null) {
++        if (permits?.invoke() == false) return
+@@ -542 +696 @@ class MetadataDataSourceImpl(
 -            Twig.warn(error) { "Failed to read metadata" }
 +            Twig.warn { "Failed to read metadata (${error.javaClass.simpleName})" }
-@@ -574 +727,2 @@ class MetadataDataSourceImpl(
+@@ -574 +728,2 @@ class MetadataDataSourceImpl(
 -     * Returns whether the write landed. A failed write leaves the previous file content intact.
 +     * Returns whether replacement and directory sync completed. A failed sync keeps any replacement
 +     * already renamed into place so tracking remains available for recovery.
-@@ -576,4 +730,9 @@ class MetadataDataSourceImpl(
+@@ -576,4 +731,9 @@ class MetadataDataSourceImpl(
 -    private suspend fun writeToLocalStorage(metadata: MetadataV3, key: MetadataKey): Boolean =
 -        withContext(ioDispatcher) {
 -            runCatchingRecoverable {
@@ -60834,7 +60957,7 @@ index abf14322d..84e8743ca 100644
 +            if (beforeReplace?.invoke() == false) return@runCatchingRecoverable false
 +            val file = metadataStorageProvider.getOrCreateStorageFile(key)
 +            if (beforeReplace == null) {
-@@ -581,3 +740,7 @@ class MetadataDataSourceImpl(
+@@ -581,3 +741,7 @@ class MetadataDataSourceImpl(
 -            }.onFailure { e -> Twig.warn(e) { "Failed to write metadata" } }
 -                .isSuccess
 -        }
@@ -60845,11 +60968,11 @@ index abf14322d..84e8743ca 100644
 +        }.onFailure { e -> Twig.warn { "Failed to write metadata (${e.javaClass.simpleName})" } }
 +            .getOrDefault(false)
 +    }
-@@ -654 +817,2 @@ class MetadataDataSourceImpl(
+@@ -654 +818,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        beforeReplace: (() -> Boolean)? = null,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,3 +821,4 @@ class MetadataDataSourceImpl(
+@@ -657,3 +822,4 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 -                Twig.error { "Skipping the metadata update, the metadata storage is unavailable" }
@@ -60857,31 +60980,31 @@ index abf14322d..84e8743ca 100644
 +            if (!read.isComplete) {
 +                metadataUpdatePipeline.emit(key to read.observe())
 +                Twig.error { "Skipping the metadata update, the complete metadata is unavailable" }
-@@ -664 +829 @@ class MetadataDataSourceImpl(
+@@ -664 +830 @@ class MetadataDataSourceImpl(
 -            val accountMetadata = metadata.accountMetadata
 +            val accountMetadata = transform(metadata.accountMetadata) ?: return@withContext false
-@@ -669 +834 @@ class MetadataDataSourceImpl(
+@@ -669 +835 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = accountMetadata
-@@ -672 +837 @@ class MetadataDataSourceImpl(
+@@ -672 +838 @@ class MetadataDataSourceImpl(
 -            val isWritten = writeToLocalStorage(updatedMetadata, key)
 +            val isWritten = writeToLocalStorage(updatedMetadata, key, beforeReplace)
-@@ -674 +839 @@ class MetadataDataSourceImpl(
+@@ -674 +840 @@ class MetadataDataSourceImpl(
 -                metadataUpdatePipeline.emit(key to updatedMetadata)
 +                metadataUpdatePipeline.emit(key to MetadataObservation.Available(updatedMetadata))
-@@ -680,0 +846,5 @@ class MetadataDataSourceImpl(
+@@ -680,0 +847,5 @@ class MetadataDataSourceImpl(
 +    private suspend fun unavailableRead(key: MetadataKey, content: MetadataV3): Nothing {
 +        metadataUpdatePipeline.emit(key to MetadataObservation.Unavailable(content))
 +        throw MetadataReadUnavailableException()
 +    }
 +
-@@ -714,3 +884,2 @@ private data class FileSignature(
+@@ -714,3 +885,2 @@ private data class FileSignature(
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
 - * decode and could not be set aside, or the canonical file stayed unreadable.
 + * The metadata a read produced and whether all required files could be accessed. An incomplete
 + * read can provide presentation context but cannot establish absence or acknowledge an edit.
-@@ -720,2 +889,5 @@ private data class MetadataRead(
+@@ -720,2 +890,5 @@ private data class MetadataRead(
 -    val isWritable: Boolean
 -)
 +    val isComplete: Boolean,
@@ -60889,11 +61012,11 @@ index abf14322d..84e8743ca 100644
 +    fun observe(): MetadataObservation =
 +        if (isComplete) MetadataObservation.Available(metadata) else MetadataObservation.Unavailable(metadata)
 +}
-@@ -750,0 +923,3 @@ private sealed interface FileRead {
+@@ -750,0 +924,3 @@ private sealed interface FileRead {
 +private val FileRead.hasKnownContents: Boolean
 +    get() = this != FileRead.Unreadable && this != FileRead.Undecodable
 +
-@@ -841 +1016,6 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
+@@ -841 +1017,6 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 -        swapIds = swapIds.mergeById(other.swapIds, idOf = { it.depositAddress }, lastUpdatedOf = { it.lastUpdated }),
 +        swapIds = swapIds.mergeById(
 +            other.swapIds,
@@ -60901,7 +61024,7 @@ index abf14322d..84e8743ca 100644
 +            lastUpdatedOf = { it.lastUpdated },
 +            mergeOnTie = SwapMetadataV3::mergeStatus,
 +        ).withBoundedQuoteEvidence(),
-@@ -847,0 +1028,45 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
+@@ -847,0 +1029,45 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 +private fun SwapMetadataV3.mergeStatus(candidate: SwapMetadataV3): SwapMetadataV3 {
 +    val sameRoute = reviewedIdentity == candidate.reviewedIdentity && provider == candidate.provider
 +    val sameAssets = fromAsset == candidate.fromAsset && toAsset == candidate.toAsset
@@ -60947,26 +61070,26 @@ index abf14322d..84e8743ca 100644
 +private fun SwapStatus?.canRetainExecutionFrom(previous: SwapStatus?): Boolean =
 +    this != SwapStatus.SUCCESS || previous == SwapStatus.SUCCESS
 +
-@@ -850,2 +1075,2 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
+@@ -850,2 +1076,2 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 - * the same id appears twice, within one list or across both. A tie keeps the earlier entry, so
 - * this list wins over [other].
 + * the same id appears twice, within one list or across both. A tie keeps the earlier entry
 + * unless [mergeOnTie] combines them.
-@@ -856 +1081,2 @@ private fun <T> List<T>.mergeById(
+@@ -856 +1082,2 @@ private fun <T> List<T>.mergeById(
 -    lastUpdatedOf: (T) -> Instant
 +    lastUpdatedOf: (T) -> Instant,
 +    mergeOnTie: (T, T) -> T = { current, _ -> current },
-@@ -862 +1088 @@ private fun <T> List<T>.mergeById(
+@@ -862 +1089 @@ private fun <T> List<T>.mergeById(
 -        if (current == null || lastUpdatedOf(candidate) > lastUpdatedOf(current)) {
 +        if (current == null) {
-@@ -863,0 +1090,6 @@ private fun <T> List<T>.mergeById(
+@@ -863,0 +1091,6 @@ private fun <T> List<T>.mergeById(
 +            return@forEach
 +        }
 +        val recency = lastUpdatedOf(candidate).compareTo(lastUpdatedOf(current))
 +        when {
 +            recency > 0 -> merged[id] = candidate
 +            recency == 0 -> merged[id] = mergeOnTie(current, candidate)
-@@ -869,0 +1102,16 @@ private const val MAX_SWAP_ASSETS_IN_HISTORY = 10
+@@ -869,0 +1103,16 @@ private const val MAX_SWAP_ASSETS_IN_HISTORY = 10
 +private const val MAX_RETAINED_SIGNED_QUOTES = 64
 +
 +private fun List<SwapMetadataV3>.withBoundedQuoteEvidence(): List<SwapMetadataV3> {
@@ -69528,7 +69651,7 @@ index f9a562c53..f023fd22b 100644
 +    emit(null)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..822d08bf1 100644
+index a4216cc0a..f174926de 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -69963,7 +70086,7 @@ index a4216cc0a..822d08bf1 100644
 +                        failure is CancellationException || failure !is Exception
 +                    ) {
 +                        throw failure
-@@ -366 +491,21 @@ class MetadataRepositoryImpl(
+@@ -366 +491,22 @@ class MetadataRepositoryImpl(
 -            }
 +            )
 +        }
@@ -69977,8 +70100,9 @@ index a4216cc0a..822d08bf1 100644
 +        if (!permits()) return false
 +        val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, permits) }
 +        return when {
-+            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), save, permits)
-+            walletWriteAccess.permits(enrollment.wallet) -> updateMetadataLocked(account, enrollment.wallet, save)
++            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), permits, save)
++            walletWriteAccess.permits(enrollment.wallet) ->
++                updateMetadataLocked(account, enrollment.wallet, block = save)
 +            else -> false
 +        }
 +    }
@@ -69986,25 +70110,25 @@ index a4216cc0a..822d08bf1 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            metadataDataSource.delete()
-@@ -370,2 +515,3 @@ class MetadataRepositoryImpl(
+@@ -370,2 +516,3 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    private fun updateMetadata(account: WalletAccount? = null, block: suspend (MetadataKey) -> Boolean) {
 +        val token = walletWriteAccess.token()
 +        scope.launch { updateMetadataLocked(account = account, block = block, token = token) }
-@@ -375,0 +522 @@ class MetadataRepositoryImpl(
+@@ -375,0 +523 @@ class MetadataRepositoryImpl(
 +        token: Long = walletWriteAccess.token(),
-@@ -377 +524,3 @@ class MetadataRepositoryImpl(
+@@ -377 +525,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
-+        return scope.async { updateMetadataLocked(account, token, block) }.await()
++        return scope.async { updateMetadataLocked(account, token, block = block) }.await()
 +    }
-@@ -386 +535,3 @@ class MetadataRepositoryImpl(
+@@ -386 +536,3 @@ class MetadataRepositoryImpl(
 -        block: suspend (MetadataKey) -> Boolean
 +        token: Long,
-+        block: suspend (MetadataKey) -> Boolean,
 +        permits: () -> Boolean = { true },
-@@ -388,4 +539,4 @@ class MetadataRepositoryImpl(
++        block: suspend (MetadataKey) -> Boolean,
+@@ -388,4 +540,4 @@ class MetadataRepositoryImpl(
 -        mutex.withLock {
 -            try {
 -                val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount())
@@ -70013,45 +70137,45 @@ index a4216cc0a..822d08bf1 100644
 +            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)
 +            mutex.withLock {
 +                (walletWriteAccess.write(token) { permits() && block(key) } ?: false).also { isSaved ->
-@@ -394,3 +544,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +545,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -397,0 +546,5 @@ class MetadataRepositoryImpl(
+@@ -397,0 +547,5 @@ class MetadataRepositoryImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
 +            if (permits()) Twig.error(e) { "Unable to update Metadata" }
 +            false
-@@ -405 +558,5 @@ class MetadataRepositoryImpl(
+@@ -405 +559,5 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 +    private suspend fun getMetadataKey(
 +        account: WalletAccount,
 +        token: Long = walletWriteAccess.token(),
 +        permits: () -> Boolean = { true },
 +    ): MetadataKey =
-@@ -427 +584,4 @@ class MetadataRepositoryImpl(
+@@ -427 +585,4 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                checkNotNull(walletWriteAccess.write(token) {
 +                    check(permits()) { "The account edit is no longer active" }
 +                    metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                }) { "Wallet changed before its metadata key could be saved" }
-@@ -431,0 +592,4 @@ class MetadataRepositoryImpl(
+@@ -431,0 +593,4 @@ class MetadataRepositoryImpl(
 +    private companion object {
 +        val METADATA_READ_BACKOFF_MS = longArrayOf(250L, 1_000L, 4_000L, 8_000L)
 +    }
 +
-@@ -439,0 +604,2 @@ class MetadataRepositoryImpl(
+@@ -439,0 +605,2 @@ class MetadataRepositoryImpl(
 +internal class TransactionNoteSessionExpiredException : IllegalStateException()
 +
-@@ -444 +610,2 @@ data class TransactionMetadata(
+@@ -444 +611,2 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val bookmarkWriteToken: Long? = null,
-@@ -456 +623 @@ data class TransactionSwapMetadata(
+@@ -456 +624 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +625,75 @@ data class TransactionSwapMetadata(
+@@ -458 +626,75 @@ data class TransactionSwapMetadata(
 -)
 +    val reviewedIdentity: String? = null,
 +    internal val ownerAccount: WalletAccount? = null,

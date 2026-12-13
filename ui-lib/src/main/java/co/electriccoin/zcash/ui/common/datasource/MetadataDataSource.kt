@@ -541,7 +541,7 @@ class MetadataDataSourceImpl(
             }
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) ->
-                if (permits?.invoke() != false) deleteLogged(file)
+                deleteLogged(file, permits)
             }
 
             val canonicalMetadata = canonicalRead.decoded()
@@ -572,7 +572,7 @@ class MetadataDataSourceImpl(
         permits: (() -> Boolean)?,
     ) {
         if (syncDirectoryOf(canonicalFile)) {
-            merged.forEach { (file, _) -> if (permits?.invoke() != false) deleteLogged(file) }
+            merged.forEach { (file, _) -> deleteLogged(file, permits) }
         } else {
             merged.forEach { (_, read) -> read.signature?.let { mergedFiles += it } }
         }
@@ -634,7 +634,8 @@ class MetadataDataSourceImpl(
                 }
             }.isSuccess
 
-    private fun deleteLogged(file: File) {
+    private fun deleteLogged(file: File, permits: (() -> Boolean)? = null) {
+        if (permits?.invoke() == false) return
         if (!file.delete() && file.exists()) {
             Twig.warn { "Failed to delete a metadata file" }
         }
