@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.common.model.zcash.getTotalUsd
 import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.ResponseWithNearErrorException
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
@@ -69,6 +70,7 @@ internal class SwapQuoteVM(
     private val submitProposal: SubmitProposalUseCase,
     private val navigationRouter: NavigationRouter,
     private val independentPrices: IndependentPriceProvider,
+    walletActionAccess: WalletActionAccess,
     private val priceClock: Clock = ElapsedTimeClock(),
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
@@ -90,7 +92,7 @@ internal class SwapQuoteVM(
     val state: StateFlow<SwapQuoteState?> =
         combine(
             swapRepository.quote,
-            proposals,
+            combine(proposals, walletActionAccess.changes) { proposal, _ -> proposal },
             observeSelectedWalletAccount(),
             priceCheck,
             clock,
@@ -101,9 +103,7 @@ internal class SwapQuoteVM(
                 is SwapQuoteData.Error -> createErrorState(quote)
                 is SwapQuoteData.Success -> {
                     val prepared = proposal.forLocalFunding(quote.quote)
-                    if (account == null ||
-                        quote.quote.requiresLocalProposal && !prepared.matchesFundingAccount(account)
-                    ) {
+                    if (account == null || !quote.canReviewWith(prepared, account)) {
                         unavailableState()
                     } else {
                         createState(prepared, quote, account, check, now)
@@ -159,8 +159,9 @@ internal class SwapQuoteVM(
         fun reviewedAction(action: () -> Unit) {
             val currentPublication = swapRepository.quote.value
             val now = Clock.System.now()
-            val proposalChanged = quote.quote.requiresLocalProposal && proposals.value !== proposal
-            val invalidReview = currentPublication !== quote || !quote.canFund(now) || proposalChanged
+            val fundingChanged = quote.quote.requiresLocalProposal &&
+                (proposals.value !== proposal || !quote.permitsLocalFunding(proposal))
+            val invalidReview = currentPublication !== quote || !quote.canFund(now) || fundingChanged
             if (isClosing || invalidReview || !navigationRouter.isAtEntry(sourceEntryId)) return
             val current = priceCheck.value.current(quote.quote, fee, priceClock.now().toEpochMilliseconds())
             if (current != assessment || current == IndependentPriceCheck.Checking) return
@@ -179,7 +180,9 @@ internal class SwapQuoteVM(
 
     private fun onNavigateToOnRampSwap(quote: SwapQuoteData.Success) {
         navigationRouter.forwardFrom(sourceEntryId, {
-            swapRepository.quote.value === quote && quote.canFund(Clock.System.now()) && !isClosing
+            val permitsFunding = !quote.quote.requiresLocalProposal ||
+                quote.permitsLocalFunding(proposals.value.forLocalFunding(quote.quote))
+            permitsFunding && swapRepository.quote.value === quote && quote.canFund(Clock.System.now()) && !isClosing
         }) { ORSwapConfirmationArgs }
     }
 
@@ -302,6 +305,9 @@ internal class SwapQuoteVM(
 
 private fun TransactionProposal?.forLocalFunding(quote: SwapQuote?): SwapTransactionProposal? =
     (this as? SwapTransactionProposal)?.takeIf { quote?.requiresLocalProposal == true && it.quote === quote }
+
+private fun SwapQuoteData.Success.canReviewWith(proposal: SwapTransactionProposal?, account: WalletAccount): Boolean =
+    !quote.requiresLocalProposal || proposal.matchesFundingAccount(account) && permitsLocalFunding(proposal)
 
 private fun SwapTransactionProposal?.matchesFundingAccount(account: WalletAccount): Boolean =
     this?.fundingAccount?.sdkAccount?.accountUuid == account.sdkAccount.accountUuid

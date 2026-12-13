@@ -198,6 +198,7 @@ val viewModelModule =
                 submitProposal = get(),
                 navigationRouter = get(),
                 independentPrices = get(),
+                walletActionAccess = get(),
                 sourceEntryId = parameters.get(),
             )
         }

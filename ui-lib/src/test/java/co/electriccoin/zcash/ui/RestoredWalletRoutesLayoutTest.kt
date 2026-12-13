@@ -699,6 +699,7 @@ class RestoredWalletRoutesLayoutTest {
             ObserveProposalUseCase(keys, mockk(), mockk(), accounts),
             ObserveSelectedWalletAccountUseCase(accounts), mockk(), swaps,
             cancelQuote, mockk(), mockk(), submit, router, mockk(),
+            mockk { every { changes } returns kotlinx.coroutines.flow.flowOf(Unit) },
         )
 
     private fun install(onLoadingBack: () -> Unit = {}) {

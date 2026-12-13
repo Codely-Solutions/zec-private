@@ -87,9 +87,7 @@ class SubmitProposalUseCase(
         permitsReview: () -> Boolean = { true },
     ) {
         if (!navigationRouter.isAtEntry(sourceEntryId) || !submissionMutex.tryLock()) return
-        val grant = appAccess.grant.value
-        val walletToken = wallet.token()
-        val sameSession = { appAccess.permits(grant) && wallet.permits(walletToken) && permitsReview() }
+        val sameSession = submissionPermission(reviewedProposal, reviewedQuote, permitsReview)
         try {
             val requiresForeground = reviewedProposal is MigrationSweepTransactionProposal
             val account = navigationRouter.whileAtEntry(sourceEntryId) {
@@ -108,6 +106,19 @@ class SubmitProposalUseCase(
             if (sameSession()) navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
         } finally {
             submissionMutex.unlock()
+        }
+    }
+
+    private fun submissionPermission(
+        proposal: TransactionProposal?,
+        quote: SwapQuoteData.Success?,
+        permitsReview: () -> Boolean,
+    ): () -> Boolean {
+        val grant = appAccess.grant.value
+        val walletToken = wallet.token()
+        return {
+            appAccess.permits(grant) && wallet.permits(walletToken) && permitsReview() &&
+                (proposal !is SwapTransactionProposal || quote?.permitsLocalFunding(proposal) == true)
         }
     }
 

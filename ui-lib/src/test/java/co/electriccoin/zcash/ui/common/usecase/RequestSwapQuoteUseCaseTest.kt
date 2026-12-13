@@ -20,7 +20,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
@@ -98,9 +100,18 @@ class RequestSwapQuoteUseCaseTest {
 
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-    private val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)
-    private val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
-    private val ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true)
+    private val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true) {
+        coEvery { createExactInputSwapProposal(any(), any(), any()) } coAnswers { preparedInput(secondArg()) }
+        coEvery { createExactOutputSwapProposal(any(), any(), any()) } coAnswers { preparedOutput(secondArg()) }
+    }
+    private val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true) {
+        coEvery { createExactInputSwapProposal(any(), any(), any()) } coAnswers { preparedInput(secondArg()) }
+        coEvery { createExactOutputSwapProposal(any(), any(), any()) } coAnswers { preparedOutput(secondArg()) }
+    }
+    private val ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true) {
+        coEvery { createExactInputSwapProposal(any(), any(), any()) } coAnswers { preparedInput(secondArg()) }
+        coEvery { createExactOutputSwapProposal(any(), any(), any()) } coAnswers { preparedOutput(secondArg()) }
+    }
     private val swapRepository = mockk<SwapRepository>(relaxed = true)
     private val accountDataSource = mockk<AccountDataSource>()
     private val synchronizer = mockk<Synchronizer>()
@@ -392,12 +403,12 @@ class RequestSwapQuoteUseCaseTest {
         coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } coAnswers {
             proposalStarted.complete(Unit)
             finishProposal.await()
-            mockk(relaxed = true)
+            preparedInput(secondArg())
         }
         coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } coAnswers {
             proposalStarted.complete(Unit)
             finishProposal.await()
-            mockk(relaxed = true)
+            preparedOutput(secondArg())
         }
         val pendingRequest = launch {
             if (mode == SwapMode.EXACT_INPUT) request.requestExactInput(
@@ -455,12 +466,12 @@ class RequestSwapQuoteUseCaseTest {
             coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } coAnswers {
                 started.complete(Unit)
                 finish.await()
-                mockk(relaxed = true)
+                preparedInput(secondArg())
             }
             coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } coAnswers {
                 started.complete(Unit)
                 finish.await()
-                mockk(relaxed = true)
+                preparedOutput(secondArg())
             }
             val pending = launch { if (mode == SwapMode.EXACT_INPUT) request.exactInput() else request.exactOutput() }
             try {
@@ -1094,6 +1105,8 @@ class RequestSwapQuoteUseCaseTest {
             val quote = swapQuote(originAsset = zec, destinationAsset = btc, mode = mode)
             val request = useCase(quote, first)
             coEvery { accountDataSource.getSelectedAccount() } answers { account }
+            val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(first))
+            every { accountDataSource.allAccounts } returns accounts
             val result = MutableStateFlow<SwapQuoteData?>(SwapQuoteData.Loading)
             every { swapRepository.quote } returns result
             val entered = CompletableDeferred<Unit>()
@@ -1109,6 +1122,7 @@ class RequestSwapQuoteUseCaseTest {
 
             entered.await()
             account = second
+            accounts.value = listOf(second)
             result.value = SwapQuoteData.Success(quote)
             job.join()
 
@@ -1128,7 +1142,8 @@ class RequestSwapQuoteUseCaseTest {
         val request = useCase(quote, account)
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(account))
         every { accountDataSource.allAccounts } returns accounts
-        coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), account) } returns mockk()
+        coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), account) } returns
+            preparedOutput(quote)
         val waiting = CompletableDeferred<Unit>()
         val dismissed = CompletableDeferred<Unit>()
         val job = launch {
@@ -1223,6 +1238,15 @@ class RequestSwapQuoteUseCaseTest {
         } returns shieldedAddress
         coEvery { accountDataSource.getSelectedAccount() } returns selectedAccount
         every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(selectedAccount))
+        coEvery { accountDataSource.confirmSelection(any()) } coAnswers {
+            val original = firstArg<WalletAccount>()
+            ConfirmedAccountSelection(
+                {
+                    accountDataSource.allAccounts.value?.firstOrNull() === original
+                },
+                { true },
+            )
+        }
         return RequestSwapQuoteUseCase(
             navigationRouter = navigationRouter,
             navigateToErrorUseCase = navigateToError,
@@ -1236,6 +1260,12 @@ class RequestSwapQuoteUseCaseTest {
             walletWriteAccess = wallet,
         )
     }
+
+    private fun preparedInput(offered: SwapQuote): ExactInputSwapTransactionProposal =
+        mockk { every { quote } returns offered }
+
+    private fun preparedOutput(offered: SwapQuote): ExactOutputSwapTransactionProposal =
+        mockk { every { quote } returns offered }
 
     /** A valid exact-input quote (ZEC -> btc) unless overridden to trip a specific check. */
     @Suppress("LongParameterList")

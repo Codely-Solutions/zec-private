@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
+import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -192,7 +193,7 @@ class SubmitProposalUseCaseTest {
         val fx = useCase()
         val proposal = swapProposal(tokenTicker = "eth", chainTicker = "eth")
         fx.givenZashi(proposal)
-        val reviewed = SwapQuoteData.Success(proposal.quote)
+        val reviewed = fx.authorized(SwapQuoteData.Success(proposal.quote), proposal)
         val replacement = SwapQuoteData.Success(proposal.quote, elapsedRealtime = { 7L })
         fx.publication.value = reviewed
         every { fx.swapRepository.clearIfCurrent(refEq(reviewed)) } answers {
@@ -271,7 +272,7 @@ class SubmitProposalUseCaseTest {
         val fx = useCase()
         val proposal = swapProposal("eth", "eth")
         fx.givenLedger(proposal)
-        val publication = SwapQuoteData.Success(proposal.quote)
+        val publication = fx.authorized(SwapQuoteData.Success(proposal.quote), proposal)
         fx.publication.value = publication
 
         fx.useCase(proposal, publication)
@@ -302,7 +303,9 @@ class SubmitProposalUseCaseTest {
         val clock = object : kotlin.time.Clock { override fun now() = wall }
         var elapsed = 10_000L
         every { proposal.quote.deadline } returns Instant.parse("2100-01-01T00:00:00Z")
-        val publication = SwapQuoteData.Success(proposal.quote, fundingClock = clock, elapsedRealtime = { elapsed })
+        val publication = fx.authorized(
+            SwapQuoteData.Success(proposal.quote, fundingClock = clock, elapsedRealtime = { elapsed }), proposal,
+        )
         fx.publication.value = publication
         assertTrue(publication.canFund())
         coEvery { fx.biometricRepository.requestBiometrics(any()) } coAnswers {
@@ -481,6 +484,27 @@ class SubmitProposalUseCaseTest {
         coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
     }
 
+    @Test
+    fun anOldOutgoingSwapReviewCannotAuthenticateAfterRelockEvenWithTheSameProposal() = runTest {
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            val fx = useCase()
+            val proposal = swapProposal("eth", "eth")
+            fx.givenZashi(proposal)
+            val quote = proposal.quote
+            every { quote.mode } returns mode
+            val reviewed = fx.authorized(SwapQuoteData.Success(quote), proposal)
+            fx.publication.value = reviewed
+            val approve: suspend () -> Unit = { fx.useCase(proposal, reviewed) }
+
+            fx.access.lock()
+            fx.access.unlock()
+            approve()
+
+            coVerify(exactly = 0) { fx.biometricRepository.requestBiometrics(any()) }
+            coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), any(), any()) }
+        }
+    }
+
     private suspend fun swapProposal(
         tokenTicker: String,
         chainTicker: String
@@ -550,10 +574,18 @@ class SubmitProposalUseCaseTest {
         }
 
         suspend fun submitReviewed(proposal: TransactionProposal) {
-            val reviewed = (proposal as? SwapTransactionProposal)?.let { SwapQuoteData.Success(it.quote) }
+            val reviewed = (proposal as? SwapTransactionProposal)?.let {
+                authorized(SwapQuoteData.Success(it.quote), it)
+            }
             publication.value = reviewed
             useCase(proposal, reviewed)
         }
+
+        fun authorized(publication: SwapQuoteData.Success, proposal: SwapTransactionProposal): SwapQuoteData.Success {
+            val originalGrant = access.grant.value
+            return publication.also { it.bindLocalFunding(proposal) { access.permits(originalGrant) } }
+        }
+
         val processSwapTransaction = mockk<ProcessSwapTransactionUseCase>(relaxed = true)
         val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
         val prefillSend = mockk<PrefillSendUseCase>(relaxed = true)

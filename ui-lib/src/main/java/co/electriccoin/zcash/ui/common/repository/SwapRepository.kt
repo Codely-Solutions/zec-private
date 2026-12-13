@@ -131,6 +131,25 @@ sealed interface SwapQuoteData {
     ) : SwapQuoteData {
         private var fundingDeadlineElapsed = (quote as? NearSwapQuote)?.fundingDeadlineElapsed
         private var fundingExpired = false
+        @Volatile
+        private var localFunding: LocalFunding? = null
+
+        /** Ties this in-memory review to the exact wallet proposal that was prepared for it. */
+        @Synchronized
+        internal fun bindLocalFunding(proposal: SwapTransactionProposal, walletPermits: () -> Boolean) {
+            check(localFunding == null && proposal.quote === quote && walletPermits()) {
+                "The swap review or its wallet changed. Request a fresh quote before sending."
+            }
+            localFunding = LocalFunding(proposal, walletPermits)
+        }
+
+        internal fun permitsLocalFunding(proposal: SwapTransactionProposal?): Boolean =
+            localFunding?.let { it.proposal === proposal && it.walletPermits() } == true
+
+        private data class LocalFunding(
+            val proposal: SwapTransactionProposal,
+            val walletPermits: () -> Boolean,
+        )
 
         @Synchronized
         internal fun canFund(

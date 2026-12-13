@@ -81,6 +81,7 @@ class SwapQuoteVMGiftCardLinkTest {
             submitProposal = mockk(relaxed = true),
             navigationRouter = mockk(relaxed = true),
             independentPrices = mockk(relaxed = true),
+            walletActionAccess = mockk { every { changes } returns kotlinx.coroutines.flow.flowOf(Unit) },
         )
     }
 }

@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.QuoteLowAmountException
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -42,6 +43,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -227,6 +229,7 @@ class SwapQuoteVMTest {
             every { fundingAccount } returns account
             every { proposal } returns sdkProposal
         }
+        publication.bindLocalFunding(prepared) { true }
         proposals.value = prepared
         val reviewed = vm.state.value as SwapQuoteState.Success
         assertTrue(reviewed.primaryButton.isEnabled)
@@ -323,6 +326,26 @@ class SwapQuoteVMTest {
         assertEquals("2.50% less value", result.getString(RuntimeEnvironment.getApplication(), Locale.US))
     }
 
+    @Test
+    fun relockExpiresTheVisibleReviewAndItsRetainedPayAction() = runTest {
+        val access = AppAccessSession().apply { unlock() }
+        val originalGrant = access.grant.value
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val vm = vm(
+            zashi(), submit = submit, walletChanges = access.grant.map { Unit },
+            permitsFunding = { access.permits(originalGrant) },
+        )
+        collect(vm)
+        val original = kotlin.test.assertIs<SwapQuoteState.Success>(vm.state.value)
+        assertTrue(original.primaryButton.isEnabled)
+
+        access.lock()
+        access.unlock()
+        original.primaryButton.onClick()
+        coVerify(exactly = 0) { submit(any(), matchNullable { true }) }
+        kotlin.test.assertIs<SwapQuoteState.Error>(vm.state.value)
+    }
+
     private fun fromRowTitle(vm: SwapQuoteVM): Int {
         val state = assertNotNull(vm.state.value) as SwapQuoteState.Success
         return state.items
@@ -344,16 +367,18 @@ class SwapQuoteVMTest {
         ),
         proposals: MutableStateFlow<TransactionProposal?>? = null,
         sourceEntryId: String? = null,
+        walletChanges: Flow<Unit> = flowOf(Unit),
+        permitsFunding: () -> Boolean = { true },
     ): SwapQuoteVM {
         val quoteFlow = quotes ?: MutableStateFlow(quoteData)
         val proposalFlow = proposals ?: quoteFlow.map { data ->
-            (data as? SwapQuoteData.Success)?.quote?.let { preparedQuote ->
+            (data as? SwapQuoteData.Success)?.let { publication ->
                 val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(1_000) }
                 mockk<SwapTransactionProposal> {
-                    every { quote } returns preparedQuote
+                    every { quote } returns publication.quote
                     every { fundingAccount } returns account
                     every { proposal } returns sdkProposal
-                }
+                }.also { prepared -> publication.bindLocalFunding(prepared, permitsFunding) }
             }
         }
         return SwapQuoteVM(
@@ -380,6 +405,7 @@ class SwapQuoteVMTest {
             submitProposal = submit,
             navigationRouter = mockk<NavigationRouter>(relaxed = true),
             independentPrices = prices,
+            walletActionAccess = mockk { every { changes } returns walletChanges },
             sourceEntryId = sourceEntryId,
         )
     }

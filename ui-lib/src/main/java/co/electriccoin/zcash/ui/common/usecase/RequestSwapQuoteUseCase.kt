@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
+import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -134,6 +135,19 @@ class RequestSwapQuoteUseCase(
 
     private inner class QuoteNavigation(private val sourceEntryId: String?, private val request: RequestOwner) {
         val walletToken get() = request.walletToken
+
+        suspend fun fundingOwner(): FundingOwner? {
+            val grant = request.grant
+            val token = request.walletToken
+            val account = accountDataSource.getSelectedAccount()
+            val selection = accountDataSource.confirmSelection(account)
+            val permits = {
+                appAccessSession.permits(grant) && walletWriteAccess.permits(token) && selection?.canOperate() == true
+            }
+            if (permits()) return FundingOwner(account, permits)
+            error(ErrorArgs.General(IllegalStateException(QUOTE_ACCOUNT_CHANGED)))
+            return null
+        }
         private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
 
         suspend fun dispatch(block: suspend () -> Unit) {
@@ -155,7 +169,10 @@ class RequestSwapQuoteUseCase(
         }
     }
 
-    private data class FundingOwner(val account: WalletAccount, val writeToken: Long)
+    private data class FundingOwner(
+        val account: WalletAccount,
+        val permits: () -> Boolean,
+    )
 
     suspend fun requestExactInput(
         amount: BigDecimal,
@@ -170,9 +187,9 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return@runRequest
-        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
+        val owner = fundingOwner() ?: return@runRequest
         val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
-        if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
+        if (!owner.permits()) return@runRequest
         requestQuote(
             requestQuote = {
                 swapRepository.requestExactInputQuote(
@@ -200,9 +217,9 @@ class RequestSwapQuoteUseCase(
         if (!isValidQuoteAmount(amount, selectedAsset.decimals, canNavigateToSwapQuote)) return@runRequest
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote)
             ?: return@runRequest
-        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
+        val owner = fundingOwner() ?: return@runRequest
         val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
-        if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
+        if (!owner.permits()) return@runRequest
         requestQuote(
             requestQuote = {
                 swapRepository.requestExactOutputQuote(
@@ -382,9 +399,9 @@ class RequestSwapQuoteUseCase(
         canNavigate: suspend () -> Boolean
     ): Boolean =
         try {
-            owner.requireCurrent()
-            diagnostics.trace(QuoteRequestStage.PROPOSAL) { createProposal(result.quote, owner.account) }
-            owner.requireCurrent()
+            check(owner.permits()) { QUOTE_ACCOUNT_CHANGED }
+            val proposal = diagnostics.trace(QuoteRequestStage.PROPOSAL) { createProposal(result.quote, owner.account) }
+            result.bindLocalFunding(proposal, owner.permits)
             true
         } catch (e: CancellationException) {
             throw e
@@ -425,7 +442,7 @@ class RequestSwapQuoteUseCase(
         }
         currentCoroutineContext().ensureActive()
         when {
-            result is SwapQuoteData.Success && owner != null && !owner.matchesCurrentSelection() -> {
+            result is SwapQuoteData.Success && owner != null && !owner.permits() -> {
                 onPreparationFailure(result, canNavigateToSwapQuote) {
                     error(ErrorArgs.General(IllegalStateException(QUOTE_ACCOUNT_CHANGED)))
                 }
@@ -442,7 +459,7 @@ class RequestSwapQuoteUseCase(
     }
 
     private fun takePreparedReview(result: SwapQuoteData, owner: FundingOwner?): SwapQuoteArgs? {
-        val ownerMatches = result !is SwapQuoteData.Success || owner?.matchesCurrentSelection() != false
+        val ownerMatches = result !is SwapQuoteData.Success || owner?.permits?.invoke() != false
         if (ownerMatches && swapRepository.consumeReview(result) != null) return SwapQuoteArgs
         if (result is SwapQuoteData.Success && (!ownerMatches || !swapRepository.isReviewCurrent(result))) {
             retirePreparedReview(result)
@@ -457,20 +474,8 @@ class RequestSwapQuoteUseCase(
         swapRepository.clearQuote(result)
     }
 
-    private suspend fun FundingOwner.requireCurrent() {
-        check(walletWriteAccess.permits(writeToken)) { QUOTE_ACCOUNT_CHANGED }
-        check(matches(accountDataSource.getSelectedAccount())) { QUOTE_ACCOUNT_CHANGED }
-    }
-
-    private fun FundingOwner.matchesCurrentSelection(): Boolean =
-        matches(accountDataSource.allAccounts.value?.firstOrNull { it.isSelected })
-
-    private fun FundingOwner.matches(current: WalletAccount?): Boolean =
-        current != null && walletWriteAccess.permits(writeToken) &&
-            (current === account || current.sdkAccount.accountUuid == account.sdkAccount.accountUuid)
-
     @Suppress("TooGenericExceptionCaught", "ThrowsCount")
-    private suspend fun createProposal(quote: SwapQuote, account: WalletAccount) {
+    private suspend fun createProposal(quote: SwapQuote, account: WalletAccount): SwapTransactionProposal {
         account.requireSpendable()
         val send =
             ZecSend(
@@ -480,23 +485,25 @@ class RequestSwapQuoteUseCase(
                 proposal = null
             )
 
-        when (account) {
+        return when (account) {
             is KeystoneAccount -> {
-                when (quote.mode) {
+                val proposal = when (quote.mode) {
                     EXACT_INPUT -> keystoneProposalRepository.createExactInputSwapProposal(send, quote, account)
                     EXACT_OUTPUT -> keystoneProposalRepository.createExactOutputSwapProposal(send, quote, account)
                     FLEX_INPUT -> throw UnsupportedOperationException("Flex input swap not supported")
                 }
                 keystoneProposalRepository.createPCZTFromProposal(account)
+                proposal
             }
 
             is LedgerAccount -> {
-                when (quote.mode) {
+                val proposal = when (quote.mode) {
                     EXACT_INPUT -> ledgerProposalPipeline.createExactInputSwapProposal(send, quote, account)
                     EXACT_OUTPUT -> ledgerProposalPipeline.createExactOutputSwapProposal(send, quote, account)
                     FLEX_INPUT -> throw UnsupportedOperationException("Flex input swap not supported")
                 }
                 ledgerProposalPipeline.createPCZTFromProposal()
+                proposal
             }
 
             is ViewOnlyAccount -> {
