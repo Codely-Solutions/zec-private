@@ -161791,7 +161791,7 @@ index 000000000..3f5284bd4
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt
 new file mode 100644
-index 000000000..ec8d2ad70
+index 000000000..9e8a5cd1b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt
 @@ -0,0 +1,648 @@
@@ -162286,7 +162286,7 @@ index 000000000..ec8d2ad70
 +                flowOf(SwapQuoteStatusData(savedMetadata = tracked))
 +        }
 +        val metadata = mockk<MetadataRepository> {
-+            coEvery { getSwapMetadata(saved.depositAddress, owner, saved.walletWriteToken) } returns tracked
++            coEvery { getSwapMetadata(tracked.depositAddress, owner, tracked.walletWriteToken) } returns tracked
 +            coEvery { reloadSwapMetadata(tracked) } returns tracked
 +        }
 +        val session = AppAccessSession().apply { unlock() }

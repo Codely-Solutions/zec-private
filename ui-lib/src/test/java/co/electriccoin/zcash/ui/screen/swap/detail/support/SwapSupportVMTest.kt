@@ -489,7 +489,7 @@ class SwapSupportVMTest {
                 flowOf(SwapQuoteStatusData(savedMetadata = tracked))
         }
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(saved.depositAddress, owner, saved.walletWriteToken) } returns tracked
+            coEvery { getSwapMetadata(tracked.depositAddress, owner, tracked.walletWriteToken) } returns tracked
             coEvery { reloadSwapMetadata(tracked) } returns tracked
         }
         val session = AppAccessSession().apply { unlock() }

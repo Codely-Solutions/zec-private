@@ -3184,7 +3184,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt": "42dfbf7afb5d0d9c3fe4d5cf6978863a8c345a5bd1dce762019a4f6d98e47f88",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt": "78ebc28be867a3ca2e6653422e4fba65787ae7e6ed04ee0db375e023f400359c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt": "22a4bd1842a812b3be2a2b292f914c409965943aa3b5363529226d791671775d",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt": "66481497b3847eb8ab50dde1c69bcb74a5b4c67fc442b5f513996c214daa59f6",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt": "b90449c23ee8ed820cb45533fcb3bbe0f2c73e46912fbe35cd156766e3a11602",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/info/SwapRefundAddressInfoVMTest.kt": "bfbac70a72fc7dddcf4f56e8723a96943d78fe75d59ab7cc1a2aa5c8d3df0f40",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/lock/EphemeralLockVMTest.kt": "8552b221e4cc7d2d4f9e28601d0771d0fabc9529de22c3212bad30d253a8adbe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVMTest.kt": "0f3dcaa9d4a63431ffdfa430f087a285c387fc61d43a086edf7a868f7c6abdcd",
