@@ -223,7 +223,6 @@ private fun SpecialStatesPreview() =
         ) {
             FlowStep("Scheduled: committing (loading)") { MigrationSchedulingView() }
             FlowStep("Progress: complete") { MigrationProgressView(previewProgressStateComplete()) }
-            FlowStep("Complete: residue locked") { MigrationCompleteView(previewCompleteStateDustLocked()) }
             FlowStep("Transfer Invalid: plan update (invalid transfer)") {
                 MigrationTransferInvalidView(previewTransferInvalidState(kind = MigrationAttentionKind.PLAN_UPDATE))
             }
@@ -409,8 +408,6 @@ private fun previewCompleteStateWithDust() =
         duration = stringRes("~24 hours"),
         onDone = {},
         onMigrateAnyway = {},
-        onLockBalance = {},
-        onHelp = {},
     )
 
 private fun previewProgressStateInProgress(): MigrationProgressState {
@@ -541,9 +538,4 @@ private fun previewProgressStateComplete() =
                 it.copy(statusLabel = stringRes("Sent"), isSent = true)
             },
         isComplete = true,
-    )
-
-private fun previewCompleteStateDustLocked() =
-    previewCompleteStateWithDust().copy(
-        lockNotice = stringRes(co.electriccoin.zcash.ui.design.R.string.migrationComplete_lockRequestCompleted),
     )

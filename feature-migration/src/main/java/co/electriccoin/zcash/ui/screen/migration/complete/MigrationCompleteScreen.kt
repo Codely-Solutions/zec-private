@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,14 +29,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.screen.migration.component.MigrationUnavailable
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
-import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
 import co.electriccoin.zcash.ui.design.component.zashiFrostSource
@@ -61,17 +56,13 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 data class MigrationCompleteState(
     val totalTransferred: StringResource?,
     val remainingDust: StringResource?,
-    val lockNotice: StringResource? = null,
     val transfersProgress: StringResource?,
     val duration: StringResource?,
     val onDone: () -> Unit,
     val onMigrateAnyway: () -> Unit,
-    val onLockBalance: () -> Unit,
-    val onHelp: () -> Unit,
     val canShowCompletion: Boolean = true,
     val canMigrateResidue: Boolean = true,
     val isMigrating: Boolean = false,
-    val isLocking: Boolean = false,
     // MOB-1750: true for a small leftover Orchard balance not tied to an unseen in-app migration
     // celebration (no Transfers/Duration rows) — false for the
     // original post-migration celebration variant ("Migration Complete"), unchanged.
@@ -120,21 +111,6 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                     ZcashTheme.colors.topAppBarColors.copyColors(
                         containerColor = Color.Transparent
                     ),
-                // Explain the account-wide lock when the wallet reports spendable Orchard funds.
-                regularActions = {
-                    if (state.remainingDust != null) {
-                        ZashiIconButton(
-                            state =
-                                IconButtonState(
-                                    icon = R.drawable.ic_help,
-                                    contentDescription = stringRes(DesignR.string.migrationLockExplainer_title),
-                                    onClick = state.onHelp,
-                                ),
-                            modifier = Modifier.size(40.dp),
-                        )
-                        Spacer(Modifier.width(20.dp))
-                    }
-                },
             )
         },
     ) { padding ->
@@ -189,10 +165,6 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                 )
                 SummaryCard(state)
                 Spacer(Modifier.weight(1f))
-                state.lockNotice?.let { notice ->
-                    LockedDisclaimer(notice)
-                    Spacer(Modifier.height(16.dp))
-                }
                 when {
                     state.remainingDust == null -> {
                         ZashiButton(
@@ -233,7 +205,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                                                 }
                                             ),
                                         onClick = state.onMigrateAnyway,
-                                        isEnabled = !state.isMigrating && !state.isLocking,
+                                        isEnabled = !state.isMigrating,
                                         isLoading = state.isMigrating,
                                     ),
                                 modifier = Modifier.fillMaxWidth(),
@@ -246,20 +218,11 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                             Spacer(Modifier.height(8.dp))
                         }
                         ZashiButton(
-                            state =
-                                ButtonState(
-                                    text =
-                                        stringRes(
-                                            if (state.isLocking) {
-                                                DesignR.string.migrationComplete_lockingBalance
-                                            } else {
-                                                DesignR.string.migrationComplete_lockBalance
-                                            }
-                                        ),
-                                    onClick = state.onLockBalance,
-                                    isEnabled = !state.isMigrating && !state.isLocking,
-                                    isLoading = state.isLocking,
-                                ),
+                            state = ButtonState(
+                                text = stringRes(DesignR.string.migration_common_gotIt),
+                                onClick = state.onDone,
+                                isEnabled = !state.isMigrating,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -334,32 +297,6 @@ private fun SummaryRow(label: String, value: String) {
     }
 }
 
-@Composable
-private fun LockedDisclaimer(notice: StringResource) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(ZashiColors.Surfaces.bgSecondary)
-                .padding(16.dp),
-    ) {
-        Text(
-            modifier = Modifier.weight(1f),
-            text = notice.getValue(),
-            style = ZashiTypography.textSm,
-            color = ZashiColors.Text.textPrimary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Icon(
-            painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_info),
-            contentDescription = null,
-            tint = ZashiColors.Text.textTertiary,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
 @PreviewScreens
 @Composable
 private fun PreviewWithDust() =
@@ -373,28 +310,6 @@ private fun PreviewWithDust() =
                     duration = stringRes("~24 hours"),
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
-                )
-        )
-    }
-
-@PreviewScreens
-@Composable
-private fun PreviewWithLockedDust() =
-    ZcashTheme {
-        MigrationCompleteView(
-            state =
-                MigrationCompleteState(
-                    totalTransferred = stringRes("12.458 ZEC"),
-                    remainingDust = stringRes("0.00031 ZEC"),
-                    lockNotice = stringRes(DesignR.string.migrationComplete_lockRequestCompleted),
-                    transfersProgress = stringRes("5 of 5 sent"),
-                    duration = stringRes("~24 hours"),
-                    onDone = {},
-                    onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }
@@ -412,8 +327,6 @@ private fun PreviewNoDust() =
                     duration = stringRes("~24 hours"),
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }
@@ -432,8 +345,6 @@ private fun PreviewResidueOnly() =
                     isResidueOnly = true,
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }

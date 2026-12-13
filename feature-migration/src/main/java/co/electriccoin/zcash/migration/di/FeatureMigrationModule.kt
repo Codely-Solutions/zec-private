@@ -42,7 +42,6 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
-import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationHomeMessageSourceImpl
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
@@ -131,7 +130,6 @@ val featureMigrationModule =
         }
         factory { ObserveMigrationLiveReadoutUseCase(get(), get()) }
         factoryOf(::GetMigrationSnapshotUseCase)
-        factoryOf(::LockOrchardBalanceUseCase)
         factoryOf(::GetMigrationPrivacyOrReviewDestinationUseCase)
         factoryOf(::GetMigrationGateInfoUseCase)
         // Explicit factory: the defaulted isWorkerActive lambda must use its Kotlin default —

@@ -368,6 +368,7 @@ class MigrationWorkerOwnershipTest {
         val notifier = mockk<MigrationNotifier>(relaxed = true)
         val sdk = mockk<OrchardMigrationSdk> {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Complete, null)
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.Complete
             coEvery { getMigrationState() } returnsMany listOf(
                 MigrationState.ReadyToPropose, MigrationState.Complete, MigrationState.Complete,
             )

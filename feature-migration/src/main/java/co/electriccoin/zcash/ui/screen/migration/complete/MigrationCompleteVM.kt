@@ -8,10 +8,8 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
-import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -27,17 +25,13 @@ import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.HasSeenMigrationCompleteStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetIronwoodBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExplainerArgs
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import co.electriccoin.zcash.ui.stageResultFrom
 import kotlinx.coroutines.CancellationException
@@ -61,9 +55,6 @@ class MigrationCompleteVM(
     private val errorStateMapper: ErrorMapperUseCase,
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-    private val lockOrchardBalance: LockOrchardBalanceUseCase,
-    private val walletWrites: WalletWriteAccess,
-    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -88,8 +79,6 @@ class MigrationCompleteVM(
     // sheet, so its loading/error state is kept OUT of groupLce below — a lock in progress shows a
     // spinner on the button, it must never blank the whole success screen behind a full-screen
     // loader, and a lock error simply re-enables the button for a retry.
-    private val lockLce = mutableLce<Boolean>()
-    private val completionWallet = walletWrites.token()
 
     private val completionOwnerKey = viewModelScope.async(start = CoroutineStart.LAZY) {
         args.accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
@@ -152,33 +141,24 @@ class MigrationCompleteVM(
                 state.success?.accountUuid?.let(getOrchardBalance::observe) ?: flowOf(null)
             },
             migrateAnywayLce.state,
-            lockLce.state,
-        ) { lce, available, migrateAnywayState, lockState ->
-            val lockNotice = when {
-                lockState.success == true -> stringRes(DesignR.string.migrationComplete_lockRequestCompleted)
-                lockState.error != null -> stringRes(DesignR.string.migrationComplete_lockRequestFailed)
-                else -> null
-            }
+        ) { lce, available, migrateAnywayState ->
             lce.success?.let { summary ->
                 createState(
                     summary.copy(dustZatoshi = available?.value ?: summary.dustZatoshi),
-                    lockNotice, migrateAnywayState.loading, lockState.loading,
+                    migrateAnywayState.loading,
                 )
             }
         }.withLce(groupLce(loadLce, migrateAnywayLce), errorStateMapper::mapToState).stateIn(this)
 
     private fun createState(
         summary: Summary,
-        lockNotice: StringResource?,
         isMigrating: Boolean,
-        isLocking: Boolean,
     ): MigrationCompleteState =
         MigrationCompleteState(
             canShowCompletion = summary.canShowCompletion,
             canMigrateResidue = summary.canMigrateResidue,
             totalTransferred = summary.totalTransferred?.let { stringRes(Zatoshi(it)) },
             remainingDust = if (summary.dustZatoshi > 0L) stringRes(Zatoshi(summary.dustZatoshi)) else null,
-            lockNotice = lockNotice,
             transfersProgress = summary.totalCount?.let {
                 stringRes(DesignR.string.migrationComplete_transfersProgress, it, it)
             },
@@ -186,12 +166,9 @@ class MigrationCompleteVM(
                 stringRes(formatMigrationDuration(it, applyPrivacyFloor = false))
             },
             isMigrating = isMigrating,
-            isLocking = isLocking,
             isResidueOnly = args.isResidueOnly,
             onDone = ::onDone,
             onMigrateAnyway = { migrateAnywayLce.guardLoading { onMigrateAnyway(summary.dustZatoshi) } },
-            onLockBalance = { lockLce.guardLoading { onLockBalance(summary.accountUuid, summary.dustZatoshi) } },
-            onHelp = ::onHelp,
         )
 
     @Suppress("TooGenericExceptionCaught") // Leave acknowledgment available after a storage or account error.
@@ -214,20 +191,6 @@ class MigrationCompleteVM(
             navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
         }
     }
-
-    private fun onLockBalance(account: AccountUuid, reviewedDust: Long) {
-        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
-        val canRetry = { ownsVisit() && walletWrites.permits(completionWallet) }
-        if (!canRetry() || reviewedDust <= 0) return
-        lockLce.execute(permitsRetry = canRetry) {
-            lockOrchardBalance(account.toStorageKeyId(), completionWallet, ownsVisit) {
-                getOrchardBalance(account).value == reviewedDust
-            }
-        }
-    }
-
-    // The "?" in the top bar opens the lock explainer purely as information about what locking does.
-    private fun onHelp() = navigationRouter.forward(MigrationLockExplainerArgs)
 
     private fun onMigrateAnyway(reviewedDust: Long) =
         migrateAnywayLce.execute {

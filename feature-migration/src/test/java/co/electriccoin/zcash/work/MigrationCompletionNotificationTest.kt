@@ -21,12 +21,17 @@ import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import com.google.common.util.concurrent.Futures
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.koin.core.context.startKoin
@@ -35,10 +40,12 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -92,6 +99,77 @@ class MigrationCompletionNotificationTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aBusyDriveKeepsTheFencedWorkerAliveUntilItCanObserveTheReplacement() = runTest {
+        val fixture = Fixture()
+        val manager = successorManager(fixture.owner)
+        val releaseDrive = CompletableDeferred<Unit>()
+        mockkObject(WorkManager.Companion)
+        try {
+            every { WorkManager.getInstance(fixture.context) } returns manager
+            fixture.complete()
+            fixture.observeWaitingReplacement()
+            val holding = launch { MigrationDriveOnce.tryDrive { releaseDrive.await() } }
+            runCurrent()
+            try {
+                assertBlockedReplacementRetries(fixture, manager)
+                coVerify(exactly = 0) { fixture.sdk.getMigrationStateUnreconciled() }
+            } finally {
+                releaseDrive.complete(Unit)
+                holding.join()
+            }
+
+            assertReplacementRetainsWake(fixture, manager)
+        } finally {
+            unmockkObject(WorkManager.Companion)
+            forgetProcessCompletion(fixture.owner)
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun aFailedFencedStateReadRetriesBeforeDrivingTheReplacement() = runTest {
+        val fixture = Fixture()
+        val manager = successorManager(fixture.owner)
+        mockkObject(WorkManager.Companion)
+        try {
+            every { WorkManager.getInstance(fixture.context) } returns manager
+            fixture.complete()
+            fixture.observeWaitingReplacement()
+            coEvery { fixture.sdk.getMigrationStateUnreconciled() } throws IOException("Unavailable migration state")
+
+            assertBlockedReplacementRetries(fixture, manager)
+            coVerify(exactly = 1) { fixture.sdk.nextStep() }
+
+            fixture.observeWaitingReplacement()
+            assertReplacementRetainsWake(fixture, manager)
+        } finally {
+            unmockkObject(WorkManager.Companion)
+            forgetProcessCompletion(fixture.owner)
+            stopKoin()
+        }
+    }
+
+    private suspend fun assertBlockedReplacementRetries(fixture: Fixture, manager: WorkManager) {
+        assertEquals(Result.retry(), fixture.worker.doWork())
+        assertTrue(hasMigrationCompletionFence(fixture.owner))
+        verify(exactly = 1) { fixture.notifier.notifyMigrationComplete(fixture.owner) }
+        verify(exactly = 0) { manager.enqueueUniqueWork(any(), any(), any<OneTimeWorkRequest>()) }
+        assertNull(MigrationWorkerHeartbeat.pendingWakeAt(fixture.context, fixture.owner))
+    }
+
+    private suspend fun assertReplacementRetainsWake(fixture: Fixture, manager: WorkManager) {
+        assertEquals(Result.success(), fixture.worker.doWork())
+        assertFalse(hasMigrationCompletionFence(fixture.owner))
+        verify(exactly = 1) {
+            manager.enqueueUniqueWork(
+                MigrationScheduler.workId(fixture.owner), ExistingWorkPolicy.APPEND, any<OneTimeWorkRequest>(),
+            )
+        }
+        assertTrue(MigrationWorkerHeartbeat.pendingWakeAt(fixture.context, fixture.owner) != null)
+    }
+
     private fun successorManager(owner: String): WorkManager {
         val workId = MigrationScheduler.workId(owner)
         return mockk {
@@ -109,7 +187,7 @@ class MigrationCompletionNotificationTest {
         val notifier = mockk<MigrationNotifier>(relaxed = true) {
             every { notifyMigrationComplete(owner) } returnsMany listOf(false, true)
         }
-        private val sdk = mockk<OrchardMigrationSdk> {
+        val sdk = mockk<OrchardMigrationSdk> {
             coEvery { getMigrationState() } returns MigrationState.Complete
             coEvery { getMigrationTransferStates() } returns null
         }

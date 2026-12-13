@@ -106,14 +106,19 @@ class MigrationWorker(
             DriveOnceResult.RemovalManaged -> return retryWhileRemoving(accountKeyId)
             DriveOnceResult.Terminal -> null
         }
-        if (nextDelay != null && wakeVersion != null && canScheduleSuccessor(accountKeyId)) {
-            MigrationScheduler(applicationContext).scheduleSuccessorAndAwait(accountKeyId, nextDelay, wakeVersion)
+        return when {
+            nextDelay == null || wakeVersion == null || resetProgress.isPending.value -> Result.success()
+            hasMigrationCompletionFence(accountKeyId) -> {
+                // Retry the current worker without reviving the completed plan's fallback alarm.
+                if (MigrationScheduler.wakeVersion(accountKeyId) == wakeVersion) retryWhileRemoving(accountKeyId)
+                else Result.success()
+            }
+            else -> {
+                MigrationScheduler(applicationContext).scheduleSuccessorAndAwait(accountKeyId, nextDelay, wakeVersion)
+                Result.success()
+            }
         }
-        return Result.success()
     }
-
-    private fun canScheduleSuccessor(accountKeyId: String): Boolean =
-        !resetProgress.isPending.value && !hasMigrationCompletionFence(accountKeyId)
 
     private fun retryWhileRemoving(accountKeyId: String): Result =
         if (MigrationAccountRetirement.isRemoved(accountKeyId)) Result.success() else Result.retry()

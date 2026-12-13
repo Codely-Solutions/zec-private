@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.work
 
+import co.electriccoin.zcash.work.MigrationCompletionAlerts.beforeDecision as rearmBeforeDecision
 import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
@@ -152,7 +153,7 @@ class MigrationDriveOnce(
         val caller = currentCoroutineContext().also { it.ensureActive() }
         return withContext(NonCancellable) {
             if (!canRead() || !permitsForeground(accountKeyId)) return@withContext null
-            rearmCompletionIfActive(sdk, accountKeyId) { caller.isActive && canRead() }
+            rearmBeforeDecision(applicationContext, sdk, accountKeyId) { caller.isActive && canRead() }
             if (!canRead() || !permitsForeground(accountKeyId)) return@withContext null
             val decision = sdk.nextStep()
             if (decision?.step == MigrationAdvanceStep.Replan) {

@@ -121,6 +121,7 @@ internal object MigrationCompletionAlerts {
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
         canRead: () -> Boolean,
+        requireFenceCheck: Boolean = false,
     ) {
         try {
             if (!canRead() || !needsRearm(context, accountKeyId)) return
@@ -129,9 +130,17 @@ internal object MigrationCompletionAlerts {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (requireFenceCheck && hasMigrationCompletionFence(accountKeyId)) throw e
             migrationLog("Migration completion alert rearm unavailable (${e.javaClass.simpleName}).")
         }
     }
+
+    suspend fun beforeDecision(
+        context: Context,
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        canRead: () -> Boolean,
+    ) = rearmIfActive(context, sdk, accountKeyId, canRead, requireFenceCheck = true)
 
     suspend fun prepareRecoveryWake(
         context: Context,
