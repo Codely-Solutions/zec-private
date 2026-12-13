@@ -48,6 +48,7 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -1255,6 +1256,36 @@ class MetadataDataSourceFileTest {
         val otherMetadata = metadataProvider.readMetadataFromFile(otherFile, otherKey).accountMetadata
         assertEquals("Other account", otherMetadata.annotations.single().content)
         assertTrue(otherMetadata.read.isEmpty())
+    }
+
+    @Test
+    fun displayedSwapTransactionCarriesTheWalletGenerationOfItsMetadata() = runTest {
+        val ownership = WalletWriteAccess()
+        ownership.replaceWallet {}
+        val token = ownership.token()
+        markSwap(dataSource(ownership = ownership), provider = "near", mode = SwapMode.EXACT_INPUT)
+        val repository = repository(metadataProvider, ownership)
+        val account = AccountUuid.new(ByteArray(16))
+        val transaction = SendTransaction.Success(
+            id = TransactionId.new(ByteArray(32) { 4 }),
+            amount = Zatoshi(100_000),
+            timestamp = Instant.EPOCH,
+            memoCount = 0,
+            fee = Zatoshi(10_000),
+            transactionOutputs = emptyList(),
+            overview = mockk(),
+            recipient = "deposit",
+            accountUuid = account,
+        )
+
+        val row = repository.observeTransactionMetadata(transaction).first()
+        val swap = assertNotNull(row.swapMetadata)
+        assertEquals(token, swap.walletWriteToken)
+
+        ownership.beginReset()
+        ownership.finishReset()
+        ownership.replaceWallet {}
+        assertNull(repository.getSwapMetadata(swap.depositAddress, walletWriteToken = swap.walletWriteToken))
     }
 
     @Test

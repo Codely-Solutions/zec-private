@@ -69892,7 +69892,7 @@ index f9a562c53..f023fd22b 100644
 +    emit(null)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..8da6866f1 100644
+index a4216cc0a..446e8bedc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -70188,11 +70188,12 @@ index a4216cc0a..8da6866f1 100644
 +        val accountMetadataFlow =
 +            if (accountUuid == null) selectedMetadata else metadata.map { it[accountUuid] }
 +        return accountMetadataFlow
-@@ -273 +397,2 @@ class MetadataRepositoryImpl(
+@@ -273 +397,3 @@ class MetadataRepositoryImpl(
 -                    swapMetadata = swapMetadata?.toBusinessObject()
-+                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
++                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider)
++                        ?.copy(walletWriteToken = generation),
 +                    bookmarkWriteToken = generation
-@@ -278,26 +403,22 @@ class MetadataRepositoryImpl(
+@@ -278,26 +404,22 @@ class MetadataRepositoryImpl(
 -    private fun SwapMetadataV3.toBusinessObject(): TransactionSwapMetadata {
 -        val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
 -        return TransactionSwapMetadata(
@@ -70241,7 +70242,7 @@ index a4216cc0a..8da6866f1 100644
 +            ?.firstOrNull { it.depositAddress == depositAddress }
 +            ?.toBusinessObject(simpleSwapAssetProvider)
 +            ?.copy(ownerAccount = owner, walletWriteToken = token)
-@@ -306,9 +427,10 @@ class MetadataRepositoryImpl(
+@@ -306,9 +428,10 @@ class MetadataRepositoryImpl(
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -70261,7 +70262,7 @@ index a4216cc0a..8da6866f1 100644
 +            null
 +        }
 +    }
-@@ -316,9 +438,15 @@ class MetadataRepositoryImpl(
+@@ -316,9 +439,15 @@ class MetadataRepositoryImpl(
 -    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
 -        selectedMetadata
 -            .filterNotNull()
@@ -70286,7 +70287,7 @@ index a4216cc0a..8da6866f1 100644
 +            }
 +        }
 +    }
-@@ -339,7 +467,6 @@ class MetadataRepositoryImpl(
+@@ -339,7 +468,6 @@ class MetadataRepositoryImpl(
 -    /**
 -     * [account]'s metadata: [initial] first, the content [metadata] already holds or null, so a slow
 -     * key never holds back the other accounts and a change of the account set never blanks a known
@@ -70300,7 +70301,7 @@ index a4216cc0a..8da6866f1 100644
 +        generation: Long,
 +        initial: MetadataV3?,
 +    ): Flow<MetadataV3?> =
-@@ -348,5 +475,17 @@ class MetadataRepositoryImpl(
+@@ -348,5 +476,17 @@ class MetadataRepositoryImpl(
 -            emitAll(metadataDataSource.observe(getMetadataKey(account)).dropWhile { it == null })
 -        }.catch { e -> Twig.error(e) { "Unable to read Metadata" } }
 -
@@ -70323,7 +70324,7 @@ index a4216cc0a..8da6866f1 100644
 +                                }
 +                                throw MetadataReadUnavailableException()
 +                            }
-@@ -354,10 +493,19 @@ class MetadataRepositoryImpl(
+@@ -354,10 +494,19 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -70353,7 +70354,7 @@ index a4216cc0a..8da6866f1 100644
 +                        failure is CancellationException || failure !is Exception
 +                    ) {
 +                        throw failure
-@@ -366 +514,18 @@ class MetadataRepositoryImpl(
+@@ -366 +515,18 @@ class MetadataRepositoryImpl(
 -            }
 +            )
 +        }
@@ -70373,26 +70374,26 @@ index a4216cc0a..8da6866f1 100644
 +            walletWriteAccess.permits(enrollment.wallet) ->
 +                updateMetadataLocked(account, enrollment.wallet, block = save)
 +            else -> false
-@@ -370,2 +535,4 @@ class MetadataRepositoryImpl(
+@@ -370,2 +536,4 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            metadataDataSource.delete()
 +        }
-@@ -375,0 +543 @@ class MetadataRepositoryImpl(
+@@ -375,0 +544 @@ class MetadataRepositoryImpl(
 +        token: Long = walletWriteAccess.token(),
-@@ -377 +545,3 @@ class MetadataRepositoryImpl(
+@@ -377 +546,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(account, token, block = block) }.await()
 +    }
-@@ -386 +556,3 @@ class MetadataRepositoryImpl(
+@@ -386 +557,3 @@ class MetadataRepositoryImpl(
 -        block: suspend (MetadataKey) -> Boolean
 +        token: Long,
 +        permits: (() -> Boolean)? = null,
 +        block: suspend (MetadataKey) -> Boolean,
-@@ -388,4 +560,4 @@ class MetadataRepositoryImpl(
+@@ -388,4 +561,4 @@ class MetadataRepositoryImpl(
 -        mutex.withLock {
 -            try {
 -                val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount())
@@ -70401,24 +70402,24 @@ index a4216cc0a..8da6866f1 100644
 +            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)
 +            mutex.withLock {
 +                (walletWriteAccess.write(token) { permits?.invoke() != false && block(key) } ?: false).also { isSaved ->
-@@ -394,3 +565,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +566,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -397,0 +567,5 @@ class MetadataRepositoryImpl(
+@@ -397,0 +568,5 @@ class MetadataRepositoryImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
 +            if (permits?.invoke() != false) Twig.error(e) { "Unable to update Metadata" }
 +            false
-@@ -405 +579,5 @@ class MetadataRepositoryImpl(
+@@ -405 +580,5 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 +    private suspend fun getMetadataKey(
 +        account: WalletAccount,
 +        token: Long = walletWriteAccess.token(),
 +        permits: (() -> Boolean)? = null,
 +    ): MetadataKey =
-@@ -427 +605,10 @@ class MetadataRepositoryImpl(
+@@ -427 +606,10 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                val saved = walletWriteAccess.write(token) {
 +                    val uuid = account.sdkAccount.accountUuid
@@ -70430,22 +70431,22 @@ index a4216cc0a..8da6866f1 100644
 +                    }
 +                }
 +                check(saved == true) { "Wallet or edit ownership changed before its metadata key could be saved" }
-@@ -431,0 +619,4 @@ class MetadataRepositoryImpl(
+@@ -431,0 +620,4 @@ class MetadataRepositoryImpl(
 +    private companion object {
 +        val METADATA_READ_BACKOFF_MS = longArrayOf(250L, 1_000L, 4_000L, 8_000L)
 +    }
 +
-@@ -439,0 +631,2 @@ class MetadataRepositoryImpl(
+@@ -439,0 +632,2 @@ class MetadataRepositoryImpl(
 +internal class TransactionNoteSessionExpiredException : IllegalStateException()
 +
-@@ -444 +637,2 @@ data class TransactionMetadata(
+@@ -444 +638,2 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val bookmarkWriteToken: Long? = null,
-@@ -456 +650 @@ data class TransactionSwapMetadata(
+@@ -456 +651 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +652,75 @@ data class TransactionSwapMetadata(
+@@ -458 +653,75 @@ data class TransactionSwapMetadata(
 -)
 +    val reviewedIdentity: String? = null,
 +    internal val ownerAccount: WalletAccount? = null,
@@ -96833,6 +96834,21 @@ index 35a4fc25e..6bafb854a 100644
 +            AddressType.Transparent -> put(KEY_TYPE, TYPE_TRANSPARENT)
 +            AddressType.Tex -> put(KEY_TYPE, TYPE_TEX)
 +            null -> Unit
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt
+index 3272c4e68..d2d6148d2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt
+@@ -3,0 +4 @@ import androidx.annotation.DrawableRes
++import androidx.annotation.StringRes
+@@ -12 +13,2 @@ data class SendAddressBookState(
+-        @field:DrawableRes val icon: Int
++        @field:DrawableRes val icon: Int,
++        @field:StringRes val contentDescription: Int,
+@@ -14,2 +16,2 @@ data class SendAddressBookState(
+-        PICK_FROM_ADDRESS_BOOK(R.drawable.send_address_book),
+-        ADD_TO_ADDRESS_BOOK(R.drawable.send_address_book_plus)
++        PICK_FROM_ADDRESS_BOOK(R.drawable.send_address_book, R.string.send_address_book_content_description),
++        ADD_TO_ADDRESS_BOOK(R.drawable.send_address_book_plus, R.string.addressBook_addNewContact),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendAddressBookHint.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendAddressBookHint.kt
 index 402412266..52ee2604b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendAddressBookHint.kt
@@ -96847,7 +96863,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..917cc4f9a 100644
+index 4e17a4f74..f28cf0ff8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -55,0 +56 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -96954,15 +96970,93 @@ index 4e17a4f74..917cc4f9a 100644
 -                                    }
 +                                amount = amount,
 +                                destination = destination,
-@@ -551 +528 @@ fun SendFormAddressTextField(
+@@ -491,38 +468,15 @@ fun SendFormAddressTextField(
+-            suffix =
+-                if (hasCameraFeature) {
+-                    {
+-                        val addressBookInteractionSource = remember { MutableInteractionSource() }
+-                        val scannerInteractionSource = remember { MutableInteractionSource() }
+-
+-                        Row(
+-                            verticalAlignment = Alignment.Top
+-                        ) {
+-                            Image(
+-                                modifier =
+-                                    Modifier
+-                                        .pressMorph(addressBookInteractionSource)
+-                                        .clickable(
+-                                            onClick = sendAddressBookState.onButtonClick,
+-                                            role = Role.Button,
+-                                            indication = ripple(radius = 4.dp),
+-                                            interactionSource = addressBookInteractionSource
+-                                        ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
+-                                painter = painterResource(sendAddressBookState.mode.icon),
+-                                contentDescription = stringResource(R.string.send_address_book_content_description),
+-                            )
+-
+-                            Spacer(modifier = Modifier.width(4.dp))
+-
+-                            Image(
+-                                modifier =
+-                                    Modifier
+-                                        .pressMorph(scannerInteractionSource)
+-                                        .clickable(
+-                                            onClick = onQrScannerOpen,
+-                                            role = Role.Button,
+-                                            indication = ripple(radius = 4.dp),
+-                                            interactionSource = scannerInteractionSource
+-                                        ).testTag(SendTag.SEND_SCAN_BUTTON),
+-                                painter = painterResource(R.drawable.qr_code_icon),
+-                                contentDescription = stringResource(R.string.send_scan_content_description),
+-                            )
++            suffix = {
++                val addressBookInteractionSource = remember { MutableInteractionSource() }
++                Row(verticalAlignment = Alignment.Top) {
++                    Image(
++                        modifier = Modifier
++                            .pressMorph(addressBookInteractionSource)
++                            .clickable(
++                                onClick = sendAddressBookState.onButtonClick,
++                                role = Role.Button,
++                                indication = ripple(radius = 4.dp),
++                                interactionSource = addressBookInteractionSource
++                            ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
++                        painter = painterResource(sendAddressBookState.mode.icon),
++                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
++                    )
+@@ -530,2 +484,15 @@ fun SendFormAddressTextField(
+-                            // Spacer(modifier = Modifier.width(6.dp))
+-                        }
++                    if (hasCameraFeature) {
++                        val scannerInteractionSource = remember { MutableInteractionSource() }
++                        Spacer(modifier = Modifier.width(4.dp))
++                        Image(
++                            modifier = Modifier
++                                .pressMorph(scannerInteractionSource)
++                                .clickable(
++                                    onClick = onQrScannerOpen,
++                                    role = Role.Button,
++                                    indication = ripple(radius = 4.dp),
++                                    interactionSource = scannerInteractionSource
++                                ).testTag(SendTag.SEND_SCAN_BUTTON),
++                            painter = painterResource(R.drawable.qr_code_icon),
++                            contentDescription = stringResource(R.string.send_scan_content_description),
++                        )
+@@ -533,3 +500,2 @@ fun SendFormAddressTextField(
+-                } else {
+-                    null
+-                },
++                }
++            },
+@@ -551 +517 @@ fun SendFormAddressTextField(
 -@Suppress("LongParameterList", "LongMethod")
 +@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
-@@ -560 +537,3 @@ fun SendFormAmountTextField(
+@@ -560 +526,3 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
 +    useSendRounding: Boolean = false,
-@@ -566,0 +546,25 @@ fun SendFormAmountTextField(
+@@ -566,0 +535,25 @@ fun SendFormAmountTextField(
 +    val validAmount = amountState as? AmountState.Valid
 +    val sendAmount = validAmount?.normalizedForSend
 +    val roundedAmount = sendAmount?.takeIf { useSendRounding && it != validAmount.zatoshi }
@@ -96988,7 +97082,7 @@ index 4e17a4f74..917cc4f9a 100644
 +        amountState is AmountState.Invalid -> stringResource(R.string.send_error_invalidAmount)
 +        else -> null
 +    }
-@@ -579,5 +583,6 @@ fun SendFormAmountTextField(
+@@ -579,5 +572,6 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
 -                if (spendableShieldedBalance != null && spendableShieldedBalance < amountState.zatoshi) {
 -                    stringResource(id = R.string.sheet_insufficientBalance_title)
@@ -97000,44 +97094,44 @@ index 4e17a4f74..917cc4f9a 100644
 +                    spendableShieldedBalance != null && spendableShieldedBalance < amount ->
 +                        stringResource(id = R.string.sheet_insufficientBalance_title)
 +                    else -> null
-@@ -610,0 +616 @@ fun SendFormAmountTextField(
+@@ -610,0 +605 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -612 +618 @@ fun SendFormAmountTextField(
+@@ -612 +607 @@ fun SendFormAmountTextField(
 -                value = amountState.value.getString(context),
 +                value = displayedAmount.getString(context),
-@@ -619,0 +626 @@ fun SendFormAmountTextField(
+@@ -619,0 +615 @@ fun SendFormAmountTextField(
 +                            requireFreshRate = useSendRounding,
-@@ -663 +670 @@ fun SendFormAmountTextField(
+@@ -663 +659 @@ fun SendFormAmountTextField(
 -            if (exchangeRateState is ExchangeRateState.Data) {
 +            if (fiatCurrency != null) {
-@@ -675 +682 @@ fun SendFormAmountTextField(
+@@ -675 +671 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && canEditFiat,
-@@ -676,0 +684 @@ fun SendFormAmountTextField(
+@@ -676,0 +673 @@ fun SendFormAmountTextField(
 +                    error = fiatError,
-@@ -683,0 +692,2 @@ fun SendFormAmountTextField(
+@@ -683,0 +681,2 @@ fun SendFormAmountTextField(
 +                                fiatCurrency = fiatCurrency,
 +                                requireFreshRate = useSendRounding,
-@@ -687,0 +698 @@ fun SendFormAmountTextField(
+@@ -687,0 +687 @@ fun SendFormAmountTextField(
 +                    innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_FIAT_AMOUNT_FIELD),
-@@ -690 +701 @@ fun SendFormAmountTextField(
+@@ -690 +690 @@ fun SendFormAmountTextField(
 -                            text = stringResByFiatDisplayName(exchangeRateState.expectedCurrency).getValue(),
 +                            text = stringResByFiatDisplayName(fiatCurrency).getValue(),
-@@ -713 +724 @@ fun SendFormAmountTextField(
+@@ -713 +713 @@ fun SendFormAmountTextField(
 -                            text = exchangeRateState.expectedCurrency.symbol,
 +                            text = fiatCurrency.symbol,
-@@ -715 +726 @@ fun SendFormAmountTextField(
+@@ -715 +715 @@ fun SendFormAmountTextField(
 -                                if (!exchangeRateState.isStale) {
 +                                if (if (useSendRounding) canEditFiat else rate?.isStale == false) {
-@@ -736,0 +748 @@ fun SendFormMemoTextField(
+@@ -736,0 +737 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +770 @@ fun SendFormMemoTextField(
+@@ -758 +759 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -765 +777 @@ fun SendFormMemoTextField(
+@@ -765 +766 @@ fun SendFormMemoTextField(
 -            error = if (memoState is MemoState.Correct) null else "",
 +            error = if (isMemoFieldAvailable && memoState !is MemoState.Correct) "" else null,
-@@ -813,0 +826 @@ fun SendFormMemoTextField(
+@@ -813,0 +815 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt
 index 5969920d1..8f68d8695 100644
@@ -115633,7 +115727,7 @@ index 000000000..7a53034e0
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..9d3231a80 100644
+index aa5a81f8c..eff55d07e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -3,0 +4,6 @@ import android.content.Context
@@ -115676,16 +115770,17 @@ index aa5a81f8c..9d3231a80 100644
 +import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 @@ -13,0 +45 @@ import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
-@@ -15,0 +48,8 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+@@ -15,0 +48,9 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
++import co.electriccoin.zcash.ui.common.repository.SendTransaction
 +import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 +import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 +import co.electriccoin.zcash.ui.common.repository.SwapRepository
 +import co.electriccoin.zcash.ui.common.repository.SwapRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-@@ -18,0 +59,20 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
+@@ -18,0 +60,20 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
 +import co.electriccoin.zcash.ui.common.usecase.ActivityData
 +import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetSwapStatusUseCase
@@ -115706,10 +115801,10 @@ index aa5a81f8c..9d3231a80 100644
 +import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailVM
 +import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 +import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
-@@ -20,0 +81,2 @@ import com.google.crypto.tink.util.SecretBytes
+@@ -20,0 +82,2 @@ import com.google.crypto.tink.util.SecretBytes
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -23,8 +85,4 @@ import io.mockk.mockk
+@@ -23,8 +86,4 @@ import io.mockk.mockk
 -import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.drop
 -import kotlinx.coroutines.flow.first
@@ -115722,14 +115817,14 @@ index aa5a81f8c..9d3231a80 100644
 +import io.mockk.spyk
 +import io.mockk.unmockkObject
 +import io.mockk.verify
-@@ -31,0 +90 @@ import java.io.File
+@@ -31,0 +91 @@ import java.io.File
 +import java.io.IOException
-@@ -37,0 +97 @@ import kotlin.test.assertEquals
+@@ -37,0 +98 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFailsWith
-@@ -38,0 +99,2 @@ import kotlin.test.assertFalse
+@@ -38,0 +100,2 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
-@@ -40,0 +103,23 @@ import kotlin.test.assertTrue
+@@ -40,0 +104,23 @@ import kotlin.test.assertTrue
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineStart
@@ -115753,11 +115848,11 @@ index aa5a81f8c..9d3231a80 100644
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import kotlinx.serialization.json.Json
-@@ -47,0 +133 @@ import kotlin.test.assertTrue
+@@ -47,0 +134 @@ import kotlin.test.assertTrue
 +@Suppress("LargeClass") // Quote retention uses the same encrypted file, restart, and tracking fixture.
-@@ -55,0 +142 @@ class MetadataDataSourceFileTest {
+@@ -55,0 +143 @@ class MetadataDataSourceFileTest {
 +            directorySync = DirectorySync {},
-@@ -76,0 +164,906 @@ class MetadataDataSourceFileTest {
+@@ -76,0 +165,906 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun anOpenDetailReloadsSettlementAfterAnotherObserverSavedSuccess() = runTest {
 +        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -116664,13 +116759,13 @@ index aa5a81f8c..9d3231a80 100644
 +        assertEquals(listOf(later), edited?.accountMetadata?.annotations)
 +    }
 +
-@@ -83 +1076 @@ class MetadataDataSourceFileTest {
+@@ -83 +1077 @@ class MetadataDataSourceFileTest {
 -            val result = dataSource().observe(key).first { it != null }
 +            val result = dataSource().observeContent(key).first { it != null }
-@@ -95 +1088 @@ class MetadataDataSourceFileTest {
+@@ -95 +1089 @@ class MetadataDataSourceFileTest {
 -            assertEquals(expected, dataSource().observe(key).first { it != null })
 +            assertEquals(expected, dataSource().observeContent(key).first { it != null })
-@@ -99,10 +1092,5 @@ class MetadataDataSourceFileTest {
+@@ -99,13 +1093,5 @@ class MetadataDataSourceFileTest {
 -    fun anUndecodableCanonicalFileIsSetAsideThenAFreshOneIsWrittenAndTheOldOneMergedBack() =
 -        runTest {
 -            val otherKey = metadataKey(9)
@@ -116681,30 +116776,30 @@ index aa5a81f8c..9d3231a80 100644
 -            assertEquals(listOf(emptyList()), emitted.map { it?.accountMetadata?.read })
 -            val setAsideName = fileNames().single()
 -            assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
+-
+-            dataSource.markTxMemoAsRead("new", key)
+-            runCurrent()
 +    fun quarantinedMetadataRemainsUnavailableUntilACompatibleKeyRecoversIt() = runTest {
 +        val otherKey = metadataKey(9)
 +        val original = metadata(lastUpdated = 1, annotations = listOf(note("tx", "original note", 1)))
 +        write(canonicalName, original, otherKey)
 +        val source = dataSource()
-@@ -110,2 +1098,3 @@ class MetadataDataSourceFileTest {
--            dataSource.markTxMemoAsRead("new", key)
--            runCurrent()
-+        assertIs<MetadataObservation.Unavailable>(source.observe(key).first { it != null })
-+        val setAsideName = fileNames().single()
-+        assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
-@@ -113,3 +1102,5 @@ class MetadataDataSourceFileTest {
+@@ -113,3 +1099,3 @@ class MetadataDataSourceFileTest {
 -            assertEquals(listOf(listOf("new")), emitted.drop(1).map { it?.accountMetadata?.read })
 -            assertEquals(listOf(canonicalName, setAsideName), fileNames())
 -            assertEquals(listOf("new"), read(canonicalName).accountMetadata.read)
++        assertIs<MetadataObservation.Unavailable>(source.observe(key).first { it != null })
++        val setAsideName = fileNames().single()
++        assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
+@@ -117,2 +1103,5 @@ class MetadataDataSourceFileTest {
+-            val keyThatDecodesTheOldFile = metadataKey(0, 1, 9)
+-            val merged = dataSource.observe(keyThatDecodesTheOldFile).first { it != null }
 +        assertFailsWith<MetadataReadUnavailableException> { source.read(key) }
 +        assertFailsWith<MetadataReadUnavailableException> { source.readTxNote("tx", key) }
 +        assertFalse(source.createOrUpdateTxNote("tx", "overwrite", key))
 +        assertTrue(File(metadataDir, setAsideName).isFile)
 +        assertEquals(0L, File(metadataDir, canonicalName).length())
-@@ -117,6 +1108,7 @@ class MetadataDataSourceFileTest {
--            val keyThatDecodesTheOldFile = metadataKey(0, 1, 9)
--            val merged = dataSource.observe(keyThatDecodesTheOldFile).first { it != null }
--
+@@ -120,3 +1109,7 @@ class MetadataDataSourceFileTest {
 -            assertEquals(setOf("old", "new"), merged?.accountMetadata?.read?.toSet())
 -            assertEquals(listOf(canonicalName), fileNames())
 -        }
@@ -116715,28 +116810,28 @@ index aa5a81f8c..9d3231a80 100644
 +        assertTrue(source.createOrUpdateTxNote("tx", "edited", recoveryKey))
 +        assertEquals("edited", source.readTxNote("tx", recoveryKey))
 +    }
-@@ -125 +1117 @@ class MetadataDataSourceFileTest {
+@@ -125 +1118 @@ class MetadataDataSourceFileTest {
 -    fun deleteWipesEveryFileOfTheKeyAndEmitsNull() =
 +    fun deleteWipesEveryOwnedFileAndEmitsNullToEveryAccount() =
-@@ -129,0 +1122,3 @@ class MetadataDataSourceFileTest {
+@@ -129,0 +1123,3 @@ class MetadataDataSourceFileTest {
 +            val removedKey = metadataKey(9)
 +            write(removedKey.fileIdentifier(), metadata(lastUpdated = 1), removedKey)
 +            val removedEmissions = collectEmissions(dataSource, removedKey)
-@@ -135 +1130 @@ class MetadataDataSourceFileTest {
+@@ -135 +1131 @@ class MetadataDataSourceFileTest {
 -            dataSource.delete(key)
 +            dataSource.delete()
-@@ -139,0 +1135 @@ class MetadataDataSourceFileTest {
+@@ -139,0 +1136 @@ class MetadataDataSourceFileTest {
 +            assertNull(removedEmissions.last())
-@@ -143 +1139 @@ class MetadataDataSourceFileTest {
+@@ -143 +1140 @@ class MetadataDataSourceFileTest {
 -    fun flippingABookmarkTwiceKeepsAnUnbookmarkedEntry() =
 +    fun removingABookmarkKeepsAnUnbookmarkedEntry() =
-@@ -147 +1143 @@ class MetadataDataSourceFileTest {
+@@ -147 +1144 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", true, key)
-@@ -150 +1146 @@ class MetadataDataSourceFileTest {
+@@ -150 +1147 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", false, key)
-@@ -154,0 +1151,38 @@ class MetadataDataSourceFileTest {
+@@ -154,0 +1152,38 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun repeatedBookmarkActionsFinishTheRequestedChangeAfterAnUnacknowledgedRename() = runTest {
 +        val sync = TrackingSync().apply { fail = false }
@@ -116775,7 +116870,7 @@ index aa5a81f8c..9d3231a80 100644
 +        verify(exactly = 2) { showError(any()) }
 +    }
 +
-@@ -167,0 +1202,58 @@ class MetadataDataSourceFileTest {
+@@ -167,0 +1203,88 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun noteAndMemoEditsStayWithTheDisplayedAccountAfterSelectionChanges() = runTest {
 +        val owner = AccountUuid.new(ByteArray(16))
@@ -116834,11 +116929,41 @@ index aa5a81f8c..9d3231a80 100644
 +        assertTrue(otherMetadata.read.isEmpty())
 +    }
 +
-@@ -193 +1285,2 @@ class MetadataDataSourceFileTest {
++    @Test
++    fun displayedSwapTransactionCarriesTheWalletGenerationOfItsMetadata() = runTest {
++        val ownership = WalletWriteAccess()
++        ownership.replaceWallet {}
++        val token = ownership.token()
++        markSwap(dataSource(ownership = ownership), provider = "near", mode = SwapMode.EXACT_INPUT)
++        val repository = repository(metadataProvider, ownership)
++        val account = AccountUuid.new(ByteArray(16))
++        val transaction = SendTransaction.Success(
++            id = TransactionId.new(ByteArray(32) { 4 }),
++            amount = Zatoshi(100_000),
++            timestamp = Instant.EPOCH,
++            memoCount = 0,
++            fee = Zatoshi(10_000),
++            transactionOutputs = emptyList(),
++            overview = mockk(),
++            recipient = "deposit",
++            accountUuid = account,
++        )
++
++        val row = repository.observeTransactionMetadata(transaction).first()
++        val swap = assertNotNull(row.swapMetadata)
++        assertEquals(token, swap.walletWriteToken)
++
++        ownership.beginReset()
++        ownership.finishReset()
++        ownership.replaceWallet {}
++        assertNull(repository.getSwapMetadata(swap.depositAddress, walletWriteToken = swap.walletWriteToken))
++    }
++
+@@ -193 +1316,2 @@ class MetadataDataSourceFileTest {
 -                amountOutFormatted = BigDecimal.TEN,
 +                amountOutFormatted = BigDecimal.ONE,
 +                executedAmountOut = BigDecimal.TEN,
-@@ -219,0 +1313,82 @@ class MetadataDataSourceFileTest {
+@@ -219,0 +1344,82 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun restartedStorageKeepsReviewedIdentityAndRejectsStaleStatus() = runTest {
 +        val reviewedIdentity = "synthetic-reviewed-identity"
@@ -116921,27 +117046,26 @@ index aa5a81f8c..9d3231a80 100644
 +        assertEquals(settled, refresh(dataSource(), SwapStatus.SUCCESS, 13, null).executedAmountOut)
 +    }
 +
-@@ -253 +1428 @@ class MetadataDataSourceFileTest {
+@@ -253 +1459 @@ class MetadataDataSourceFileTest {
 -            dataSource().observe(key).first { it != null }
 +            dataSource().observeContent(key).first { it != null }
-@@ -259 +1434,5 @@ class MetadataDataSourceFileTest {
+@@ -259 +1465,5 @@ class MetadataDataSourceFileTest {
 -    private fun TestScope.dataSource() =
 +    private fun TestScope.dataSource(
 +        provider: MetadataProviderImpl = metadataProvider,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        storage: MetadataStorageProvider = storageProvider,
 +    ) =
-@@ -261,2 +1440,2 @@ class MetadataDataSourceFileTest {
+@@ -261,2 +1471,2 @@ class MetadataDataSourceFileTest {
 -            metadataStorageProvider = storageProvider,
 -            metadataProvider = metadataProvider,
 +            metadataStorageProvider = storage,
 +            metadataProvider = provider,
-@@ -264 +1443,24 @@ class MetadataDataSourceFileTest {
+@@ -264 +1474,2 @@ class MetadataDataSourceFileTest {
 -            ioDispatcher = StandardTestDispatcher(testScheduler)
 +            ioDispatcher = StandardTestDispatcher(testScheduler),
 +            walletWriteAccess = ownership
-+        )
-+
+@@ -266,0 +1478,75 @@ class MetadataDataSourceFileTest {
 +    private fun TestScope.repository(
 +        provider: MetadataProviderImpl,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
@@ -116962,7 +117086,7 @@ index aa5a81f8c..9d3231a80 100644
 +            simpleSwapAssetProvider = simpleSwapAssetProvider,
 +            walletWriteAccess = ownership,
 +            scope = backgroundScope,
-@@ -265,0 +1468,53 @@ class MetadataDataSourceFileTest {
++        )
 +    }
 +
 +    private fun fundingQuote(
@@ -117016,10 +117140,11 @@ index aa5a81f8c..9d3231a80 100644
 +            }
 +        )
 +    }
-@@ -274 +1529 @@ class MetadataDataSourceFileTest {
++
+@@ -274 +1560 @@ class MetadataDataSourceFileTest {
 -            dataSource.observe(key).drop(1).collect { emitted += it }
 +            dataSource.observeContent(key).drop(1).collect { emitted += it }
-@@ -280 +1535,8 @@ class MetadataDataSourceFileTest {
+@@ -280 +1566,8 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 +    private suspend fun markSwap(
 +        dataSource: MetadataDataSourceImpl,
@@ -117029,15 +117154,15 @@ index aa5a81f8c..9d3231a80 100644
 +        signedQuoteEvidence: NearSignedQuoteEvidence? = null,
 +        depositAddress: String = "deposit",
 +    ) =
-@@ -282 +1544 @@ class MetadataDataSourceFileTest {
+@@ -282 +1575 @@ class MetadataDataSourceFileTest {
 -            depositAddress = "deposit",
 +            depositAddress = depositAddress,
-@@ -291 +1553,3 @@ class MetadataDataSourceFileTest {
+@@ -291 +1584,3 @@ class MetadataDataSourceFileTest {
 -            key = key
 +            key = key,
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
-@@ -309,3 +1573,5 @@ class MetadataDataSourceFileTest {
+@@ -309,3 +1604,5 @@ class MetadataDataSourceFileTest {
 -            mockk<SimpleSwapAsset> {
 -                every { tokenTicker } returns token
 -                every { chainTicker } returns chain
@@ -117046,7 +117171,7 @@ index aa5a81f8c..9d3231a80 100644
 +                ZecSimpleSwapAsset(token, asset.tokenName, asset.tokenIcon, asset.blockchain)
 +            } else {
 +                SwapAssetTestFixture.simpleAsset(token, chain)
-@@ -344,0 +1611,11 @@ class MetadataDataSourceFileTest {
+@@ -344,0 +1642,11 @@ class MetadataDataSourceFileTest {
 +    private suspend fun ProcessSwapTransactionUseCase.reserveWithoutBroadcast(
 +        proposal: SwapTransactionProposal,
 +        validate: () -> Unit = {},
@@ -139232,10 +139357,10 @@ index 2c3089d4f..c7738ede1 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..3cd07b2fc
+index 000000000..7163f2a64
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,654 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -139658,8 +139783,9 @@ index 000000000..3cd07b2fc
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
-+    fun aVisibleSwapRetriesAnUnavailableReadWithoutRedisplaying() = runTest {
-+        val pending = swap(SwapStatus.PENDING)
++    fun aVisibleSwapTransactionRetriesWithItsOriginalWalletGeneration() = runTest {
++        val walletWriteToken = 0L
++        val pending = swap(SwapStatus.PENDING).copy(walletWriteToken = walletWriteToken)
 +        val terminal = swap(SwapStatus.SUCCESS)
 +        val accounts = mockk<AccountDataSource> {
 +            every { selectedAccount } returns MutableStateFlow(owner)
@@ -139667,7 +139793,7 @@ index 000000000..3cd07b2fc
 +        val result = mockk<SwapQuoteStatus>(relaxed = true) { every { status } returns SwapStatus.SUCCESS }
 +        var readable = false
 +        val metadata = mockk<MetadataRepository> {
-+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } coAnswers {
++            coEvery { getSwapMetadata(deposit, owner, walletWriteToken) } coAnswers {
 +                if (!readable) throw MetadataReadUnavailableException()
 +                pending
 +            }
@@ -139678,9 +139804,9 @@ index 000000000..3cd07b2fc
 +            accounts, metadata, GetSwapStatusUseCase(metadata, swaps), backgroundScope, testScheduler.timeSource,
 +        )
 +
-+        poll(ActivityData.BySwap(pending))
++        poll(ActivityData.ByTransaction(failed, TransactionMetadata(false, true, null, pending)))
 +        runCurrent()
-+        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
++        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner, walletWriteToken) }
 +        coVerify(exactly = 0) { swaps.checkSwapStatus(any(), any()) }
 +
 +        readable = true
@@ -139689,7 +139815,7 @@ index 000000000..3cd07b2fc
 +        coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
 +        advanceTimeBy(16_000)
 +        runCurrent()
-+        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
++        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner, walletWriteToken) }
 +        coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
 +    }
 +
@@ -158767,15 +158893,17 @@ index 000000000..854cb7b97
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt
 new file mode 100644
-index 000000000..861d6a147
+index 000000000..231767cc3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,169 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
++import androidx.compose.ui.test.assertContentDescriptionEquals
++import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsEnabled
 +import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -158789,6 +158917,7 @@ index 000000000..861d6a147
 +import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
++import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -158801,12 +158930,14 @@ index 000000000..861d6a147
 +import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 +import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import co.electriccoin.zcash.ui.screen.send.view.Send
++import co.electriccoin.zcash.ui.screen.send.view.SendFormAddressTextField
 +import io.mockk.every
 +import io.mockk.mockk
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
 +import kotlin.test.assertEquals
@@ -158818,6 +158949,40 @@ index 000000000..861d6a147
 +class SendAmountReviewTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun addressBookRemainsUsableWithoutACameraAndAnnouncesItsCurrentAction() {
++        var hasCamera by mutableStateOf(false)
++        var mode by mutableStateOf(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK)
++        val actions = mutableListOf<SendAddressBookState.Mode>()
++        val context = RuntimeEnvironment.getApplication()
++        compose.setContent {
++            ZcashTheme {
++                SendFormAddressTextField(
++                    sendAddressBookState = SendAddressBookState(mode, false) { actions += mode },
++                    hasCameraFeature = hasCamera,
++                    onQrScannerOpen = {},
++                    recipientAddressState = RecipientAddressState.new(""),
++                    setRecipientAddress = {},
++                )
++            }
++        }
++
++        val addressBook = compose.onNodeWithTag(SendTag.SEND_ADDRESS_BOOK_BUTTON)
++        val scanner = compose.onNodeWithTag(SendTag.SEND_SCAN_BUTTON)
++        scanner.assertDoesNotExist()
++        addressBook.assertIsDisplayed()
++            .assertContentDescriptionEquals(context.getString(R.string.send_address_book_content_description))
++            .performClick()
++        compose.runOnIdle { mode = SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK }
++        addressBook.assertContentDescriptionEquals(context.getString(R.string.addressBook_addNewContact)).performClick()
++        compose.runOnIdle {
++            assertEquals(SendAddressBookState.Mode.entries, actions)
++            hasCamera = true
++        }
++        scanner.assertIsDisplayed()
++        addressBook.assertIsDisplayed()
++    }
 +
 +    @Test
 +    fun texHidesAndOmitsOversizedMemoAndRejectsZero() {

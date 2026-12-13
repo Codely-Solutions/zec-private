@@ -420,8 +420,9 @@ class SwapActivityStatusTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aVisibleSwapRetriesAnUnavailableReadWithoutRedisplaying() = runTest {
-        val pending = swap(SwapStatus.PENDING)
+    fun aVisibleSwapTransactionRetriesWithItsOriginalWalletGeneration() = runTest {
+        val walletWriteToken = 0L
+        val pending = swap(SwapStatus.PENDING).copy(walletWriteToken = walletWriteToken)
         val terminal = swap(SwapStatus.SUCCESS)
         val accounts = mockk<AccountDataSource> {
             every { selectedAccount } returns MutableStateFlow(owner)
@@ -429,7 +430,7 @@ class SwapActivityStatusTest {
         val result = mockk<SwapQuoteStatus>(relaxed = true) { every { status } returns SwapStatus.SUCCESS }
         var readable = false
         val metadata = mockk<MetadataRepository> {
-            coEvery { getSwapMetadata(deposit, owner, walletWriteToken = any()) } coAnswers {
+            coEvery { getSwapMetadata(deposit, owner, walletWriteToken) } coAnswers {
                 if (!readable) throw MetadataReadUnavailableException()
                 pending
             }
@@ -440,9 +441,9 @@ class SwapActivityStatusTest {
             accounts, metadata, GetSwapStatusUseCase(metadata, swaps), backgroundScope, testScheduler.timeSource,
         )
 
-        poll(ActivityData.BySwap(pending))
+        poll(ActivityData.ByTransaction(failed, TransactionMetadata(false, true, null, pending)))
         runCurrent()
-        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
+        coVerify(exactly = 1) { metadata.getSwapMetadata(deposit, owner, walletWriteToken) }
         coVerify(exactly = 0) { swaps.checkSwapStatus(any(), any()) }
 
         readable = true
@@ -451,7 +452,7 @@ class SwapActivityStatusTest {
         coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
         advanceTimeBy(16_000)
         runCurrent()
-        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner, walletWriteToken = any()) }
+        coVerify(exactly = 2) { metadata.getSwapMetadata(deposit, owner, walletWriteToken) }
         coVerify(exactly = 1) { swaps.checkSwapStatus(pending, any()) }
     }
 

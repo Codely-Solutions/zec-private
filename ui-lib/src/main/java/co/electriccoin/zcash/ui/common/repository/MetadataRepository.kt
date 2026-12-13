@@ -394,7 +394,8 @@ class MetadataRepositoryImpl(
                     isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
                     isRead = accountMetadata.read.any { it == txId },
                     note = accountMetadata.annotations.find { it.txId == txId }?.content,
-                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
+                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider)
+                        ?.copy(walletWriteToken = generation),
                     bookmarkWriteToken = generation
                 )
             }.distinctUntilChanged()

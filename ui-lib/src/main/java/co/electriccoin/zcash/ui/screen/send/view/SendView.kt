@@ -465,51 +465,40 @@ fun SendFormAddressTextField(
                     color = ZashiColors.Inputs.Default.text
                 )
             },
-            suffix =
-                if (hasCameraFeature) {
-                    {
-                        val addressBookInteractionSource = remember { MutableInteractionSource() }
+            suffix = {
+                val addressBookInteractionSource = remember { MutableInteractionSource() }
+                Row(verticalAlignment = Alignment.Top) {
+                    Image(
+                        modifier = Modifier
+                            .pressMorph(addressBookInteractionSource)
+                            .clickable(
+                                onClick = sendAddressBookState.onButtonClick,
+                                role = Role.Button,
+                                indication = ripple(radius = 4.dp),
+                                interactionSource = addressBookInteractionSource
+                            ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
+                        painter = painterResource(sendAddressBookState.mode.icon),
+                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
+                    )
+
+                    if (hasCameraFeature) {
                         val scannerInteractionSource = remember { MutableInteractionSource() }
-
-                        Row(
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Image(
-                                modifier =
-                                    Modifier
-                                        .pressMorph(addressBookInteractionSource)
-                                        .clickable(
-                                            onClick = sendAddressBookState.onButtonClick,
-                                            role = Role.Button,
-                                            indication = ripple(radius = 4.dp),
-                                            interactionSource = addressBookInteractionSource
-                                        ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
-                                painter = painterResource(sendAddressBookState.mode.icon),
-                                contentDescription = stringResource(R.string.send_address_book_content_description),
-                            )
-
-                            Spacer(modifier = Modifier.width(4.dp))
-
-                            Image(
-                                modifier =
-                                    Modifier
-                                        .pressMorph(scannerInteractionSource)
-                                        .clickable(
-                                            onClick = onQrScannerOpen,
-                                            role = Role.Button,
-                                            indication = ripple(radius = 4.dp),
-                                            interactionSource = scannerInteractionSource
-                                        ).testTag(SendTag.SEND_SCAN_BUTTON),
-                                painter = painterResource(R.drawable.qr_code_icon),
-                                contentDescription = stringResource(R.string.send_scan_content_description),
-                            )
-
-                            // Spacer(modifier = Modifier.width(6.dp))
-                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Image(
+                            modifier = Modifier
+                                .pressMorph(scannerInteractionSource)
+                                .clickable(
+                                    onClick = onQrScannerOpen,
+                                    role = Role.Button,
+                                    indication = ripple(radius = 4.dp),
+                                    interactionSource = scannerInteractionSource
+                                ).testTag(SendTag.SEND_SCAN_BUTTON),
+                            painter = painterResource(R.drawable.qr_code_icon),
+                            contentDescription = stringResource(R.string.send_scan_content_description),
+                        )
                     }
-                } else {
-                    null
-                },
+                }
+            },
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = KeyboardType.Text,
