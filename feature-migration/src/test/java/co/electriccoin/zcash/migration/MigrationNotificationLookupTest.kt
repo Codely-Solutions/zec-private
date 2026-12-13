@@ -25,6 +25,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -34,8 +35,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationNotificationLookupTest {
@@ -113,8 +116,11 @@ class MigrationNotificationLookupTest {
         val owner = uuid.toStorageKeyId()
         val account = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
         val accounts = mockk<AccountDataSource> { coEvery { getAllAccounts() } returns listOf(account) }
-        val replan = mockk<MigrationReplanAccess> { coEvery { capture(owner) } coAnswers { awaitCancellation() } }
-        val navigation = LaunchNavigationRequests()
+        val releaseSdk = CompletableDeferred<(() -> Boolean)?>()
+        val replan = mockk<MigrationReplanAccess> {
+            coEvery { capture(owner) } coAnswers { withContext(NonCancellable) { releaseSdk.await() } }
+        }
+        val navigation = spyk(LaunchNavigationRequests())
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
         val hooks = MigrationAppHooksImpl(
             mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
@@ -122,15 +128,24 @@ class MigrationNotificationLookupTest {
             appAccess = notificationAccess(), navigationRouter = resumedRouter(), replanAccess = replan,
         )
 
-        hooks.restoreNotificationProgress(owner, this, retiredPlan = true)
-        runCurrent()
-        assertEquals(owner, navigation.resolvingMigrationNotice?.ownerKey)
-        coVerify(exactly = 1) { replan.capture(owner) }
+        try {
+            hooks.restoreNotificationProgress(owner, this, retiredPlan = true)
+            runCurrent()
+            assertEquals(owner, navigation.resolvingMigrationNotice?.ownerKey)
+            coVerify(exactly = 1) { replan.capture(owner) }
 
-        advanceTimeBy(8_000)
-        runCurrent()
+            advanceTimeBy(8_000)
+            runCurrent()
 
-        assertEquals(null, navigation.resolvingMigrationNotice)
+            assertEquals(null, navigation.resolvingMigrationNotice)
+            assertFalse(releaseSdk.isCompleted)
+        } finally {
+            releaseSdk.complete { true }
+        }
+        runCurrent()
+        verify(exactly = 0) {
+            navigation.finishMigrationProgress(any(), any<NavigationCommand.ReplaceAll>(), any())
+        }
     }
 
     private fun notificationAccess(grants: Flow<() -> Boolean> = flowOf({ true })) =

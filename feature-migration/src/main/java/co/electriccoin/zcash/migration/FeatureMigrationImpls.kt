@@ -79,6 +79,7 @@ import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -237,7 +238,9 @@ class MigrationAppHooksImpl(
                     sameVisit() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
                         !MigrationAccountRetirement.blocks(key)
                 }
-                val destination = notificationDestination(key, retiredPlan, permits)
+                val destination = notificationDestination(key, retiredPlan, permits) {
+                    launchNavigation.abandonMigrationLookup(notice)
+                }
                 val command = destination?.let { NavigationCommand.ReplaceAll(listOf(it.route)) }
                 val offered = MigrationAccountRetirement.admit(key) {
                     launchNavigation.finishMigrationProgress(notice, command) {
@@ -258,12 +261,13 @@ class MigrationAppHooksImpl(
         owner: String,
         retiredPlan: Boolean,
         permits: () -> Boolean,
+        onLapsed: () -> Unit,
     ): NoticeDestination? {
         val changes = combine(
             navigationRouter.activeEntry.filterNotNull(), appAccess.grantChanges(),
             walletWriteAccess.version, resetProgress.isPending,
         ) { _, _, _, _ -> permits() }
-        return awaitNotificationLookup(changes) {
+        return awaitNotificationLookup(changes, onLapsed) {
             if (!permits()) return@awaitNotificationLookup null
             val account = accountDataSource.getAllAccounts().firstOrNull {
                 it.sdkAccount.accountUuid.toStorageKeyId() == owner
@@ -423,17 +427,22 @@ private val NOTIFICATION_LOOKUP_TIMEOUT = 8.seconds
 
 private suspend fun <T> awaitNotificationLookup(
     hasAccess: Flow<Boolean>,
+    onLapsed: () -> Unit,
     resolve: suspend () -> T?,
-): T? = withTimeoutOrNull(NOTIFICATION_LOOKUP_TIMEOUT) {
-    val revoked = async(start = CoroutineStart.UNDISPATCHED) { hasAccess.first { !it } }
+): T? = coroutineScope {
+    val lapsed = async(start = CoroutineStart.UNDISPATCHED) {
+        withTimeoutOrNull(NOTIFICATION_LOOKUP_TIMEOUT) { hasAccess.first { !it } }
+        // An entered SDK lookup can finish after cancellation. Release only this notice now.
+        onLapsed()
+    }
     val lookup = async { resolve() }
     try {
         select {
-            revoked.onAwait { null }
+            lapsed.onAwait { null }
             lookup.onAwait { it }
         }
     } finally {
-        revoked.cancel()
+        lapsed.cancel()
         lookup.cancel()
     }
 }

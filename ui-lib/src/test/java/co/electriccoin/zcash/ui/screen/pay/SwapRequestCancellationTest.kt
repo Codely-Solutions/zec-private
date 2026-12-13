@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
@@ -212,6 +213,10 @@ class SwapRequestCancellationTest {
                     refund
                 }
                 coEvery { getSelectedAccount() } returns account
+                coEvery { confirmSelection(account) } returns ConfirmedAccountSelection(
+                    { accounts.value?.any { it === account && it.isSelected } == true },
+                    { true },
+                )
                 every { allAccounts } returns accounts
             }
             val synchronizer = mockk<Synchronizer> {
