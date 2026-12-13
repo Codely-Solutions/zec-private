@@ -117,6 +117,7 @@ with ExitStack() as guest:
         import json
         import shutil
         from core_testnet_driver import run, verify_instrumentation_pair
+        from hosted_core import egress_diagnostics, instrumentation_diagnostics
 
         source = Path(fixture)
         binding = json.loads((source / 'fixture-binding.json').read_text())
@@ -143,8 +144,8 @@ with ExitStack() as guest:
                 if result_path.is_file():
                     result = json.loads(result_path.read_text())
                     print('Hosted core stage:', result['last_stage'], result['failure']['type'], flush=True)
-                    from hosted_core import egress_diagnostics
                     egress_diagnostics(result)
+                instrumentation_diagnostics(root)
                 print('Hosted emulator process exit code:', session.process.poll(), flush=True)
                 # QEMU host diagnostics only. Android app logs and guest files stay private.
                 lines = (root / 'session' / 'emulator.log').read_text(errors='replace').splitlines()

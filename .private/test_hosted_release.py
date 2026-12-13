@@ -1,5 +1,6 @@
 import hashlib
 import io
+from contextlib import redirect_stdout
 import json
 from pathlib import Path
 import tempfile
@@ -21,6 +22,26 @@ VERSION = 3234022
 
 
 class HostedReleaseTests(unittest.TestCase):
+    def test_hosted_probe_reports_synchronization_markers_without_raw_guest_data(self):
+        private = 'synthetic-private-wallet-data'
+        diagnostic = dict(
+            lines=['java.lang.IllegalStateException: ' + private, 'CoreWalletAcceptance.kt:42'],
+            result_channel=dict(exit_code=1, junit_passed=False, direct_receipts=0, legacy_receipts=0),
+            sync=[dict(phase='endpoint_validation', exception_class='MismatchedConsensusBranch', address=private)],
+            submission=[dict(type='rejected', tx_ids=[private], rpc_failure=dict(raw_message=private))],
+            native_engine=[private],
+        )
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()) as output:
+            root = Path(temp)
+            (root / 'core-testnet-diagnostic.json').write_text(json.dumps(diagnostic))
+            hosted_core.instrumentation_diagnostics(root)
+        log = output.getvalue()
+        self.assertIn('CoreWalletAcceptance.kt:42', log)
+        self.assertIn('MismatchedConsensusBranch', log)
+        self.assertIn('"junit_passed": false', log)
+        self.assertIn('"tx_id_count": 1', log)
+        self.assertNotIn(private, log)
+
     def test_latest_upgrade_binds_integrated_source_version_and_public_assets(self):
         fixture = dict(release='v3.19.0-private.30', source_sha='a' * 40, version_code=3234033,
                        candidate_apk_sha256='c' * 64, instrumentation_apk_sha256='d' * 64)

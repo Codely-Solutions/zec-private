@@ -187,6 +187,42 @@ def egress_diagnostics(report):
     print('Hosted egress evidence ' + json.dumps(data), flush=True)
 
 
+def instrumentation_diagnostics(root):
+    """Print the bounded wallet-stage evidence shared by hosted acceptance and probes."""
+    diagnostic = root / 'core-testnet-diagnostic.json'
+    if not diagnostic.is_file():
+        return
+    stage_error = json.loads(diagnostic.read_text())
+    markers = sorted(set(re.findall(r'CoreWalletAcceptance\.kt:\d+|^(?:java\.lang|kotlinx\.coroutines)\.\w+',
+                                     '\n'.join(stage_error.get('lines', [])), re.MULTILINE)))
+    print('Hosted instrumentation markers ' + json.dumps(markers[:16]), flush=True)
+    print('Hosted result channel ' + json.dumps(stage_error.get('result_channel')), flush=True)
+    sync = stage_error.get('sync', [])
+    if sync:
+        keys = ('phase', 'elapsed_ms', 'probe_only', 'exception_class', 'status', 'error_type', 'cause_class',
+                'http_status', 'wallet_behind_tip', 'scan_stalled', 'sync_restarted')
+        data = [{key: item[key] for key in keys if key in item} for item in sync]
+        print('Hosted synchronization markers ' + json.dumps(data), flush=True)
+    submission = stage_error.get('submission', [])
+    accounting = stage_error.get('accounting', [])
+    if accounting:
+        keys = ('ui_control', 'ui_outcome', 'review_attempt', 'insufficient_balance_sheet',
+                'form_review_visible', 'review_title_visible', 'proposal_error_logged',
+                'send_validation_failed_logged', 'exception_classes', 'sync_status')
+        print('Hosted proposal evidence ' + json.dumps([{key: entry[key] for key in keys if key in entry}
+                                                        for entry in accounting[-3:]]), flush=True)
+    if submission:
+        item = submission[-1]
+        keys = ('type', 'code', 'reason', 'cause_class', 'manual_resubmissions')
+        data = {key: item[key] for key in keys if key in item}
+        data['tx_id_count'] = len(item.get('tx_ids', []))
+        rpc = item.get('rpc_failure', {})
+        safe_rpc = ('native_rejection_code', 'height_preflight_failed', 'sdk_submit_failure_logged',
+                    'raw_submit_results_logged', 'capture_failure_class')
+        data['rpc'] = {key: rpc[key] for key in safe_rpc if key in rpc}
+        print('Hosted submission evidence ' + json.dumps(data), flush=True)
+
+
 def run(session, root, fixture, candidate, result, *, on_lifecycle_entry=None):
     require(os.environ['GITHUB_RUN_ATTEMPT'] == '1', 'Hosted wallet reruns are forbidden')
     require(not os.environ.get('GH_TOKEN') and not os.environ.get('GITHUB_TOKEN'),
@@ -266,37 +302,7 @@ def run(session, root, fixture, candidate, result, *, on_lifecycle_entry=None):
                 funding_txid = value.get('funding_setup', {}).get('txid', '')
                 if re.fullmatch('[0-9a-f]{64}', funding_txid):
                     print('Hosted testnet funding transaction for reconciliation ' + funding_txid, flush=True)
-        diagnostic = root / 'core-testnet-diagnostic.json'
-        if diagnostic.is_file():
-            stage_error = json.loads(diagnostic.read_text())
-            markers = sorted(set(re.findall(r'CoreWalletAcceptance\.kt:\d+|^(?:java\.lang|kotlinx\.coroutines)\.\w+',
-                                             '\n'.join(stage_error.get('lines', [])), re.MULTILINE)))
-            print('Hosted instrumentation markers ' + json.dumps(markers[:16]), flush=True)
-            print('Hosted result channel ' + json.dumps(stage_error.get('result_channel')), flush=True)
-            sync = stage_error.get('sync', [])
-            if sync:
-                keys = ('phase', 'elapsed_ms', 'probe_only', 'exception_class', 'status', 'error_type', 'cause_class',
-                        'http_status', 'wallet_behind_tip', 'scan_stalled', 'sync_restarted')
-                data = [{key: item[key] for key in keys if key in item} for item in sync]
-                print('Hosted synchronization markers ' + json.dumps(data), flush=True)
-            submission = stage_error.get('submission', [])
-            accounting = stage_error.get('accounting', [])
-            if accounting:
-                keys = ('ui_control', 'ui_outcome', 'review_attempt', 'insufficient_balance_sheet',
-                        'form_review_visible', 'review_title_visible', 'proposal_error_logged',
-                        'send_validation_failed_logged', 'exception_classes', 'sync_status')
-                print('Hosted proposal evidence ' + json.dumps([{key: entry[key] for key in keys if key in entry}
-                                                                for entry in accounting[-3:]]), flush=True)
-            if submission:
-                item = submission[-1]
-                keys = ('type', 'code', 'reason', 'cause_class', 'manual_resubmissions')
-                data = {key: item[key] for key in keys if key in item}
-                data['tx_id_count'] = len(item.get('tx_ids', []))
-                rpc = item.get('rpc_failure', {})
-                safe_rpc = ('native_rejection_code', 'height_preflight_failed', 'sdk_submit_failure_logged',
-                            'raw_submit_results_logged', 'capture_failure_class')
-                data['rpc'] = {key: rpc[key] for key in safe_rpc if key in rpc}
-                print('Hosted submission evidence ' + json.dumps(data), flush=True)
+        instrumentation_diagnostics(root)
         readiness = root / 'faucet-readiness.json'
         if readiness.is_file():
             status = json.loads(readiness.read_text())
