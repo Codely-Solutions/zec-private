@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.editaccount
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
@@ -11,10 +12,14 @@ import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.Navigator
 import co.electriccoin.zcash.ui.collectPendingForwards
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSourceImpl
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -42,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -52,6 +58,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -81,7 +89,12 @@ import co.electriccoin.zcash.ui.R as UiR
 class EditAccountVMTest {
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 
-    private val accountDataSource = mockk<AccountDataSource>(relaxed = true)
+    private val accountDataSource = mockk<AccountDataSource>(relaxed = true) {
+        coEvery { renameAccountIfAuthorized(any(), any(), any(), any()) } returns true
+    }
+
+    private val appAccess = AppAccessSession().apply { unlock() }
+    private val walletWriteAccess = WalletWriteAccess()
 
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
@@ -110,7 +123,7 @@ class EditAccountVMTest {
     private val metadataRepository =
         mockk<MetadataRepository>(relaxed = true) {
             every { observeColor(any()) } answers { storedColors.map { it[firstArg()] } }
-            coEvery { setAccountColor(any(), any()) } returns true
+            coEvery { setAccountColor(any(), any(), null, any()) } returns true
         }
 
     private val accounts =
@@ -209,7 +222,9 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).saveButton.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "Savings") }
+            coVerify(exactly = 1) {
+                accountDataSource.renameAccountIfAuthorized(viewOnlyAccount(), "Savings", any(), any())
+            }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -227,7 +242,9 @@ class EditAccountVMTest {
             assertTrue(state.saveButton.isEnabled)
             state.saveButton.onClick()
             runCurrent()
-            coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "zodl vault") }
+            coVerify(exactly = 1) {
+                accountDataSource.renameAccountIfAuthorized(viewOnlyAccount(), "zodl vault", any(), any())
+            }
         }
 
     @Test
@@ -244,8 +261,8 @@ class EditAccountVMTest {
             assertEquals(R.string.accountName_duplicate, (state.field.error as StringResource.ByResource).resource)
             state.saveButton.onClick()
             runCurrent()
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
-            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any(), null, any()) }
             verify(exactly = 0) { navigationRouter.back() }
 
             type(vm, "Keystone 2")
@@ -286,7 +303,7 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).nameField.onDone()
             runCurrent()
 
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
             verify(exactly = 0) { navigationRouter.back() }
         }
 
@@ -300,7 +317,9 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).nameField.onDone()
             runCurrent()
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "Savings") }
+            coVerify(exactly = 1) {
+                accountDataSource.renameAccountIfAuthorized(viewOnlyAccount(), "Savings", any(), any())
+            }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -336,7 +355,7 @@ class EditAccountVMTest {
     fun aFailedSaveShowsTheErrorAndStaysOnTheScreen() =
         runTest {
             val failure = IllegalStateException("prefs")
-            coEvery { accountDataSource.renameAccount(any(), any()) } throws failure
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) } throws failure
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -355,7 +374,10 @@ class EditAccountVMTest {
     fun aDoubleTapSavesOnce() =
         runTest {
             val saved = CompletableDeferred<Unit>()
-            coEvery { accountDataSource.renameAccount(any(), any()) } coAnswers { saved.await() }
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) } coAnswers {
+                saved.await()
+                true
+            }
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -369,14 +391,16 @@ class EditAccountVMTest {
             saved.complete(Unit)
             runCurrent()
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(any(), any()) }
+            coVerify(exactly = 1) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
     @Test
     fun backCancelsARunningSaveSoItNeverNavigatesAgain() =
         runTest {
-            coEvery { accountDataSource.renameAccount(any(), any()) } coAnswers { awaitCancellation() }
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) } coAnswers {
+                awaitCancellation()
+            }
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -453,9 +477,9 @@ class EditAccountVMTest {
             runCurrent()
 
             val saved = slot<WalletAccount>()
-            coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED)) }
+            coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED), null, any()) }
             assertEquals(EditAccountFixtures.viewOnlyUuid, saved.captured.sdkAccount.accountUuid)
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -470,14 +494,16 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).saveButton.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "Savings") }
-            coVerify(exactly = 1) { metadataRepository.setAccountColor(any(), Color(PICKED)) }
+            coVerify(exactly = 1) {
+                accountDataSource.renameAccountIfAuthorized(viewOnlyAccount(), "Savings", any(), any())
+            }
+            coVerify(exactly = 1) { metadataRepository.setAccountColor(any(), Color(PICKED), null, any()) }
         }
 
     @Test
     fun anUnsavedColorShowsTheErrorAndKeepsThePickedColor() =
         runTest {
-            coEvery { metadataRepository.setAccountColor(any(), any()) } returns false
+            coEvery { metadataRepository.setAccountColor(any(), any(), null, any()) } returns false
             val vm = vm()
             collect(vm)
             pick(vm, Color(PICKED))
@@ -626,9 +652,9 @@ class EditAccountVMTest {
             runCurrent()
 
             val saved = slot<WalletAccount>()
-            coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED)) }
+            coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED), null, any()) }
             assertEquals(EditAccountFixtures.zodlUuid, saved.captured.sdkAccount.accountUuid)
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -649,7 +675,7 @@ class EditAccountVMTest {
     @Test
     fun anUnsavedZodlColorShowsTheErrorAndKeepsThePickedColor() =
         runTest {
-            coEvery { metadataRepository.setAccountColor(any(), any()) } returns false
+            coEvery { metadataRepository.setAccountColor(any(), any(), null, any()) } returns false
             val vm = vm(accountKeyId = EditAccountFixtures.zodlKeyId)
             collect(vm)
             pick(vm, Color(PICKED))
@@ -668,7 +694,7 @@ class EditAccountVMTest {
     fun aRenameThatFailsNeverWritesTheColor() =
         runTest {
             val failure = IllegalStateException("database locked")
-            coEvery { accountDataSource.renameAccount(any(), any()) } throws failure
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) } throws failure
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -678,7 +704,7 @@ class EditAccountVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigateToError(ErrorArgs.General(failure), any()) }
-            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
+            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any(), null, any()) }
             verify(exactly = 0) { navigationRouter.back() }
             assertEquals(Color(PICKED), assertNotNull(vm.state.value).avatarColor())
         }
@@ -686,7 +712,7 @@ class EditAccountVMTest {
     @Test
     fun aRetryAfterAnUnsavedColorSavesOnlyTheColor() =
         runTest {
-            coEvery { metadataRepository.setAccountColor(any(), any()) } returns false
+            coEvery { metadataRepository.setAccountColor(any(), any(), null, any()) } returns false
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -697,14 +723,14 @@ class EditAccountVMTest {
             accounts.value = listOf(EditAccountFixtures.zodl(), EditAccountFixtures.viewOnly(customName = "Savings"))
             runCurrent()
 
-            coEvery { metadataRepository.setAccountColor(any(), any()) } returns true
+            coEvery { metadataRepository.setAccountColor(any(), any(), null, any()) } returns true
             val retry = assertNotNull(vm.state.value).saveButton
             assertTrue(retry.isEnabled)
             retry.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(any(), any()) }
-            coVerify(exactly = 2) { metadataRepository.setAccountColor(any(), Color(PICKED)) }
+            coVerify(exactly = 1) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
+            coVerify(exactly = 2) { metadataRepository.setAccountColor(any(), Color(PICKED), null, any()) }
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -712,7 +738,10 @@ class EditAccountVMTest {
     fun editingAndRemoveAreDisabledWhileSaving() =
         runTest {
             val saved = CompletableDeferred<Unit>()
-            coEvery { accountDataSource.renameAccount(any(), any()) } coAnswers { saved.await() }
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) } coAnswers {
+                saved.await()
+                true
+            }
             val vm = vm()
             collect(vm)
             type(vm, "Savings")
@@ -736,7 +765,7 @@ class EditAccountVMTest {
             runCurrent()
 
             verify(exactly = 0) { viewOnlyNavigator.forwardToRemoveAccount(any()) }
-            coVerify(exactly = 1) { accountDataSource.renameAccount(any(), "Savings") }
+            coVerify(exactly = 1) { accountDataSource.renameAccountIfAuthorized(any(), "Savings", any(), any()) }
         }
 
     @Test
@@ -769,8 +798,8 @@ class EditAccountVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
-            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any(), null, any()) }
             verify(exactly = 0) { navigateToError(any(), any()) }
         }
 
@@ -830,6 +859,95 @@ class EditAccountVMTest {
         verify(exactly = 1) { navigationRouter.back() }
     }
 
+    @Test
+    fun delayedSaveCannotChangeAccountAfterRelock() = runTest {
+        val engine = saveWhileTheEngineLoads(expectRevokedBeforeReconnect = true) {
+            appAccess.lock()
+            appAccess.unlock()
+        }
+
+        coVerify(exactly = 0) { engine.renameAccount(any(), any()) }
+        coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any(), null, any()) }
+        verify(exactly = 0) { navigationRouter.back() }
+    }
+
+    @Test
+    fun delayedSaveCannotChangeAnAccountInAReplacementWallet() = runTest {
+        val engine = saveWhileTheEngineLoads {
+            walletWriteAccess.beginReset()
+            walletWriteAccess.finishReset()
+            walletWriteAccess.replaceWallet { }
+        }
+
+        coVerify(exactly = 0) { engine.renameAccount(any(), any()) }
+        coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any(), null, any()) }
+        verify(exactly = 0) { navigationRouter.back() }
+    }
+
+    @Test
+    fun delayedSaveCanFinishOnTheSameWalletWhenItsEngineReturns() = runTest {
+        val engine = saveWhileTheEngineLoads { }
+
+        coVerify(exactly = 1) { engine.renameAccount(EditAccountFixtures.viewOnlyUuid, "Savings") }
+        coVerify(exactly = 1) { metadataRepository.setAccountColor(any(), Color(PICKED), null, any()) }
+        verify(exactly = 1) { navigationRouter.back() }
+    }
+
+    private suspend fun TestScope.saveWhileTheEngineLoads(
+        expectRevokedBeforeReconnect: Boolean = false,
+        onLookup: suspend () -> Unit,
+    ): Synchronizer {
+        val lookupStarted = CompletableDeferred<Unit>()
+        val restoreEngine = CompletableDeferred<Unit>()
+        val engine = mockk<Synchronizer>(relaxed = true) {
+            every { accountsFlow } returns MutableStateFlow(emptyList())
+        }
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val source = AccountDataSourceImpl(
+            synchronizerProvider = mockk {
+                every { synchronizer } returns engines
+                every { isCurrentEngine(engine) } answers { engines.value === engine }
+                coEvery { getSynchronizer() } coAnswers {
+                    lookupStarted.complete(Unit)
+                    restoreEngine.await()
+                    engines.value = engine
+                    engine
+                }
+            },
+            selectedAccountUUIDProvider = mockk {
+                every { uuid } returns MutableStateFlow<AccountUuid?>(EditAccountFixtures.viewOnlyUuid)
+            },
+            persistableWalletProvider = mockk {
+                every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
+            },
+            ledgerAccountBindingProvider = mockk(),
+            viewOnlyContent = viewOnlyContent,
+            context = mockk(relaxed = true),
+            scope = backgroundScope,
+            walletTransport = WalletTransportAccess(),
+            walletWriteAccess = walletWriteAccess,
+        )
+        val vm = vm(renameSource = source)
+        collect(vm)
+        type(vm, "Savings")
+        pick(vm, Color(PICKED))
+        assertNotNull(vm.state.value).saveButton.onClick()
+        try {
+            withContext(Dispatchers.Default) { withTimeout(5_000L) { lookupStarted.await() } }
+            runCurrent()
+            assertTrue(assertNotNull(vm.state.value).saveButton.isLoading)
+            onLookup()
+            if (expectRevokedBeforeReconnect) {
+                runCurrent()
+                assertFalse(assertNotNull(vm.state.value).saveButton.isLoading)
+            }
+        } finally {
+            restoreEngine.complete(Unit)
+        }
+        vm.state.first { it?.saveButton?.isLoading == false }
+        return engine
+    }
+
     /** Opens the picker, picks [color] and closes it. */
     private fun TestScope.pick(
         vm: EditAccountVM,
@@ -875,11 +993,12 @@ class EditAccountVMTest {
         accountKeyId: String = EditAccountFixtures.viewOnlyKeyId,
         router: NavigationRouter = navigationRouter,
         sourceEntryId: String? = null,
+        renameSource: AccountDataSource = accountDataSource,
     ) =
         EditAccountVM(
             args = EditAccountArgs(accountKeyId),
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
-            renameViewOnlyAccount = RenameViewOnlyAccountUseCase(accountDataSource),
+            renameViewOnlyAccount = RenameViewOnlyAccountUseCase(renameSource),
             observeAccountIcon = AccountIconFixtures.useCase(),
             metadataRepository = metadataRepository,
             navigateToColorPicker = navigateToColorPicker,
@@ -888,6 +1007,8 @@ class EditAccountVMTest {
             viewOnlyNavigator = viewOnlyNavigator,
             viewOnlyContent = viewOnlyContent,
             isAccountNameTaken = isAccountNameTaken,
+            appAccess = appAccess,
+            walletWriteAccess = walletWriteAccess,
             sourceEntryId = sourceEntryId,
         )
 

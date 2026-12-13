@@ -18,6 +18,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 /**
  * [MetadataProviderImpl] replacing a metadata file atomically, so a failed write never leaves a
@@ -84,7 +85,20 @@ class MetadataProviderTest {
         assertEquals(listOf(file.name), dir.list()?.toList())
     }
 
-    private fun provider(writes: String, thenFails: Boolean = false) =
+    @Test
+    fun revocationDuringPreparationKeepsThePreviousMetadata() {
+        file.writeText("previous")
+        var permitted = true
+        val isWritten = provider(writes = "next", afterEncrypt = { permitted = false })
+            .writeMetadataToFileIfAllowed(file, metadata, key) { permitted }
+
+        assertFalse(isWritten)
+        assertEquals("previous", file.readText())
+        assertEquals(listOf(file.name), dir.list()?.toList())
+        assertEquals(emptyList(), syncedDirectories)
+    }
+
+    private fun provider(writes: String, thenFails: Boolean = false, afterEncrypt: () -> Unit = {}) =
         MetadataProviderImpl(
             metadataEncryptor =
                 mockk<MetadataEncryptor> {
@@ -93,6 +107,7 @@ class MetadataProviderTest {
                         stream.write(writes.toByteArray())
                         stream.flush()
                         if (thenFails) throw IOException("write failed")
+                        afterEncrypt()
                     }
                 },
             directorySync = { directory -> syncedDirectories += directory }

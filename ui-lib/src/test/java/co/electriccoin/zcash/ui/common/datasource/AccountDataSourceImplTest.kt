@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProviderImpl
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.NavigateToReceiveUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
@@ -127,6 +128,7 @@ class AccountDataSourceImplTest {
             }
         return AccountDataSourceImpl(
             walletTransport = WalletTransportAccess(),
+            walletWriteAccess = WalletWriteAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selectedAccountUUIDProvider,
             persistableWalletProvider = persistableWalletProvider,
@@ -852,6 +854,7 @@ private fun dataSource(
         }
     return AccountDataSourceImpl(
         walletTransport = WalletTransportAccess(),
+        walletWriteAccess = WalletWriteAccess(),
         synchronizerProvider = synchronizerProvider,
         selectedAccountUUIDProvider = selection,
         persistableWalletProvider =

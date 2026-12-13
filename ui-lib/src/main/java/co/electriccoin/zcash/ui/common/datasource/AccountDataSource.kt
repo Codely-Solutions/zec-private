@@ -31,6 +31,7 @@ import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.recoverableReads
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
@@ -164,10 +165,12 @@ interface AccountDataSource {
      * @throws cash.z.ecc.android.sdk.exception.InitializeException.RenameAccountException if the SDK
      *         could not store the name.
      */
-    suspend fun renameAccount(
+    suspend fun renameAccountIfAuthorized(
         account: ViewOnlyAccount,
-        name: String
-    )
+        name: String,
+        walletGeneration: Long,
+        permits: () -> Boolean,
+    ): Boolean
 }
 
 data class AccountSelectionAvailability(val generation: Long?, val state: AccountSelectionReadState)
@@ -200,6 +203,7 @@ class AccountDataSourceImpl(
     accountWalletAvailability: Flow<StoredWalletAvailabilityRead> =
         flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT)),
     private val walletTransport: WalletTransportAccess,
+    private val walletWriteAccess: WalletWriteAccess,
 ) : AccountDataSource {
     private val log = loggableNot("AccountDataSource")
 
@@ -549,10 +553,10 @@ class AccountDataSourceImpl(
             val accountUuid = account.sdkAccount.accountUuid
             try {
                 // Deletion owns wallet writes. Release that guard if the current engine cannot be used.
-                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value?.takeIf(::canDeleteFrom)) {
+                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value?.takeIf(::canUseEngine)) {
                     "Wallet database is temporarily unavailable"
                 }
-                if (!beforeDelete() || !canDeleteFrom(synchronizer)) return@withContext false
+                if (!beforeDelete() || !canUseEngine(synchronizer)) return@withContext false
                 val deleted = synchronizer.deleteAccount(accountUuid)
                 if (!deleted) {
                     throw AccountDeletionException("Failed to delete account")
@@ -573,14 +577,26 @@ class AccountDataSourceImpl(
             true
         }
 
-    private fun canDeleteFrom(synchronizer: Synchronizer): Boolean =
+    private fun canUseEngine(synchronizer: Synchronizer): Boolean =
         synchronizerProvider.isCurrentEngine(synchronizer) && !walletTransport.isRetired(synchronizer)
 
-    override suspend fun renameAccount(
+    override suspend fun renameAccountIfAuthorized(
         account: ViewOnlyAccount,
-        name: String
-    ) = withContext(Dispatchers.IO) {
-        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
+        name: String,
+        walletGeneration: Long,
+        permits: () -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!permits() || !walletWriteAccess.permits(walletGeneration)) return@withContext false
+        val synchronizer = walletTransport.current(synchronizerProvider) ?: return@withContext false
+        walletTransport.withStableEndpoint {
+            walletWriteAccess.write(walletGeneration) {
+                if (!permits() || !canUseEngine(synchronizer)) return@write false
+                withContext(NonCancellable) {
+                    synchronizer.renameAccount(account.sdkAccount.accountUuid, name)
+                }
+                true
+            }
+        } ?: false
     }
 
     /**

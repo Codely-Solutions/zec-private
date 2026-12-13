@@ -313,8 +313,10 @@ private class FakeAccountDataSource(
     override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
         error("unsupported")
 
-    override suspend fun renameAccount(
+    override suspend fun renameAccountIfAuthorized(
         account: ViewOnlyAccount,
-        name: String
-    ) = error("unsupported")
+        name: String,
+        walletGeneration: Long,
+        permits: () -> Boolean,
+    ): Boolean = error("unsupported")
 }

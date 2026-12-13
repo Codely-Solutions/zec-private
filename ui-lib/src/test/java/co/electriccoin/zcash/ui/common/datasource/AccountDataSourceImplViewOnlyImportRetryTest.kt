@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -128,6 +129,7 @@ class AccountDataSourceImplViewOnlyImportRetryTest {
             }
         return AccountDataSourceImpl(
             walletTransport = WalletTransportAccess(),
+            walletWriteAccess = WalletWriteAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider =
                 mockk(relaxed = true) {

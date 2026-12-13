@@ -23,46 +23,46 @@ class RenameViewOnlyAccountUseCaseTest {
     @Test
     fun theTrimmedNameIsStoredForTheAccount() =
         runTest {
-            useCase(account, "  Savings ")
+            useCase(account, "  Savings ", 0L) { true }
 
-            coVerify(exactly = 1) { accountDataSource.renameAccount(account, "Savings") }
+            coVerify(exactly = 1) { accountDataSource.renameAccountIfAuthorized(account, "Savings", eq(0L), any()) }
         }
 
     @Test
     fun aLongNameIsCappedByCodePointsWithoutSplittingAnEmoji() =
         runTest {
-            useCase(account, "Vault " + LOCK.repeat(7))
+            useCase(account, "Vault " + LOCK.repeat(7), 0L) { true }
 
             coVerify(exactly = 1) {
-                accountDataSource.renameAccount(account, "Vault " + LOCK.repeat(6))
+                accountDataSource.renameAccountIfAuthorized(account, "Vault " + LOCK.repeat(6), eq(0L), any())
             }
         }
 
     @Test
     fun aJoinerSequenceCutAtTheLimitLeavesNoDanglingJoiner() =
         runTest {
-            useCase(account, "Our homes " + FAMILY)
+            useCase(account, "Our homes " + FAMILY, 0L) { true }
 
             coVerify(exactly = 1) {
-                accountDataSource.renameAccount(account, "Our homes " + MAN)
+                accountDataSource.renameAccountIfAuthorized(account, "Our homes " + MAN, eq(0L), any())
             }
         }
 
     @Test
     fun aBlankNameIsIgnored() =
         runTest {
-            useCase(account, "   ")
+            useCase(account, "   ", 0L) { true }
 
-            coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
+            coVerify(exactly = 0) { accountDataSource.renameAccountIfAuthorized(any(), any(), eq(0L), any()) }
         }
 
     @Test
     fun aRenameTheSdkRefusesFails() =
         runTest {
-            coEvery { accountDataSource.renameAccount(any(), any()) } throws
+            coEvery { accountDataSource.renameAccountIfAuthorized(any(), any(), eq(0L), any()) } throws
                 InitializeException.RenameAccountException(RuntimeException("database locked"))
 
-            assertFailsWith<InitializeException.RenameAccountException> { useCase(account, "Savings") }
+            assertFailsWith<InitializeException.RenameAccountException> { useCase(account, "Savings", 0L) { true } }
         }
 }
 

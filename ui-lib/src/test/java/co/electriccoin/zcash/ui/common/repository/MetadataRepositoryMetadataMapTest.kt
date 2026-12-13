@@ -80,7 +80,7 @@ class MetadataRepositoryMetadataMapTest {
                     emit(MetadataObservation.Available(contents.getValue(account)))
                 }
             }
-            coEvery { setAccountColor(any(), any()) } returns true
+            coEvery { setAccountColor(any(), any(), any()) } returns true
         }
 
     @AfterTest

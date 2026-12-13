@@ -131,7 +131,7 @@ interface MetadataDataSource {
     ): Boolean
 
     /** Stores [color] as the account's icon colour. */
-    suspend fun setAccountColor(color: Color, key: MetadataKey): Boolean
+    suspend fun setAccountColor(color: Color, key: MetadataKey, permits: () -> Boolean = { true }): Boolean
 
     suspend fun delete()
 }
@@ -463,10 +463,13 @@ class MetadataDataSourceImpl(
         )
     }
 
-    override suspend fun setAccountColor(color: Color, key: MetadataKey) =
+    override suspend fun setAccountColor(color: Color, key: MetadataKey, permits: () -> Boolean) =
         mutex.withLock {
-            updateMetadata(key) { metadata ->
-                metadata.copy(appearance = AccountAppearanceMetadataV3(color = color, lastUpdated = Instant.now()))
+            if (!permits()) return@withLock false
+            updateMetadata(key, beforeReplace = permits) { metadata ->
+                if (!permits()) null else {
+                    metadata.copy(appearance = AccountAppearanceMetadataV3(color = color, lastUpdated = Instant.now()))
+                }
             }
         }
 
@@ -713,14 +716,22 @@ class MetadataDataSourceImpl(
      * Returns whether replacement and directory sync completed. A failed sync keeps any replacement
      * already renamed into place so tracking remains available for recovery.
      */
-    private suspend fun writeToLocalStorage(metadata: MetadataV3, key: MetadataKey): Boolean =
-        withContext(ioDispatcher) {
-            runCatchingRecoverable {
-                val file = metadataStorageProvider.getOrCreateStorageFile(key)
+    private suspend fun writeToLocalStorage(
+        metadata: MetadataV3,
+        key: MetadataKey,
+        beforeReplace: (() -> Boolean)? = null,
+    ): Boolean = withContext(ioDispatcher) {
+        runCatchingRecoverable {
+            val file = metadataStorageProvider.getOrCreateStorageFile(key)
+            if (beforeReplace == null) {
                 metadataProvider.writeMetadataToFile(file, metadata, key)
-            }.onFailure { e -> Twig.warn { "Failed to write metadata (${e.javaClass.simpleName})" } }
-                .isSuccess
-        }
+                true
+            } else {
+                metadataProvider.writeMetadataToFileIfAllowed(file, metadata, key, beforeReplace)
+            }
+        }.onFailure { e -> Twig.warn { "Failed to write metadata (${e.javaClass.simpleName})" } }
+            .getOrDefault(false)
+    }
 
     private suspend fun updateMetadataAnnotation(
         txId: String,
@@ -791,6 +802,7 @@ class MetadataDataSourceImpl(
 
     private suspend fun updateMetadata(
         key: MetadataKey,
+        beforeReplace: (() -> Boolean)? = null,
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
@@ -810,7 +822,7 @@ class MetadataDataSourceImpl(
                     accountMetadata = accountMetadata
                 )
 
-            val isWritten = writeToLocalStorage(updatedMetadata, key)
+            val isWritten = writeToLocalStorage(updatedMetadata, key, beforeReplace)
             if (isWritten) {
                 metadataUpdatePipeline.emit(key to MetadataObservation.Available(updatedMetadata))
             } else {

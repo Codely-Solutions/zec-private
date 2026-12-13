@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProviderImpl
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.ImportedLedgerAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
 import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepositoryImpl
@@ -206,6 +207,7 @@ class CreateLedgerAccountUseCaseTest {
         })
         val accountDataSource = AccountDataSourceImpl(
             walletTransport = WalletTransportAccess(),
+            walletWriteAccess = WalletWriteAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selected,
             persistableWalletProvider = mockk {

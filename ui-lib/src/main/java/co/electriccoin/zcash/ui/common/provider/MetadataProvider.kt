@@ -21,6 +21,14 @@ interface MetadataProvider {
         metadataKey: MetadataKey
     )
 
+    /** Prepares the replacement and checks its owner immediately before committing it. */
+    fun writeMetadataToFileIfAllowed(
+        file: File,
+        metadata: MetadataV3,
+        metadataKey: MetadataKey,
+        beforeReplace: () -> Boolean,
+    ): Boolean
+
     fun readMetadataFromFile(
         file: File,
         metadataKey: MetadataKey
@@ -63,8 +71,17 @@ class MetadataProviderImpl(
         metadata: MetadataV3,
         metadataKey: MetadataKey
     ) {
+        writeMetadataToFileIfAllowed(file, metadata, metadataKey) { true }
+    }
+
+    override fun writeMetadataToFileIfAllowed(
+        file: File,
+        metadata: MetadataV3,
+        metadataKey: MetadataKey,
+        beforeReplace: () -> Boolean,
+    ): Boolean {
         val tempFile = File(file.parentFile, file.name + METADATA_TEMP_FILE_SUFFIX)
-        runCatching {
+        try {
             FileOutputStream(tempFile).use { fileStream ->
                 val stream = fileStream.buffered()
                 metadataEncryptor.encrypt(
@@ -75,6 +92,7 @@ class MetadataProviderImpl(
                 stream.flush()
                 fileStream.fd.sync()
             }
+            if (!beforeReplace()) return false
             Files.move(
                 tempFile.toPath(),
                 file.toPath(),
@@ -82,9 +100,10 @@ class MetadataProviderImpl(
                 StandardCopyOption.REPLACE_EXISTING
             )
             syncDirectoryOf(file)
-        }.onFailure {
-            tempFile.delete()
-        }.getOrThrow()
+            return true
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
+        }
     }
 
     override fun readMetadataFromFile(

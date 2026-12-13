@@ -152,6 +152,7 @@ interface MetadataRepository {
         account: WalletAccount,
         color: Color,
         enrollment: WalletEnrollmentToken? = null,
+        permits: () -> Boolean = { true },
     ): Boolean
 
     suspend fun delete()
@@ -494,16 +495,16 @@ class MetadataRepositoryImpl(
         account: WalletAccount,
         color: Color,
         enrollment: WalletEnrollmentToken?,
-    ): Boolean =
-        when {
-            enrollment == null ->
-                updateMetadataAndAwait(account) { metadataDataSource.setAccountColor(color = color, key = it) }
-
-            walletWriteAccess.permits(enrollment.wallet) ->
-                updateMetadataLocked(account, enrollment.wallet) { metadataDataSource.setAccountColor(color, it) }
-
+        permits: () -> Boolean,
+    ): Boolean {
+        if (!permits()) return false
+        val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, permits) }
+        return when {
+            enrollment == null -> updateMetadataAndAwait(account, block = save)
+            walletWriteAccess.permits(enrollment.wallet) -> updateMetadataLocked(account, enrollment.wallet, save)
             else -> false
         }
+    }
 
     override suspend fun delete() {
         mutex.withLock {

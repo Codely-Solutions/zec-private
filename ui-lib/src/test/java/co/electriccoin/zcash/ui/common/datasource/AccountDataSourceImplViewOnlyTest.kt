@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.CapturingSlot
@@ -227,7 +228,8 @@ class AccountDataSourceImplViewOnlyTest {
                     every { walletBalances } returns MutableStateFlow(null)
                 }
 
-            dataSource(synchronizer, relaxedBindingProvider()).renameAccount(viewOnlyAccount(), "Vault")
+            dataSource(synchronizer, relaxedBindingProvider())
+                .renameAccountIfAuthorized(viewOnlyAccount(), "Vault", 0L) { true }
 
             coVerify(exactly = 1) { synchronizer.renameAccount(accountUuid, "Vault") }
         }
@@ -244,7 +246,8 @@ class AccountDataSourceImplViewOnlyTest {
                 }
 
             assertFailsWith<InitializeException.RenameAccountException> {
-                dataSource(synchronizer, relaxedBindingProvider()).renameAccount(viewOnlyAccount(), "Vault")
+                dataSource(synchronizer, relaxedBindingProvider())
+                .renameAccountIfAuthorized(viewOnlyAccount(), "Vault", 0L) { true }
             }
         }
 
@@ -673,9 +676,11 @@ class AccountDataSourceImplViewOnlyTest {
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
                 coEvery { getSynchronizer() } returns synchronizer
+                every { isCurrentEngine(synchronizer) } returns true
             }
         return AccountDataSourceImpl(
             walletTransport = WalletTransportAccess(),
+            walletWriteAccess = WalletWriteAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selectedAccountUUIDProvider,
             persistableWalletProvider =

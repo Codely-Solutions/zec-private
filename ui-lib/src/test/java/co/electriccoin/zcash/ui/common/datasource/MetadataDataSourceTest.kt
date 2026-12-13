@@ -982,7 +982,11 @@ class MetadataDataSourceTest {
             every { metadataProvider.readMetadataFromFile(canonicalFile, key) } answers {
                 if (written.isCaptured) written.captured else metadata(lastUpdated = 1, read = listOf("r1"))
             }
-            every { metadataProvider.writeMetadataToFile(canonicalFile, capture(written), key) } just Runs
+            every {
+                metadataProvider.writeMetadataToFileIfAllowed(canonicalFile, capture(written), key, any())
+            } answers {
+                arg<() -> Boolean>(3)()
+            }
             val dataSource = dataSource()
 
             assertTrue(dataSource.setAccountColor(Color(0x80BE38F3), key))
@@ -993,6 +997,19 @@ class MetadataDataSourceTest {
             )
             assertEquals(listOf("r1"), written.captured.accountMetadata.read)
         }
+
+    @Test
+    fun colorEditLosingPermissionDuringTheReadDoesNotWrite() = runTest {
+        var permitted = true
+        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
+        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } answers {
+            permitted = false
+            metadata(lastUpdated = 1L, read = listOf("r1"))
+        }
+
+        assertFalse(dataSource().setAccountColor(Color(0x80BE38F3), key) { permitted })
+        verify(exactly = 0) { metadataProvider.writeMetadataToFileIfAllowed(any(), any(), any(), any()) }
+    }
 
     /**
      * The import flow stores the colour just as the account appears and its observer starts: a
@@ -1017,7 +1034,11 @@ class MetadataDataSourceTest {
                 }
                 if (written.isCaptured) written.captured else metadata(lastUpdated = 1)
             }
-            every { metadataProvider.writeMetadataToFile(canonicalFile, capture(written), key) } just Runs
+            every {
+                metadataProvider.writeMetadataToFileIfAllowed(canonicalFile, capture(written), key, any())
+            } answers {
+                arg<() -> Boolean>(3)()
+            }
             dataSource =
                 MetadataDataSourceImpl(
                     metadataStorageProvider = metadataStorageProvider,

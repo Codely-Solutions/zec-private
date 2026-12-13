@@ -9,13 +9,17 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.IsAccountNameTakenUseCase
@@ -75,6 +79,8 @@ class EditAccountVM(
     private val viewOnlyNavigator: ViewOnlyNavigator,
     private val viewOnlyContent: ViewOnlyContent,
     private val isAccountNameTaken: IsAccountNameTakenUseCase,
+    private val appAccess: AppAccessSession,
+    private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     /** The account the route names while it is the Zodl account or a view-only one, otherwise null. */
@@ -202,50 +208,76 @@ class EditAccountVM(
 
     @Suppress("TooGenericExceptionCaught")
     private fun onSaveClick() {
-        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
-        val typed = name.value ?: return
+        val typed = name.value
+        if (typed == null || isSaving.value || colorPickerJob?.isActive == true) return
         val picked = pickedColor.value
+        val originalGrant = appAccess.captureCurrentGrant()
+        val walletGeneration = walletWriteAccess.token()
+        val permits = {
+            originalGrant() && walletWriteAccess.permits(walletGeneration) &&
+                hasAccount && navigationRouter.isAtEntry(sourceEntryId)
+        }
+        if (!permits()) return
         isSaving.value = true
         saveJob =
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val save = coroutineContext[Job]
+                val revocation = launch(start = CoroutineStart.UNDISPATCHED) {
+                    navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).first { !permits() }
+                    save?.cancel()
+                }
                 try {
-                    saveEdits(typed, picked)
+                    saveEdits(typed, picked, walletGeneration, permits)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = { hasAccount })
+                    if (permits()) {
+                        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = permits)
+                    }
                 } finally {
+                    revocation.cancel()
                     isSaving.value = false
                 }
             }
     }
 
-    private suspend fun saveEdits(typed: String, picked: Color?) {
+    private suspend fun saveEdits(
+        typed: String,
+        picked: Color?,
+        walletGeneration: Long,
+        permits: () -> Boolean,
+    ) {
         val current = account.first() ?: return
         val isTaken = current is ViewOnlyAccount &&
             isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
         val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
         val color = newColor(picked, storedColor.value)
         val hasChanges = renamed != null || color != null
-        if (!hasAccount || isTaken || !hasChanges) return
+        if (!permits() || isTaken || !hasChanges) return
 
-        renamed?.let { renameViewOnlyAccount(it, typed) }
+        val isRenamed = renamed == null || renameViewOnlyAccount(renamed, typed, walletGeneration, permits)
         currentCoroutineContext().ensureActive()
-        if (hasAccount) {
-            val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
+        if (permits()) {
+            check(isRenamed) { "The account is unavailable. Try saving again after the wallet reconnects." }
+
+            val isColorSaved = color == null || metadataRepository.setAccountColor(current, color, permits = permits)
             currentCoroutineContext().ensureActive()
-            if (isColorSaved) {
-                navigationRouter.stageResultFrom(
-                    sourceEntryId,
-                    isStillAllowed = { hasAccount && name.value == typed && pickedColor.value == picked },
-                ) { NavigationCommand.Back }
-            } else {
-                navigateToError.showFrom(
-                    sourceEntryId,
-                    ErrorArgs.General(AccountColorNotSavedException()),
-                    isStillAllowed = { hasAccount },
-                )
-            }
+            if (permits()) finishSave(typed, picked, isColorSaved, permits)
+        }
+    }
+
+    private suspend fun finishSave(typed: String, picked: Color?, colorSaved: Boolean, permits: () -> Boolean) {
+        if (colorSaved) {
+            navigationRouter.stageResultFrom(
+                sourceEntryId,
+                isStillAllowed = { permits() && name.value == typed && pickedColor.value == picked },
+            ) { NavigationCommand.Back }
+        } else {
+            navigateToError.showFrom(
+                sourceEntryId,
+                ErrorArgs.General(AccountColorNotSavedException()),
+                isStillAllowed = permits,
+            )
         }
     }
 
@@ -280,12 +312,11 @@ class EditAccountVM(
      */
     private fun WalletAccount.currentName(): String = (this as? ViewOnlyAccount)?.customName.orEmpty()
 
-    /** [picked] when it differs from the [stored] colour, otherwise null. */
-    private fun newColor(
-        picked: Color?,
-        stored: Color?
-    ): Color? = picked?.takeIf { it.toArgb() != stored?.toArgb() }
 }
+
+/** [picked] when it differs from the [stored] colour, otherwise null. */
+private fun newColor(picked: Color?, stored: Color?): Color? =
+    picked?.takeIf { it.toArgb() != stored?.toArgb() }
 
 /** The picked colour could not be written to the account's metadata. */
 internal class AccountColorNotSavedException : Exception("The account colour was not saved")

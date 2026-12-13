@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
@@ -288,6 +289,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
     ): AccountDataSourceImpl =
         AccountDataSourceImpl(
             walletTransport = walletTransport,
+            walletWriteAccess = WalletWriteAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selectedAccountUUIDProvider,
             persistableWalletProvider =

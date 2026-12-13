@@ -60,21 +60,21 @@ class MetadataRepositoryAccountColorTest {
     @Test
     fun aColorIsWrittenUnderTheAccountsOwnKey() =
         runTest {
-            coEvery { metadataDataSource.setAccountColor(any(), any()) } returns true
+            coEvery { metadataDataSource.setAccountColor(any(), any(), any()) } returns true
 
             assertTrue(repository.setAccountColor(viewOnly, Color(PICKED)))
 
-            coVerify(exactly = 1) { metadataDataSource.setAccountColor(Color(PICKED), viewOnlyKey) }
-            coVerify(exactly = 0) { metadataDataSource.setAccountColor(any(), selectedKey) }
+            coVerify(exactly = 1) { metadataDataSource.setAccountColor(Color(PICKED), viewOnlyKey, any()) }
+            coVerify(exactly = 0) { metadataDataSource.setAccountColor(any(), selectedKey, any()) }
         }
 
     @Test
     fun aFailedWriteReportsFalse() =
         runTest {
-            coEvery { metadataDataSource.setAccountColor(any(), any()) } throws IOException()
+            coEvery { metadataDataSource.setAccountColor(any(), any(), any()) } throws IOException()
             assertFalse(repository.setAccountColor(viewOnly, Color(PICKED)))
 
-            coEvery { metadataDataSource.setAccountColor(any(), any()) } returns false
+            coEvery { metadataDataSource.setAccountColor(any(), any(), any()) } returns false
             assertFalse(repository.setAccountColor(viewOnly, Color(PICKED)))
         }
 
@@ -104,7 +104,7 @@ class MetadataRepositoryAccountColorTest {
             every { metadataDataSource.observe(selectedKey) } returns flowOf(null)
             every { metadataDataSource.observe(viewOnlyKey) } returns
                 stored.map { it?.let { content -> MetadataObservation.Available(content) } }
-            coEvery { metadataDataSource.setAccountColor(any(), viewOnlyKey) } answers {
+            coEvery { metadataDataSource.setAccountColor(any(), viewOnlyKey, any()) } answers {
                 stored.value = metadata(Color(PICKED))
                 true
             }
@@ -152,7 +152,7 @@ class MetadataRepositoryAccountColorTest {
             ufvks += arg<String?>(3)
             mockk()
         }
-        coEvery { metadataDataSource.setAccountColor(any(), any()) } returns true
+        coEvery { metadataDataSource.setAccountColor(any(), any(), any()) } returns true
         val repository =
             repository(
                 keyStorage =

@@ -18,10 +18,12 @@ class RenameViewOnlyAccountUseCase(
      */
     suspend operator fun invoke(
         account: ViewOnlyAccount,
-        name: String
-    ) {
+        name: String,
+        walletGeneration: Long,
+        permits: () -> Boolean,
+    ): Boolean {
         val normalized = AccountNameLimit.normalize(name)
-        if (normalized.isEmpty()) return
-        accountDataSource.renameAccount(account, normalized)
+        return normalized.isEmpty() ||
+            accountDataSource.renameAccountIfAuthorized(account, normalized, walletGeneration, permits)
     }
 }

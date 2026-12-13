@@ -37,6 +37,7 @@ val dataSourceModule =
                 accountPreferenceReads = wallet.readGeneration,
                 accountWalletAvailability = wallet.availabilityRead,
                 walletTransport = get(),
+                walletWriteAccess = get(),
             )
         }
         singleOf(::ZashiSpendingKeyDataSourceImpl) bind ZashiSpendingKeyDataSource::class
