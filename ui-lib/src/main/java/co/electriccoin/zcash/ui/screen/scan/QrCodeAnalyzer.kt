@@ -32,10 +32,12 @@ internal fun FramePosition.toImageCrop(sensorToView: Matrix, sensorToBuffer: Mat
     if (!sensorToView.invert(viewToSensor) || width <= 0 || height <= 0) return null
     val viewToBuffer = Matrix().apply { setConcat(sensorToBuffer, viewToSensor) }
     val bounds = RectF(left, top, right, bottom)
-    if (!viewToBuffer.mapRect(bounds) || !bounds.intersect(RectF(imageCrop))) return null
-    val rect = Rect(
-        ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
-        floor(bounds.right).toInt(), floor(bounds.bottom).toInt(),
-    )
-    return rect.takeUnless { it.isEmpty }
+    return if (viewToBuffer.mapRect(bounds) && bounds.intersect(RectF(imageCrop))) {
+        Rect(
+            ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
+            floor(bounds.right).toInt(), floor(bounds.bottom).toInt(),
+        ).takeUnless { it.isEmpty }
+    } else {
+        null
+    }
 }

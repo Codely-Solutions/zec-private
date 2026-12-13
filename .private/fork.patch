@@ -94984,7 +94984,7 @@ index 000000000..7fa5d6b55
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
-index 6b0c579dd..2eedcfbfd 100644
+index 6b0c579dd..66e793a05 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.scan
@@ -94995,7 +94995,7 @@ index 6b0c579dd..2eedcfbfd 100644
 +import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 +import kotlin.math.ceil
 +import kotlin.math.floor
-@@ -5,0 +12,30 @@ interface QrCodeAnalyzer : ImageAnalysis.Analyzer
+@@ -5,0 +12,32 @@ interface QrCodeAnalyzer : ImageAnalysis.Analyzer
 +
 +internal fun QrCodeAnalyzer.withScanTarget(
 +    target: () -> FramePosition,
@@ -95019,12 +95019,14 @@ index 6b0c579dd..2eedcfbfd 100644
 +    if (!sensorToView.invert(viewToSensor) || width <= 0 || height <= 0) return null
 +    val viewToBuffer = Matrix().apply { setConcat(sensorToBuffer, viewToSensor) }
 +    val bounds = RectF(left, top, right, bottom)
-+    if (!viewToBuffer.mapRect(bounds) || !bounds.intersect(RectF(imageCrop))) return null
-+    val rect = Rect(
-+        ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
-+        floor(bounds.right).toInt(), floor(bounds.bottom).toInt(),
-+    )
-+    return rect.takeUnless { it.isEmpty }
++    return if (viewToBuffer.mapRect(bounds) && bounds.intersect(RectF(imageCrop))) {
++        Rect(
++            ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
++            floor(bounds.right).toInt(), floor(bounds.bottom).toInt(),
++        ).takeUnless { it.isEmpty }
++    } else {
++        null
++    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
 index 6dc25cfbc..13f7ea120 100644
