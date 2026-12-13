@@ -169267,10 +169267,10 @@ index 000000000..4e48f8ba0
 +]
 diff --git a/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt b/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt
 new file mode 100644
-index 000000000..33e62ba8b
+index 000000000..11dd74d6e
 --- /dev/null
 +++ b/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,109 @@
 +package co.electriccoin.zcash.ui.screen.scan.util
 +
 +import android.graphics.Bitmap
@@ -169307,15 +169307,19 @@ index 000000000..33e62ba8b
 +@androidx.annotation.OptIn(ExperimentalGetImage::class)
 +class MlKitQrAnalyzerTest {
 +    private val detector = mockk<BarcodeScanner>(relaxed = true)
++    private val inputImage = mockk<InputImage>()
 +
 +    @BeforeTest
 +    fun useTestDetector() {
 +        mockkStatic(BarcodeScanning::class)
 +        every { BarcodeScanning.getClient(any<BarcodeScannerOptions>()) } returns detector
++        mockkStatic(InputImage::class)
++        every { InputImage.fromBitmap(any<Bitmap>(), 0) } returns inputImage
 +    }
 +
 +    @AfterTest
 +    fun resetTestDetector() {
++        unmockkStatic(InputImage::class)
 +        unmockkStatic(BarcodeScanning::class)
 +    }
 +
@@ -169323,7 +169327,7 @@ index 000000000..33e62ba8b
 +    fun reusesOneDetectorAndClosesItWhenScanningEnds() {
 +        val first = TaskCompletionSource<MutableList<Barcode>>()
 +        val second = TaskCompletionSource<MutableList<Barcode>>()
-+        every { detector.process(any<InputImage>()) } returnsMany listOf(first.task, second.task)
++        every { detector.process(inputImage) } returnsMany listOf(first.task, second.task)
 +        val firstFrame = cameraFrame()
 +        val secondFrame = cameraFrame()
 +        val codes = mutableListOf<String>()
@@ -169350,7 +169354,7 @@ index 000000000..33e62ba8b
 +
 +    @Test
 +    fun releasesAFrameWhenDetectionCannotStart() {
-+        every { detector.process(any<InputImage>()) } throws IllegalStateException("Synthetic start failure")
++        every { detector.process(inputImage) } throws IllegalStateException("Synthetic start failure")
 +        val frame = cameraFrame()
 +        var missedFrames = 0
 +        val analyzer = QrCodeAnalyzerImpl(onQrCodeScanned = {}, onEmptyFrame = { missedFrames++ })
@@ -169358,6 +169362,7 @@ index 000000000..33e62ba8b
 +        analyzer.analyze(frame)
 +
 +        assertEquals(1, missedFrames)
++        verify(exactly = 1) { detector.process(inputImage) }
 +        verify(exactly = 1) { frame.close() }
 +        verify(exactly = 0) { detector.close() }
 +        analyzer.close()

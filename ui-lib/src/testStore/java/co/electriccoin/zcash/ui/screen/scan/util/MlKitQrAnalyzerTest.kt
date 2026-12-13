@@ -34,15 +34,19 @@ import kotlin.test.assertEquals
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
 class MlKitQrAnalyzerTest {
     private val detector = mockk<BarcodeScanner>(relaxed = true)
+    private val inputImage = mockk<InputImage>()
 
     @BeforeTest
     fun useTestDetector() {
         mockkStatic(BarcodeScanning::class)
         every { BarcodeScanning.getClient(any<BarcodeScannerOptions>()) } returns detector
+        mockkStatic(InputImage::class)
+        every { InputImage.fromBitmap(any<Bitmap>(), 0) } returns inputImage
     }
 
     @AfterTest
     fun resetTestDetector() {
+        unmockkStatic(InputImage::class)
         unmockkStatic(BarcodeScanning::class)
     }
 
@@ -50,7 +54,7 @@ class MlKitQrAnalyzerTest {
     fun reusesOneDetectorAndClosesItWhenScanningEnds() {
         val first = TaskCompletionSource<MutableList<Barcode>>()
         val second = TaskCompletionSource<MutableList<Barcode>>()
-        every { detector.process(any<InputImage>()) } returnsMany listOf(first.task, second.task)
+        every { detector.process(inputImage) } returnsMany listOf(first.task, second.task)
         val firstFrame = cameraFrame()
         val secondFrame = cameraFrame()
         val codes = mutableListOf<String>()
@@ -77,7 +81,7 @@ class MlKitQrAnalyzerTest {
 
     @Test
     fun releasesAFrameWhenDetectionCannotStart() {
-        every { detector.process(any<InputImage>()) } throws IllegalStateException("Synthetic start failure")
+        every { detector.process(inputImage) } throws IllegalStateException("Synthetic start failure")
         val frame = cameraFrame()
         var missedFrames = 0
         val analyzer = QrCodeAnalyzerImpl(onQrCodeScanned = {}, onEmptyFrame = { missedFrames++ })
@@ -85,6 +89,7 @@ class MlKitQrAnalyzerTest {
         analyzer.analyze(frame)
 
         assertEquals(1, missedFrames)
+        verify(exactly = 1) { detector.process(inputImage) }
         verify(exactly = 1) { frame.close() }
         verify(exactly = 0) { detector.close() }
         analyzer.close()

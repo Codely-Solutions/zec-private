@@ -3224,7 +3224,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt": "4f51b2058c9377428e70715be707d00e81550803a3986252317f132c719bb963",
   "ui-lib/src/test/resources/swap-catalog-admission.json": "cd1e667cb41e33d745952b9275cc6af7f14d0b09484e618f70623f8fc7ca9434",
   "ui-lib/src/test/resources/swap-catalog.json": "3b4388c9874c6fafd2a844ccb5c9ecfad568b1ef6446ed43e1354e8e5a7050a3",
-  "ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt": "b4c71edf55f47f994dddb387a88d8a78c5c8c4661dbc464fe7e8fffa5ce1df7e",
+  "ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt": "5004fd94a85f00ad7d7faa007d18f26d4180fb28c47c10339383d7d0e1a5dcb1",
   "ui-screenshot-test/build.gradle.kts": "aff33ac5eaa7ff40a1acebebff833fbc71a9feb3ffe683309bb9794ba897cce7",
   "ui-screenshot-test/src/main/AndroidManifest.xml": "3bce38cc155872508209a82fd2a269e12c6a6d1cd1179ea9164a88cd29c14259",
   "ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt": "39eec20af709723b03e37a1c85c594810a9e18b4082b35131fee4eb4cd905e0f",
