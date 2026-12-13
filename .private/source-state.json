@@ -2963,7 +2963,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryAccountColorTest.kt": "64d0aabb52790690de39718d25e866ffe016c430eab2c6243d7cb48a18d55dc6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryMetadataMapTest.kt": "208605f223b8fd7e58297667f4d075389b23e95f3fb6e451d8d31ff2407c23ac",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt": "d0fbb38c5023b7b0c23e80a12fc67b1980a67e8bde4acbb1baf4fc95083e5709",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt": "3c73884a813f4053a0be1695f6b101fc5cc66e0df23d64369c568e85df7ab9b2",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt": "34d76bff5929a364fe311c76129f8936b3be18ea313e59af4bb005e3b1b5d441",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ProposalPreparationCancellationTest.kt": "f6cce6e5333959155b67ca4ce0b7ae5b239a05185ea4471331dc78e8979ec5c5",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ResetMetadataScopeTest.kt": "216c859146ea0dc4041921bebcaf6015240c4705a775c461ecf9198ed3e237ba",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapAssetAdmissionTest.kt": "894a27615a8940cf93c71fcb065c7c25f1c065f9860d7aa0f40ddabfb0bd7fb6",

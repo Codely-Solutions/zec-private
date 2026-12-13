@@ -36,8 +36,8 @@ class MetadataRepositoryUpdateTest {
     private val key = mockk<MetadataKey>()
     private val metadataDataSource = mockk<MetadataDataSource>()
     private val walletWriteAccess = WalletWriteAccess()
-    private val keyStorage = mockk<MetadataKeyStorageProvider> {
-        coEvery { get(any()) } returns key
+    private val keyStorage = mockk<MetadataKeyStorageProvider>().also { provider ->
+        coEvery { provider.get(any()) } returns key
     }
     private val repository =
         MetadataRepositoryImpl(

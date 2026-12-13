@@ -126532,7 +126532,7 @@ index 37317f918..e4be59522 100644
 +                    every { observe(secondKey) } returns
 +                        secondMetadata.map { it?.let { content -> MetadataObservation.Available(content) } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..2b2db9b3b 100644
+index 918c80169..1a6f7d723 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.repository
@@ -126549,8 +126549,8 @@ index 918c80169..2b2db9b3b 100644
 +    private val ownedAccount = mockk<WalletAccount> { every { sdkAccount } returns Account.new(owner) }
 @@ -30,0 +38,4 @@ class MetadataRepositoryUpdateTest {
 +    private val walletWriteAccess = WalletWriteAccess()
-+    private val keyStorage = mockk<MetadataKeyStorageProvider> {
-+        coEvery { get(any()) } returns key
++    private val keyStorage = mockk<MetadataKeyStorageProvider>().also { provider ->
++        coEvery { provider.get(any()) } returns key
 +    }
 @@ -36 +47 @@ class MetadataRepositoryUpdateTest {
 -                    every { allAccounts } returns MutableStateFlow(null)
