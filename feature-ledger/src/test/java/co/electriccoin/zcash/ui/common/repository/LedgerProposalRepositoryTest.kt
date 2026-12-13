@@ -195,6 +195,33 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         assertFalse(linked)
     }
 
+    @Test
+    fun expiredRetryClosesTheLinkRetainedAfterDeviceRejection() = runTest(dispatcher) {
+        var elapsed = 1L
+        var linked = true
+        approveExpiringSwap { elapsed }
+        every { ledgerSigningDataSource.isLinked } answers { linked }
+        val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
+        coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws rejected
+        coEvery { ledgerSigningDataSource.close() } coAnswers { linked = false }
+
+        repository.startSigning()
+        runCurrent()
+        val retryable = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
+        assertEquals(LedgerIssueRetry.SAME_LINK, retryable.issue.retry)
+        assertTrue(linked)
+
+        elapsed = 1_001L
+        repository.retry()
+        runCurrent()
+
+        val expired = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
+        assertEquals(LedgerIssueRetry.NONE, expired.issue.retry)
+        coVerify(exactly = 1) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { ledgerSigningDataSource.close() }
+        assertFalse(linked)
+    }
+
     private suspend fun approveExpiringSwap(elapsedRealtime: () -> Long) {
         val wall = Instant.parse("2099-12-31T23:59:59Z")
         val clock = object : kotlin.time.Clock { override fun now() = wall }

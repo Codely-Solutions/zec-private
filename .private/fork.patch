@@ -2236,7 +2236,7 @@ index d13db1a11..be8272aaa 100644
 +        return true
 +    }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
-index 683867b58..dee2480a0 100644
+index 683867b58..8b55c6af3 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
 @@ -7,0 +8 @@ import cash.z.ecc.android.sdk.ledger.LedgerSigningProgress
@@ -2445,22 +2445,24 @@ index 683867b58..dee2480a0 100644
 +    private fun startApprovedSession(onSigned: ((SignedLedgerSubmission) -> Unit)?) {
 +        val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
 +        if (prepared == null) {
-@@ -259,0 +326 @@ class LedgerProposalRepositoryImpl(
+@@ -256,0 +323 @@ class LedgerProposalRepositoryImpl(
++            if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
+@@ -259,0 +327 @@ class LedgerProposalRepositoryImpl(
 +        signedHandoff = onSigned
-@@ -261 +328 @@ class LedgerProposalRepositoryImpl(
+@@ -261 +329 @@ class LedgerProposalRepositoryImpl(
 -        val session = synchronized(lock) { ++generation }
 +        val session = ++generation
-@@ -265 +332 @@ class LedgerProposalRepositoryImpl(
+@@ -265 +333 @@ class LedgerProposalRepositoryImpl(
 -                runSession(session, pczt)
 +                runSession(session, prepared)
-@@ -268,0 +336,3 @@ class LedgerProposalRepositoryImpl(
+@@ -268,0 +337,3 @@ class LedgerProposalRepositoryImpl(
 +    private fun shieldApprovalExpired(proposal: TransactionProposal?): Boolean =
 +        proposal is ShieldTransactionProposal && proposal.approval?.isCurrent() != true
 +
-@@ -281 +351 @@ class LedgerProposalRepositoryImpl(
+@@ -281 +352 @@ class LedgerProposalRepositoryImpl(
 -        pczt: Pczt
 +        prepared: PreparedHardwareProposal
-@@ -290,2 +360,6 @@ class LedgerProposalRepositoryImpl(
+@@ -290,2 +361,6 @@ class LedgerProposalRepositoryImpl(
 -            if (ledgerSigningDataSource.isLinked || scanAndConnect(session)) {
 -                sign(session, pczt, account)
 +            if (prepared.owner != null && account.sdkAccount.accountUuid != prepared.owner) {
@@ -2469,10 +2471,10 @@ index 683867b58..dee2480a0 100644
 +            requireDeviceApproval(prepared)
 +            if (ledgerSigningDataSource.isLinked || scanAndConnect(session, prepared)) {
 +                sign(session, prepared, account)
-@@ -305,0 +380,2 @@ class LedgerProposalRepositoryImpl(
+@@ -305,0 +381,2 @@ class LedgerProposalRepositoryImpl(
 +        } catch (_: LedgerPreparationExpired) {
 +            showRevokedPreparation(session, prepared.proposal)
-@@ -311,0 +388,8 @@ class LedgerProposalRepositoryImpl(
+@@ -311,0 +389,8 @@ class LedgerProposalRepositoryImpl(
 +    private fun showRevokedPreparation(session: Int, proposal: TransactionProposal) = synchronized(lock) {
 +        if (generation != session) return@synchronized
 +        if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
@@ -2481,30 +2483,30 @@ index 683867b58..dee2480a0 100644
 +        signingState.value = LedgerSigningState.Failed(issue)
 +    }
 +
-@@ -315 +399 @@ class LedgerProposalRepositoryImpl(
+@@ -315 +400 @@ class LedgerProposalRepositoryImpl(
 -    private suspend fun scanAndConnect(session: Int): Boolean {
 +    private suspend fun scanAndConnect(session: Int, prepared: PreparedHardwareProposal): Boolean {
-@@ -316,0 +401 @@ class LedgerProposalRepositoryImpl(
+@@ -316,0 +402 @@ class LedgerProposalRepositoryImpl(
 +        requireDeviceApproval(prepared)
-@@ -319,0 +405,6 @@ class LedgerProposalRepositoryImpl(
+@@ -319,0 +406,6 @@ class LedgerProposalRepositoryImpl(
 +    private fun requireDeviceApproval(prepared: PreparedHardwareProposal) {
 +        if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
 +            throw LedgerPreparationExpired()
 +        }
 +    }
 +
-@@ -500 +591 @@ class LedgerProposalRepositoryImpl(
+@@ -500 +592 @@ class LedgerProposalRepositoryImpl(
 -        pczt: Pczt,
 +        prepared: PreparedHardwareProposal,
-@@ -502,0 +594,4 @@ class LedgerProposalRepositoryImpl(
+@@ -502,0 +595,4 @@ class LedgerProposalRepositoryImpl(
 +        val permitsSigning = {
 +            generation == session && hardwareProposal.getApprovedForSigning(transactionProposal.value) === prepared
 +        }
 +        if (!permitsSigning()) throw LedgerPreparationExpired()
-@@ -506 +601 @@ class LedgerProposalRepositoryImpl(
+@@ -506 +602 @@ class LedgerProposalRepositoryImpl(
 -            ledgerSigningDataSource.sign(pczt.clonePczt(), account) { progress ->
 +            ledgerSigningDataSource.sign(prepared.pczt.clonePczt(), account, permitsSigning) { progress ->
-@@ -511 +606,9 @@ class LedgerProposalRepositoryImpl(
+@@ -511 +607,9 @@ class LedgerProposalRepositoryImpl(
 -            pcztWithSignatures = signed
 +            if (!permitsSigning()) throw LedgerPreparationExpired()
 +            prepared.signatures = signed
@@ -2515,9 +2517,9 @@ index 683867b58..dee2480a0 100644
 +            )
 +            signedHandoff = null
 +            signingState.value = LedgerSigningState.Signed
-@@ -514 +616,0 @@ class LedgerProposalRepositoryImpl(
+@@ -514 +617,0 @@ class LedgerProposalRepositoryImpl(
 -        publish(session, LedgerSigningState.Signed)
-@@ -523,5 +625,7 @@ class LedgerProposalRepositoryImpl(
+@@ -523,5 +626,7 @@ class LedgerProposalRepositoryImpl(
 -        if (signingState.value !is LedgerSigningState.Failed) return
 -        sessionJob?.cancel()
 -        sessionJob = null
@@ -2530,7 +2532,7 @@ index 683867b58..dee2480a0 100644
 +            signingState.update { null }
 +            startSigning(signedHandoff)
 +        }
-@@ -535,14 +639,12 @@ class LedgerProposalRepositoryImpl(
+@@ -535,14 +640,12 @@ class LedgerProposalRepositoryImpl(
 -    override fun cancelSigning() {
 -        if (isIdle) return
 -        synchronized(lock) { generation++ }
@@ -2557,7 +2559,7 @@ index 683867b58..dee2480a0 100644
 +            signingState.update { null }
 +            scheduleLinkClose()
 +        }
-@@ -551,5 +653,6 @@ class LedgerProposalRepositoryImpl(
+@@ -551,5 +654,6 @@ class LedgerProposalRepositoryImpl(
 -    override fun failSignedSessionWithoutProposal() {
 -        synchronized(lock) {
 -            if (signingState.value == LedgerSigningState.Signed) {
@@ -2569,7 +2571,7 @@ index 683867b58..dee2480a0 100644
 +        closeJob = scope.launch {
 +            previousClose?.join()
 +            ledgerSigningDataSource.close()
-@@ -559,35 +662,38 @@ class LedgerProposalRepositoryImpl(
+@@ -559,35 +663,38 @@ class LedgerProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
 -    override suspend fun submit(): SubmitResult =
 -        scope
@@ -2643,7 +2645,7 @@ index 683867b58..dee2480a0 100644
 +                    if (proposal is SwapTransactionProposal) {
 +                        proposal.requireFundingApproval(prepared.reviewedQuote)
 +                        ZecSwapComposition.validate(proposal.quote)
-@@ -596 +702,29 @@ class LedgerProposalRepositoryImpl(
+@@ -596 +703,29 @@ class LedgerProposalRepositoryImpl(
 -            }.await()
 +                val submit: suspend (() -> Unit, () -> Unit) -> SubmitResult = { beforeCreation, beforeSubmission ->
 +                    proposalDataSource.submitTransaction(
@@ -2674,31 +2676,31 @@ index 683867b58..dee2480a0 100644
 +            "The reviewed transaction changed before submission."
 +        }
 +    }
-@@ -600 +734 @@ class LedgerProposalRepositoryImpl(
+@@ -600 +735 @@ class LedgerProposalRepositoryImpl(
 -    override fun getProposalPCZT(): Pczt? = proposalPczt
 +    override fun getProposalPCZT(): Pczt? = hardwareProposal.getPrepared(transactionProposal.value)?.pczt
-@@ -602 +736,4 @@ class LedgerProposalRepositoryImpl(
+@@ -602 +737,4 @@ class LedgerProposalRepositoryImpl(
 -    override fun clear() {
 +    override fun clear(expected: TransactionProposal?) {
 +        if (expected != null && (transactionProposal.value !== expected ||
 +                !transactionProposal.compareAndSet(expected, null))
 +        ) return
-@@ -608 +744,0 @@ class LedgerProposalRepositoryImpl(
+@@ -608 +745,0 @@ class LedgerProposalRepositoryImpl(
 -        pcztWithProofs.update { LedgerPcztState(isLoading = false, pczt = null) }
-@@ -610,4 +746,2 @@ class LedgerProposalRepositoryImpl(
+@@ -610,4 +747,2 @@ class LedgerProposalRepositoryImpl(
 -        transactionProposal.update { null }
 -        submitState.update { null }
 -        proposalPczt = null
 -        pcztWithSignatures = null
 +        if (expected == null) transactionProposal.update { null }
 +        hardwareProposal.clear()
-@@ -619 +753,4 @@ class LedgerProposalRepositoryImpl(
+@@ -619 +754,4 @@ class LedgerProposalRepositoryImpl(
 -    private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {
 +    private suspend inline fun <T : TransactionProposal> createProposalInternal(
 +        includeFailureCause: Boolean = true,
 +        block: () -> T,
 +    ): T {
-@@ -624 +761,6 @@ class LedgerProposalRepositoryImpl(
+@@ -624 +762,6 @@ class LedgerProposalRepositoryImpl(
 -                Twig.error(e) { "Unable to create proposal" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -2706,7 +2708,7 @@ index 683867b58..dee2480a0 100644
 +                } else {
 +                    Twig.error { "Unable to create ZIP321 proposal" }
 +                }
-@@ -628 +770,6 @@ class LedgerProposalRepositoryImpl(
+@@ -628 +771,6 @@ class LedgerProposalRepositoryImpl(
 -                Twig.error(e) { "Insufficient funds" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -2714,9 +2716,9 @@ index 683867b58..dee2480a0 100644
 +                } else {
 +                    Twig.error { "Insufficient funds for ZIP321 proposal" }
 +                }
-@@ -631,0 +779 @@ class LedgerProposalRepositoryImpl(
+@@ -631,0 +780 @@ class LedgerProposalRepositoryImpl(
 +        currentCoroutineContext().ensureActive()
-@@ -663,6 +810,0 @@ private fun LedgerSigningProgress.toSigningState(): LedgerSigningState =
+@@ -663,6 +811,0 @@ private fun LedgerSigningProgress.toSigningState(): LedgerSigningState =
 -
 -private data class LedgerPcztState(
 -    val isLoading: Boolean,
@@ -4967,7 +4969,7 @@ index b50298078..66398d786 100644
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
-index 4ae26a42d..1ce5b9990 100644
+index 4ae26a42d..fca674c99 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 @@ -6,0 +7,5 @@ import cash.z.ecc.android.sdk.model.Pczt
@@ -5001,7 +5003,7 @@ index 4ae26a42d..1ce5b9990 100644
 @@ -34,0 +56,2 @@ import kotlin.time.Duration.Companion.seconds
 +import kotlin.time.Instant
 +import java.math.BigDecimal
-@@ -42,0 +66,264 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -42,0 +66,291 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 +    @Test
 +    fun aRevokedShieldApprovalCannotReachLedgerSigningOnResume() = runTest(dispatcher) {
 +        val account = ledgerAccount()
@@ -5130,6 +5132,33 @@ index 4ae26a42d..1ce5b9990 100644
 +        assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
 +        coVerify(exactly = 1) { ledgerSigningDataSource.connect(any(), any()) }
 +        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
++        coVerify(exactly = 1) { ledgerSigningDataSource.close() }
++        assertFalse(linked)
++    }
++
++    @Test
++    fun expiredRetryClosesTheLinkRetainedAfterDeviceRejection() = runTest(dispatcher) {
++        var elapsed = 1L
++        var linked = true
++        approveExpiringSwap { elapsed }
++        every { ledgerSigningDataSource.isLinked } answers { linked }
++        val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
++        coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws rejected
++        coEvery { ledgerSigningDataSource.close() } coAnswers { linked = false }
++
++        repository.startSigning()
++        runCurrent()
++        val retryable = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
++        assertEquals(LedgerIssueRetry.SAME_LINK, retryable.issue.retry)
++        assertTrue(linked)
++
++        elapsed = 1_001L
++        repository.retry()
++        runCurrent()
++
++        val expired = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
++        assertEquals(LedgerIssueRetry.NONE, expired.issue.retry)
++        coVerify(exactly = 1) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
 +        coVerify(exactly = 1) { ledgerSigningDataSource.close() }
 +        assertFalse(linked)
 +    }
@@ -5266,34 +5295,35 @@ index 4ae26a42d..1ce5b9990 100644
 +        coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +    }
 +
-@@ -52 +339 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -52 +366 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), capture(progress)) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), capture(progress)) } coAnswers {
-@@ -85 +372 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -85 +399 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -87 +374 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -87 +401 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
 +            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) } returns submitResult
-@@ -96 +383 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -96 +410 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proofsPczt, signed) }
 +            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) }
-@@ -108 +395 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -108 +422 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -139 +426 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -139 +453 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -198 +485 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -198 +512 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -200 +487 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -200 +514 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
 +            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) } returns submitResult
-@@ -207 +494 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -207 +521,28 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coVerify(exactly = 1) { proposalDataSource.addProofsToPczt(any()) }
 +            coVerify(exactly = 1) { proposalDataSource.addProofsToPczt(any(), any()) }
-@@ -209,0 +497,29 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
++        }
++
 +    @Test
 +    fun cancelBeforeDeviceSigningAllowsReapprovalWithoutReservingFunding() = runTest(dispatcher) {
 +        val reviewed = ExactInputSwapTransactionProposal(
@@ -5319,31 +5349,30 @@ index 4ae26a42d..1ce5b9990 100644
 +        coVerify(exactly = 0) {
 +            metadataRepository.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(),
 +                account = any(), walletWriteToken = 0L)
-+        }
+@@ -208,0 +550,2 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 +        coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +    }
-+
-@@ -244 +560 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -244 +587 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -267 +583 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -267 +610 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -269 +585,3 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -269 +612,3 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>()) } returns submitResult
 +            coEvery {
 +                proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any())
 +            } returns submitResult
-@@ -297 +615 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -297 +642 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -325 +643 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -325 +670 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } throws
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws
-@@ -370 +688 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -370 +715 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -390,31 +708,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -390,31 +735,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -    fun aSignedSessionWithoutAProposalFailsWithoutARetry() =
 -        runTest(dispatcher) {
 -            givenPczt(ledgerAccount())

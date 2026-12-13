@@ -320,6 +320,7 @@ class LedgerProposalRepositoryImpl(
         val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
         if (prepared == null) {
             Twig.warn { "Ledger signing: no PCZT to sign" }
+            if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
             signingState.update { LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry) }
             return
         }
