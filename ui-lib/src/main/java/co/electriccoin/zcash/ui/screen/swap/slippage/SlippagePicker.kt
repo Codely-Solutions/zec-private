@@ -7,16 +7,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +63,8 @@ import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import java.math.BigDecimal
+
+private val SLIPPAGE_CONTROL_HEIGHT = 40.dp
 
 @Suppress("CyclomaticComplexMethod")
 @Composable
@@ -119,7 +124,7 @@ fun SlippagePicker(
         modifier = modifier
     ) {
         RowWithSameWidthItems(
-            modifier = Modifier.padding(2.dp),
+            modifier = Modifier.selectableGroup().padding(2.dp),
             indicator = { height, width ->
                 val index =
                     when {
@@ -169,7 +174,7 @@ fun SlippagePicker(
                 }
             )
             ZashiNumberTextField(
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.height(SLIPPAGE_CONTROL_HEIGHT),
                 state = textFieldState,
                 interactionSource = textFieldInteractionSource,
                 textStyle = ZashiNumberTextFieldDefaults.textStyle.copy(textAlign = TextAlign.Center),
@@ -255,30 +260,11 @@ private fun RowWithSameWidthItems(
     content: @Composable () -> Unit
 ) {
     SubcomposeLayout(modifier = modifier) { constraints ->
-        val itemCount = subcompose("find_count", content).count()
-        val maxWidth = constraints.maxWidth
-        val itemWidth = maxWidth / itemCount
-        val maxHeight =
-            subcompose("measure_height", content)
-                .map { measurable ->
-                    measurable.measure(
-                        constraints.copy(
-                            minWidth = itemWidth,
-                            maxWidth = itemWidth
-                        )
-                    )
-                }.maxOf { it.height }
-        val placeables =
-            subcompose("create_pleaceables", content).map { measurable ->
-                measurable.measure(
-                    constraints.copy(
-                        minWidth = itemWidth,
-                        maxWidth = itemWidth,
-                        minHeight = maxHeight,
-                        maxHeight = maxHeight
-                    )
-                )
-            }
+        val items = subcompose("items", content)
+        val itemWidth = constraints.maxWidth / items.size
+        val itemConstraints = constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)
+        val placeables = items.map { it.measure(itemConstraints) }
+        val maxHeight = placeables.maxOf { it.height }
         val indicatorPlaceable =
             subcompose("indicator") {
                 indicator(
@@ -297,7 +283,7 @@ private fun RowWithSameWidthItems(
         layout(width = constraints.maxWidth, height = maxHeight) {
             indicatorPlaceable.placeRelative(x = 0, y = 0, zIndex = .1f)
             placeables.forEachIndexed { index, placeable ->
-                placeable.placeRelative(x = index * itemWidth, y = 0, zIndex = 1f)
+                placeable.placeRelative(x = index * itemWidth, y = (maxHeight - placeable.height) / 2, zIndex = 1f)
             }
         }
     }
@@ -313,7 +299,10 @@ private fun Button(
     Box(
         modifier =
             modifier
-                .clickable(
+                .heightIn(min = SLIPPAGE_CONTROL_HEIGHT)
+                .selectable(
+                    selected = isSelected,
+                    role = Role.RadioButton,
                     onClick = onClick,
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }

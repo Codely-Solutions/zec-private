@@ -4,6 +4,7 @@ import android.os.SystemClock
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
+import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
 import co.electriccoin.zcash.ui.common.model.SwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -85,6 +86,7 @@ class NearSwapDataSource(
         destinationAsset: SwapAsset,
         slippage: BigDecimal
     ): SwapQuote {
+        require(slippage in SWAP_SLIPPAGE_RANGE) { "Slippage is outside the supported range" }
         if (mayContainGiftCardSecret(destinationAddress) || mayContainGiftCardSecret(refundAddress)) {
             throw GiftCardAddressNotAllowedException()
         }

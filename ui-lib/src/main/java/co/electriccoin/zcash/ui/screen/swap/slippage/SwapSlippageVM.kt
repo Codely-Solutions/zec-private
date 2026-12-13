@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -141,7 +142,7 @@ class SwapSlippageVM(
     private fun createButtonState(amount: BigDecimal?) =
         ButtonState(
             text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
-            isEnabled = amount != null,
+            isEnabled = amount != null && amount in SWAP_SLIPPAGE_RANGE,
             onClick = ::onConfirmClick
         )
 
@@ -151,7 +152,7 @@ class SwapSlippageVM(
         val percentString = stringResByNumber(percent, minDecimals = 0) + stringRes("%")
         val result =
             when {
-                percent > BigDecimal("30") -> {
+                percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
                     stringRes(R.string.swap_slippage_max_threshold)
                 }
 
@@ -201,7 +202,7 @@ class SwapSlippageVM(
     private fun onSlippageChanged(new: BigDecimal?) = slippageSelection.update { new }
 
     private fun onConfirmClick() {
-        val selected = slippageSelection.value ?: return
+        val selected = slippageSelection.value?.takeIf { it in SWAP_SLIPPAGE_RANGE } ?: return
         viewModelScope.launch { navigateToSlippage.onSelected(selected, args) }
     }
 

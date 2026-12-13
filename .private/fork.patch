@@ -61322,38 +61322,41 @@ index c38424cc6..31eed37bb 100644
 -            .firstOrNull { !it.grpcError }
 +            .firstOrNull { it.grpcError }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..62c03e61d 100644
+index a5bcffdcd..ef1f6d9ff 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
 +import android.os.SystemClock
-@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+@@ -4,0 +6,2 @@ import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 +import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
-@@ -16 +17,0 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
++import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
+@@ -16 +18,0 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
 -import co.electriccoin.zcash.ui.common.model.near.AppFee
-@@ -26,0 +28,5 @@ import co.electriccoin.zcash.ui.common.model.near.SwapType
+@@ -26,0 +29,5 @@ import co.electriccoin.zcash.ui.common.model.near.SwapType
 +import co.electriccoin.zcash.ui.common.model.near.requireNearTokenDecimals
 +import co.electriccoin.zcash.ui.common.model.near.requireNoAffiliateFees
 +import co.electriccoin.zcash.ui.common.model.near.requireSimpleChainRouting
 +import co.electriccoin.zcash.ui.common.model.near.toExactNearQuoteAmountOrNull
 +import co.electriccoin.zcash.ui.common.model.near.toNearProviderDecimalOrNull
-@@ -34 +39,0 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
+@@ -34 +40,0 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
 -import co.electriccoin.zcash.ui.util.loggableNot
-@@ -41,0 +47 @@ import kotlin.time.Duration.Companion.hours
+@@ -41,0 +48 @@ import kotlin.time.Duration.Companion.hours
 +import kotlin.time.Duration.Companion.seconds
-@@ -50 +56,2 @@ class NearSwapDataSource(
+@@ -50 +57,2 @@ class NearSwapDataSource(
 -    private val log = loggableNot("NearSwapDataSourceImpl")
 +
 +    internal var elapsedRealtime: () -> Long = SystemClock::elapsedRealtime
-@@ -56 +62,0 @@ class NearSwapDataSource(
+@@ -56 +63,0 @@ class NearSwapDataSource(
 -                .distinctBy { Triple(it.symbol, it.blockchain, it.decimals) }
-@@ -67,0 +74 @@ class NearSwapDataSource(
+@@ -67,0 +75 @@ class NearSwapDataSource(
 +            contractAddress = dto.contractAddress,
-@@ -79,2 +86 @@ class NearSwapDataSource(
+@@ -79,2 +87 @@ class NearSwapDataSource(
 -        slippage: BigDecimal,
 -        affiliateAddress: String
 +        slippage: BigDecimal
-@@ -92,3 +98,7 @@ class NearSwapDataSource(
+@@ -81,0 +89 @@ class NearSwapDataSource(
++        require(slippage in SWAP_SLIPPAGE_RANGE) { "Slippage is outside the supported range" }
+@@ -92,3 +100,7 @@ class NearSwapDataSource(
 -        val shifted = amount.movePointRight(decimals)
 -        val integer = shifted.toBigInteger().toBigDecimal()
 -        val normalizedAmount = shifted.round(MathContext(integer.precision(), RoundingMode.DOWN))
@@ -61364,7 +61367,7 @@ index a5bcffdcd..62c03e61d 100644
 +                "Quote amount must be a positive whole number of base units"
 +            }
 +        }
-@@ -118,8 +128 @@ class NearSwapDataSource(
+@@ -118,8 +130 @@ class NearSwapDataSource(
 -                appFees =
 -                    listOf(
 -                        AppFee(
@@ -61374,17 +61377,17 @@ index a5bcffdcd..62c03e61d 100644
 -                    ),
 -                referral = "zodl"
 +                appFees = emptyList()
-@@ -127,0 +131 @@ class NearSwapDataSource(
+@@ -127,0 +133 @@ class NearSwapDataSource(
 +        val requestStartedElapsed = elapsedRealtime()
-@@ -136,3 +140,2 @@ class NearSwapDataSource(
+@@ -136,3 +142,2 @@ class NearSwapDataSource(
 -                                .split(" ")
 -                                .lastOrNull()
 -                                ?.toBigDecimalOrNull() ?: throw e
 +                                .substringAfterLast(' ')
 +                                .toNearProviderDecimalOrNull() ?: throw e
-@@ -166,0 +170 @@ class NearSwapDataSource(
+@@ -166,0 +172 @@ class NearSwapDataSource(
 +            require(!response.quoteRequest.dry) { "A simulation response cannot authorize swap funding" }
-@@ -174,0 +179,20 @@ class NearSwapDataSource(
+@@ -174,0 +181,20 @@ class NearSwapDataSource(
 +            val depositType =
 +                if (originAsset.isZCashAsset) {
 +                    synchronizerProvider.getSynchronizer().validateAddress(response.quote.depositAddress)
@@ -61405,7 +61408,7 @@ index a5bcffdcd..62c03e61d 100644
 +                    RecipientAddressPolicy.Validation.Valid) {
 +                "Swap quote deposit address does not match the selected network"
 +            }
-@@ -183 +207,9 @@ class NearSwapDataSource(
+@@ -183 +209,9 @@ class NearSwapDataSource(
 -            )
 +                fundingDeadlineElapsed = response.fundingDeadlineAt(requestStartedElapsed),
 +            ).also {
@@ -61416,22 +61419,22 @@ index a5bcffdcd..62c03e61d 100644
 +                    )
 +                }
 +            }
-@@ -202,0 +235,2 @@ class NearSwapDataSource(
+@@ -202,0 +237,2 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
 +        require(!response.quoteResponse.quoteRequest.dry) { "A simulation response cannot settle a swap" }
-@@ -209 +242,0 @@ class NearSwapDataSource(
+@@ -209 +244,0 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
-@@ -220,3 +252,0 @@ class NearSwapDataSource(
+@@ -220,3 +254,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +254 @@ class NearSwapDataSource(
+@@ -224,4 +256 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -256,2 +283,7 @@ class NearSwapDataSource(
+@@ -256,2 +285,7 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +
@@ -63206,6 +63209,15 @@ index f57f2066d..24dfec2dc 100644
 @@ -25,0 +27,3 @@ interface SwapAsset {
 +internal val SwapAsset?.positiveUsdPrice: BigDecimal?
 +    get() = this?.usdPrice?.takeIf { it.signum() > 0 }
++
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
+index 7402a484f..364d57416 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
+@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.model
++import java.math.BigDecimal
++
++internal val SWAP_SLIPPAGE_RANGE = BigDecimal.ZERO..BigDecimal("30")
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt
 new file mode 100644
@@ -100364,6 +100376,82 @@ index 1fa0df8d6..6a6e9f982 100644
 @@ -316 +340 @@ private fun SuccessPreview() =
 -                                description = stringRes("ZEC transaction fee"),
 +                                description = stringRes(R.string.private_wallet_transaction_fee),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
+index 1c881a2c9..e6d9e18d7 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
+@@ -10 +9,0 @@ import androidx.compose.foundation.border
+-import androidx.compose.foundation.clickable
+@@ -16,0 +16 @@ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
+@@ -19,0 +20,2 @@ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
+@@ -37,0 +40 @@ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
+@@ -63,0 +67,2 @@ import java.math.BigDecimal
++private val SLIPPAGE_CONTROL_HEIGHT = 40.dp
++
+@@ -122 +127 @@ fun SlippagePicker(
+-            modifier = Modifier.padding(2.dp),
++            modifier = Modifier.selectableGroup().padding(2.dp),
+@@ -172 +177 @@ fun SlippagePicker(
+-                modifier = Modifier.height(40.dp),
++                modifier = Modifier.height(SLIPPAGE_CONTROL_HEIGHT),
+@@ -258,24 +263,5 @@ private fun RowWithSameWidthItems(
+-        val itemCount = subcompose("find_count", content).count()
+-        val maxWidth = constraints.maxWidth
+-        val itemWidth = maxWidth / itemCount
+-        val maxHeight =
+-            subcompose("measure_height", content)
+-                .map { measurable ->
+-                    measurable.measure(
+-                        constraints.copy(
+-                            minWidth = itemWidth,
+-                            maxWidth = itemWidth
+-                        )
+-                    )
+-                }.maxOf { it.height }
+-        val placeables =
+-            subcompose("create_pleaceables", content).map { measurable ->
+-                measurable.measure(
+-                    constraints.copy(
+-                        minWidth = itemWidth,
+-                        maxWidth = itemWidth,
+-                        minHeight = maxHeight,
+-                        maxHeight = maxHeight
+-                    )
+-                )
+-            }
++        val items = subcompose("items", content)
++        val itemWidth = constraints.maxWidth / items.size
++        val itemConstraints = constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)
++        val placeables = items.map { it.measure(itemConstraints) }
++        val maxHeight = placeables.maxOf { it.height }
+@@ -300 +286 @@ private fun RowWithSameWidthItems(
+-                placeable.placeRelative(x = index * itemWidth, y = 0, zIndex = 1f)
++                placeable.placeRelative(x = index * itemWidth, y = (maxHeight - placeable.height) / 2, zIndex = 1f)
+@@ -316 +302,4 @@ private fun Button(
+-                .clickable(
++                .heightIn(min = SLIPPAGE_CONTROL_HEIGHT)
++                .selectable(
++                    selected = isSelected,
++                    role = Role.RadioButton,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
+index e9a82f687..64a87ca2d 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
+@@ -144 +145 @@ class SwapSlippageVM(
+-            isEnabled = amount != null,
++            isEnabled = amount != null && amount in SWAP_SLIPPAGE_RANGE,
+@@ -154 +155 @@ class SwapSlippageVM(
+-                percent > BigDecimal("30") -> {
++                percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
+@@ -204 +205 @@ class SwapSlippageVM(
+-        val selected = slippageSelection.value ?: return
++        val selected = slippageSelection.value?.takeIf { it in SWAP_SLIPPAGE_RANGE } ?: return
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
 index 51961dd24..659943432 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
@@ -117879,6 +117967,57 @@ index c0be20563..a5b03d905 100644
 +                    every { quote } returns mockk { every { depositAddress } returns "deposit" }
 @@ -391,0 +678 @@ class NearSwapDataSourceTest {
 +                            every { dry } returns false
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
+new file mode 100644
+index 000000000..44477f167
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
+@@ -0,0 +1,45 @@
++package co.electriccoin.zcash.ui.common.datasource
++
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.model.SwapMode
++import co.electriccoin.zcash.ui.common.model.near.QuoteRequest
++import co.electriccoin.zcash.ui.common.provider.NearApiProvider
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.mockk
++import io.mockk.slot
++import kotlinx.coroutines.runBlocking
++import java.math.BigDecimal
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertSame
++
++class NearSwapSlippageTest {
++    private val provider = mockk<NearApiProvider>()
++    private val dataSource = NearSwapDataSource(provider, mockk(), mockk(), mockk(), mockk())
++
++    @Test
++    fun rejectsOutOfRangeSlippageBeforeRequestingAQuote() = runBlocking {
++        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"))) {
++            assertFailsWith<IllegalArgumentException> { request(percent) }
++        }
++        coVerify(exactly = 0) { provider.requestQuote(any()) }
++
++        val captured = slot<QuoteRequest>()
++        val accepted = IllegalStateException("Synthetic provider stop")
++        coEvery { provider.requestQuote(capture(captured)) } throws accepted
++        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("30")) })
++        assertEquals(3_000, captured.captured.slippageTolerance)
++    }
++
++    private suspend fun request(slippage: BigDecimal) = dataSource.requestQuote(
++        swapMode = SwapMode.EXACT_INPUT,
++        amount = BigDecimal.ONE,
++        refundAddress = "refund",
++        originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
++        destinationAddress = "recipient",
++        destinationAsset = SwapAssetTestFixture.zecAsset(),
++        slippage = slippage,
++    )
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/OptionalTransparentReceiverTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/OptionalTransparentReceiverTest.kt
 new file mode 100644
 index 000000000..6dbf3b69f
@@ -163287,6 +163426,81 @@ index 3027e6cda..177e8b80d 100644
 +            sourceEntryId = sourceEntryId,
 @@ -133,0 +411 @@ class SwapQuoteVMTest {
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
+new file mode 100644
+index 000000000..d44157134
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
+@@ -0,0 +1,40 @@
++package co.electriccoin.zcash.ui.screen.swap.slippage
++
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.math.BigDecimal
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS")
++class SlippagePickerSemanticsTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun presetsExposeSelectionAndCanSelectAnotherPercentage() {
++        var amount by mutableStateOf<BigDecimal?>(BigDecimal.ONE)
++        compose.setContent {
++            ZcashTheme {
++                SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
++            }
++        }
++
++        compose.onNodeWithText("1%").assertIsSelected()
++        compose.onNodeWithText("2%").assertIsNotSelected().performClick()
++
++        compose.onNodeWithText("1%").assertIsNotSelected()
++        compose.onNodeWithText("2%").assertIsSelected()
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
+index 6b3aed4d0..ad2aca41f 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
+@@ -18,0 +19 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
+@@ -20,0 +22 @@ import kotlin.test.assertNull
++import kotlin.test.assertTrue
+@@ -71,0 +74,20 @@ class SwapSlippageVMTest {
++    @Test
++    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
++        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
++        val args = args(currentSlippage = "30")
++        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
++
++        val staleConfirm = vm.state.value.primary
++        assertTrue(staleConfirm.isEnabled)
++        vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
++        assertFalse(vm.state.value.primary.isEnabled)
++        staleConfirm.onClick()
++        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
++
++        vm.state.value.picker.onAmountChange(BigDecimal("30"))
++        assertTrue(vm.state.value.primary.isEnabled)
++        vm.state.value.primary.onClick()
++        coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt
 new file mode 100644
 index 000000000..7f44c28bb
