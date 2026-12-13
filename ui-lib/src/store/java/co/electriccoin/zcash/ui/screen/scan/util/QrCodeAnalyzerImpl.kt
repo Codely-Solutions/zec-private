@@ -16,63 +16,54 @@ class QrCodeAnalyzerImpl(
     private val onQrCodeScanned: (String) -> Unit,
     private val onEmptyFrame: () -> Unit = {},
 ) : QrCodeAnalyzer {
-    private val supportedImageFormat = Barcode.FORMAT_QR_CODE
+    private val detector = lazy {
+        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+    }
+    private var closed = false
 
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
     override fun analyze(imageProxy: ImageProxy) {
         Twig.verbose { "Mlkit image proxy: ${imageProxy.imageInfo}" }
 
-        val mediaImage = imageProxy.image
-        if (mediaImage != null) {
-            val bitmap = imageProxy.toBitmap()
-
-            val croppedBitmap = bitmap.crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
-
-            // No rotation for cropped Bitmap
-            val image = InputImage.fromBitmap(croppedBitmap, 0)
-
-            Twig.verbose {
-                "Scan result: " +
-                    "Frame: ${imageProxy.cropRect}, "
-                "Format: ${mediaImage.format}, " +
-                    "Image width: ${mediaImage.width}, " +
-                    "Image height: ${mediaImage.height}"
-                "Rotation: ${imageProxy.imageInfo.rotationDegrees}"
-            }
-
-            // Configure Barcode Scanner Options
-            val options =
-                BarcodeScannerOptions
-                    .Builder()
-                    .setBarcodeFormats(supportedImageFormat)
-                    // We could optionally use this to enhance scan success ratio. If it's specified, then the library
-                    // will suggest zooming the camera if the barcode is too far away or too small to be detected.
-                    // .setZoomSuggestionOptions()
-                    .build()
-
-            // Initialize Barcode Scanner
-            val scanner = BarcodeScanning.getClient(options)
-
-            scanner
-                .process(image)
-                .addOnSuccessListener { barcodes ->
-                    val value = barcodes.singleOrNull()?.rawValue
-                    if (value == null) {
-                        onEmptyFrame()
-                    } else {
-                        Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
-                        onQrCodeScanned(value)
-                    }
-                }.addOnFailureListener { e ->
-                    Twig.error(e) { "Barcode detection failed" }
-                }.addOnCompleteListener {
-                    // Close the image proxy
-                    imageProxy.close()
-                }
-        } else {
+        if (closed || imageProxy.image == null) {
             imageProxy.close()
+            return
+        }
+        try {
+            scan(imageProxy)
+        } catch (error: RuntimeException) {
+            imageProxy.close()
+            Twig.error(error) { "Barcode detection could not start" }
+            onEmptyFrame()
         }
     }
+
+    override fun close() {
+        if (!closed) {
+            closed = true
+            if (detector.isInitialized()) detector.value.close()
+        }
+    }
+
+    private fun scan(imageProxy: ImageProxy) {
+        val croppedBitmap = imageProxy.toBitmap().crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
+        val image = InputImage.fromBitmap(croppedBitmap, 0)
+        detector.value.process(image)
+            .addOnCompleteListener { imageProxy.close() }
+            .addOnSuccessListener { barcodes ->
+                if (closed) return@addOnSuccessListener
+                val value = barcodes.singleOrNull()?.rawValue
+                if (value == null) {
+                    onEmptyFrame()
+                } else {
+                    Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
+                    onQrCodeScanned(value)
+                }
+            }.addOnFailureListener { error ->
+                Twig.error(error) { "Barcode detection failed" }
+            }
+    }
+
 }
 
 private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {

@@ -8,7 +8,9 @@ import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import kotlin.math.ceil
 import kotlin.math.floor
 
-interface QrCodeAnalyzer : ImageAnalysis.Analyzer
+interface QrCodeAnalyzer : ImageAnalysis.Analyzer, AutoCloseable {
+    override fun close() = Unit
+}
 
 internal fun QrCodeAnalyzer.withScanTarget(
     target: () -> FramePosition,

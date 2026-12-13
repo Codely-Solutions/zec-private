@@ -78,7 +78,7 @@ internal fun WrapSend(args: Send, sendEntryId: String) {
 
     val exchangeRateRepository = koinInject<ExchangeRateRepository>()
 
-    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    val hasCameraFeature = activity.packageManager.hasSendScanCamera()
 
     val selectedAccount = accountDataSource.selectedAccount.collectAsStateWithLifecycle(null).value
 
@@ -109,6 +109,8 @@ internal fun WrapSend(args: Send, sendEntryId: String) {
         selectedAccount = selectedAccount
     )
 }
+
+internal fun PackageManager.hasSendScanCamera() = hasSystemFeature(PackageManager.FEATURE_CAMERA)
 
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @VisibleForTesting

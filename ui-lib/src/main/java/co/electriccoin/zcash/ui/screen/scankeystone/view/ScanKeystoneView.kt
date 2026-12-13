@@ -755,20 +755,25 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition, sensorToView: () -> M
 
     return remember(this, context) {
         callbackFlow {
+            val analyzer = QrCodeAnalyzerImpl(
+                onQrCodeScanned = { result ->
+                    Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
+                    // The flow discards any callback received after collection ends.
+                    trySend(result)
+                },
+            )
             setAnalyzer(
                 ContextCompat.getMainExecutor(context),
-                QrCodeAnalyzerImpl(
-                    onQrCodeScanned = { result ->
-                        Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
-                        // Note that these callbacks aren't tied to the Compose lifecycle, so they could occur
-                        // after the view goes away.  Collection needs to occur within the Compose lifecycle
-                        // to make this not be a problem.
-                        trySend(result)
-                    }
-                ).withScanTarget({ target }, { transform() })
+                analyzer.withScanTarget({ target }, { transform() })
             )
 
-            awaitClose { clearAnalyzer() }
+            awaitClose {
+                try {
+                    clearAnalyzer()
+                } finally {
+                    analyzer.close()
+                }
+            }
         }
     }
 }

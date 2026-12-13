@@ -56507,7 +56507,7 @@ index bd6be60d8..d6c1979c8 100644
 +            val text = barcodeReader.read(it).singleOrNull()?.text
 +            if (text == null) onEmptyFrame() else onQrCodeScanned(text)
 diff --git a/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt b/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
-index a2ca9656b..1ed9fdd62 100644
+index a2ca9656b..1793ca422 100644
 --- a/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
 +++ b/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
 @@ -4,0 +5 @@ import android.graphics.Matrix
@@ -56518,14 +56518,66 @@ index a2ca9656b..1ed9fdd62 100644
 -    private val framePosition: FramePosition,
 @@ -17,0 +17 @@ class QrCodeAnalyzerImpl(
 +    private val onEmptyFrame: () -> Unit = {},
-@@ -29,2 +29 @@ class QrCodeAnalyzerImpl(
+@@ -19 +19,4 @@ class QrCodeAnalyzerImpl(
+-    private val supportedImageFormat = Barcode.FORMAT_QR_CODE
++    private val detector = lazy {
++        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
++    }
++    private var closed = false
+@@ -25,28 +28,12 @@ class QrCodeAnalyzerImpl(
+-        val mediaImage = imageProxy.image
+-        if (mediaImage != null) {
+-            val bitmap = imageProxy.toBitmap()
+-
 -            val rotatedBitmap = bitmap.rotate(imageProxy.imageInfo.rotationDegrees)
 -            val croppedBitmap = rotatedBitmap.crop(framePosition)
-+            val croppedBitmap = bitmap.crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
-@@ -37 +36 @@ class QrCodeAnalyzerImpl(
+-
+-            // No rotation for cropped Bitmap
+-            val image = InputImage.fromBitmap(croppedBitmap, 0)
+-
+-            Twig.verbose {
+-                "Scan result: " +
 -                    "Frame: $framePosition, "
-+                    "Frame: ${imageProxy.cropRect}, "
-@@ -60,7 +59,6 @@ class QrCodeAnalyzerImpl(
+-                "Format: ${mediaImage.format}, " +
+-                    "Image width: ${mediaImage.width}, " +
+-                    "Image height: ${mediaImage.height}"
+-                "Rotation: ${imageProxy.imageInfo.rotationDegrees}"
+-            }
+-
+-            // Configure Barcode Scanner Options
+-            val options =
+-                BarcodeScannerOptions
+-                    .Builder()
+-                    .setBarcodeFormats(supportedImageFormat)
+-                    // We could optionally use this to enhance scan success ratio. If it's specified, then the library
+-                    // will suggest zooming the camera if the barcode is too far away or too small to be detected.
+-                    // .setZoomSuggestionOptions()
+-                    .build()
++        if (closed || imageProxy.image == null) {
++            imageProxy.close()
++            return
++        }
++        try {
++            scan(imageProxy)
++        } catch (error: RuntimeException) {
++            imageProxy.close()
++            Twig.error(error) { "Barcode detection could not start" }
++            onEmptyFrame()
++        }
++    }
+@@ -54,2 +41,6 @@ class QrCodeAnalyzerImpl(
+-            // Initialize Barcode Scanner
+-            val scanner = BarcodeScanning.getClient(options)
++    override fun close() {
++        if (!closed) {
++            closed = true
++            if (detector.isInitialized()) detector.value.close()
++        }
++    }
+@@ -57,16 +48,13 @@ class QrCodeAnalyzerImpl(
+-            scanner
+-                .process(image)
+-                .addOnSuccessListener { barcodes ->
 -                    for (barcode in barcodes) {
 -                        barcode.rawValue?.let { value ->
 -                            Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
@@ -56533,13 +56585,35 @@ index a2ca9656b..1ed9fdd62 100644
 -                            // Note that we only take the first code from the list of discovered codes
 -                            return@addOnSuccessListener
 -                        }
-+                    val value = barcodes.singleOrNull()?.rawValue
-+                    if (value == null) {
-+                        onEmptyFrame()
-+                    } else {
-+                        Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
-+                        onQrCodeScanned(value)
-@@ -104,24 +102,2 @@ private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {
+-                    }
+-                }.addOnFailureListener { e ->
+-                    Twig.error(e) { "Barcode detection failed" }
+-                }.addOnCompleteListener {
+-                    // Close the image proxy
+-                    imageProxy.close()
++    private fun scan(imageProxy: ImageProxy) {
++        val croppedBitmap = imageProxy.toBitmap().crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
++        val image = InputImage.fromBitmap(croppedBitmap, 0)
++        detector.value.process(image)
++            .addOnCompleteListener { imageProxy.close() }
++            .addOnSuccessListener { barcodes ->
++                if (closed) return@addOnSuccessListener
++                val value = barcodes.singleOrNull()?.rawValue
++                if (value == null) {
++                    onEmptyFrame()
++                } else {
++                    Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
++                    onQrCodeScanned(value)
+@@ -74,3 +62,3 @@ class QrCodeAnalyzerImpl(
+-        } else {
+-            imageProxy.close()
+-        }
++            }.addOnFailureListener { error ->
++                Twig.error(error) { "Barcode detection failed" }
++            }
+@@ -77,0 +66 @@ class QrCodeAnalyzerImpl(
++
+@@ -104,24 +93,2 @@ private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {
 -/*
 - * Crop Bitmap to the specified dimensions given by [FramePosition]
 - */
@@ -94984,7 +95058,7 @@ index 000000000..7fa5d6b55
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
-index 6b0c579dd..6509e3fd0 100644
+index 6b0c579dd..76a357af3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.scan
@@ -94995,7 +95069,11 @@ index 6b0c579dd..6509e3fd0 100644
 +import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 +import kotlin.math.ceil
 +import kotlin.math.floor
-@@ -5,0 +12,32 @@ interface QrCodeAnalyzer : ImageAnalysis.Analyzer
+@@ -5 +11,35 @@ import androidx.camera.core.ImageAnalysis
+-interface QrCodeAnalyzer : ImageAnalysis.Analyzer
++interface QrCodeAnalyzer : ImageAnalysis.Analyzer, AutoCloseable {
++    override fun close() = Unit
++}
 +
 +internal fun QrCodeAnalyzer.withScanTarget(
 +    target: () -> FramePosition,
@@ -95212,7 +95290,7 @@ index 7cbe1420c..f8860c3c3 100644
 +        viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId, ownsVisit) }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..6b229a2f5 100644
+index b9bf8e78f..105bf3d30 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.scan
@@ -95329,20 +95407,35 @@ index b9bf8e78f..6b229a2f5 100644
 @@ -631 +682 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -    return remember {
 +    return remember(this, context) {
-@@ -636 +686,0 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -632,0 +684,8 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
++            val analyzer = QrCodeAnalyzerImpl(
++                onQrCodeScanned = { result ->
++                    Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
++                    // The flow discards any callback received after collection ends.
++                    trySend(result)
++                },
++                onEmptyFrame = { trySend(null) },
++            )
+@@ -635,10 +694 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                QrCodeAnalyzerImpl(
 -                    framePosition = framePosition,
-@@ -643,2 +693,3 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                    onQrCodeScanned = { result ->
+-                        Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
+-                        // Note that these callbacks aren't tied to the Compose lifecycle, so they could occur
+-                        // after the view goes away.  Collection needs to occur within the Compose lifecycle
+-                        // to make this not be a problem.
+-                        trySend(result)
 -                    }
 -                )
-+                    },
-+                    onEmptyFrame = { trySend(null) },
-+                ).withScanTarget({ target }, { transform() }) { trySend(null) }
-@@ -647,3 +698 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
--            awaitClose {
++                analyzer.withScanTarget({ target }, { transform() }) { trySend(null) }
+@@ -648 +698,5 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -                // Nothing to close
--            }
-+            awaitClose { clearAnalyzer() }
-@@ -665,2 +714,2 @@ private fun ScanPreview() =
++                try {
++                    clearAnalyzer()
++                } finally {
++                    analyzer.close()
++                }
+@@ -665,2 +719,2 @@ private fun ScanPreview() =
 -                onScan = {},
 -                onImageScan = {},
 +                onScan = { _, _ -> null },
@@ -95997,7 +96090,7 @@ index 000000000..df0a10020
 +
 +private val REPEAT_DELAY = 500.milliseconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
-index 0c8321986..237f64c25 100644
+index 0c8321986..1716dae80 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.scankeystone.view
@@ -96081,16 +96174,33 @@ index 0c8321986..237f64c25 100644
 @@ -741 +756 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -    return remember {
 +    return remember(this, context) {
-@@ -746 +760,0 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -742,0 +758,7 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
++            val analyzer = QrCodeAnalyzerImpl(
++                onQrCodeScanned = { result ->
++                    Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
++                    // The flow discards any callback received after collection ends.
++                    trySend(result)
++                },
++            )
+@@ -745,10 +767 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                QrCodeAnalyzerImpl(
 -                    framePosition = framePosition,
-@@ -754 +768 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                    onQrCodeScanned = { result ->
+-                        Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
+-                        // Note that these callbacks aren't tied to the Compose lifecycle, so they could occur
+-                        // after the view goes away.  Collection needs to occur within the Compose lifecycle
+-                        // to make this not be a problem.
+-                        trySend(result)
+-                    }
 -                )
-+                ).withScanTarget({ target }, { transform() })
-@@ -757,3 +771 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
--            awaitClose {
++                analyzer.withScanTarget({ target }, { transform() })
+@@ -758 +771,5 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -                // Nothing to close
--            }
-+            awaitClose { clearAnalyzer() }
++                try {
++                    clearAnalyzer()
++                } finally {
++                    analyzer.close()
++                }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 index 02557c26e..6617e919a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
@@ -96322,7 +96432,7 @@ index ced2a1fd1..aaa5bfc2d 100644
 -        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.ur)))
 +        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.sessionId)))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..b1bbb6992 100644
+index ab537808f..a976768ea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -15,0 +16,2 @@ import androidx.compose.ui.platform.LocalContext
@@ -96349,6 +96459,9 @@ index ab537808f..b1bbb6992 100644
 +internal fun WrapSend(args: Send, sendEntryId: String) {
 @@ -58,0 +64 @@ internal fun WrapSend(args: Send) {
 +    val scope = rememberCoroutineScope()
+@@ -75 +81 @@ internal fun WrapSend(args: Send) {
+-    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
++    val hasCameraFeature = activity.packageManager.hasSendScanCamera()
 @@ -83,2 +88,0 @@ internal fun WrapSend(args: Send) {
 -    BackHandler { navigationRouter.back() }
 -
@@ -96377,25 +96490,28 @@ index ab537808f..b1bbb6992 100644
 @@ -96 +106 @@ internal fun WrapSend(args: Send) {
 -        goBack = { navigationRouter.back() },
 +        goBack = { navigationRouter.backFromForeground(scope, sendEntryId) },
-@@ -106,0 +117 @@ internal fun WrapSend(
+@@ -102,0 +113,2 @@ internal fun WrapSend(args: Send) {
++internal fun PackageManager.hasSendScanCamera() = hasSystemFeature(PackageManager.FEATURE_CAMERA)
++
+@@ -106,0 +119 @@ internal fun WrapSend(
 +    sendEntryId: String,
-@@ -115,3 +126 @@ internal fun WrapSend(
+@@ -115 +128 @@ internal fun WrapSend(
 -    val scope = rememberCoroutineScope()
--
--    val viewModel = koinViewModel<SendViewModel>()
 +    val viewModel = koinViewModel<SendViewModel> { parametersOf(sendEntryId) }
-@@ -119 +128,4 @@ internal fun WrapSend(
+@@ -117,3 +130,4 @@ internal fun WrapSend(
+-    val viewModel = koinViewModel<SendViewModel>()
+-
 -    val validateAddress = koinInject<ValidateAddressUseCase>()
 +    BackHandler {
 +        viewModel.cancelProposalPreparation()
 +        goBack()
 +    }
-@@ -134 +146 @@ internal fun WrapSend(
+@@ -134 +148 @@ internal fun WrapSend(
 -    val recipientAddressState by viewModel.recipientAddressState.collectAsStateWithLifecycle()
 +    val recipientAddressState = viewModel.recipientAddressState.collectAsStateWithLifecycle().value
-@@ -137,0 +150 @@ internal fun WrapSend(
+@@ -137,0 +152 @@ internal fun WrapSend(
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
-@@ -139,12 +152,2 @@ internal fun WrapSend(
+@@ -139,12 +154,2 @@ internal fun WrapSend(
 -    if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
 -        viewModel.onRecipientAddressChanged(
 -            RecipientAddressState.new(
@@ -96410,18 +96526,18 @@ index ab537808f..b1bbb6992 100644
 -        )
 +    LaunchedEffect(viewModel, sendArguments) {
 +        viewModel.initializeRecipient(sendArguments)
-@@ -153,2 +156 @@ internal fun WrapSend(
+@@ -153,2 +158 @@ internal fun WrapSend(
 -    // Amount computation:
 -    val (amountState, setAmountState) =
 +    val amountDraftState =
-@@ -156 +157,0 @@ internal fun WrapSend(
+@@ -156 +159,0 @@ internal fun WrapSend(
 -            // Default amount state
-@@ -161,3 +162 @@ internal fun WrapSend(
+@@ -161,3 +164 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type?.let { it == AddressType.Transparent }
 -                            ?: false,
 +                    isTransparentOrTextRecipient = !recipientAddressState.supportsMemo,
-@@ -168,7 +167,4 @@ internal fun WrapSend(
+@@ -168,7 +169,4 @@ internal fun WrapSend(
 -    // New amount state based on the recipient address type (e.g. shielded supports zero funds sending and
 -    // transparent not)
 -    LaunchedEffect(recipientAddressState, exchangeRateState) {
@@ -96433,7 +96549,7 @@ index ab537808f..b1bbb6992 100644
 +    val amountState =
 +        remember(amountDraft, recipientAddressState, exchangeRateState, context) {
 +            if (amountDraft.lastFieldChangedByUser == AmountField.ZEC) {
-@@ -176,5 +172,3 @@ internal fun WrapSend(
+@@ -176,5 +174,3 @@ internal fun WrapSend(
 -                    value = amountState.value.getString(context),
 -                    fiatValue = amountState.fiatValue.getString(context),
 -                    isTransparentOrTextRecipient =
@@ -96442,10 +96558,10 @@ index ab537808f..b1bbb6992 100644
 +                    value = amountDraft.value.getString(context),
 +                    fiatValue = amountDraft.fiatValue.getString(context),
 +                    isTransparentOrTextRecipient = !recipientAddressState.supportsMemo,
-@@ -182 +176 @@ internal fun WrapSend(
+@@ -182 +178 @@ internal fun WrapSend(
 -                    lastFieldChangedByUser = amountState.lastFieldChangedByUser,
 +                    requireFreshRate = true,
-@@ -186,5 +180,3 @@ internal fun WrapSend(
+@@ -186,5 +182,3 @@ internal fun WrapSend(
 -                    value = amountState.value.getString(context),
 -                    fiatValue = amountState.fiatValue.getString(context),
 -                    isTransparentOrTextRecipient =
@@ -96454,19 +96570,19 @@ index ab537808f..b1bbb6992 100644
 +                    value = amountDraft.value.getString(context),
 +                    fiatValue = amountDraft.fiatValue.getString(context),
 +                    isTransparentOrTextRecipient = !recipientAddressState.supportsMemo,
-@@ -191,0 +184,2 @@ internal fun WrapSend(
+@@ -191,0 +186,2 @@ internal fun WrapSend(
 +                    fiatCurrency = amountDraft.fiatCurrency,
 +                    requireFreshRate = true,
-@@ -194,2 +188 @@ internal fun WrapSend(
+@@ -194,2 +190 @@ internal fun WrapSend(
 -        )
 -    }
 +        }
-@@ -198 +191 @@ internal fun WrapSend(
+@@ -198 +193 @@ internal fun WrapSend(
 -    val (memoState, setMemoState) =
 +    val memoDraftState =
-@@ -201,0 +195 @@ internal fun WrapSend(
+@@ -201,0 +197 @@ internal fun WrapSend(
 +    val (memoState, setMemoState) = memoDraftState
-@@ -220,41 +214,17 @@ internal fun WrapSend(
+@@ -220,41 +216,17 @@ internal fun WrapSend(
 -    LaunchedEffect(Unit) {
 -        prefillSend().collect {
 -            when (it) {
@@ -96525,29 +96641,29 @@ index ab537808f..b1bbb6992 100644
 +                                isTransparentOrTextRecipient = true,
 +                                exchangeRateState = exchangeRateState,
 +                            )
-@@ -262 +232,3 @@ internal fun WrapSend(
+@@ -262 +234,3 @@ internal fun WrapSend(
 -                    )
 +                        setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
 +                    }
 +                    is PrefillSendData.RecipientOnly -> viewModel.validateRecipient(it.address)
-@@ -270,0 +243 @@ internal fun WrapSend(
+@@ -270,0 +245 @@ internal fun WrapSend(
 +                viewModel.cancelProposalPreparation()
-@@ -284,2 +256,0 @@ internal fun WrapSend(
+@@ -284,2 +258,0 @@ internal fun WrapSend(
 -    val recipientValidationJob = remember { mutableStateOf<Job?>(null) }
 -
-@@ -295,0 +267,3 @@ internal fun WrapSend(
+@@ -295,0 +269,3 @@ internal fun WrapSend(
 +                if (amountDraftState.value != amountDraft || memoDraftState.value != memoState) {
 +                    return@Send
 +                }
-@@ -298,0 +273 @@ internal fun WrapSend(
+@@ -298,0 +275 @@ internal fun WrapSend(
 +                    renderedRecipient = recipientAddressState,
-@@ -303 +278,4 @@ internal fun WrapSend(
+@@ -303 +280,4 @@ internal fun WrapSend(
 -            onQrScannerOpen = goToQrScanner,
 +            onQrScannerOpen = {
 +                viewModel.cancelProposalPreparation()
 +                goToQrScanner()
 +            },
-@@ -306,13 +284,4 @@ internal fun WrapSend(
+@@ -306,13 +286,4 @@ internal fun WrapSend(
 -            onRecipientAddressChange = { newAddress ->
 -                recipientValidationJob.value?.cancel()
 -                recipientValidationJob.value =
@@ -96565,9 +96681,9 @@ index ab537808f..b1bbb6992 100644
 +            setAmountState = {
 +                if (amountDraftState.value != it) viewModel.cancelProposalPreparation()
 +                setAmountState(it)
-@@ -320 +288,0 @@ internal fun WrapSend(
+@@ -320 +290,0 @@ internal fun WrapSend(
 -            setAmountState = setAmountState,
-@@ -322 +290,4 @@ internal fun WrapSend(
+@@ -322 +292,4 @@ internal fun WrapSend(
 -            setMemoState = setMemoState,
 +            setMemoState = {
 +                if (memoDraftState.value != it) viewModel.cancelProposalPreparation()
@@ -109687,7 +109803,7 @@ index 70b1a725c..23aa98f43 100644
 +<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#123A46" android:pathData="M0,0h108v108h-108z"/><path android:fillColor="#B9F3DC" android:pathData="M32,30h44v10L46,68h30v10H32V68l30,-28H32z"/></vector>
 \ No newline at end of file
 diff --git a/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt b/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
-index a2ca9656b..1ed9fdd62 100644
+index a2ca9656b..1793ca422 100644
 --- a/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
 +++ b/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
 @@ -4,0 +5 @@ import android.graphics.Matrix
@@ -109698,14 +109814,66 @@ index a2ca9656b..1ed9fdd62 100644
 -    private val framePosition: FramePosition,
 @@ -17,0 +17 @@ class QrCodeAnalyzerImpl(
 +    private val onEmptyFrame: () -> Unit = {},
-@@ -29,2 +29 @@ class QrCodeAnalyzerImpl(
+@@ -19 +19,4 @@ class QrCodeAnalyzerImpl(
+-    private val supportedImageFormat = Barcode.FORMAT_QR_CODE
++    private val detector = lazy {
++        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
++    }
++    private var closed = false
+@@ -25,28 +28,12 @@ class QrCodeAnalyzerImpl(
+-        val mediaImage = imageProxy.image
+-        if (mediaImage != null) {
+-            val bitmap = imageProxy.toBitmap()
+-
 -            val rotatedBitmap = bitmap.rotate(imageProxy.imageInfo.rotationDegrees)
 -            val croppedBitmap = rotatedBitmap.crop(framePosition)
-+            val croppedBitmap = bitmap.crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
-@@ -37 +36 @@ class QrCodeAnalyzerImpl(
+-
+-            // No rotation for cropped Bitmap
+-            val image = InputImage.fromBitmap(croppedBitmap, 0)
+-
+-            Twig.verbose {
+-                "Scan result: " +
 -                    "Frame: $framePosition, "
-+                    "Frame: ${imageProxy.cropRect}, "
-@@ -60,7 +59,6 @@ class QrCodeAnalyzerImpl(
+-                "Format: ${mediaImage.format}, " +
+-                    "Image width: ${mediaImage.width}, " +
+-                    "Image height: ${mediaImage.height}"
+-                "Rotation: ${imageProxy.imageInfo.rotationDegrees}"
+-            }
+-
+-            // Configure Barcode Scanner Options
+-            val options =
+-                BarcodeScannerOptions
+-                    .Builder()
+-                    .setBarcodeFormats(supportedImageFormat)
+-                    // We could optionally use this to enhance scan success ratio. If it's specified, then the library
+-                    // will suggest zooming the camera if the barcode is too far away or too small to be detected.
+-                    // .setZoomSuggestionOptions()
+-                    .build()
++        if (closed || imageProxy.image == null) {
++            imageProxy.close()
++            return
++        }
++        try {
++            scan(imageProxy)
++        } catch (error: RuntimeException) {
++            imageProxy.close()
++            Twig.error(error) { "Barcode detection could not start" }
++            onEmptyFrame()
++        }
++    }
+@@ -54,2 +41,6 @@ class QrCodeAnalyzerImpl(
+-            // Initialize Barcode Scanner
+-            val scanner = BarcodeScanning.getClient(options)
++    override fun close() {
++        if (!closed) {
++            closed = true
++            if (detector.isInitialized()) detector.value.close()
++        }
++    }
+@@ -57,16 +48,13 @@ class QrCodeAnalyzerImpl(
+-            scanner
+-                .process(image)
+-                .addOnSuccessListener { barcodes ->
 -                    for (barcode in barcodes) {
 -                        barcode.rawValue?.let { value ->
 -                            Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
@@ -109713,13 +109881,35 @@ index a2ca9656b..1ed9fdd62 100644
 -                            // Note that we only take the first code from the list of discovered codes
 -                            return@addOnSuccessListener
 -                        }
-+                    val value = barcodes.singleOrNull()?.rawValue
-+                    if (value == null) {
-+                        onEmptyFrame()
-+                    } else {
-+                        Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
-+                        onQrCodeScanned(value)
-@@ -104,24 +102,2 @@ private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {
+-                    }
+-                }.addOnFailureListener { e ->
+-                    Twig.error(e) { "Barcode detection failed" }
+-                }.addOnCompleteListener {
+-                    // Close the image proxy
+-                    imageProxy.close()
++    private fun scan(imageProxy: ImageProxy) {
++        val croppedBitmap = imageProxy.toBitmap().crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
++        val image = InputImage.fromBitmap(croppedBitmap, 0)
++        detector.value.process(image)
++            .addOnCompleteListener { imageProxy.close() }
++            .addOnSuccessListener { barcodes ->
++                if (closed) return@addOnSuccessListener
++                val value = barcodes.singleOrNull()?.rawValue
++                if (value == null) {
++                    onEmptyFrame()
++                } else {
++                    Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
++                    onQrCodeScanned(value)
+@@ -74,3 +62,3 @@ class QrCodeAnalyzerImpl(
+-        } else {
+-            imageProxy.close()
+-        }
++            }.addOnFailureListener { error ->
++                Twig.error(error) { "Barcode detection failed" }
++            }
+@@ -77,0 +66 @@ class QrCodeAnalyzerImpl(
++
+@@ -104,24 +93,2 @@ private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {
 -/*
 - * Crop Bitmap to the specified dimensions given by [FramePosition]
 - */
@@ -159198,12 +159388,13 @@ index 000000000..854cb7b97
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt
 new file mode 100644
-index 000000000..e561763e0
+index 000000000..f96d698d4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAmountReviewTest.kt
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,186 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
++import android.content.pm.PackageManager
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
@@ -159245,8 +159436,11 @@ index 000000000..e561763e0
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
++import org.robolectric.Shadows.shadowOf
 +import kotlin.test.assertEquals
++import kotlin.test.assertFalse
 +import kotlin.test.assertIs
++import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "w360dp-h720dp")
@@ -159254,6 +159448,19 @@ index 000000000..e561763e0
 +class SendAmountReviewTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun sendScannerRequiresABackCamera() {
++        val packageManager = RuntimeEnvironment.getApplication().packageManager
++        val features = shadowOf(packageManager)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA, false)
++        assertFalse(packageManager.hasSendScanCamera())
++
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA, true)
++        assertTrue(packageManager.hasSendScanCamera())
++    }
 +
 +    @Test
 +    fun addressBookRemainsUsableWithoutACameraAndAnnouncesItsCurrentAction() {
@@ -169054,6 +169261,112 @@ index 000000000..4e48f8ba0
 +    "contractAddress": "zec.omft.near"
 +  }
 +]
+diff --git a/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt b/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt
+new file mode 100644
+index 000000000..d47a6c09e
+--- /dev/null
++++ b/ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt
+@@ -0,0 +1,100 @@
++package co.electriccoin.zcash.ui.screen.scan.util
++
++import android.graphics.Bitmap
++import android.graphics.Rect
++import android.media.Image
++import android.os.Looper
++import androidx.camera.core.ExperimentalGetImage
++import androidx.camera.core.ImageInfo
++import androidx.camera.core.ImageProxy
++import com.google.android.gms.tasks.TaskCompletionSource
++import com.google.mlkit.vision.barcode.BarcodeScanner
++import com.google.mlkit.vision.barcode.BarcodeScannerOptions
++import com.google.mlkit.vision.barcode.BarcodeScanning
++import com.google.mlkit.vision.barcode.common.Barcode
++import com.google.mlkit.vision.common.InputImage
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.mockkStatic
++import io.mockk.unmockkStatic
++import io.mockk.verify
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@androidx.annotation.OptIn(ExperimentalGetImage::class)
++class MlKitQrAnalyzerTest {
++    private val detector = mockk<BarcodeScanner>(relaxed = true)
++
++    @BeforeTest
++    fun useTestDetector() {
++        mockkStatic(BarcodeScanning::class)
++        every { BarcodeScanning.getClient(any<BarcodeScannerOptions>()) } returns detector
++    }
++
++    @AfterTest
++    fun resetTestDetector() {
++        unmockkStatic(BarcodeScanning::class)
++    }
++
++    @Test
++    fun reusesOneDetectorAndClosesItWhenScanningEnds() {
++        val first = TaskCompletionSource<MutableList<Barcode>>()
++        val second = TaskCompletionSource<MutableList<Barcode>>()
++        every { detector.process(any<InputImage>()) } returnsMany listOf(first.task, second.task)
++        val firstFrame = cameraFrame()
++        val secondFrame = cameraFrame()
++        val codes = mutableListOf<String>()
++        val analyzer = QrCodeAnalyzerImpl(onQrCodeScanned = { codes += it })
++        val barcode = mockk<Barcode> { every { rawValue } returns "test-qr" }
++
++        analyzer.analyze(firstFrame)
++        verify(exactly = 0) { firstFrame.close() }
++        first.setResult(mutableListOf(barcode))
++        shadowOf(Looper.getMainLooper()).idle()
++
++        analyzer.analyze(secondFrame)
++        analyzer.close()
++        analyzer.close()
++        second.setResult(mutableListOf(barcode))
++        shadowOf(Looper.getMainLooper()).idle()
++
++        assertEquals(listOf("test-qr"), codes)
++        verify(exactly = 1) { BarcodeScanning.getClient(any<BarcodeScannerOptions>()) }
++        verify(exactly = 1) { detector.close() }
++        verify(exactly = 1) { firstFrame.close() }
++        verify(exactly = 1) { secondFrame.close() }
++    }
++
++    @Test
++    fun releasesAFrameWhenDetectionCannotStart() {
++        every { detector.process(any<InputImage>()) } throws IllegalStateException("Synthetic start failure")
++        val frame = cameraFrame()
++        var missedFrames = 0
++        val analyzer = QrCodeAnalyzerImpl(onQrCodeScanned = {}, onEmptyFrame = { missedFrames++ })
++
++        analyzer.analyze(frame)
++
++        assertEquals(1, missedFrames)
++        verify(exactly = 1) { frame.close() }
++        verify(exactly = 0) { detector.close() }
++        analyzer.close()
++        verify(exactly = 1) { detector.close() }
++    }
++
++    private fun cameraFrame() = mockk<ImageProxy>(relaxed = true) {
++        every { image } returns mockk<Image>()
++        every { imageInfo } returns mockk<ImageInfo> { every { rotationDegrees } returns 0 }
++        every { toBitmap() } returns Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
++        every { cropRect } returns Rect(0, 0, 24, 24)
++    }
++}
 diff --git a/ui-screenshot-test/build.gradle.kts b/ui-screenshot-test/build.gradle.kts
 index 21de45f4b..19d32de49 100644
 --- a/ui-screenshot-test/build.gradle.kts
