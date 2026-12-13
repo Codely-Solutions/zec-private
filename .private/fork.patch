@@ -2236,7 +2236,7 @@ index d13db1a11..be8272aaa 100644
 +        return true
 +    }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
-index 683867b58..12b3e104c 100644
+index 683867b58..dee2480a0 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
 @@ -7,0 +8 @@ import cash.z.ecc.android.sdk.ledger.LedgerSigningProgress
@@ -2443,7 +2443,7 @@ index 683867b58..12b3e104c 100644
 -        val pczt = proposalPczt
 -        if (pczt == null) {
 +    private fun startApprovedSession(onSigned: ((SignedLedgerSubmission) -> Unit)?) {
-+        val prepared = hardwareProposal.getApproved(transactionProposal.value)
++        val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
 +        if (prepared == null) {
 @@ -259,0 +326 @@ class LedgerProposalRepositoryImpl(
 +        signedHandoff = onSigned
@@ -2460,35 +2460,51 @@ index 683867b58..12b3e104c 100644
 @@ -281 +351 @@ class LedgerProposalRepositoryImpl(
 -        pczt: Pczt
 +        prepared: PreparedHardwareProposal
-@@ -289,0 +360,3 @@ class LedgerProposalRepositoryImpl(
+@@ -290,2 +360,6 @@ class LedgerProposalRepositoryImpl(
+-            if (ledgerSigningDataSource.isLinked || scanAndConnect(session)) {
+-                sign(session, pczt, account)
 +            if (prepared.owner != null && account.sdkAccount.accountUuid != prepared.owner) {
 +                throw LedgerPreparationExpired()
 +            }
-@@ -291 +364 @@ class LedgerProposalRepositoryImpl(
--                sign(session, pczt, account)
++            requireDeviceApproval(prepared)
++            if (ledgerSigningDataSource.isLinked || scanAndConnect(session, prepared)) {
 +                sign(session, prepared, account)
-@@ -305,0 +379,2 @@ class LedgerProposalRepositoryImpl(
+@@ -305,0 +380,2 @@ class LedgerProposalRepositoryImpl(
 +        } catch (_: LedgerPreparationExpired) {
 +            showRevokedPreparation(session, prepared.proposal)
-@@ -311,0 +387,6 @@ class LedgerProposalRepositoryImpl(
-+    private fun showRevokedPreparation(session: Int, proposal: TransactionProposal) {
+@@ -311,0 +388,8 @@ class LedgerProposalRepositoryImpl(
++    private fun showRevokedPreparation(session: Int, proposal: TransactionProposal) = synchronized(lock) {
++        if (generation != session) return@synchronized
++        if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
 +        val issue = if (shieldApprovalExpired(proposal)) LedgerIssue.expiredShieldApproval
 +            else LedgerIssue.unknownWithoutRetry
-+        publish(session, LedgerSigningState.Failed(issue))
++        signingState.value = LedgerSigningState.Failed(issue)
 +    }
 +
-@@ -500 +581 @@ class LedgerProposalRepositoryImpl(
+@@ -315 +399 @@ class LedgerProposalRepositoryImpl(
+-    private suspend fun scanAndConnect(session: Int): Boolean {
++    private suspend fun scanAndConnect(session: Int, prepared: PreparedHardwareProposal): Boolean {
+@@ -316,0 +401 @@ class LedgerProposalRepositoryImpl(
++        requireDeviceApproval(prepared)
+@@ -319,0 +405,6 @@ class LedgerProposalRepositoryImpl(
++    private fun requireDeviceApproval(prepared: PreparedHardwareProposal) {
++        if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
++            throw LedgerPreparationExpired()
++        }
++    }
++
+@@ -500 +591 @@ class LedgerProposalRepositoryImpl(
 -        pczt: Pczt,
 +        prepared: PreparedHardwareProposal,
-@@ -502,0 +584,4 @@ class LedgerProposalRepositoryImpl(
+@@ -502,0 +594,4 @@ class LedgerProposalRepositoryImpl(
 +        val permitsSigning = {
-+            generation == session && hardwareProposal.getApproved(transactionProposal.value) === prepared
++            generation == session && hardwareProposal.getApprovedForSigning(transactionProposal.value) === prepared
 +        }
 +        if (!permitsSigning()) throw LedgerPreparationExpired()
-@@ -506 +591 @@ class LedgerProposalRepositoryImpl(
+@@ -506 +601 @@ class LedgerProposalRepositoryImpl(
 -            ledgerSigningDataSource.sign(pczt.clonePczt(), account) { progress ->
 +            ledgerSigningDataSource.sign(prepared.pczt.clonePczt(), account, permitsSigning) { progress ->
-@@ -511 +596,9 @@ class LedgerProposalRepositoryImpl(
+@@ -511 +606,9 @@ class LedgerProposalRepositoryImpl(
 -            pcztWithSignatures = signed
 +            if (!permitsSigning()) throw LedgerPreparationExpired()
 +            prepared.signatures = signed
@@ -2499,9 +2515,9 @@ index 683867b58..12b3e104c 100644
 +            )
 +            signedHandoff = null
 +            signingState.value = LedgerSigningState.Signed
-@@ -514 +606,0 @@ class LedgerProposalRepositoryImpl(
+@@ -514 +616,0 @@ class LedgerProposalRepositoryImpl(
 -        publish(session, LedgerSigningState.Signed)
-@@ -523,5 +615,7 @@ class LedgerProposalRepositoryImpl(
+@@ -523,5 +625,7 @@ class LedgerProposalRepositoryImpl(
 -        if (signingState.value !is LedgerSigningState.Failed) return
 -        sessionJob?.cancel()
 -        sessionJob = null
@@ -2514,7 +2530,7 @@ index 683867b58..12b3e104c 100644
 +            signingState.update { null }
 +            startSigning(signedHandoff)
 +        }
-@@ -535,17 +629 @@ class LedgerProposalRepositoryImpl(
+@@ -535,14 +639,12 @@ class LedgerProposalRepositoryImpl(
 -    override fun cancelSigning() {
 -        if (isIdle) return
 -        synchronized(lock) { generation++ }
@@ -2529,14 +2545,8 @@ index 683867b58..12b3e104c 100644
 -                previousClose?.join()
 -                ledgerSigningDataSource.close()
 -            }
--    }
--
--    override fun failSignedSessionWithoutProposal() {
 +    override fun cancelSigning(onlyUnsigned: Boolean) {
-@@ -553,3 +631,14 @@ class LedgerProposalRepositoryImpl(
--            if (signingState.value == LedgerSigningState.Signed) {
--                signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
--            }
++        synchronized(lock) {
 +            if (isIdle || (onlyUnsigned && signingState.value == LedgerSigningState.Signed)) return
 +            generation++
 +            signedHandoff = null
@@ -2545,13 +2555,21 @@ index 683867b58..12b3e104c 100644
 +            selection = null
 +            hardwareProposal.getPrepared(transactionProposal.value)?.signatures = null
 +            signingState.update { null }
-+            val previousClose = closeJob
-+            closeJob =
-+                scope.launch {
-+                    previousClose?.join()
-+                    ledgerSigningDataSource.close()
-+                }
-@@ -559,35 +648,38 @@ class LedgerProposalRepositoryImpl(
++            scheduleLinkClose()
++        }
+@@ -551,5 +653,6 @@ class LedgerProposalRepositoryImpl(
+-    override fun failSignedSessionWithoutProposal() {
+-        synchronized(lock) {
+-            if (signingState.value == LedgerSigningState.Signed) {
+-                signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
+-            }
++    /** Called under the session lock so a subsequent session always sees the pending close. */
++    private fun scheduleLinkClose() {
++        val previousClose = closeJob
++        closeJob = scope.launch {
++            previousClose?.join()
++            ledgerSigningDataSource.close()
+@@ -559,35 +662,38 @@ class LedgerProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
 -    override suspend fun submit(): SubmitResult =
 -        scope
@@ -2625,7 +2643,7 @@ index 683867b58..12b3e104c 100644
 +                    if (proposal is SwapTransactionProposal) {
 +                        proposal.requireFundingApproval(prepared.reviewedQuote)
 +                        ZecSwapComposition.validate(proposal.quote)
-@@ -596 +688,29 @@ class LedgerProposalRepositoryImpl(
+@@ -596 +702,29 @@ class LedgerProposalRepositoryImpl(
 -            }.await()
 +                val submit: suspend (() -> Unit, () -> Unit) -> SubmitResult = { beforeCreation, beforeSubmission ->
 +                    proposalDataSource.submitTransaction(
@@ -2656,31 +2674,31 @@ index 683867b58..12b3e104c 100644
 +            "The reviewed transaction changed before submission."
 +        }
 +    }
-@@ -600 +720 @@ class LedgerProposalRepositoryImpl(
+@@ -600 +734 @@ class LedgerProposalRepositoryImpl(
 -    override fun getProposalPCZT(): Pczt? = proposalPczt
 +    override fun getProposalPCZT(): Pczt? = hardwareProposal.getPrepared(transactionProposal.value)?.pczt
-@@ -602 +722,4 @@ class LedgerProposalRepositoryImpl(
+@@ -602 +736,4 @@ class LedgerProposalRepositoryImpl(
 -    override fun clear() {
 +    override fun clear(expected: TransactionProposal?) {
 +        if (expected != null && (transactionProposal.value !== expected ||
 +                !transactionProposal.compareAndSet(expected, null))
 +        ) return
-@@ -608 +730,0 @@ class LedgerProposalRepositoryImpl(
+@@ -608 +744,0 @@ class LedgerProposalRepositoryImpl(
 -        pcztWithProofs.update { LedgerPcztState(isLoading = false, pczt = null) }
-@@ -610,4 +732,2 @@ class LedgerProposalRepositoryImpl(
+@@ -610,4 +746,2 @@ class LedgerProposalRepositoryImpl(
 -        transactionProposal.update { null }
 -        submitState.update { null }
 -        proposalPczt = null
 -        pcztWithSignatures = null
 +        if (expected == null) transactionProposal.update { null }
 +        hardwareProposal.clear()
-@@ -619 +739,4 @@ class LedgerProposalRepositoryImpl(
+@@ -619 +753,4 @@ class LedgerProposalRepositoryImpl(
 -    private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {
 +    private suspend inline fun <T : TransactionProposal> createProposalInternal(
 +        includeFailureCause: Boolean = true,
 +        block: () -> T,
 +    ): T {
-@@ -624 +747,6 @@ class LedgerProposalRepositoryImpl(
+@@ -624 +761,6 @@ class LedgerProposalRepositoryImpl(
 -                Twig.error(e) { "Unable to create proposal" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -2688,7 +2706,7 @@ index 683867b58..12b3e104c 100644
 +                } else {
 +                    Twig.error { "Unable to create ZIP321 proposal" }
 +                }
-@@ -628 +756,6 @@ class LedgerProposalRepositoryImpl(
+@@ -628 +770,6 @@ class LedgerProposalRepositoryImpl(
 -                Twig.error(e) { "Insufficient funds" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -2696,9 +2714,9 @@ index 683867b58..12b3e104c 100644
 +                } else {
 +                    Twig.error { "Insufficient funds for ZIP321 proposal" }
 +                }
-@@ -631,0 +765 @@ class LedgerProposalRepositoryImpl(
+@@ -631,0 +779 @@ class LedgerProposalRepositoryImpl(
 +        currentCoroutineContext().ensureActive()
-@@ -663,6 +796,0 @@ private fun LedgerSigningProgress.toSigningState(): LedgerSigningState =
+@@ -663,6 +810,0 @@ private fun LedgerSigningProgress.toSigningState(): LedgerSigningState =
 -
 -private data class LedgerPcztState(
 -    val isLoading: Boolean,
@@ -4949,7 +4967,7 @@ index b50298078..66398d786 100644
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
-index 4ae26a42d..558c6b760 100644
+index 4ae26a42d..1ce5b9990 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 @@ -6,0 +7,5 @@ import cash.z.ecc.android.sdk.model.Pczt
@@ -4983,7 +5001,7 @@ index 4ae26a42d..558c6b760 100644
 @@ -34,0 +56,2 @@ import kotlin.time.Duration.Companion.seconds
 +import kotlin.time.Instant
 +import java.math.BigDecimal
-@@ -42,0 +66,208 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -42,0 +66,264 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 +    @Test
 +    fun aRevokedShieldApprovalCannotReachLedgerSigningOnResume() = runTest(dispatcher) {
 +        val account = ledgerAccount()
@@ -5073,6 +5091,62 @@ index 4ae26a42d..558c6b760 100644
 +        )
 +        val restoredReview = ObserveProposalUseCase(mockk(), recreated, mockk(), accountDataSource)
 +        assertNull(restoredReview.observeNullable().first())
++    }
++
++    @Test
++    fun expiredQuoteDoesNotStartLedgerDeviceWork() = runTest(dispatcher) {
++        var elapsed = 1L
++        approveExpiringSwap { elapsed }
++        elapsed = 1_001L
++
++        repository.startSigning()
++        runCurrent()
++
++        val failed = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
++        assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
++        coVerify(exactly = 0) { ledgerSigningDataSource.connect(any(), any()) }
++        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
++    }
++
++    @Test
++    fun quoteExpiringDuringLedgerConnectionClosesBeforeAnotherSessionCanStart() = runTest(dispatcher) {
++        var elapsed = 1L
++        var linked = false
++        approveExpiringSwap { elapsed }
++        every { ledgerSigningDataSource.isLinked } answers { linked }
++        coEvery { ledgerSigningDataSource.connect(any(), any()) } coAnswers {
++            linked = true
++            elapsed = 1_001L
++        }
++        coEvery { ledgerSigningDataSource.close() } coAnswers { linked = false }
++        devices.value = listOf(device("AA"))
++
++        repository.startSigning()
++        runCurrent()
++        advanceTimeBy(1.seconds)
++        runCurrent()
++
++        val failed = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
++        assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
++        coVerify(exactly = 1) { ledgerSigningDataSource.connect(any(), any()) }
++        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
++        coVerify(exactly = 1) { ledgerSigningDataSource.close() }
++        assertFalse(linked)
++    }
++
++    private suspend fun approveExpiringSwap(elapsedRealtime: () -> Long) {
++        val wall = Instant.parse("2099-12-31T23:59:59Z")
++        val clock = object : kotlin.time.Clock { override fun now() = wall }
++        val quote = mockk<SwapQuote> {
++            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
++        }
++        val publication = SwapQuoteData.Success(quote, fundingClock = clock, elapsedRealtime = elapsedRealtime)
++        val account = ledgerAccount()
++        val proposal = ExactInputSwapTransactionProposal(
++            WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""),
++            mockk<Proposal>(), quote, account,
++        )
++        givenPczt(account, proposal = proposal, publication = publication)
 +    }
 +
 +    @Test
@@ -5192,35 +5266,34 @@ index 4ae26a42d..558c6b760 100644
 +        coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +    }
 +
-@@ -52 +283 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -52 +339 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), capture(progress)) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), capture(progress)) } coAnswers {
-@@ -85 +316 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -85 +372 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -87 +318 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -87 +374 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
 +            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) } returns submitResult
-@@ -96 +327 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -96 +383 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proofsPczt, signed) }
 +            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) }
-@@ -108 +339 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -108 +395 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -139 +370 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -139 +426 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -198 +429 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -198 +485 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -200 +431 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -200 +487 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
 +            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed, any(), any()) } returns submitResult
-@@ -207 +438,28 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -207 +494 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coVerify(exactly = 1) { proposalDataSource.addProofsToPczt(any()) }
 +            coVerify(exactly = 1) { proposalDataSource.addProofsToPczt(any(), any()) }
-+        }
-+
+@@ -209,0 +497,29 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 +    @Test
 +    fun cancelBeforeDeviceSigningAllowsReapprovalWithoutReservingFunding() = runTest(dispatcher) {
 +        val reviewed = ExactInputSwapTransactionProposal(
@@ -5246,30 +5319,31 @@ index 4ae26a42d..558c6b760 100644
 +        coVerify(exactly = 0) {
 +            metadataRepository.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(),
 +                account = any(), walletWriteToken = 0L)
-@@ -208,0 +467,2 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
++        }
 +        coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +    }
-@@ -244 +504 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
++
+@@ -244 +560 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -267 +527 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -267 +583 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -269 +529,3 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -269 +585,3 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>()) } returns submitResult
 +            coEvery {
 +                proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any())
 +            } returns submitResult
-@@ -297 +559 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -297 +615 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -325 +587 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -325 +643 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } throws
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws
-@@ -370 +632 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -370 +688 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -390,31 +652,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -390,31 +708,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -    fun aSignedSessionWithoutAProposalFailsWithoutARetry() =
 -        runTest(dispatcher) {
 -            givenPczt(ledgerAccount())
@@ -68540,10 +68614,10 @@ index f1a3fd737..2b403ac7c 100644
 +        var redemptionStarted = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt
 new file mode 100644
-index 000000000..2f4d7f94f
+index 000000000..904f0fb45
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,159 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -68659,6 +68733,11 @@ index 000000000..2f4d7f94f
 +                (current !is ShieldTransactionProposal || current.approval?.isCurrent() == true)
 +        }
 +
++    /** Device work needs a fresh funding deadline. Submission retains its own final checks and receipt. */
++    @Synchronized
++    fun getApprovedForSigning(current: TransactionProposal?): PreparedHardwareProposal? =
++        getApproved(current)?.takeIf { it.proposal !is SwapTransactionProposal || it.reviewedQuote?.canFund() == true }
++
 +    fun requireApproved(
 +        current: TransactionProposal?,
 +        expected: TransactionProposal? = null
@@ -68675,7 +68754,7 @@ index 000000000..2f4d7f94f
 +        signature: Pczt,
 +        permits: () -> Boolean,
 +    ): Boolean {
-+        if (getApproved(current) !== expected) throw MissingKeystoneSigningPreparation()
++        if (getApprovedForSigning(current) !== expected) throw MissingKeystoneSigningPreparation()
 +        if (expected.signatures != null || !permits()) return false
 +        expected.signatures = signature
 +        return true
@@ -68713,7 +68792,7 @@ index 6c3044c28..fdc25f62d 100644
 +        val zatoshi: Zatoshi,
 +        val account: WalletAccount,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
-index f9a562c53..e659d54ee 100644
+index f9a562c53..f023fd22b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.PcztException
@@ -68739,45 +68818,53 @@ index f9a562c53..e659d54ee 100644
 +import co.electriccoin.zcash.ui.common.usecase.ProcessSwapTransactionUseCase
 @@ -30,0 +46 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CancellationException
-@@ -31,0 +48,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -31,0 +48,4 @@ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -35,0 +54 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -35,0 +56 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.Flow
-@@ -37 +56 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -37 +58,2 @@ import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.flow.filter
 +import kotlinx.coroutines.flow.combine
-@@ -41 +59,0 @@ import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -38,0 +61,2 @@ import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flow
+@@ -41 +64,0 @@ import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.launch
-@@ -45,0 +64,2 @@ interface KeystoneProposalRepository {
+@@ -42,0 +66 @@ import kotlinx.coroutines.withContext
++import kotlin.time.Duration.Companion.seconds
+@@ -45,0 +70,2 @@ interface KeystoneProposalRepository {
 +    suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal
 +
-@@ -49,0 +70,4 @@ interface KeystoneProposalRepository {
+@@ -49,0 +76,4 @@ interface KeystoneProposalRepository {
 +    val signingPreparationIds: Flow<String?>
 +
 +    fun signingPreparationId(): String?
 +
-@@ -54 +78,5 @@ interface KeystoneProposalRepository {
+@@ -54 +84,5 @@ interface KeystoneProposalRepository {
 -    suspend fun createExactInputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactInputSwapTransactionProposal
 +    suspend fun createExactInputSwapProposal(
 +        zecSend: ZecSend,
 +        quote: SwapQuote,
 +        account: WalletAccount,
 +    ): ExactInputSwapTransactionProposal
-@@ -57 +85,5 @@ interface KeystoneProposalRepository {
+@@ -57 +91,5 @@ interface KeystoneProposalRepository {
 -    suspend fun createExactOutputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactOutputSwapTransactionProposal
 +    suspend fun createExactOutputSwapProposal(
 +        zecSend: ZecSend,
 +        quote: SwapQuote,
 +        account: WalletAccount,
 +    ): ExactOutputSwapTransactionProposal
-@@ -63 +95 @@ interface KeystoneProposalRepository {
+@@ -63 +101 @@ interface KeystoneProposalRepository {
 -    suspend fun createShieldProposal()
 +    suspend fun createShieldProposal(approval: ShieldingApproval): ShieldTransactionProposal
-@@ -70 +102 @@ interface KeystoneProposalRepository {
+@@ -70 +108 @@ interface KeystoneProposalRepository {
 -    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 +    fun setMigrationSweepProposal(proposal: Proposal): MigrationSweepTransactionProposal
-@@ -86,0 +119,16 @@ interface KeystoneProposalRepository {
+@@ -86,0 +125,16 @@ interface KeystoneProposalRepository {
 +    suspend fun createPCZTFromProposal(account: WalletAccount)
 +
 +    suspend fun prepareReviewedMigration(
@@ -68794,7 +68881,7 @@ index f9a562c53..e659d54ee 100644
 +        canSign: () -> Boolean = { true },
 +    )
 +
-@@ -98 +146,10 @@ interface KeystoneProposalRepository {
+@@ -98 +152,10 @@ interface KeystoneProposalRepository {
 -    suspend fun parsePCZT(ur: UR)
 +    suspend fun parsePCZT(ur: UR, preparationId: String): TransactionProposal
 +
@@ -68806,39 +68893,40 @@ index f9a562c53..e659d54ee 100644
 +    )
 +
 +    fun signingOwner(expectedProposal: TransactionProposal): AccountUuid?
-@@ -100 +157 @@ interface KeystoneProposalRepository {
+@@ -100 +163 @@ interface KeystoneProposalRepository {
 -    suspend fun submit(): SubmitResult
 +    suspend fun submit(expectedProposal: TransactionProposal? = null, preparationId: String? = null): SubmitResult
-@@ -102 +159 @@ interface KeystoneProposalRepository {
+@@ -102 +165 @@ interface KeystoneProposalRepository {
 -    fun clear()
 +    fun clear(expected: TransactionProposal? = null)
-@@ -110,0 +168,2 @@ class ParsePCZTException : Exception()
+@@ -110,0 +174,2 @@ class ParsePCZTException : Exception()
 +class MissingKeystoneSigningPreparation : IllegalStateException("The signing session is unavailable.")
 +
-@@ -135,0 +195,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -135,0 +201,3 @@ class KeystoneProposalRepositoryImpl(
 +    private val processSwapTransaction: ProcessSwapTransactionUseCase,
 +    walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +    appAccessSession: AppAccessSession = AppAccessSession(),
-@@ -141 +202,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -141 +208,0 @@ class KeystoneProposalRepositoryImpl(
 -    override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-@@ -143,3 +204,13 @@ class KeystoneProposalRepositoryImpl(
+@@ -143,3 +210,14 @@ class KeystoneProposalRepositoryImpl(
 -    private val pcztWithProofs = MutableStateFlow(PcztState(isLoading = false, pczt = null))
 -    private var proposalPczt: Pczt? = null
 -    private var pcztWithSignatures: Pczt? = null
 +    private val hardwareProposal = HardwareProposalBinding(walletWriteAccess)
 +    override val submitState = hardwareProposal.submissionState
 +
++    @OptIn(ExperimentalCoroutinesApi::class)
 +    override val signingPreparationIds: Flow<String?> by lazy {
 +        combine(
 +            transactionProposal, hardwareProposal.approved, appAccessSession.grant,
 +            walletWriteAccess.admissionChanges, accountDataSource.signingAuthorityChanges,
 +        ) { _, _, _, _, _ ->
-+            signingPreparationId()
-+        }
++            hardwareProposal.getApprovedForSigning(transactionProposal.value)
++        }.flatMapLatest { it.signingIdsUntilExpiry() }.distinctUntilChanged()
 +    }
 +
-+    override fun signingPreparationId(): String? = hardwareProposal.getApproved(transactionProposal.value)?.id
-@@ -148,0 +220,12 @@ class KeystoneProposalRepositoryImpl(
++    override fun signingPreparationId(): String? = hardwareProposal.getApprovedForSigning(transactionProposal.value)?.id
+@@ -148,0 +227,12 @@ class KeystoneProposalRepositoryImpl(
 +    override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
 +        val previous = transactionProposal.value
 +        val proposal = proposalDataSource.preparePayment(owner, draft)
@@ -68851,20 +68939,20 @@ index f9a562c53..e659d54ee 100644
 +        return proposal
 +    }
 +
-@@ -160,0 +244 @@ class KeystoneProposalRepositoryImpl(
+@@ -160,0 +251 @@ class KeystoneProposalRepositoryImpl(
 +        account: WalletAccount,
-@@ -164 +248 @@ class KeystoneProposalRepositoryImpl(
+@@ -164 +255 @@ class KeystoneProposalRepositoryImpl(
 -                account = accountDataSource.getSelectedAccount(),
 +                account = account,
-@@ -172,0 +257 @@ class KeystoneProposalRepositoryImpl(
+@@ -172,0 +264 @@ class KeystoneProposalRepositoryImpl(
 +        account: WalletAccount,
-@@ -176 +261 @@ class KeystoneProposalRepositoryImpl(
+@@ -176 +268 @@ class KeystoneProposalRepositoryImpl(
 -                account = accountDataSource.getSelectedAccount(),
 +                account = account,
-@@ -183 +268 @@ class KeystoneProposalRepositoryImpl(
+@@ -183 +275 @@ class KeystoneProposalRepositoryImpl(
 -        createProposalInternal {
 +        createProposalInternal(includeFailureCause = false) {
-@@ -190,5 +275,8 @@ class KeystoneProposalRepositoryImpl(
+@@ -190,5 +282,8 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createShieldProposal() {
 -        createProposalInternal {
 -            proposalDataSource.createShieldProposal(
@@ -68878,15 +68966,15 @@ index f9a562c53..e659d54ee 100644
 +        approval.requireCurrent()
 +        check(transactionProposal.value === preceding && transactionProposal.compareAndSet(preceding, shield)) {
 +            "The transaction changed during shielding preparation."
-@@ -195,0 +284 @@ class KeystoneProposalRepositoryImpl(
+@@ -195,0 +291 @@ class KeystoneProposalRepositoryImpl(
 +        return shield
-@@ -198,3 +287,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -198,3 +294,2 @@ class KeystoneProposalRepositoryImpl(
 -    override fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi) {
 -        transactionProposal.update { MigrationSweepTransactionProposal(amount, proposal) }
 -    }
 +    override fun setMigrationSweepProposal(proposal: Proposal): MigrationSweepTransactionProposal =
 +        MigrationSweepTransactionProposal(proposal).also { sweep -> transactionProposal.update { sweep } }
-@@ -202,10 +290,13 @@ class KeystoneProposalRepositoryImpl(
+@@ -202,10 +297,13 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createPCZTFromProposal() {
 -        val transactionProposal = getTransactionProposal()
 -        val result =
@@ -68910,7 +68998,7 @@ index f9a562c53..e659d54ee 100644
 +        fun requireCurrent() {
 +            check(canPrepare() && transactionProposal.value === proposal) {
 +                "The migration review changed during preparation."
-@@ -213,2 +304,8 @@ class KeystoneProposalRepositoryImpl(
+@@ -213,2 +311,8 @@ class KeystoneProposalRepositoryImpl(
 -        proposalPczt = result
 -        addProofsToPczt(result)
 +        }
@@ -68921,7 +69009,7 @@ index f9a562c53..e659d54ee 100644
 +        hardwareProposal.prepare(proposal, pczt, account.sdkAccount.accountUuid)
 +        pcztWithProofsJob?.cancel()
 +        pcztWithProofsJob = null
-@@ -217,2 +314,41 @@ class KeystoneProposalRepositoryImpl(
+@@ -217,2 +321,11 @@ class KeystoneProposalRepositoryImpl(
 -    private fun TransactionProposal.paysTexAddress(): Boolean =
 -        this is SendTransactionProposal && destination is WalletAddress.Tex
 +    override fun activateReviewedMigration(
@@ -68935,7 +69023,8 @@ index f9a562c53..e659d54ee 100644
 +    } catch (_: IllegalStateException) {
 +        false
 +    }
-+
+@@ -220 +333,31 @@ class KeystoneProposalRepositoryImpl(
+-    private fun addProofsToPczt(proposalPczt: Pczt) {
 +    private suspend fun createAccountBoundPczt(resolveAccount: suspend () -> WalletAccount) {
 +        val current = getTransactionProposal()
 +        current.requireCurrentShieldingApproval()
@@ -68965,10 +69054,9 @@ index f9a562c53..e659d54ee 100644
 +        val prepared = hardwareProposal.prepare(proposal, result, owner.sdkAccount.accountUuid)
 +        startProofs(prepared)
 +    }
-@@ -220 +356 @@ class KeystoneProposalRepositoryImpl(
--    private fun addProofsToPczt(proposalPczt: Pczt) {
++
 +    private fun startProofs(prepared: PreparedHardwareProposal, canProve: () -> Boolean = { true }) {
-@@ -222,10 +358,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -222,10 +365,4 @@ class KeystoneProposalRepositoryImpl(
 -        pcztWithProofsJob =
 -            scope.launch {
 -                pcztWithProofs.update { PcztState(isLoading = true, pczt = null) }
@@ -68983,9 +69071,9 @@ index f9a562c53..e659d54ee 100644
 +            proposalDataSource.addProofsToPczt(pczt) {
 +                check(canProve()) { "The reviewed transaction changed before proof preparation." }
 +                hardwareProposal.requireProofOwner(prepared, transactionProposal.value)
-@@ -232,0 +363 @@ class KeystoneProposalRepositoryImpl(
+@@ -232,0 +370 @@ class KeystoneProposalRepositoryImpl(
 +        }
-@@ -235 +366,10 @@ class KeystoneProposalRepositoryImpl(
+@@ -235 +373,10 @@ class KeystoneProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError")
 +
 +    override fun approveForSigning(
@@ -68997,19 +69085,20 @@ index f9a562c53..e659d54ee 100644
 +    private fun TransactionProposal.paysTexAddress(): Boolean =
 +        this is SendTransactionProposal && destination is WalletAddress.Tex
 +
-@@ -238,2 +378,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -238,2 +385,3 @@ class KeystoneProposalRepositoryImpl(
 -            val pczt = proposalPczt ?: throw IllegalStateException("Proposal not created")
 -            val redactedPczt = proposalDataSource.redactPcztForSigner(pczt.clonePczt())
-+            val prepared = hardwareProposal.requireApproved(transactionProposal.value)
++            val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
++                ?: throw MissingKeystoneSigningPreparation()
 +            val redactedPczt = proposalDataSource.redactPcztForSigner(prepared.pczt.clonePczt())
-@@ -240,0 +381,3 @@ class KeystoneProposalRepositoryImpl(
-+                check(hardwareProposal.getApproved(transactionProposal.value) === prepared) {
-+                    "The reviewed transaction changed before signing."
+@@ -240,0 +389,3 @@ class KeystoneProposalRepositoryImpl(
++                if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
++                    throw MissingKeystoneSigningPreparation()
 +                }
-@@ -247 +390 @@ class KeystoneProposalRepositoryImpl(
+@@ -247 +398 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun parsePCZT(ur: UR) =
 +    override suspend fun parsePCZT(ur: UR, preparationId: String) =
-@@ -249,6 +392,8 @@ class KeystoneProposalRepositoryImpl(
+@@ -249,6 +400,8 @@ class KeystoneProposalRepositoryImpl(
 -            val parsed =
 -                try {
 -                    keystoneSDKProvider.parsePczt(ur)
@@ -69018,13 +69107,13 @@ index f9a562c53..e659d54ee 100644
 -                }
 +            val prepared = getSigningPreparation(preparationId)
 +            val signature = decodeSignature(ur)
-+            if (hardwareProposal.getApproved(transactionProposal.value) !== prepared) {
++            if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
 +                throw MissingKeystoneSigningPreparation()
 +            }
 +            prepared.signatures = signature
 +            prepared.proposal
 +        }
-@@ -256,6 +401,11 @@ class KeystoneProposalRepositoryImpl(
+@@ -256,6 +409,11 @@ class KeystoneProposalRepositoryImpl(
 -            val stamp = parsed.readKeystoneFwStamp()
 -            val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
 -            val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
@@ -69042,7 +69131,7 @@ index f9a562c53..e659d54ee 100644
 +        withContext(Dispatchers.Main.immediate) {
 +            if (!hardwareProposal.acceptSignature(transactionProposal.value, prepared, signature, permits)) {
 +                throw CancellationException("The scanner visit no longer accepts this signature.")
-@@ -263,5 +413,14 @@ class KeystoneProposalRepositoryImpl(
+@@ -263,5 +421,14 @@ class KeystoneProposalRepositoryImpl(
 -            if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
 -                Twig.warn(logMessage)
 -                throw KeystoneFirmwareBelowMinimumException(detected)
@@ -69053,7 +69142,7 @@ index f9a562c53..e659d54ee 100644
 +    }
 +
 +    private fun getSigningPreparation(id: String): PreparedHardwareProposal =
-+        hardwareProposal.getApproved(transactionProposal.value)
++        hardwareProposal.getApprovedForSigning(transactionProposal.value)
 +            ?.takeIf { it.id == id } ?: throw MissingKeystoneSigningPreparation()
 +
 +    private fun decodeSignature(ur: UR): Pczt {
@@ -69062,7 +69151,7 @@ index f9a562c53..e659d54ee 100644
 +                keystoneSDKProvider.parsePczt(ur)
 +            } catch (_: Exception) {
 +                throw ParsePCZTException()
-@@ -270 +429,12 @@ class KeystoneProposalRepositoryImpl(
+@@ -270 +437,12 @@ class KeystoneProposalRepositoryImpl(
 -            pcztWithSignatures = Pczt(parsed)
 +        val stamp = parsed.readKeystoneFwStamp()
 +        val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
@@ -69076,7 +69165,7 @@ index f9a562c53..e659d54ee 100644
 +            throw KeystoneFirmwareBelowMinimumException(detected)
 +        } else {
 +            Twig.info(logMessage)
-@@ -273,35 +443,21 @@ class KeystoneProposalRepositoryImpl(
+@@ -273,35 +451,21 @@ class KeystoneProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
 -    override suspend fun submit(): SubmitResult =
 -        scope
@@ -69133,7 +69222,7 @@ index f9a562c53..e659d54ee 100644
 +                    if (proposal is SwapTransactionProposal) {
 +                        proposal.requireFundingApproval(prepared.reviewedQuote)
 +                        ZecSwapComposition.validate(proposal.quote)
-@@ -310 +466,32 @@ class KeystoneProposalRepositoryImpl(
+@@ -310 +474,32 @@ class KeystoneProposalRepositoryImpl(
 -            }.await()
 +                val submit: suspend (() -> Unit, () -> Unit) -> SubmitResult = { beforeCreation, beforeSubmission ->
 +                    proposalDataSource.submitTransaction(
@@ -69167,31 +69256,31 @@ index f9a562c53..e659d54ee 100644
 +            "The reviewed transaction changed before submission."
 +        }
 +    }
-@@ -314 +501 @@ class KeystoneProposalRepositoryImpl(
+@@ -314 +509 @@ class KeystoneProposalRepositoryImpl(
 -    override fun getProposalPCZT(): Pczt? = proposalPczt
 +    override fun getProposalPCZT(): Pczt? = hardwareProposal.getPrepared(transactionProposal.value)?.pczt
-@@ -316 +503,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -316 +511,4 @@ class KeystoneProposalRepositoryImpl(
 -    override fun clear() {
 +    override fun clear(expected: TransactionProposal?) {
 +        if (expected != null && (transactionProposal.value !== expected ||
 +                !transactionProposal.compareAndSet(expected, null))
 +        ) return
-@@ -319 +508,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -319 +516,0 @@ class KeystoneProposalRepositoryImpl(
 -        pcztWithProofs.update { PcztState(isLoading = false, pczt = null) }
-@@ -321,4 +510,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -321,4 +518,2 @@ class KeystoneProposalRepositoryImpl(
 -        transactionProposal.update { null }
 -        submitState.update { null }
 -        proposalPczt = null
 -        pcztWithSignatures = null
 +        if (expected == null) transactionProposal.update { null }
 +        hardwareProposal.clear()
-@@ -327 +514,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -327 +522,4 @@ class KeystoneProposalRepositoryImpl(
 -    private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {
 +    private suspend inline fun <T : TransactionProposal> createProposalInternal(
 +        includeFailureCause: Boolean = true,
 +        block: () -> T,
 +    ): T {
-@@ -332 +522,6 @@ class KeystoneProposalRepositoryImpl(
+@@ -332 +530,6 @@ class KeystoneProposalRepositoryImpl(
 -                Twig.error(e) { "Unable to create proposal" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -69199,7 +69288,7 @@ index f9a562c53..e659d54ee 100644
 +                } else {
 +                    Twig.error { "Unable to create ZIP321 proposal" }
 +                }
-@@ -336 +531,6 @@ class KeystoneProposalRepositoryImpl(
+@@ -336 +539,6 @@ class KeystoneProposalRepositoryImpl(
 -                Twig.error(e) { "Insufficient funds" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -69207,15 +69296,21 @@ index f9a562c53..e659d54ee 100644
 +                } else {
 +                    Twig.error { "Insufficient funds for ZIP321 proposal" }
 +                }
-@@ -339,0 +540 @@ class KeystoneProposalRepositoryImpl(
+@@ -339,0 +548 @@ class KeystoneProposalRepositoryImpl(
 +        currentCoroutineContext().ensureActive()
-@@ -344,6 +544,0 @@ class KeystoneProposalRepositoryImpl(
--
+@@ -345,5 +554,7 @@ class KeystoneProposalRepositoryImpl(
 -private data class PcztState(
 -    val isLoading: Boolean,
 -    val pczt: Pczt?,
 -    val error: Exception? = null
 -)
++private fun PreparedHardwareProposal?.signingIdsUntilExpiry(): Flow<String?> = flow {
++    emit(this@signingIdsUntilExpiry?.id)
++    val quote = this@signingIdsUntilExpiry?.takeIf { it.proposal is SwapTransactionProposal }?.reviewedQuote
++        ?: return@flow
++    while (quote.canFund()) delay(1.seconds)
++    emit(null)
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 index a4216cc0a..72de512fc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
@@ -77911,7 +78006,7 @@ index a3cd22c34..73a7f6887 100644
 +            }
 +        } == true
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
-index 76c590a49..4d2d44779 100644
+index 76c590a49..8019177bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.ZecSend
@@ -78035,9 +78130,9 @@ index 76c590a49..4d2d44779 100644
 +        }
 +        private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
 +
-+        suspend fun dispatch(block: suspend () -> Unit) {
++        suspend fun dispatch(fundingOwner: FundingOwner?, block: suspend () -> Unit) {
 +            val admission = SwapRequestAdmission(
-+                canSend = { isCurrent() && request.child.isActive },
++                canSend = { isCurrent() && request.child.isActive && fundingOwner?.permits?.invoke() != false },
 +                quoteParent = request.child,
 +            )
 +            withContext(admission) {
@@ -78194,7 +78289,7 @@ index 76c590a49..4d2d44779 100644
 +        fundingOwner: FundingOwner? = null,
 +    ) {
 +        currentCoroutineContext().ensureActive()
-+        dispatch(requestQuote)
++        dispatch(fundingOwner, requestQuote)
 @@ -128 +333,2 @@ class RequestSwapQuoteUseCase(
 -        val result = swapRepository.quote.first { it !in listOf(null, SwapQuoteData.Loading) }
 +        val result = swapRepository.quote.filterNotNull().first { it != SwapQuoteData.Loading }
@@ -116910,24 +117005,31 @@ index 000000000..6dbf3b69f
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..12a85761e 100644
+index 4c13e2085..7a88bb216 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.Pczt
-@@ -10,0 +12 @@ import cash.z.ecc.android.sdk.model.ZecSend
+@@ -10,0 +12,2 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
-@@ -11,0 +14,2 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.model.SwapQuote
+@@ -11,0 +15,4 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.repository.HardwareProposalBinding
++import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
++import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 +import co.electriccoin.zcash.ui.fixture.Zip321MemoFixture
-@@ -12,0 +17 @@ import io.mockk.coEvery
+@@ -12,0 +20 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -15,0 +21,2 @@ import kotlinx.coroutines.runBlocking
+@@ -15,0 +24,2 @@ import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.withTimeout
-@@ -16,0 +24 @@ import org.junit.Test
+@@ -16,0 +27 @@ import org.junit.Test
 +import kotlin.test.assertEquals
-@@ -32,0 +41,156 @@ class ProposalDataSourceTest {
+@@ -17,0 +29 @@ import kotlin.test.assertFailsWith
++import kotlin.test.assertNull
+@@ -19,0 +32 @@ import kotlin.test.assertTrue
++import kotlin.time.Instant
+@@ -32,0 +46,183 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun shieldingCannotProposeAfterItsBalanceStopsQualifyingDuringSdkLookup() = runBlocking {
 +        val synchronizer = mockk<Synchronizer>()
@@ -117010,6 +117112,33 @@ index 4c13e2085..12a85761e 100644
 +    }
 +
 +    @Test
++    fun elapsedSwapApprovalCannotReachHardwareSigningOrAcceptASignature() {
++        val wall = Instant.parse("2099-12-31T23:59:59Z")
++        val clock = object : kotlin.time.Clock { override fun now() = wall }
++        var elapsed = 50L
++        val reviewed = mockk<SwapQuote> {
++            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
++        }
++        val proposal = mockk<ExactInputSwapTransactionProposal> {
++            every { quote } returns reviewed
++        }
++        val publication = SwapQuoteData.Success(reviewed, fundingClock = clock, elapsedRealtime = { elapsed })
++        val binding = HardwareProposalBinding()
++        val prepared = binding.prepare(proposal, Pczt(byteArrayOf(1)))
++        binding.approve(proposal, proposal, publication)
++        assertSame(prepared, binding.getApprovedForSigning(proposal))
++
++        elapsed = 1_050L
++        assertNull(binding.getApprovedForSigning(proposal))
++        assertSame(prepared, binding.getApproved(proposal))
++        assertFailsWith<MissingKeystoneSigningPreparation> {
++            binding.acceptSignature(proposal, prepared, Pczt(byteArrayOf(2))) { true }
++        }
++        assertNull(prepared.signatures)
++        assertSame(prepared, binding.getPrepared(proposal))
++    }
++
++    @Test
 +    fun multipleZip321PaymentsAreRejectedBeforeSdkProposal() =
 +        runBlocking {
 +            val synchronizer = mockk<Synchronizer>()
@@ -117084,14 +117213,14 @@ index 4c13e2085..12a85761e 100644
 +        coVerify(exactly = 0) { synchronizer.proposeFulfillingPaymentUri(any(), any()) }
 +    }
 +
-@@ -133,0 +298,2 @@ class ProposalDataSourceTest {
+@@ -133,0 +330,2 @@ class ProposalDataSourceTest {
 +    private data class MemoCase(val bytes: ByteArray?, val text: String?)
 +
-@@ -138,2 +304 @@ class ProposalDataSourceTest {
+@@ -138,2 +336 @@ class ProposalDataSourceTest {
 -            isServerSelectionAutomaticProvider = mockk(),
 -            persistableWalletProvider = mockk()
 +            walletServerSelectionProvider = mockk()
-@@ -150,0 +316 @@ class ProposalDataSourceTest {
+@@ -150,0 +348 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalSubmissionOutcomeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalSubmissionOutcomeTest.kt
 new file mode 100644
@@ -124430,55 +124559,102 @@ index a03e6bda5..20e8367c0 100644
 +        }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepositoryTest.kt
-index 000ebfa20..3d146f6b7 100644
+index 000ebfa20..07b2c1085 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepositoryTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepositoryTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.PcztException
 +import cash.z.ecc.android.sdk.Synchronizer
 @@ -4,0 +6 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.Pczt
-@@ -12,0 +15,2 @@ import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
+@@ -12,0 +16,2 @@ import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.ShieldingApproval
-@@ -13,0 +18,2 @@ import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
+@@ -13,0 +19,3 @@ import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.SwapQuote
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -14,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
+@@ -14,0 +23 @@ import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -15,0 +23,2 @@ import io.mockk.coEvery
+@@ -15,0 +25,2 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
-@@ -16,0 +26,5 @@ import io.mockk.mockk
+@@ -16,0 +28,7 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.onEach
-@@ -17,0 +32 @@ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.launch
+@@ -17,0 +36,4 @@ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.withTimeout
-@@ -20,0 +36,3 @@ import kotlin.test.assertFailsWith
+@@ -20,0 +43,4 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
-@@ -23 +41,3 @@ class KeystoneProposalRepositoryTest {
++import kotlin.time.Instant
+@@ -23 +49,3 @@ class KeystoneProposalRepositoryTest {
 -    private val accountDataSource = mockk<AccountDataSource>()
 +    private val accountDataSource = mockk<AccountDataSource> {
 +        every { signingAuthorityChanges } returns flowOf(Unit)
 +    }
-@@ -24,0 +45,2 @@ class KeystoneProposalRepositoryTest {
+@@ -24,0 +53,2 @@ class KeystoneProposalRepositoryTest {
 +    private val signer = mockk<KeystoneSDKProvider>()
 +    private val appAccess = AppAccessSession()
-@@ -30 +52,3 @@ class KeystoneProposalRepositoryTest {
+@@ -30 +60,15 @@ class KeystoneProposalRepositoryTest {
 -            keystoneSDKProvider = mockk<KeystoneSDKProvider>(),
 +            keystoneSDKProvider = signer,
 +            processSwapTransaction = mockk(relaxed = true),
 +            appAccessSession = appAccess,
-@@ -36 +59,0 @@ class KeystoneProposalRepositoryTest {
++        )
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun expiredQuoteWithdrawsTheKeystonePreparationFromTheOpenScreen() = runTest {
++        val wall = Instant.parse("2099-12-31T23:59:59Z")
++        val clock = object : kotlin.time.Clock { override fun now() = wall }
++        val quote = mockk<SwapQuote> {
++            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
++        }
++        val publication = SwapQuoteData.Success(
++            quote, fundingClock = clock, elapsedRealtime = { testScheduler.currentTime },
+@@ -31,0 +76,25 @@ class KeystoneProposalRepositoryTest {
++        val account = mockk<WalletAccount>(relaxed = true)
++        val send = mockk<ZecSend>()
++        val proposal = ExactInputSwapTransactionProposal(
++            WalletAddress.Unified.new(RECIPIENT), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote, account,
++        )
++        coEvery { proposalDataSource.createExactInputProposal(account, send, quote) } returns proposal
++        coEvery { proposalDataSource.createPcztFromProposal(account, proposal.proposal, any()) } returns
++            Pczt(byteArrayOf(1))
++        coEvery { proposalDataSource.addProofsToPczt(any(), any()) } returns Pczt(byteArrayOf(2))
++        repository.createExactInputSwapProposal(send, quote, account)
++        repository.createPCZTFromProposal(account)
++        repository.approveForSigning(proposal, publication)
++        val active = assertNotNull(repository.signingPreparationId())
++        val updates = mutableListOf<String?>()
++        backgroundScope.launch { repository.signingPreparationIds.collect { updates += it } }
++        runCurrent()
++
++        advanceTimeBy(1_000L)
++        runCurrent()
++
++        assertEquals(listOf(active, null), updates)
++        assertNull(repository.signingPreparationId())
++        assertFailsWith<MissingKeystoneSigningPreparation> { repository.createPCZTEncoder() }
++        coVerify(exactly = 0) { proposalDataSource.redactPcztForSigner(any()) }
++    }
+@@ -36 +104,0 @@ class KeystoneProposalRepositoryTest {
 -        val amount = Zatoshi(1234L)
-@@ -38 +61 @@ class KeystoneProposalRepositoryTest {
+@@ -38 +106 @@ class KeystoneProposalRepositoryTest {
 -        repository.setMigrationSweepProposal(proposal, amount)
 +        repository.setMigrationSweepProposal(proposal)
-@@ -41 +64,28 @@ class KeystoneProposalRepositoryTest {
+@@ -41 +109,28 @@ class KeystoneProposalRepositoryTest {
 -        assertEquals(MigrationSweepTransactionProposal(amount, proposal), stored)
 +        assertEquals(MigrationSweepTransactionProposal(proposal), stored)
 +    }
@@ -124508,19 +124684,19 @@ index 000ebfa20..3d146f6b7 100644
 +        }
 +        assertEquals(replacement, repository.transactionProposal.value)
 +        coVerify(exactly = 1) { proposalDataSource.createPcztFromProposal(any(), any(), any()) }
-@@ -52 +102 @@ class KeystoneProposalRepositoryTest {
+@@ -52 +147 @@ class KeystoneProposalRepositoryTest {
 -            coEvery { proposalDataSource.createPcztFromProposal(any(), any()) } throws
 +            coEvery { proposalDataSource.createPcztFromProposal(any(), any(), any()) } throws
-@@ -66 +116 @@ class KeystoneProposalRepositoryTest {
+@@ -66 +161 @@ class KeystoneProposalRepositoryTest {
 -            coEvery { proposalDataSource.createPcztFromProposal(any(), any()) } throws
 +            coEvery { proposalDataSource.createPcztFromProposal(any(), any(), any()) } throws
-@@ -83 +133 @@ class KeystoneProposalRepositoryTest {
+@@ -83 +178 @@ class KeystoneProposalRepositoryTest {
 -            repository.setMigrationSweepProposal(mockk<Proposal>(), Zatoshi(1234L))
 +            repository.setMigrationSweepProposal(mockk<Proposal>())
-@@ -85 +135 @@ class KeystoneProposalRepositoryTest {
+@@ -85 +180 @@ class KeystoneProposalRepositoryTest {
 -            coEvery { proposalDataSource.createPcztFromProposal(any(), any()) } throws
 +            coEvery { proposalDataSource.createPcztFromProposal(any(), any(), any()) } throws
-@@ -94,0 +145,95 @@ class KeystoneProposalRepositoryTest {
+@@ -94,0 +190,95 @@ class KeystoneProposalRepositoryTest {
 +    @Test
 +    fun replacementDuringRedactionCannotBeHandedToKeystone() = runBlocking {
 +        givenCurrentProposalPays(WalletAddress.Unified.new(RECIPIENT))
@@ -134246,7 +134422,7 @@ index 000000000..b025a1917
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
-index c01988b65..8cfad09cc 100644
+index c01988b65..4fff7bbda 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
 @@ -4,0 +5,16 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -134316,7 +134492,7 @@ index c01988b65..8cfad09cc 100644
 @@ -71,0 +117,2 @@ class RequestSwapQuoteUseCaseTest {
 +    private val synchronizer = mockk<Synchronizer>()
 +    private val access = AppAccessSession().apply { unlock() }
-@@ -83,0 +131,361 @@ class RequestSwapQuoteUseCaseTest {
+@@ -83,0 +131,408 @@ class RequestSwapQuoteUseCaseTest {
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
 +    fun quoteFinishingAfterExternalNavigationCannotPrepareOrConsumeReview() = runTest(dispatcher) {
@@ -134401,6 +134577,53 @@ index c01988b65..8cfad09cc 100644
 +            resumeTransport.complete(Unit)
 +            request.join()
 +            assertFalse(attempted, "$mode must not dispatch from a revoked form")
++            assertEquals(null, repository.quote.value)
++        }
++    }
++
++    @Test
++    fun outgoingTransportCannotStartAfterItsAccountOrEngineChanges() = runTest(dispatcher) {
++        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
++            var selectionCurrent = true
++            var engineCurrent = true
++            val pendingTransport = CompletableDeferred<Unit>()
++            val resumeTransport = CompletableDeferred<Unit>()
++            val attempted = CompletableDeferred<Boolean>()
++            val data = mockk<SwapDataSource> {
++                coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
++                    val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key])
++                    pendingTransport.complete(Unit)
++                    resumeTransport.await()
++                    if (!admission.beginDirectAttempt()) {
++                        attempted.complete(false)
++                        throw java.io.IOException("Synthetic transport admission refused")
++                    }
++                    attempted.complete(true)
++                    error("Synthetic transport ended")
++                }
++            }
++            val repository = SwapRepositoryImpl(data, mockk()).apply {
++                scope = backgroundScope
++                assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
++            }
++            val instance = useCase(SwapQuoteData.Success(swapQuote(zec, btc)), repository = repository)
++            coEvery { accountDataSource.confirmSelection(any()) } returns ConfirmedAccountSelection(
++                { selectionCurrent }, { engineCurrent }
++            )
++            val recipient = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
++            val request = launch {
++                if (mode == SwapMode.EXACT_INPUT) {
++                    instance.requestExactInput(BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true })
++                } else {
++                    instance.requestExactOutput(BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true })
++                }
++            }
++
++            pendingTransport.await()
++            if (mode == SwapMode.EXACT_INPUT) selectionCurrent = false else engineCurrent = false
++            resumeTransport.complete(Unit)
++            request.join()
++            assertFalse(attempted.await(), "$mode must refuse the original refund address")
 +            assertEquals(null, repository.quote.value)
 +        }
 +    }
@@ -134678,15 +134901,15 @@ index c01988b65..8cfad09cc 100644
 +        }
 +    }
 +
-@@ -90 +498 @@ class RequestSwapQuoteUseCaseTest {
+@@ -90 +545 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 +            coVerify { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
-@@ -98,2 +506,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -98,2 +553,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
 -            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
 +            coVerify { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +            coVerify { keystoneProposalRepository.createPCZTFromProposal(any()) }
-@@ -102,0 +511,56 @@ class RequestSwapQuoteUseCaseTest {
+@@ -102,0 +558,56 @@ class RequestSwapQuoteUseCaseTest {
 +    @Test
 +    fun cancellingDuringKeystonePcztPreparationClearsTheExactPreparedQuote() = runTest {
 +        val quote = swapQuote(originAsset = zec, destinationAsset = btc)
@@ -134743,81 +134966,81 @@ index c01988b65..8cfad09cc 100644
 +        verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
 +    }
 +
-@@ -107 +571 @@ class RequestSwapQuoteUseCaseTest {
+@@ -107 +618 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
 +            coVerify { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) }
-@@ -115 +579 @@ class RequestSwapQuoteUseCaseTest {
+@@ -115 +626 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -124 +588 @@ class RequestSwapQuoteUseCaseTest {
+@@ -124 +635 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -133 +597 @@ class RequestSwapQuoteUseCaseTest {
+@@ -133 +644 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -137,3 +601,3 @@ class RequestSwapQuoteUseCaseTest {
+@@ -137,3 +648,3 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
 -            coVerify(exactly = 1) { zashiProposalRepository.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.clear(any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.clear(any()) }
-@@ -145 +609 @@ class RequestSwapQuoteUseCaseTest {
+@@ -145 +656 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -154 +618 @@ class RequestSwapQuoteUseCaseTest {
+@@ -154 +665 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -158 +622 @@ class RequestSwapQuoteUseCaseTest {
+@@ -158 +669 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
-@@ -164 +628 @@ class RequestSwapQuoteUseCaseTest {
+@@ -164 +675 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws TestException()
-@@ -172 +636,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -172 +683,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -180 +645 @@ class RequestSwapQuoteUseCaseTest {
+@@ -180 +692 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws TestException()
-@@ -183 +648 @@ class RequestSwapQuoteUseCaseTest {
+@@ -183 +695 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
-@@ -202 +667 @@ class RequestSwapQuoteUseCaseTest {
+@@ -202 +714 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) }
 +            coVerify { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) }
-@@ -210,2 +675,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -210,2 +722,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) }
 -            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
 +            coVerify { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) }
 +            coVerify { keystoneProposalRepository.createPCZTFromProposal(any()) }
-@@ -219 +684 @@ class RequestSwapQuoteUseCaseTest {
+@@ -219 +731 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { ledgerProposalPipeline.createExactOutputSwapProposal(any(), any()) }
 +            coVerify { ledgerProposalPipeline.createExactOutputSwapProposal(any(), any(), any()) }
-@@ -227 +692 @@ class RequestSwapQuoteUseCaseTest {
+@@ -227 +739 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -236 +701 @@ class RequestSwapQuoteUseCaseTest {
+@@ -236 +748 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -245 +710 @@ class RequestSwapQuoteUseCaseTest {
+@@ -245 +757 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -254 +719,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -254 +766,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -262 +728,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -262 +775,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -281,2 +748,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -281,2 +795,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
-@@ -297,4 +764,4 @@ class RequestSwapQuoteUseCaseTest {
+@@ -297,4 +811,4 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 0) { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
@@ -134826,28 +135049,28 @@ index c01988b65..8cfad09cc 100644
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.clear(any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.clear(any()) }
-@@ -308 +775 @@ class RequestSwapQuoteUseCaseTest {
+@@ -308 +822 @@ class RequestSwapQuoteUseCaseTest {
 -            verify(exactly = 1) { swapRepository.clearQuote() }
 +            verify(exactly = 1) { swapRepository.clearQuote(any()) }
-@@ -351,4 +817,0 @@ class RequestSwapQuoteUseCaseTest {
+@@ -351,4 +864,0 @@ class RequestSwapQuoteUseCaseTest {
 -    /**
 -     * With the cancel sheet up there is nowhere to navigate, so the rejection stays in the repository's
 -     * quote — exactly like every other quote error — and surfaces once the sheet is dismissed.
 -     */
-@@ -356 +819 @@ class RequestSwapQuoteUseCaseTest {
+@@ -356 +866 @@ class RequestSwapQuoteUseCaseTest {
 -    fun mismatchErrorIsKeptWhenTheSwapScreenIsGone() =
 +    fun mismatchErrorIsRetiredWhenTheFormRefusesDelivery() =
-@@ -358 +821,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -358 +868,2 @@ class RequestSwapQuoteUseCaseTest {
 -            useCase(mismatchError(SwapMode.EXACT_INPUT, SwapQuoteMismatchType.SWAP_TYPE))
 +            val result = mismatchError(SwapMode.EXACT_INPUT, SwapQuoteMismatchType.SWAP_TYPE)
 +            useCase(result)
-@@ -361 +825 @@ class RequestSwapQuoteUseCaseTest {
+@@ -361 +872 @@ class RequestSwapQuoteUseCaseTest {
 -                    address = "destination",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -367 +831 @@ class RequestSwapQuoteUseCaseTest {
+@@ -367 +878 @@ class RequestSwapQuoteUseCaseTest {
 -            verify(exactly = 0) { swapRepository.clearQuote() }
 +            verify(exactly = 1) { swapRepository.clearQuote(result) }
-@@ -404,0 +869,94 @@ class RequestSwapQuoteUseCaseTest {
+@@ -404,0 +916,94 @@ class RequestSwapQuoteUseCaseTest {
 +    @Test
 +    fun incomingQuotesUseIndependentShieldedRecipients() =
 +        runBlocking {
@@ -134942,7 +135165,7 @@ index c01988b65..8cfad09cc 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +    }
 +
-@@ -406,0 +965,96 @@ class RequestSwapQuoteUseCaseTest {
+@@ -406,0 +1012,96 @@ class RequestSwapQuoteUseCaseTest {
 +    @Test
 +    fun invalidRecipientsStopEveryModeBeforeFreshAddressOrProvider() = runBlocking {
 +        val instance = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()))
@@ -135039,7 +135262,7 @@ index c01988b65..8cfad09cc 100644
 +        assertNavigatedToError()
 +    }
 +
-@@ -445 +1099,38 @@ class RequestSwapQuoteUseCaseTest {
+@@ -445 +1146,23 @@ class RequestSwapQuoteUseCaseTest {
 -    private fun zodl(): WalletAccount = mockk<ZodlAccount> { every { isSpendable } returns true }
 +    @Test
 +    fun providerDelayCannotBindAnOutgoingRefundToOneAccountAndDebitAnother() = runTest {
@@ -135064,13 +135287,15 @@ index c01988b65..8cfad09cc 100644
 +            val job = launch {
 +                if (mode == SwapMode.EXACT_INPUT) request.exactInput() else request.exactOutput()
 +            }
-+
+@@ -447 +1170,5 @@ class RequestSwapQuoteUseCaseTest {
+-    private fun keystone(): WalletAccount = mockk<KeystoneAccount> { every { isSpendable } returns true }
 +            entered.await()
 +            account = second
 +            accounts.value = listOf(second)
 +            result.value = SwapQuoteData.Success(quote)
 +            job.join()
-+
+@@ -449 +1176,57 @@ class RequestSwapQuoteUseCaseTest {
+-    private fun ledger(): WalletAccount = mockk<LedgerAccount> { every { isSpendable } returns true }
 +            coVerify { accountDataSource.requestNextShieldedAddress(true, first) }
 +            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
@@ -135079,8 +135304,7 @@ index c01988b65..8cfad09cc 100644
 +        }
 +        verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
 +    }
-@@ -447 +1138,28 @@ class RequestSwapQuoteUseCaseTest {
--    private fun keystone(): WalletAccount = mockk<KeystoneAccount> { every { isSpendable } returns true }
++
 +    @Test
 +    fun crossPayCannotOpenReviewWhenTheSelectionIsLoadingAfterDismissal() = runTest {
 +        val account = zodl()
@@ -135109,8 +135333,7 @@ index c01988b65..8cfad09cc 100644
 +        accounts.value = null
 +        dismissed.complete(Unit)
 +        job.join()
-@@ -449 +1167,19 @@ class RequestSwapQuoteUseCaseTest {
--    private fun ledger(): WalletAccount = mockk<LedgerAccount> { every { isSpendable } returns true }
++
 +        verify(exactly = 0) { swapRepository.markReviewReady(any()) }
 +        verify(exactly = 0) { zashiProposalRepository.clear(any()) }
 +        assertNavigatedToError()
@@ -135130,24 +135353,24 @@ index c01988b65..8cfad09cc 100644
 +        every { isSpendable } returns true
 +        every { isSelected } returns true
 +    }
-@@ -454 +1190 @@ class RequestSwapQuoteUseCaseTest {
+@@ -454 +1237 @@ class RequestSwapQuoteUseCaseTest {
 -            address = "destination",
 +            address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -463 +1199 @@ class RequestSwapQuoteUseCaseTest {
+@@ -463 +1246 @@ class RequestSwapQuoteUseCaseTest {
 -            address = "destination",
 +            address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -472 +1208 @@ class RequestSwapQuoteUseCaseTest {
+@@ -472 +1255 @@ class RequestSwapQuoteUseCaseTest {
 -            refundAddress = "refund",
 +            refundAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -485 +1221,3 @@ class RequestSwapQuoteUseCaseTest {
+@@ -485 +1268,3 @@ class RequestSwapQuoteUseCaseTest {
 -        selectedAccount: WalletAccount = zodl()
 +        selectedAccount: WalletAccount = zodl(),
 +        repository: SwapRepository = swapRepository,
 +        wallet: WalletWriteAccess = WalletWriteAccess(),
-@@ -487,0 +1226,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -487,0 +1273,2 @@ class RequestSwapQuoteUseCaseTest {
 +        every { swapRepository.markReviewReady(any()) } returns true
 +        every { swapRepository.consumeReview(any()) } returns quoteData
-@@ -492,3 +1232,7 @@ class RequestSwapQuoteUseCaseTest {
+@@ -492,3 +1279,7 @@ class RequestSwapQuoteUseCaseTest {
 -        val synchronizer = mockk<Synchronizer> { coEvery { validateAddress(any()) } returns AddressType.Unified }
 -        val synchronizerProvider = mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns synchronizer }
 -        coEvery { accountDataSource.requestNextShieldedAddress() } returns shieldedAddress
@@ -135158,7 +135381,7 @@ index c01988b65..8cfad09cc 100644
 +        coEvery {
 +            accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any())
 +        } returns shieldedAddress
-@@ -495,0 +1240,10 @@ class RequestSwapQuoteUseCaseTest {
+@@ -495,0 +1287,10 @@ class RequestSwapQuoteUseCaseTest {
 +        every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(selectedAccount))
 +        coEvery { accountDataSource.confirmSelection(any()) } coAnswers {
 +            val original = firstArg<WalletAccount>()
@@ -135169,28 +135392,28 @@ index c01988b65..8cfad09cc 100644
 +                { true },
 +            )
 +        }
-@@ -499 +1253 @@ class RequestSwapQuoteUseCaseTest {
+@@ -499 +1300 @@ class RequestSwapQuoteUseCaseTest {
 -            swapRepository = swapRepository,
 +            swapRepository = repository,
-@@ -504 +1258,3 @@ class RequestSwapQuoteUseCaseTest {
+@@ -504 +1305,3 @@ class RequestSwapQuoteUseCaseTest {
 -            synchronizerProvider = synchronizerProvider
 +            synchronizerProvider = synchronizerProvider,
 +            appAccessSession = access,
 +            walletWriteAccess = wallet,
-@@ -507,0 +1264,6 @@ class RequestSwapQuoteUseCaseTest {
+@@ -507,0 +1311,6 @@ class RequestSwapQuoteUseCaseTest {
 +    private fun preparedInput(offered: SwapQuote): ExactInputSwapTransactionProposal =
 +        mockk { every { quote } returns offered }
 +
 +    private fun preparedOutput(offered: SwapQuote): ExactOutputSwapTransactionProposal =
 +        mockk { every { quote } returns offered }
 +
-@@ -518 +1280 @@ class RequestSwapQuoteUseCaseTest {
+@@ -518 +1327 @@ class RequestSwapQuoteUseCaseTest {
 -        destinationAddress: String = "destination",
 +        destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -541 +1303 @@ class RequestSwapQuoteUseCaseTest {
+@@ -541 +1350 @@ class RequestSwapQuoteUseCaseTest {
 -        destinationAddress: String = "destination",
 +        destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -559 +1321 @@ class RequestSwapQuoteUseCaseTest {
+@@ -559 +1368 @@ class RequestSwapQuoteUseCaseTest {
 -        refundAddress: String = "refund",
 +        refundAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCaseTest.kt

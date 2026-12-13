@@ -10,8 +10,11 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.HardwareProposalBinding
+import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.fixture.Zip321MemoFixture
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -23,8 +26,10 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 /**
  * The proposal failure mapping the app relies on: since MOB-1723 the SDK reports an
@@ -117,6 +122,33 @@ class ProposalDataSourceTest {
         }
 
         coVerify(exactly = 0) { replacement.addProofsToPczt(any()) }
+    }
+
+    @Test
+    fun elapsedSwapApprovalCannotReachHardwareSigningOrAcceptASignature() {
+        val wall = Instant.parse("2099-12-31T23:59:59Z")
+        val clock = object : kotlin.time.Clock { override fun now() = wall }
+        var elapsed = 50L
+        val reviewed = mockk<SwapQuote> {
+            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
+        }
+        val proposal = mockk<ExactInputSwapTransactionProposal> {
+            every { quote } returns reviewed
+        }
+        val publication = SwapQuoteData.Success(reviewed, fundingClock = clock, elapsedRealtime = { elapsed })
+        val binding = HardwareProposalBinding()
+        val prepared = binding.prepare(proposal, Pczt(byteArrayOf(1)))
+        binding.approve(proposal, proposal, publication)
+        assertSame(prepared, binding.getApprovedForSigning(proposal))
+
+        elapsed = 1_050L
+        assertNull(binding.getApprovedForSigning(proposal))
+        assertSame(prepared, binding.getApproved(proposal))
+        assertFailsWith<MissingKeystoneSigningPreparation> {
+            binding.acceptSignature(proposal, prepared, Pczt(byteArrayOf(2))) { true }
+        }
+        assertNull(prepared.signatures)
+        assertSame(prepared, binding.getPrepared(proposal))
     }
 
     @Test

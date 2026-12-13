@@ -155,6 +155,62 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
     }
 
     @Test
+    fun expiredQuoteDoesNotStartLedgerDeviceWork() = runTest(dispatcher) {
+        var elapsed = 1L
+        approveExpiringSwap { elapsed }
+        elapsed = 1_001L
+
+        repository.startSigning()
+        runCurrent()
+
+        val failed = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
+        assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
+        coVerify(exactly = 0) { ledgerSigningDataSource.connect(any(), any()) }
+        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun quoteExpiringDuringLedgerConnectionClosesBeforeAnotherSessionCanStart() = runTest(dispatcher) {
+        var elapsed = 1L
+        var linked = false
+        approveExpiringSwap { elapsed }
+        every { ledgerSigningDataSource.isLinked } answers { linked }
+        coEvery { ledgerSigningDataSource.connect(any(), any()) } coAnswers {
+            linked = true
+            elapsed = 1_001L
+        }
+        coEvery { ledgerSigningDataSource.close() } coAnswers { linked = false }
+        devices.value = listOf(device("AA"))
+
+        repository.startSigning()
+        runCurrent()
+        advanceTimeBy(1.seconds)
+        runCurrent()
+
+        val failed = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
+        assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
+        coVerify(exactly = 1) { ledgerSigningDataSource.connect(any(), any()) }
+        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { ledgerSigningDataSource.close() }
+        assertFalse(linked)
+    }
+
+    private suspend fun approveExpiringSwap(elapsedRealtime: () -> Long) {
+        val wall = Instant.parse("2099-12-31T23:59:59Z")
+        val clock = object : kotlin.time.Clock { override fun now() = wall }
+        val quote = mockk<SwapQuote> {
+            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
+        }
+        val publication = SwapQuoteData.Success(quote, fundingClock = clock, elapsedRealtime = elapsedRealtime)
+        val account = ledgerAccount()
+        val proposal = ExactInputSwapTransactionProposal(
+            WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""),
+            mockk<Proposal>(), quote, account,
+        )
+        givenPczt(account, proposal = proposal, publication = publication)
+    }
+
+    @Test
     fun quoteExpiryDuringPcztTransactionCreationReachesTheFinalFundingGuard() = runTest(dispatcher) {
         every { ledgerSigningDataSource.isLinked } returns true
         coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))

@@ -217,6 +217,53 @@ class RequestSwapQuoteUseCaseTest {
     }
 
     @Test
+    fun outgoingTransportCannotStartAfterItsAccountOrEngineChanges() = runTest(dispatcher) {
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            var selectionCurrent = true
+            var engineCurrent = true
+            val pendingTransport = CompletableDeferred<Unit>()
+            val resumeTransport = CompletableDeferred<Unit>()
+            val attempted = CompletableDeferred<Boolean>()
+            val data = mockk<SwapDataSource> {
+                coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                    val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key])
+                    pendingTransport.complete(Unit)
+                    resumeTransport.await()
+                    if (!admission.beginDirectAttempt()) {
+                        attempted.complete(false)
+                        throw java.io.IOException("Synthetic transport admission refused")
+                    }
+                    attempted.complete(true)
+                    error("Synthetic transport ended")
+                }
+            }
+            val repository = SwapRepositoryImpl(data, mockk()).apply {
+                scope = backgroundScope
+                assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
+            }
+            val instance = useCase(SwapQuoteData.Success(swapQuote(zec, btc)), repository = repository)
+            coEvery { accountDataSource.confirmSelection(any()) } returns ConfirmedAccountSelection(
+                { selectionCurrent }, { engineCurrent }
+            )
+            val recipient = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+            val request = launch {
+                if (mode == SwapMode.EXACT_INPUT) {
+                    instance.requestExactInput(BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true })
+                } else {
+                    instance.requestExactOutput(BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true })
+                }
+            }
+
+            pendingTransport.await()
+            if (mode == SwapMode.EXACT_INPUT) selectionCurrent = false else engineCurrent = false
+            resumeTransport.complete(Unit)
+            request.join()
+            assertFalse(attempted.await(), "$mode must refuse the original refund address")
+            assertEquals(null, repository.quote.value)
+        }
+    }
+
+    @Test
     fun fractionalInputCannotReachAddressAllocationOrQuoteInEitherDirection() = runBlocking {
         val instance = useCase(swapQuote(zec, btc))
         val address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"

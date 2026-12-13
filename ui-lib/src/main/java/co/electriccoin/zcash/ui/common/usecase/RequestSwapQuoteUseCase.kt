@@ -150,9 +150,9 @@ class RequestSwapQuoteUseCase(
         }
         private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
 
-        suspend fun dispatch(block: suspend () -> Unit) {
+        suspend fun dispatch(fundingOwner: FundingOwner?, block: suspend () -> Unit) {
             val admission = SwapRequestAdmission(
-                canSend = { isCurrent() && request.child.isActive },
+                canSend = { isCurrent() && request.child.isActive && fundingOwner?.permits?.invoke() != false },
                 quoteParent = request.child,
             )
             withContext(admission) {
@@ -328,7 +328,7 @@ class RequestSwapQuoteUseCase(
         fundingOwner: FundingOwner? = null,
     ) {
         currentCoroutineContext().ensureActive()
-        dispatch(requestQuote)
+        dispatch(fundingOwner, requestQuote)
 
         val result = swapRepository.quote.filterNotNull().first { it != SwapQuoteData.Loading }
         currentCoroutineContext().ensureActive()

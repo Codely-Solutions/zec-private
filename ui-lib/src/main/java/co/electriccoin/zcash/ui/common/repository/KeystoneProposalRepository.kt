@@ -45,6 +45,8 @@ import com.sparrowwallet.hummingbird.UREncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
@@ -54,10 +56,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
 
 @Suppress("TooManyFunctions")
 interface KeystoneProposalRepository {
@@ -204,16 +210,17 @@ class KeystoneProposalRepositoryImpl(
     private val hardwareProposal = HardwareProposalBinding(walletWriteAccess)
     override val submitState = hardwareProposal.submissionState
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override val signingPreparationIds: Flow<String?> by lazy {
         combine(
             transactionProposal, hardwareProposal.approved, appAccessSession.grant,
             walletWriteAccess.admissionChanges, accountDataSource.signingAuthorityChanges,
         ) { _, _, _, _, _ ->
-            signingPreparationId()
-        }
+            hardwareProposal.getApprovedForSigning(transactionProposal.value)
+        }.flatMapLatest { it.signingIdsUntilExpiry() }.distinctUntilChanged()
     }
 
-    override fun signingPreparationId(): String? = hardwareProposal.getApproved(transactionProposal.value)?.id
+    override fun signingPreparationId(): String? = hardwareProposal.getApprovedForSigning(transactionProposal.value)?.id
 
     private var pcztWithProofsJob: Job? = null
 
@@ -375,11 +382,12 @@ class KeystoneProposalRepositoryImpl(
 
     override suspend fun createPCZTEncoder(): UREncoder =
         withContext(Dispatchers.IO) {
-            val prepared = hardwareProposal.requireApproved(transactionProposal.value)
+            val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
+                ?: throw MissingKeystoneSigningPreparation()
             val redactedPczt = proposalDataSource.redactPcztForSigner(prepared.pczt.clonePczt())
             try {
-                check(hardwareProposal.getApproved(transactionProposal.value) === prepared) {
-                    "The reviewed transaction changed before signing."
+                if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
+                    throw MissingKeystoneSigningPreparation()
                 }
                 keystoneSDKProvider.generatePczt(pczt = redactedPczt.toByteArray())
             } catch (e: KeystoneSDKException) {
@@ -391,7 +399,7 @@ class KeystoneProposalRepositoryImpl(
         withContext(Dispatchers.IO) {
             val prepared = getSigningPreparation(preparationId)
             val signature = decodeSignature(ur)
-            if (hardwareProposal.getApproved(transactionProposal.value) !== prepared) {
+            if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
                 throw MissingKeystoneSigningPreparation()
             }
             prepared.signatures = signature
@@ -415,7 +423,7 @@ class KeystoneProposalRepositoryImpl(
     }
 
     private fun getSigningPreparation(id: String): PreparedHardwareProposal =
-        hardwareProposal.getApproved(transactionProposal.value)
+        hardwareProposal.getApprovedForSigning(transactionProposal.value)
             ?.takeIf { it.id == id } ?: throw MissingKeystoneSigningPreparation()
 
     private fun decodeSignature(ur: UR): Pczt {
@@ -541,4 +549,12 @@ class KeystoneProposalRepositoryImpl(
         transactionProposal.update { proposal }
         return proposal
     }
+}
+
+private fun PreparedHardwareProposal?.signingIdsUntilExpiry(): Flow<String?> = flow {
+    emit(this@signingIdsUntilExpiry?.id)
+    val quote = this@signingIdsUntilExpiry?.takeIf { it.proposal is SwapTransactionProposal }?.reviewedQuote
+        ?: return@flow
+    while (quote.canFund()) delay(1.seconds)
+    emit(null)
 }

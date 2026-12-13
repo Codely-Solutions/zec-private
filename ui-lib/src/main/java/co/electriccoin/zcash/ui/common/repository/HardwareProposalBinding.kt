@@ -113,6 +113,11 @@ class HardwareProposalBinding(private val walletWriteAccess: WalletWriteAccess =
                 (current !is ShieldTransactionProposal || current.approval?.isCurrent() == true)
         }
 
+    /** Device work needs a fresh funding deadline. Submission retains its own final checks and receipt. */
+    @Synchronized
+    fun getApprovedForSigning(current: TransactionProposal?): PreparedHardwareProposal? =
+        getApproved(current)?.takeIf { it.proposal !is SwapTransactionProposal || it.reviewedQuote?.canFund() == true }
+
     fun requireApproved(
         current: TransactionProposal?,
         expected: TransactionProposal? = null
@@ -129,7 +134,7 @@ class HardwareProposalBinding(private val walletWriteAccess: WalletWriteAccess =
         signature: Pczt,
         permits: () -> Boolean,
     ): Boolean {
-        if (getApproved(current) !== expected) throw MissingKeystoneSigningPreparation()
+        if (getApprovedForSigning(current) !== expected) throw MissingKeystoneSigningPreparation()
         if (expected.signatures != null || !permits()) return false
         expected.signatures = signature
         return true

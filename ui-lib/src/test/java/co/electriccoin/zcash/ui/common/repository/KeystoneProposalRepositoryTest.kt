@@ -9,6 +9,7 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
@@ -16,6 +17,7 @@ import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ShieldingApproval
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
@@ -24,11 +26,16 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,6 +43,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Instant
 
 class KeystoneProposalRepositoryTest {
     private val accountDataSource = mockk<AccountDataSource> {
@@ -53,6 +61,43 @@ class KeystoneProposalRepositoryTest {
             processSwapTransaction = mockk(relaxed = true),
             appAccessSession = appAccess,
         )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun expiredQuoteWithdrawsTheKeystonePreparationFromTheOpenScreen() = runTest {
+        val wall = Instant.parse("2099-12-31T23:59:59Z")
+        val clock = object : kotlin.time.Clock { override fun now() = wall }
+        val quote = mockk<SwapQuote> {
+            every { deadline } returns Instant.parse("2100-01-01T00:00:00Z")
+        }
+        val publication = SwapQuoteData.Success(
+            quote, fundingClock = clock, elapsedRealtime = { testScheduler.currentTime },
+        )
+        val account = mockk<WalletAccount>(relaxed = true)
+        val send = mockk<ZecSend>()
+        val proposal = ExactInputSwapTransactionProposal(
+            WalletAddress.Unified.new(RECIPIENT), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote, account,
+        )
+        coEvery { proposalDataSource.createExactInputProposal(account, send, quote) } returns proposal
+        coEvery { proposalDataSource.createPcztFromProposal(account, proposal.proposal, any()) } returns
+            Pczt(byteArrayOf(1))
+        coEvery { proposalDataSource.addProofsToPczt(any(), any()) } returns Pczt(byteArrayOf(2))
+        repository.createExactInputSwapProposal(send, quote, account)
+        repository.createPCZTFromProposal(account)
+        repository.approveForSigning(proposal, publication)
+        val active = assertNotNull(repository.signingPreparationId())
+        val updates = mutableListOf<String?>()
+        backgroundScope.launch { repository.signingPreparationIds.collect { updates += it } }
+        runCurrent()
+
+        advanceTimeBy(1_000L)
+        runCurrent()
+
+        assertEquals(listOf(active, null), updates)
+        assertNull(repository.signingPreparationId())
+        assertFailsWith<MissingKeystoneSigningPreparation> { repository.createPCZTEncoder() }
+        coVerify(exactly = 0) { proposalDataSource.redactPcztForSigner(any()) }
+    }
 
     @Test
     fun setMigrationSweepProposalPublishesAMigrationSweepTransactionProposal() {

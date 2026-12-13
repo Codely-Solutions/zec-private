@@ -317,7 +317,7 @@ class LedgerProposalRepositoryImpl(
     }
 
     private fun startApprovedSession(onSigned: ((SignedLedgerSubmission) -> Unit)?) {
-        val prepared = hardwareProposal.getApproved(transactionProposal.value)
+        val prepared = hardwareProposal.getApprovedForSigning(transactionProposal.value)
         if (prepared == null) {
             Twig.warn { "Ledger signing: no PCZT to sign" }
             signingState.update { LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry) }
@@ -360,7 +360,8 @@ class LedgerProposalRepositoryImpl(
             if (prepared.owner != null && account.sdkAccount.accountUuid != prepared.owner) {
                 throw LedgerPreparationExpired()
             }
-            if (ledgerSigningDataSource.isLinked || scanAndConnect(session)) {
+            requireDeviceApproval(prepared)
+            if (ledgerSigningDataSource.isLinked || scanAndConnect(session, prepared)) {
                 sign(session, prepared, account)
             }
         } catch (e: CancellationException) {
@@ -384,18 +385,27 @@ class LedgerProposalRepositoryImpl(
         }
     }
 
-    private fun showRevokedPreparation(session: Int, proposal: TransactionProposal) {
+    private fun showRevokedPreparation(session: Int, proposal: TransactionProposal) = synchronized(lock) {
+        if (generation != session) return@synchronized
+        if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
         val issue = if (shieldApprovalExpired(proposal)) LedgerIssue.expiredShieldApproval
             else LedgerIssue.unknownWithoutRetry
-        publish(session, LedgerSigningState.Failed(issue))
+        signingState.value = LedgerSigningState.Failed(issue)
     }
 
     /**
      * Looks for the device and connects to it. Returns false once the session has failed on the way.
      */
-    private suspend fun scanAndConnect(session: Int): Boolean {
+    private suspend fun scanAndConnect(session: Int, prepared: PreparedHardwareProposal): Boolean {
         val device = scan(session) ?: return false
+        requireDeviceApproval(prepared)
         return connect(session, device)
+    }
+
+    private fun requireDeviceApproval(prepared: PreparedHardwareProposal) {
+        if (hardwareProposal.getApprovedForSigning(transactionProposal.value) !== prepared) {
+            throw LedgerPreparationExpired()
+        }
     }
 
     /**
@@ -582,7 +592,7 @@ class LedgerProposalRepositoryImpl(
         account: LedgerAccount
     ) {
         val permitsSigning = {
-            generation == session && hardwareProposal.getApproved(transactionProposal.value) === prepared
+            generation == session && hardwareProposal.getApprovedForSigning(transactionProposal.value) === prepared
         }
         if (!permitsSigning()) throw LedgerPreparationExpired()
         Twig.info { "Ledger signing: stage Preparing" }
@@ -636,12 +646,16 @@ class LedgerProposalRepositoryImpl(
             selection = null
             hardwareProposal.getPrepared(transactionProposal.value)?.signatures = null
             signingState.update { null }
-            val previousClose = closeJob
-            closeJob =
-                scope.launch {
-                    previousClose?.join()
-                    ledgerSigningDataSource.close()
-                }
+            scheduleLinkClose()
+        }
+    }
+
+    /** Called under the session lock so a subsequent session always sees the pending close. */
+    private fun scheduleLinkClose() {
+        val previousClose = closeJob
+        closeJob = scope.launch {
+            previousClose?.join()
+            ledgerSigningDataSource.close()
         }
     }
 
