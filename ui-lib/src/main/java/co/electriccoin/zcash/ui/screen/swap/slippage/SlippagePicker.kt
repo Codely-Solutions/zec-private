@@ -174,7 +174,7 @@ fun SlippagePicker(
                 }
             )
             ZashiNumberTextField(
-                modifier = Modifier.height(SLIPPAGE_CONTROL_HEIGHT),
+                modifier = Modifier.heightIn(min = SLIPPAGE_CONTROL_HEIGHT),
                 state = textFieldState,
                 interactionSource = textFieldInteractionSource,
                 textStyle = ZashiNumberTextFieldDefaults.textStyle.copy(textAlign = TextAlign.Center),
@@ -217,7 +217,7 @@ fun SlippagePicker(
                     } else {
                         VisualTransformation.None
                     },
-                contentPadding = PaddingValues(top = 16.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
             )
         }
     }
