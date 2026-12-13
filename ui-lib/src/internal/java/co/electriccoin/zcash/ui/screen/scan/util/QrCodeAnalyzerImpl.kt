@@ -29,13 +29,7 @@ class QrCodeAnalyzerImpl(
             imageProxy.close()
             return
         }
-        try {
-            scan(imageProxy)
-        } catch (error: RuntimeException) {
-            imageProxy.close()
-            Twig.error(error) { "Barcode detection could not start" }
-            onEmptyFrame()
-        }
+        scan(imageProxy)
     }
 
     override fun close() {
@@ -46,9 +40,8 @@ class QrCodeAnalyzerImpl(
     }
 
     private fun scan(imageProxy: ImageProxy) {
-        val croppedBitmap = imageProxy.toBitmap().crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
-        val image = InputImage.fromBitmap(croppedBitmap, 0)
-        detector.value.process(image)
+        val task = startDetection(imageProxy) ?: return
+        task
             .addOnCompleteListener { imageProxy.close() }
             .addOnSuccessListener { barcodes ->
                 if (closed) return@addOnSuccessListener
@@ -64,6 +57,17 @@ class QrCodeAnalyzerImpl(
             }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Release the frame after any synchronous camera or detector failure.
+    private fun startDetection(imageProxy: ImageProxy) =
+        try {
+            val bitmap = imageProxy.toBitmap().crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
+            detector.value.process(InputImage.fromBitmap(bitmap, 0))
+        } catch (error: RuntimeException) {
+            imageProxy.close()
+            Twig.error(error) { "Barcode detection could not start" }
+            onEmptyFrame()
+            null
+        }
 }
 
 private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {

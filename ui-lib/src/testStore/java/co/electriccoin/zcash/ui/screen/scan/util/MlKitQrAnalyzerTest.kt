@@ -94,7 +94,11 @@ class MlKitQrAnalyzerTest {
     private fun cameraFrame() = mockk<ImageProxy>(relaxed = true) {
         every { image } returns mockk<Image>()
         every { imageInfo } returns mockk<ImageInfo> { every { rotationDegrees } returns 0 }
-        every { toBitmap() } returns Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
-        every { cropRect } returns Rect(0, 0, 24, 24)
+        every { toBitmap() } returns Bitmap.createBitmap(FRAME_SIZE, FRAME_SIZE, Bitmap.Config.ARGB_8888)
+        every { cropRect } returns Rect(0, 0, FRAME_SIZE, FRAME_SIZE)
+    }
+
+    private companion object {
+        const val FRAME_SIZE = 24
     }
 }
