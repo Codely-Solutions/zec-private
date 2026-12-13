@@ -35,6 +35,30 @@ class ReadinessTest(unittest.TestCase):
                 with self.assertRaises((ValueError,RuntimeError)):core_faucet.status_readiness(object())
                 claim.assert_not_called()
 
+    def test_wallet_unhealthy_after_initial_readiness_stops_before_challenge_or_ledger(self):
+        @contextmanager
+        def tor(_root):
+            yield 12345, True, {}
+
+        replies = [(200, json.dumps(self.ready).encode()),
+                   (200, json.dumps({**self.ready, 'healthy': False, 'detail': 'private'}).encode())]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            ledger = root / 'proof.json'
+            with patch_environment({'CORE_FAUCET_LEDGER': str(ledger)}), \
+                    patch('core_faucet.owned_tor', tor), patch('core_faucet.TorHTTPS'), \
+                    patch('core_faucet.request', side_effect=replies) as request, \
+                    patch('core_faucet.solve_work') as solve:
+                with core_faucet.ready_session(root) as (readiness, fund):
+                    self.assertTrue(readiness['passed'])
+                    with self.assertRaises(core_faucet.FaucetWalletUnhealthy) as error:
+                        fund('utest1' + 'a' * 50)
+                self.assertNotIn('private', str(error.exception))
+                self.assertEqual(error.exception.http_status, 200)
+                self.assertEqual([call.args[1:] for call in request.call_args_list], [('GET', '/api/status')] * 2)
+                self.assertFalse(ledger.exists())
+                solve.assert_not_called()
+
     def test_invalid_status_body_precedes_the_challenge_and_claim(self):
         cases = (
             ('invalid JSON', 502, b'<html>synthetic body</html>', None),

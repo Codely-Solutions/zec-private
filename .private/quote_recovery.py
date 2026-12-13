@@ -1044,7 +1044,8 @@ def wallet_log_preclaim_stage(metadata, wallet_id):
     public_faucet_failed = (failure_lines == [b'faucet_readiness, claim state no-POST']
                             and proved_public_faucet_readiness_failure(lines, prefix + failure_lines[0]))
     status_failed = (failure_lines in ([b'faucet_status_body, claim state no-POST'],
-                                       [b'faucet_status_decode, claim state no-POST'])
+                                       [b'faucet_status_decode, claim state no-POST'],
+                                       [b'faucet_wallet_unhealthy, claim state no-POST'])
                      and lines.count(recipient) == lines.count(sender) == 1
                      and lines.index(recipient) < lines.index(sender) < lines.index(prefix + failure_lines[0]))
     cap_refusal = (b'RuntimeError: Faucet challenge refused: '

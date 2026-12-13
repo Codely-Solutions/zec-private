@@ -43,6 +43,10 @@ class FaucetStatusInvalidBody(ValueError):
         super().__init__(f'Faucet status GET returned invalid data (HTTP {http_status}); no claim')
 
 
+class FaucetWalletUnhealthy(RuntimeError):
+    """The expected testnet faucet reported an unhealthy wallet before any claim."""
+
+
 class FaucetResponseTooLarge(ValueError):
     def __init__(self, http_status):
         self.http_status = http_status
@@ -212,7 +216,10 @@ def status_readiness(client):
     if not isinstance(value, dict):
         raise FaucetStatusInvalidBody(status)
     if status!=200 or value.get('network')!='testnet' or value.get('healthy') is not True or value.get('auth')!='pow':
-        error=RuntimeError('Faucet status unavailable or incompatible; no claim')
+        known_wallet = (status == 200 and value.get('network') == 'testnet'
+                        and value.get('auth') == 'pow' and value.get('healthy') is False)
+        error_type = FaucetWalletUnhealthy if known_wallet else RuntimeError
+        error = error_type('Faucet status unavailable or incompatible; no claim')
         error.http_status=status
         code=value.get('code')
         if isinstance(code,str) and re.fullmatch('[A-Z][A-Z0-9_]{0,47}',code):error.server_code=code

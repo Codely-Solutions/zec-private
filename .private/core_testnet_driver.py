@@ -14,7 +14,8 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from core_faucet import FaucetStatusInvalidBody, FundingWindowExpired, PAYOUT_POLL_SECONDS, ready_session as faucet_ready_session
+from core_faucet import (FaucetStatusInvalidBody, FaucetWalletUnhealthy, FundingWindowExpired,
+                         PAYOUT_POLL_SECONDS, ready_session as faucet_ready_session)
 from acceptance_policy import (
     BASELINE_INSTRUMENTATION_STAGES, CANDIDATE_INSTRUMENTATION_STAGES, TOR_MODE_STAGES, validate_tor_mode_transition,
 )
@@ -471,6 +472,9 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             raise
         except FaucetStatusInvalidBody:
             current_stage = 'faucet_status_body'
+            raise
+        except FaucetWalletUnhealthy:
+            current_stage = 'faucet_wallet_unhealthy'
             raise
         return private
 

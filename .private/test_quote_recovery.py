@@ -391,6 +391,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         budget = b'CORE_STAGE sender passed\nHosted lifecycle failed at funding_time_budget, claim state no-POST'
         status = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
                   b'Hosted lifecycle failed at faucet_status_body, claim state no-POST')
+        wallet_unhealthy = status.replace(b'faucet_status_body', b'faucet_wallet_unhealthy')
         initial_status = (b'CORE_STAGE receiptProbe passed\n'
                           b'Hosted lifecycle failed at faucet_readiness_body, claim state no-POST')
         public_readiness = (b'CORE_STAGE receiptProbe passed\nCORE_STAGE rpcProbe passed\n'
@@ -410,6 +411,10 @@ class QuoteRecoveryTests(unittest.TestCase):
                            (receipt_probe, None), (rpc_probe, None),
                            (status, None), (b'\n'.join(reversed(status.splitlines())), 'did not prove'),
                            (status.replace(b'faucet_status_body', b'faucet_status_decode'), None),
+                           (wallet_unhealthy, None),
+                           (wallet_unhealthy.replace(b'no-POST', b'uncertain'), 'did not prove'),
+                           (wallet_unhealthy + b'\nCORE_STAGE fund passed', 'did not prove'),
+                           (wallet_unhealthy.replace(b'CORE_STAGE sender passed\n', b''), 'did not prove'),
                            (initial_status, None),
                            (public_readiness, None),
                            (public_readiness.rsplit(b'\n', 1)[0], 'did not prove'),
@@ -2747,6 +2752,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         cases = (
             (b'CORE_STAGE receiptProbe passed\n', b'faucet_readiness_body'),
             (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n', b'faucet_status_body'),
+            (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n', b'faucet_wallet_unhealthy'),
         )
         for progress, stage in cases:
             proof = progress + b'Hosted lifecycle failed at ' + stage + b', claim state no-POST'
