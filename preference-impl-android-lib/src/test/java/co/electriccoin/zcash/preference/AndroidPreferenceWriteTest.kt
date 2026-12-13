@@ -129,6 +129,39 @@ class AndroidPreferenceWriteTest {
     }
 
     @Test
+    fun stringSetRevocationDuringEditorPreparationSkipsCommit() = runTest {
+        var authorized = true
+        var commits = 0
+        val editor = Proxy.newProxyInstance(
+            SharedPreferences.Editor::class.java.classLoader,
+            arrayOf(SharedPreferences.Editor::class.java),
+        ) { proxy, method, _ ->
+            when (method.name) {
+                "putStringSet" -> {
+                    authorized = false
+                    proxy
+                }
+                "commit" -> {
+                    commits++
+                    true
+                }
+                else -> error("Unexpected editor method")
+            }
+        } as SharedPreferences.Editor
+        val preferences = Proxy.newProxyInstance(
+            SharedPreferences::class.java.classLoader,
+            arrayOf(SharedPreferences::class.java),
+        ) { _, method, _ ->
+            check(method.name == "edit")
+            editor
+        } as SharedPreferences
+        val provider = AndroidPreferenceProvider(preferences, StandardTestDispatcher(testScheduler))
+
+        assertFalse(provider.putStringSetIfAllowed(PreferenceKey("synthetic"), setOf("value")) { authorized })
+        assertEquals(0, commits)
+    }
+
+    @Test
     fun failedWritesPropagateAndCanBeRetried() = runTest {
         var durable = false
         var commits = 0

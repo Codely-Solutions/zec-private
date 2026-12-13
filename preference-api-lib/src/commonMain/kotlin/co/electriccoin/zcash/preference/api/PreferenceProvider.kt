@@ -44,6 +44,13 @@ interface PreferenceProvider {
         value: Set<String>?
     )
 
+    /** Providers with deferred preparation check the owner again when their editor is ready to commit. */
+    suspend fun putStringSetIfAllowed(key: PreferenceKey, value: Set<String>?, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        putStringSet(key, value)
+        return true
+    }
+
     suspend fun putLong(
         key: PreferenceKey,
         value: Long?

@@ -14,6 +14,12 @@ interface MetadataKeyStorageProvider {
     suspend fun get(uuid: AccountUuid): MetadataKey?
 
     suspend fun store(uuid: AccountUuid, key: MetadataKey)
+
+    suspend fun storeIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        store(uuid, key)
+        return true
+    }
 }
 
 class MetadataKeyStorageProviderImpl(
@@ -24,6 +30,9 @@ class MetadataKeyStorageProviderImpl(
     override suspend fun get(uuid: AccountUuid): MetadataKey? = default.getValue(uuid)
 
     override suspend fun store(uuid: AccountUuid, key: MetadataKey) = default.putValue(uuid, key)
+
+    override suspend fun storeIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean =
+        default.putValueIfAllowed(uuid, key, canCommit)
 }
 
 private class MetadataKeyPreferenceDefault(
@@ -43,6 +52,9 @@ private class MetadataKeyPreferenceDefault(
             value = newValue?.encode(secretKeyAccess)
         )
     }
+
+    suspend fun putValueIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean =
+        encryptedPreferenceProvider().putStringSetIfAllowed(getKey(uuid), key.encode(secretKeyAccess), canCommit)
 
     @OptIn(ExperimentalStdlibApi::class)
     private fun getKey(uuid: AccountUuid) = PreferenceKey("metadata_key_${uuid.value.toHexString()}")

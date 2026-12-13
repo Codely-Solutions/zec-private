@@ -538,20 +538,20 @@ class MetadataRepositoryImpl(
     private suspend fun updateMetadataLocked(
         account: WalletAccount? = null,
         token: Long,
-        permits: () -> Boolean = { true },
+        permits: (() -> Boolean)? = null,
         block: suspend (MetadataKey) -> Boolean,
     ): Boolean =
         try {
             val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)
             mutex.withLock {
-                (walletWriteAccess.write(token) { permits() && block(key) } ?: false).also { isSaved ->
+                (walletWriteAccess.write(token) { permits?.invoke() != false && block(key) } ?: false).also { isSaved ->
                     if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (permits()) Twig.error(e) { "Unable to update Metadata" }
+            if (permits?.invoke() != false) Twig.error(e) { "Unable to update Metadata" }
             false
         }
 
@@ -563,7 +563,7 @@ class MetadataRepositoryImpl(
     private suspend fun getMetadataKey(
         account: WalletAccount,
         token: Long = walletWriteAccess.token(),
-        permits: () -> Boolean = { true },
+        permits: (() -> Boolean)? = null,
     ): MetadataKey =
         metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
             val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
@@ -586,10 +586,16 @@ class MetadataRepositoryImpl(
                                 is ZodlAccount -> null
                             }
                     )
-                checkNotNull(walletWriteAccess.write(token) {
-                    check(permits()) { "The account edit is no longer active" }
-                    metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
-                }) { "Wallet changed before its metadata key could be saved" }
+                val saved = walletWriteAccess.write(token) {
+                    val uuid = account.sdkAccount.accountUuid
+                    if (permits == null) {
+                        metadataKeyStorageProvider.store(uuid, newKey)
+                        true
+                    } else {
+                        metadataKeyStorageProvider.storeIfAllowed(uuid, newKey, permits)
+                    }
+                }
+                check(saved == true) { "Wallet or edit ownership changed before its metadata key could be saved" }
                 newKey
             }
         }

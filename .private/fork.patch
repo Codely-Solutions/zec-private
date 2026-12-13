@@ -47498,7 +47498,7 @@ index 1c946b382..d56790dbc 100644
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
-index 70f171d11..f5fa1c02a 100644
+index 70f171d11..3618519b7 100644
 --- a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 +++ b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 @@ -5,0 +6 @@ import kotlinx.coroutines.flow.Flow
@@ -47531,7 +47531,15 @@ index 70f171d11..f5fa1c02a 100644
 +        return true
 +    }
 +
-@@ -23,0 +52,7 @@ interface PreferenceProvider {
+@@ -18,0 +47,7 @@ interface PreferenceProvider {
++    /** Providers with deferred preparation check the owner again when their editor is ready to commit. */
++    suspend fun putStringSetIfAllowed(key: PreferenceKey, value: Set<String>?, canCommit: () -> Boolean): Boolean {
++        if (!canCommit()) return false
++        putStringSet(key, value)
++        return true
++    }
++
+@@ -23,0 +59,7 @@ interface PreferenceProvider {
 +    /** Checks write ownership when the provider is ready to commit. */
 +    suspend fun putLongIfAllowed(key: PreferenceKey, value: Long?, canCommit: () -> Boolean): Boolean {
 +        if (!canCommit()) return false
@@ -47539,7 +47547,7 @@ index 70f171d11..f5fa1c02a 100644
 +        return true
 +    }
 +
-@@ -27,0 +63,4 @@ interface PreferenceProvider {
+@@ -27,0 +70,4 @@ interface PreferenceProvider {
 +    /** Reads all requested values from the same preference state. */
 +    suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        throw UnsupportedOperationException("This preference provider does not support grouped reads")
@@ -47551,7 +47559,7 @@ index 245c01c78..24b627df4 100644
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
-index 482d6da57..1d0781714 100644
+index 482d6da57..3c1555f6b 100644
 --- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 +++ b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 @@ -18 +18 @@ import kotlinx.coroutines.flow.Flow
@@ -47570,7 +47578,7 @@ index 482d6da57..1d0781714 100644
 @@ -70 +74 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 +            editor.commitOrThrow()
-@@ -75,0 +80,47 @@ class AndroidPreferenceProvider(
+@@ -75,0 +80,38 @@ class AndroidPreferenceProvider(
 +    override suspend fun putStringWithRollback(key: PreferenceKey, value: String?) =
 +        putStringsWithRollback(mapOf(key to value))
 +
@@ -47609,7 +47617,8 @@ index 482d6da57..1d0781714 100644
 +            }
 +        }
 +
-+    @SuppressLint("ApplySharedPref")
+@@ -77 +119,14 @@ class AndroidPreferenceProvider(
+-    override suspend fun putStringSet(
 +    private fun commitStrings(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean = { true }): Boolean {
 +        val editor = sharedPreferences.edit()
 +        values.forEach { (key, value) -> editor.putString(key.key, value) }
@@ -47618,30 +47627,49 @@ index 482d6da57..1d0781714 100644
 +        return true
 +    }
 +
-@@ -86 +137 @@ class AndroidPreferenceProvider(
++    override suspend fun putStringSet(key: PreferenceKey, value: Set<String>?) {
++        putStringSetIfAllowed(key, value) { true }
++    }
++
++    @SuppressLint("ApplySharedPref")
++    override suspend fun putStringSetIfAllowed(
+@@ -79,2 +134,3 @@ class AndroidPreferenceProvider(
+-        value: Set<String>?
+-    ) = withContext(dispatcher) {
++        value: Set<String>?,
++        canCommit: () -> Boolean,
++    ): Boolean = withContext(dispatcher) {
+@@ -83 +138,0 @@ class AndroidPreferenceProvider(
+-
+@@ -85,4 +140,3 @@ class AndroidPreferenceProvider(
+-
 -            editor.commit()
+-
+-            Unit
++            if (!canCommit()) return@withLock false
 +            editor.commitOrThrow()
-@@ -91,0 +143,4 @@ class AndroidPreferenceProvider(
++            true
+@@ -91,0 +146,4 @@ class AndroidPreferenceProvider(
 +    override suspend fun putLong(key: PreferenceKey, value: Long?) {
 +        putLongIfAllowed(key, value) { true }
 +    }
 +
-@@ -93 +148 @@ class AndroidPreferenceProvider(
+@@ -93 +151 @@ class AndroidPreferenceProvider(
 -    override suspend fun putLong(
 +    override suspend fun putLongIfAllowed(
-@@ -95,2 +150,3 @@ class AndroidPreferenceProvider(
+@@ -95,2 +153,3 @@ class AndroidPreferenceProvider(
 -        value: Long?
 -    ) = withContext(dispatcher) {
 +        value: Long?,
 +        canCommit: () -> Boolean,
 +    ): Boolean = withContext(dispatcher) {
-@@ -105,2 +161,3 @@ class AndroidPreferenceProvider(
+@@ -105,2 +164,3 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 -            Unit
 +            if (!canCommit()) return@withLock false
 +            editor.commitOrThrow()
 +            true
-@@ -121 +178,6 @@ class AndroidPreferenceProvider(
+@@ -121 +181,6 @@ class AndroidPreferenceProvider(
 -            sharedPreferences.getString(key.key, null)
 +            mutex.withLock { sharedPreferences.getString(key.key, null) }
 +        }
@@ -47649,7 +47677,7 @@ index 482d6da57..1d0781714 100644
 +    override suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        withContext(dispatcher) {
 +            mutex.withLock { keys.associateWith { sharedPreferences.getString(it.key, null) } }
-@@ -132,3 +194,10 @@ class AndroidPreferenceProvider(
+@@ -132,3 +197,10 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.clear()
@@ -47663,7 +47691,7 @@ index 482d6da57..1d0781714 100644
 +                }
 +            }
 +        }
-@@ -136 +205,14 @@ class AndroidPreferenceProvider(
+@@ -136 +208,14 @@ class AndroidPreferenceProvider(
 -            clearPipeline.emit(Unit)
 +    /** Clear wallet entries after authorized Reset, preserving the loaded AndroidX keysets. */
 +    @SuppressLint("ApplySharedPref")
@@ -47679,7 +47707,7 @@ index 482d6da57..1d0781714 100644
 +                }
 +            }
 +        }
-@@ -138 +220,7 @@ class AndroidPreferenceProvider(
+@@ -138 +223,7 @@ class AndroidPreferenceProvider(
 -            return@withContext editor.commit()
 +    @SuppressLint("ApplySharedPref")
 +    private fun clearEncryptedValues(preferences: SharedPreferences): Boolean {
@@ -47688,41 +47716,41 @@ index 482d6da57..1d0781714 100644
 +        // Keeping both lets the current provider write new values that remain readable on restart.
 +        check(ENCRYPTED_KEYSETS.all { (entries[it] as? String)?.isNotBlank() == true }) {
 +            "The encrypted wallet keysets are unavailable"
-@@ -139,0 +228,4 @@ class AndroidPreferenceProvider(
+@@ -139,0 +231,4 @@ class AndroidPreferenceProvider(
 +        val editor = preferences.edit()
 +        (entries.keys - ENCRYPTED_KEYSETS).forEach { editor.remove(it) }
 +        return editor.commit() && preferences.all == entries.filterKeys(ENCRYPTED_KEYSETS::contains)
 +    }
-@@ -151 +243 @@ class AndroidPreferenceProvider(
+@@ -151 +246 @@ class AndroidPreferenceProvider(
 -                clearPipeline.collect {
 +                clearRevision.collect {
-@@ -156,3 +247,0 @@ class AndroidPreferenceProvider(
+@@ -156,3 +250,0 @@ class AndroidPreferenceProvider(
 -            // Kickstart the emissions
 -            trySend(Unit)
 -
-@@ -168 +257,5 @@ class AndroidPreferenceProvider(
+@@ -168 +260,5 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 +            mutex.withLock {
 +                sharedPreferences.edit().remove(key.key).commitOrThrow()
 +            }
 +        }
 +    }
-@@ -170 +263,5 @@ class AndroidPreferenceProvider(
+@@ -170 +266,5 @@ class AndroidPreferenceProvider(
 -            editor.remove(key.key)
 +    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
 +        private val ENCRYPTED_KEYSETS = setOf(
 +            "__androidx_security_crypto_encrypted_prefs_key_keyset__",
 +            "__androidx_security_crypto_encrypted_prefs_value_keyset__",
 +        )
-@@ -172 +269,3 @@ class AndroidPreferenceProvider(
+@@ -172 +272,3 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 +        // A failed disk commit can already have changed Android's in-memory value.
 +        private fun SharedPreferences.Editor.commitOrThrow() {
 +            if (!commit()) throw IOException("Preference write could not be persisted")
-@@ -175,2 +273,0 @@ class AndroidPreferenceProvider(
+@@ -175,2 +276,0 @@ class AndroidPreferenceProvider(
 -
 -    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl()
-@@ -193,4 +290,3 @@ interface AndroidPreferenceFactory {
+@@ -193,4 +293,3 @@ interface AndroidPreferenceFactory {
 -     * to keep: this must complete before anything else opens [filename]. The app's only caller,
 -     * the wallet-less self-heal in `WalletRepositoryImpl.init`, awaits it before
 -     * `Synchronizer.erase` and runs only on the path where no wallet is stored, so no synchronizer
@@ -47730,10 +47758,10 @@ index 482d6da57..1d0781714 100644
 +     * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
 +     * [beforeMasterKeyChange] lets the caller stop using loaded primitives when recovery replaces
 +     * the shared Android Keystore alias.
-@@ -198 +294 @@ interface AndroidPreferenceFactory {
+@@ -198 +297 @@ interface AndroidPreferenceFactory {
 -    suspend fun ensureEncryptedReadable(context: Context, filename: String) = Unit
 +    suspend fun ensureEncryptedReadable(context: Context, filename: String, beforeMasterKeyChange: () -> Unit)
-@@ -233,2 +329,6 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -233,2 +332,6 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -    override suspend fun ensureEncryptedReadable(context: Context, filename: String) {
 -        withContext(Dispatchers.IO) { openEncrypted(context, filename) }
 +    override suspend fun ensureEncryptedReadable(
@@ -47742,12 +47770,12 @@ index 482d6da57..1d0781714 100644
 +        beforeMasterKeyChange: () -> Unit,
 +    ) {
 +        withContext(Dispatchers.IO) { openEncrypted(context, filename, true, beforeMasterKeyChange) }
-@@ -251 +351,3 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -251 +354,3 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        filename: String
 +        filename: String,
 +        checkContents: Boolean = false,
 +        beforeMasterKeyChange: () -> Unit = {},
-@@ -258,2 +360,8 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -258,2 +363,8 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -            create = { createEncryptedSharedPreferences(context, filename) },
 -            quarantine = { cause -> quarantineCorruptedEncryptedPreferences(context, filename, cause) },
 +            create = {
@@ -47758,11 +47786,11 @@ index 482d6da57..1d0781714 100644
 +            quarantine = { cause ->
 +                quarantineCorruptedEncryptedPreferences(context, filename, cause, beforeMasterKeyChange)
 +            },
-@@ -313 +421,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -313 +424,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        cause: Exception
 +        cause: Exception,
 +        beforeMasterKeyChange: () -> Unit,
-@@ -333,0 +443 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -333,0 +446 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 +            beforeMasterKeyChange()
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt
 index f1543c1fb..0498d8a21 100644
@@ -47797,10 +47825,10 @@ index cea420a26..2b2438bad 100644
 +    withContext(Dispatchers.IO) { quarantineDir.deleteRecursively() }
 diff --git a/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt
 new file mode 100644
-index 000000000..a0c0616b4
+index 000000000..cac07c19f
 --- /dev/null
 +++ b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,331 @@
 +package co.electriccoin.zcash.preference
 +
 +import android.content.SharedPreferences
@@ -47929,6 +47957,39 @@ index 000000000..a0c0616b4
 +        assertEquals(requested, stored)
 +        assertEquals<Map<PreferenceKey, String?>>(choice, provider.getStringSnapshot(choice.keys))
 +        assertEquals(listOf(requested, original, requested), commits)
++    }
++
++    @Test
++    fun stringSetRevocationDuringEditorPreparationSkipsCommit() = runTest {
++        var authorized = true
++        var commits = 0
++        val editor = Proxy.newProxyInstance(
++            SharedPreferences.Editor::class.java.classLoader,
++            arrayOf(SharedPreferences.Editor::class.java),
++        ) { proxy, method, _ ->
++            when (method.name) {
++                "putStringSet" -> {
++                    authorized = false
++                    proxy
++                }
++                "commit" -> {
++                    commits++
++                    true
++                }
++                else -> error("Unexpected editor method")
++            }
++        } as SharedPreferences.Editor
++        val preferences = Proxy.newProxyInstance(
++            SharedPreferences::class.java.classLoader,
++            arrayOf(SharedPreferences::class.java),
++        ) { _, method, _ ->
++            check(method.name == "edit")
++            editor
++        } as SharedPreferences
++        val provider = AndroidPreferenceProvider(preferences, StandardTestDispatcher(testScheduler))
++
++        assertFalse(provider.putStringSetIfAllowed(PreferenceKey("synthetic"), setOf("value")) { authorized })
++        assertEquals(0, commits)
 +    }
 +
 +    @Test
@@ -65963,6 +66024,25 @@ index 000000000..56c8b6e23
 +package co.electriccoin.zcash.ui.common.provider
 +
 +internal class MarketDataFailure(override val message: String) : Exception(message)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataKeyStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataKeyStorageProvider.kt
+index 1314969bf..432139ef0 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataKeyStorageProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataKeyStorageProvider.kt
+@@ -16,0 +17,6 @@ interface MetadataKeyStorageProvider {
++
++    suspend fun storeIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean {
++        if (!canCommit()) return false
++        store(uuid, key)
++        return true
++    }
+@@ -26,0 +33,3 @@ class MetadataKeyStorageProviderImpl(
++
++    override suspend fun storeIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean =
++        default.putValueIfAllowed(uuid, key, canCommit)
+@@ -46,0 +56,3 @@ private class MetadataKeyPreferenceDefault(
++    suspend fun putValueIfAllowed(uuid: AccountUuid, key: MetadataKey, canCommit: () -> Boolean): Boolean =
++        encryptedPreferenceProvider().putStringSetIfAllowed(getKey(uuid), key.encode(secretKeyAccess), canCommit)
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataProvider.kt
 index 42c166e1f..7faa45df5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataProvider.kt
@@ -69706,7 +69786,7 @@ index f9a562c53..f023fd22b 100644
 +    emit(null)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..065a407ed 100644
+index a4216cc0a..28be2d62b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -70143,7 +70223,7 @@ index a4216cc0a..065a407ed 100644
 +                        failure is CancellationException || failure !is Exception
 +                    ) {
 +                        throw failure
-@@ -366 +493,24 @@ class MetadataRepositoryImpl(
+@@ -366 +493,18 @@ class MetadataRepositoryImpl(
 -            }
 +            )
 +        }
@@ -70163,15 +70243,15 @@ index a4216cc0a..065a407ed 100644
 +            walletWriteAccess.permits(enrollment.wallet) ->
 +                updateMetadataLocked(account, enrollment.wallet, block = save)
 +            else -> false
-+        }
-+    }
-+
+@@ -370,2 +514,9 @@ class MetadataRepositoryImpl(
+-    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
+-        scope.launch { updateMetadataLocked(block = block) }
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            metadataDataSource.delete()
-@@ -370,2 +520,3 @@ class MetadataRepositoryImpl(
--    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
--        scope.launch { updateMetadataLocked(block = block) }
++        }
++    }
++
 +    private fun updateMetadata(account: WalletAccount? = null, block: suspend (MetadataKey) -> Boolean) {
 +        val token = walletWriteAccess.token()
 +        scope.launch { updateMetadataLocked(account = account, block = block, token = token) }
@@ -70185,7 +70265,7 @@ index a4216cc0a..065a407ed 100644
 @@ -386 +540,3 @@ class MetadataRepositoryImpl(
 -        block: suspend (MetadataKey) -> Boolean
 +        token: Long,
-+        permits: () -> Boolean = { true },
++        permits: (() -> Boolean)? = null,
 +        block: suspend (MetadataKey) -> Boolean,
 @@ -388,4 +544,4 @@ class MetadataRepositoryImpl(
 -        mutex.withLock {
@@ -70195,7 +70275,7 @@ index a4216cc0a..065a407ed 100644
 +        try {
 +            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)
 +            mutex.withLock {
-+                (walletWriteAccess.write(token) { permits() && block(key) } ?: false).also { isSaved ->
++                (walletWriteAccess.write(token) { permits?.invoke() != false && block(key) } ?: false).also { isSaved ->
 @@ -394,3 +549,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
@@ -70204,37 +70284,43 @@ index a4216cc0a..065a407ed 100644
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
-+            if (permits()) Twig.error(e) { "Unable to update Metadata" }
++            if (permits?.invoke() != false) Twig.error(e) { "Unable to update Metadata" }
 +            false
 @@ -405 +563,5 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 +    private suspend fun getMetadataKey(
 +        account: WalletAccount,
 +        token: Long = walletWriteAccess.token(),
-+        permits: () -> Boolean = { true },
++        permits: (() -> Boolean)? = null,
 +    ): MetadataKey =
-@@ -427 +589,4 @@ class MetadataRepositoryImpl(
+@@ -427 +589,10 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
-+                checkNotNull(walletWriteAccess.write(token) {
-+                    check(permits()) { "The account edit is no longer active" }
-+                    metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
-+                }) { "Wallet changed before its metadata key could be saved" }
-@@ -431,0 +597,4 @@ class MetadataRepositoryImpl(
++                val saved = walletWriteAccess.write(token) {
++                    val uuid = account.sdkAccount.accountUuid
++                    if (permits == null) {
++                        metadataKeyStorageProvider.store(uuid, newKey)
++                        true
++                    } else {
++                        metadataKeyStorageProvider.storeIfAllowed(uuid, newKey, permits)
++                    }
++                }
++                check(saved == true) { "Wallet or edit ownership changed before its metadata key could be saved" }
+@@ -431,0 +603,4 @@ class MetadataRepositoryImpl(
 +    private companion object {
 +        val METADATA_READ_BACKOFF_MS = longArrayOf(250L, 1_000L, 4_000L, 8_000L)
 +    }
 +
-@@ -439,0 +609,2 @@ class MetadataRepositoryImpl(
+@@ -439,0 +615,2 @@ class MetadataRepositoryImpl(
 +internal class TransactionNoteSessionExpiredException : IllegalStateException()
 +
-@@ -444 +615,2 @@ data class TransactionMetadata(
+@@ -444 +621,2 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val bookmarkWriteToken: Long? = null,
-@@ -456 +628 @@ data class TransactionSwapMetadata(
+@@ -456 +634 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +630,75 @@ data class TransactionSwapMetadata(
+@@ -458 +636,75 @@ data class TransactionSwapMetadata(
 -)
 +    val reviewedIdentity: String? = null,
 +    internal val ownerAccount: WalletAccount? = null,
@@ -87566,22 +87652,35 @@ index b52dae825..84f50debb 100644
 -            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
 +            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
-index 5448c8223..8bacecede 100644
+index 5448c8223..52526c955 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerView.kt
-@@ -23,0 +24 @@ import androidx.compose.ui.graphics.Color
+@@ -4 +3,0 @@ import androidx.compose.foundation.Image
+-import androidx.compose.foundation.clickable
+@@ -16,0 +16,2 @@ import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
+@@ -23,0 +25 @@ import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.ColorFilter
-@@ -32 +32,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
+@@ -25,0 +28 @@ import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.semantics.Role
+@@ -32 +34,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiModalBottomSheetDefaults
 -import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
-@@ -43,0 +44 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -43,0 +46 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.common.PickerBottomSheet
-@@ -50 +51 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
+@@ -50 +53 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
 -    ZashiScreenModalBottomSheet(
 +    PickerBottomSheet(
-@@ -52,2 +52,0 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
+@@ -52,2 +54,0 @@ fun CurrencyConversionPickerView(state: CurrencyConversionPickerState?) {
 -        dragHandle = null,
 -        sheetGesturesEnabled = false,
-@@ -173 +172,2 @@ private fun CurrencyItem(item: CurrencyConversionPickerItemState) {
+@@ -124 +125 @@ private fun Success(
+-        modifier = modifier,
++        modifier = modifier.selectableGroup(),
+@@ -153 +154 @@ private fun CurrencyItem(item: CurrencyConversionPickerItemState) {
+-                .clickable(onClick = item.onClick)
++                .selectable(selected = item.isSelected, role = Role.RadioButton, onClick = item.onClick)
+@@ -173 +174,2 @@ private fun CurrencyItem(item: CurrencyConversionPickerItemState) {
 -            contentDescription = null
 +            contentDescription = null,
 +            colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
@@ -148209,10 +148308,10 @@ index 000000000..2ef6c3eed
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt
 new file mode 100644
-index 000000000..befe6cf88
+index 000000000..76d3406c1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyPickerDismissalTest.kt
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,108 @@
 +package co.electriccoin.zcash.ui.screen.exchangerate.picker
 +
 +import androidx.compose.material3.ExperimentalMaterial3Api
@@ -148221,9 +148320,12 @@ index 000000000..befe6cf88
 +import androidx.compose.runtime.setValue
 +import androidx.compose.ui.semantics.SemanticsActions
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performSemanticsAction
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import org.junit.Rule
@@ -148288,6 +148390,28 @@ index 000000000..befe6cf88
 +
 +        compose.onNodeWithText("USD").assertDoesNotExist()
 +        compose.runOnIdle { assertEquals(1, dismissalRequests) }
++    }
++
++    @Test
++    fun renderedCurrencyRowsAnnounceTheCurrentSelectionAndCanSelectAnotherCurrency() {
++        val preview = CurrencyConversionPickerState.preview
++        val items = (preview.data as CurrencyConversionPickerDataState.Success).items
++        var selected by mutableStateOf(items.first().key)
++        compose.setContent {
++            ZcashTheme {
++                CurrencyConversionPickerView(preview.copy(data = CurrencyConversionPickerDataState.Success(
++                    items.map { item ->
++                        item.copy(isSelected = item.key == selected, onClick = { selected = item.key })
++                    }
++                )))
++            }
++        }
++
++        compose.onNodeWithText("USD").assertIsDisplayed().assertIsSelected()
++        compose.onNodeWithText("EUR").assertIsDisplayed().assertIsNotSelected().performClick()
++
++        compose.onNodeWithText("USD").assertIsNotSelected()
++        compose.onNodeWithText("EUR").assertIsSelected()
 +    }
 +
 +    private fun requestDismissal() {
