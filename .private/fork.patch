@@ -94984,7 +94984,7 @@ index 000000000..7fa5d6b55
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
-index 6b0c579dd..66e793a05 100644
+index 6b0c579dd..6509e3fd0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/QrCodeAnalyzer.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.scan
@@ -95009,7 +95009,7 @@ index 6b0c579dd..66e793a05 100644
 +        image.close()
 +        onUnavailable()
 +    } else {
-+        image.cropRect = crop
++        image.setCropRect(crop)
 +        analyze(image)
 +    }
 +}
@@ -157817,7 +157817,7 @@ index 8ad312da8..88bf7746c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanCameraTargetTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanCameraTargetTest.kt
 new file mode 100644
-index 000000000..15e67e178
+index 000000000..85283544a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanCameraTargetTest.kt
 @@ -0,0 +1,69 @@
@@ -157886,7 +157886,7 @@ index 000000000..15e67e178
 +        transform = Matrix()
 +        target = FramePosition(10.8f, 20.1f, 30.9f, 40.7f)
 +        analyzer.analyze(frame)
-+        verify(exactly = 1) { frame.cropRect = Rect(11, 21, 30, 40) }
++        verify(exactly = 1) { frame.setCropRect(Rect(11, 21, 30, 40)) }
 +        verify(exactly = 1) { decoder.analyze(frame) }
 +    }
 +}

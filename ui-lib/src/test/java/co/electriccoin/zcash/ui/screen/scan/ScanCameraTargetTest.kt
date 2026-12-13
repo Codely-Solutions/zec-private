@@ -63,7 +63,7 @@ class ScanCameraTargetTest {
         transform = Matrix()
         target = FramePosition(10.8f, 20.1f, 30.9f, 40.7f)
         analyzer.analyze(frame)
-        verify(exactly = 1) { frame.cropRect = Rect(11, 21, 30, 40) }
+        verify(exactly = 1) { frame.setCropRect(Rect(11, 21, 30, 40)) }
         verify(exactly = 1) { decoder.analyze(frame) }
     }
 }

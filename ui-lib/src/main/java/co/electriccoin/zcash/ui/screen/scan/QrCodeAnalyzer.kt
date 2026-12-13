@@ -22,7 +22,7 @@ internal fun QrCodeAnalyzer.withScanTarget(
         image.close()
         onUnavailable()
     } else {
-        image.cropRect = crop
+        image.setCropRect(crop)
         analyze(image)
     }
 }
