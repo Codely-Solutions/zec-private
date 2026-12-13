@@ -2,18 +2,17 @@ package co.electriccoin.zcash.ui.screen.scan.util
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.Rect
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageProxy
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.screen.scan.QrCodeAnalyzer
-import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 
 class QrCodeAnalyzerImpl(
-    private val framePosition: FramePosition,
     private val onQrCodeScanned: (String) -> Unit,
     private val onEmptyFrame: () -> Unit = {},
 ) : QrCodeAnalyzer {
@@ -27,15 +26,14 @@ class QrCodeAnalyzerImpl(
         if (mediaImage != null) {
             val bitmap = imageProxy.toBitmap()
 
-            val rotatedBitmap = bitmap.rotate(imageProxy.imageInfo.rotationDegrees)
-            val croppedBitmap = rotatedBitmap.crop(framePosition)
+            val croppedBitmap = bitmap.crop(imageProxy.cropRect).rotate(imageProxy.imageInfo.rotationDegrees)
 
             // No rotation for cropped Bitmap
             val image = InputImage.fromBitmap(croppedBitmap, 0)
 
             Twig.verbose {
                 "Scan result: " +
-                    "Frame: $framePosition, "
+                    "Frame: ${imageProxy.cropRect}, "
                 "Format: ${mediaImage.format}, " +
                     "Image width: ${mediaImage.width}, " +
                     "Image height: ${mediaImage.height}"
@@ -58,15 +56,13 @@ class QrCodeAnalyzerImpl(
             scanner
                 .process(image)
                 .addOnSuccessListener { barcodes ->
-                    for (barcode in barcodes) {
-                        barcode.rawValue?.let { value ->
-                            Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
-                            onQrCodeScanned(value)
-                            // Note that we only take the first code from the list of discovered codes
-                            return@addOnSuccessListener
-                        }
+                    val value = barcodes.singleOrNull()?.rawValue
+                    if (value == null) {
+                        onEmptyFrame()
+                    } else {
+                        Twig.debug { "Mlkit barcode scanned (contents not logged), length: ${value.length}" }
+                        onQrCodeScanned(value)
                     }
-                    onEmptyFrame()
                 }.addOnFailureListener { e ->
                     Twig.error(e) { "Barcode detection failed" }
                 }.addOnCompleteListener {
@@ -103,27 +99,5 @@ private fun Bitmap.rotate(rotationDegrees: Int): Bitmap {
     )
 }
 
-/*
- * Crop Bitmap to the specified dimensions given by [FramePosition]
- */
-@Suppress("UNUSED_PARAMETER")
-private fun Bitmap.crop(framePosition: FramePosition): Bitmap {
-    // TODO [#1380]: Leverage FramePosition in QrCodeAnalyzer
-    // TODO [#1380]: https://github.com/Electric-Coin-Company/zashi-android/issues/1380
-    return Bitmap.createBitmap(
-        this,
-        // left
-        (width * LEFT_OFFSET).toInt(),
-        // top
-        (height * TOP_OFFSET).toInt(),
-        // width
-        (width * WIDTH_OFFSET).toInt(),
-        // height
-        (height * HEIGHT_OFFSET).toInt(),
-    )
-}
-
-private const val LEFT_OFFSET = .15
-private const val TOP_OFFSET = .25
-private const val WIDTH_OFFSET = .7
-private const val HEIGHT_OFFSET = .45
+private fun Bitmap.crop(rect: Rect): Bitmap =
+    Bitmap.createBitmap(this, rect.left, rect.top, rect.width(), rect.height())

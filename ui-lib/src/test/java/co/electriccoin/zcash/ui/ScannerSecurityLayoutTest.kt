@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import co.electriccoin.zcash.ui.common.compose.LocalScreenSecurity
 import co.electriccoin.zcash.ui.common.compose.ScreenSecurity
@@ -20,10 +21,12 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.scan.ScanArgs
+import co.electriccoin.zcash.ui.screen.scan.ScanBottomItems
 import co.electriccoin.zcash.ui.screen.scan.ScanFlow
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressArgs
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressScreen
 import co.electriccoin.zcash.ui.screen.scan.ScanGenericAddressVM
+import co.electriccoin.zcash.ui.screen.scan.ScanScreenState
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scan.ScanZashiAddressScreen
 import co.electriccoin.zcash.ui.screen.scan.ScanZashiAddressVM
@@ -122,6 +125,24 @@ class ScannerSecurityLayoutTest {
             showSigning.value = false
         }
         compose.runOnIdle { assertEquals(0, security.referenceCount.value) }
+    }
+
+    @Test
+    fun scannerReportsItsWarningAsTextWithoutADuplicateIconAnnouncement() {
+        val warning = "Fixture invalid scan"
+        compose.setContent {
+            ZcashTheme {
+                ScanBottomItems(
+                    validationResult = ScanValidationState.INVALID,
+                    scanState = ScanScreenState.Scanning,
+                    onOpenSettings = {},
+                    onBack = {},
+                    invalidQrText = warning,
+                )
+            }
+        }
+        compose.onNodeWithText(warning).assertExists()
+        compose.onNodeWithContentDescription(warning, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

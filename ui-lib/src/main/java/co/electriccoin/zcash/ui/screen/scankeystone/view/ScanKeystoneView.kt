@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.scankeystone.view
 
+import android.graphics.Matrix
+
 import android.Manifest
 import android.view.ViewGroup
 import androidx.camera.core.CameraControl
@@ -93,6 +95,7 @@ import co.electriccoin.zcash.ui.screen.scan.ScanScreenState
 import co.electriccoin.zcash.ui.screen.scan.ScanTag
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scan.util.QrCodeAnalyzerImpl
+import co.electriccoin.zcash.ui.screen.scan.withScanTarget
 import co.electriccoin.zcash.ui.screen.scankeystone.e2e.E2eKeystoneQrFrameSource
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -241,7 +244,7 @@ fun ScanBottomItems(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = failureText)
+                Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = null)
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = failureText,
@@ -672,6 +675,7 @@ fun ScanCameraView(
     val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
 
     val cameraController = remember { mutableStateOf<CameraControl?>(null) }
+    var boundPreview by remember { mutableStateOf<PreviewView?>(null) }
     cameraController.value?.enableTorch(isTorchOn)
 
     if (null == collectedCameraProvider) {
@@ -724,6 +728,7 @@ fun ScanCameraView(
                     setScanState(ScanScreenState.Failed)
                 }
 
+                boundPreview = previewView
                 previewView
             },
             modifier =
@@ -733,7 +738,7 @@ fun ScanCameraView(
         )
 
         val onScanFrame by rememberUpdatedState(onScan)
-        val frames = imageAnalysis.qrCodeFlow(framePosition)
+        val frames = imageAnalysis.qrCodeFlow(framePosition) { boundPreview?.sensorToViewTransform }
         LaunchedEffect(frames) {
             frames.withVisibleFrameRetries().collect { onScanFrame(it) }
         }
@@ -743,15 +748,16 @@ fun ScanCameraView(
 // Using callbackFlow because QrCodeAnalyzer has a non-suspending callback which makes
 // a basic flow builder not work here.
 @Composable
-fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition, sensorToView: () -> Matrix?): Flow<String> {
     val context = LocalContext.current
+    val target by rememberUpdatedState(framePosition)
+    val transform by rememberUpdatedState(sensorToView)
 
-    return remember(this, framePosition, context) {
+    return remember(this, context) {
         callbackFlow {
             setAnalyzer(
                 ContextCompat.getMainExecutor(context),
                 QrCodeAnalyzerImpl(
-                    framePosition = framePosition,
                     onQrCodeScanned = { result ->
                         Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
                         // Note that these callbacks aren't tied to the Compose lifecycle, so they could occur
@@ -759,7 +765,7 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
                         // to make this not be a problem.
                         trySend(result)
                     }
-                )
+                ).withScanTarget({ target }, { transform() })
             )
 
             awaitClose { clearAnalyzer() }
