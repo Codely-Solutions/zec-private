@@ -139,9 +139,12 @@ class RequestSwapQuoteUseCase(
         suspend fun fundingOwner(): FundingOwner? {
             val account = accountDataSource.getSelectedAccount()
             val selection = accountDataSource.confirmSelection(account)
-            val permits = { isCurrent() && selection?.canOperate() == true }
+            val permits = {
+                appAccessSession.permits(request.grant) && walletWriteAccess.permits(request.walletToken) &&
+                    selection?.canOperate() == true
+            }
             val failure = when {
-                !permits() -> IllegalStateException(QUOTE_ACCOUNT_CHANGED)
+                !isCurrent() || !permits() -> IllegalStateException(QUOTE_ACCOUNT_CHANGED)
                 !account.isSpendable -> AccountOperationUnsupportedException.viewOnly()
                 else -> return FundingOwner(account, permits)
             }
@@ -189,7 +192,9 @@ class RequestSwapQuoteUseCase(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return@runRequest
         val owner = fundingOwner() ?: return@runRequest
-        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)
+        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) {
+            isCurrent() && owner.permits()
+        }
             ?: return@runRequest
         if (!owner.permits()) return@runRequest
         requestQuote(
@@ -220,7 +225,9 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote)
             ?: return@runRequest
         val owner = fundingOwner() ?: return@runRequest
-        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)
+        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) {
+            isCurrent() && owner.permits()
+        }
             ?: return@runRequest
         if (!owner.permits()) return@runRequest
         requestQuote(

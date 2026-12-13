@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
@@ -225,9 +226,10 @@ class SwapRequestCancellationTest {
             val proposals = mockk<ZashiProposalRepository>(relaxed = true)
             coEvery { proposals.createExactOutputSwapProposal(any(), firstQuote, any()) } coAnswers {
                 finishFirst()
-                mockk(relaxed = true)
+                mockk<ExactOutputSwapTransactionProposal>(relaxed = true) { every { quote } returns firstQuote }
             }
-            coEvery { proposals.createExactOutputSwapProposal(any(), nextQuote, any()) } returns mockk(relaxed = true)
+            coEvery { proposals.createExactOutputSwapProposal(any(), nextQuote, any()) } returns
+                mockk<ExactOutputSwapTransactionProposal>(relaxed = true) { every { quote } returns nextQuote }
             val request = RequestSwapQuoteUseCase(
                 navigationRouter = router,
                 navigateToErrorUseCase = NavigateToErrorUseCase(router),

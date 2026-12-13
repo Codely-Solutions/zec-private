@@ -158,6 +158,9 @@ class MetadataRepositoryAccountColorTest {
                 keyStorage =
                     mockk<MetadataKeyStorageProvider>(relaxed = true).also { provider ->
                         coEvery { provider.get(any()) } returns null
+                        coEvery { provider.storeIfAllowed(any(), any(), any()) } answers {
+                            thirdArg<() -> Boolean>()()
+                        }
                     },
                 persistableWalletProvider =
                     mockk<PersistableWalletProvider> {

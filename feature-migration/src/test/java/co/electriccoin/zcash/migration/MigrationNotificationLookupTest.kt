@@ -144,7 +144,7 @@ class MigrationNotificationLookupTest {
         }
         runCurrent()
         verify(exactly = 0) {
-            navigation.finishMigrationProgress(any(), any<NavigationCommand.ReplaceAll>(), any())
+            navigation.finishMigrationProgress(any(), matchNullable { it != null }, any())
         }
     }
 

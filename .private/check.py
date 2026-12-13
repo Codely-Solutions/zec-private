@@ -28,8 +28,8 @@ def check(root=ROOT):
          'Quote client cleanup changed')
     usecase=(root/COMMON/'usecase/RequestSwapQuoteUseCase.kt').read_text()
     quote_source = ' '.join(usecase.split())
-    outgoing_address = ('val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits) '
-                        '?: return@runRequest')
+    outgoing_address = ('val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) '
+                        '{ isCurrent() && owner.permits() } ?: return@runRequest')
     incoming_address = ('val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, this::isCurrent) '
                         '?: return@runRequest')
     need(quote_source.count(outgoing_address) == 2 and quote_source.count(incoming_address) == 1,

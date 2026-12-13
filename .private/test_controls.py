@@ -312,10 +312,9 @@ for clear in (False, True):
             p=root/checks.COMMON/'usecase/RequestSwapQuoteUseCase.kt'
             original=p.read_text()
             for before, after, expected in (
-                ('owner.permits)\n            ?: return@runRequest', 'owner.permits)!!',
+                ('}\n            ?: return@runRequest', '}!!',
                  'Fresh shielded recipient/refund derivation changed'),
-                ('requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)',
-                 'requestFreshAddress(canNavigateToSwapQuote, owner.account, { true })',
+                ('isCurrent() && owner.permits()', 'true',
                  'Fresh shielded recipient/refund derivation changed'),
                 ('requireFresh = true,\n                    account = account,',
                  'requireFresh = false,\n                    account = account,',
