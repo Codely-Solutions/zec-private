@@ -25,6 +25,11 @@ from urllib.parse import quote
 BUNDLE='https://archive.torproject.org/tor-package-archive/torbrowser/16.0/tor-expert-bundle-windows-x86_64-16.0.tar.gz'
 BUNDLE_SHA256='2ee123e9167318a3742778ff704e75f01d4780f05a14522d451fe011011077c4'
 FAUCET='zcash-faucet.vercel.app'
+VALAR_HOST = 'faucet.testnet.valargroup.dev'
+VALAR_PROVIDER = 'valar-testnet'
+VALAR_SOURCE = '586cb5d98b10694dee1942a24f9ab52e591aaaa4'
+VALAR_PAYOUT = '0.125'
+RELEASE_50_VERSION = '3234054'
 
 
 def exact(sock,size):
@@ -38,7 +43,7 @@ def exact(sock,size):
 
 class TorHTTPS(http.client.HTTPSConnection):
     def __init__(self,host,port):
-        if host != FAUCET or not 1<=port<=65535:
+        if host not in (FAUCET, VALAR_HOST) or not 1<=port<=65535:
             raise ValueError('Only explicit test setup hosts and loopback Tor are allowed')
         super().__init__(host,timeout=90,context=ssl.create_default_context())
         self.socks_port=port
@@ -102,11 +107,11 @@ def solve_work(challenge):
     return proof
 
 
-def verify_unavailable_proxy():
+def verify_unavailable_proxy(host=FAUCET):
     # Hold a non-listening loopback port so this cannot reach a real proxy or provider.
     with socket.socket() as reserved:
         reserved.bind(('127.0.0.1',0))
-        client=TorHTTPS(FAUCET,reserved.getsockname()[1])
+        client=TorHTTPS(host,reserved.getsockname()[1])
         try:
             client.request('GET','/api/status')
         except ConnectionRefusedError:
@@ -151,13 +156,21 @@ def bundle_archive(root, supplied=None):
 # Verified server blob: 25e617b8f3f3010e1e5b2b17bc81b9661afadf16 (version 1.3.1).
 PARAMS=dict(parallelism=1,tagLength=32,memory=19456,passes=2)
 
+class PrimaryWalletUnhealthy(RuntimeError):
+    """The expected testnet provider explicitly reported an unhealthy wallet."""
+
+
 def status_readiness(client):
     """Read public status only; never request a challenge or submit a claim."""
     status,raw=request(client,'GET','/api/status')
     value=json.loads(raw)
     if not isinstance(value,dict):raise ValueError('Malformed faucet status')
     if status!=200 or value.get('network')!='testnet' or value.get('healthy') is not True or value.get('auth')!='pow':
-        error=RuntimeError('Faucet status unavailable or incompatible; no claim')
+        error_type = (
+            PrimaryWalletUnhealthy if status == 200 and value.get('network') == 'testnet'
+            and value.get('auth') == 'pow' and value.get('healthy') is False else RuntimeError
+        )
+        error=error_type('Faucet status unavailable or incompatible; no claim')
         error.http_status=status
         code=value.get('code')
         if isinstance(code,str) and re.fullmatch('[A-Z][A-Z0-9_]{0,47}',code):error.server_code=code
@@ -168,8 +181,42 @@ def status_readiness(client):
     return dict(passed=True,network='testnet',healthy=True,auth='pow',funding_posture='available',http_status=status,claim_requests=0)
 
 
+def release_50_fallback_allowed():
+    return (
+        os.environ.get('GITHUB_ACTIONS') == 'true'
+        and os.environ.get('GITHUB_REPOSITORY') == 'Codely-Solutions/zec-private'
+        and os.environ.get('GITHUB_REF') == 'refs/heads/main'
+        and os.environ.get('ZEC_CORE_REHEARSAL') == 'false'
+        and os.environ.get('ZEC_CORE_VERSION') == RELEASE_50_VERSION
+    )
+
+
+def valar_readiness(client):
+    status, raw = request(client, 'GET', '/api/status')
+    value = json.loads(raw)
+    if (
+        status != 200 or not isinstance(value, dict) or value.get('network') != 'testnet'
+        or value.get('ready') is not True or value.get('walletSynced') is not True
+        or value.get('payout') != VALAR_PAYOUT
+    ):
+        raise RuntimeError('Valar testnet wallet is unavailable or incompatible; no claim')
+    return dict(passed=True, network='testnet', provider=VALAR_PROVIDER, healthy=True,
+                primary_wallet_unhealthy=True, funding_posture='available', http_status=status, claim_requests=0)
+
+
+def select_faucet(port, allow_fallback):
+    with TorHTTPS(FAUCET, port) as client:
+        try:
+            return status_readiness(client), claim
+        except PrimaryWalletUnhealthy:
+            if not allow_fallback:
+                raise
+    with TorHTTPS(VALAR_HOST, port) as client:
+        return valar_readiness(client), claim_valar
+
+
 @contextmanager
-def ready_session(root):
+def ready_session(root, *, allow_release_fallback=True):
     """Reuse one owned Tor lifetime for pre-wallet status and the later sole claim."""
     root=Path(root)
     began=time.monotonic()
@@ -179,31 +226,31 @@ def ready_session(root):
         if ledger.exists():raise RuntimeError('Claim already attempted; preserve ledger, no resubmission')
         with owned_tor(root) as (port,negative,metadata):
             result['stage']='faucet_status'
-            client=TorHTTPS(FAUCET,port)
-            try:result.update(status_readiness(client))
-            finally:client.close()
+            readiness, fund = select_faucet(port, allow_release_fallback and release_50_fallback_allowed())
+            result.update(readiness)
             result.update(metadata)
             result['elapsed_seconds']=time.monotonic()-began
             (root/'faucet-readiness.json').write_text(json.dumps(result,indent=2)+'\n')
             def fund_ready(address):
                 if not isinstance(address,str) or not re.fullmatch('utest1[a-z0-9]{40,505}',address):
                     raise ValueError('Only a testnet unified address may be funded')
-                funded=claim(address,root,port,negative)
+                funded=fund(address,root,port,negative)
                 funded.update(metadata)
                 return funded
             yield result,fund_ready
     except Exception as error:
         if not result.get('passed'):
-            result.update(passed=False,exception_class=type(error).__name__,elapsed_seconds=time.monotonic()-began)
+            exception_class = 'RuntimeError' if isinstance(error, PrimaryWalletUnhealthy) else type(error).__name__
+            result.update(passed=False,exception_class=exception_class,elapsed_seconds=time.monotonic()-began)
             for key in ('http_status','server_code','bootstrap_percent'):
                 if hasattr(error,key):result[key]=getattr(error,key)
             (root/'faucet-readiness.json').write_text(json.dumps(result,indent=2)+'\n')
-            raise RuntimeError('Faucet readiness failed: '+type(error).__name__) from None
+            raise RuntimeError('Faucet readiness failed: '+exception_class) from None
         raise
 
 
 def readiness(root):
-    with ready_session(root) as (result,_):return result
+    with ready_session(root, allow_release_fallback=False) as (result,_):return result
 
 
 def claim(address,root,port,negative):
@@ -275,6 +322,108 @@ def claim(address,root,port,negative):
             state['status']='outcome-uncertain';save()
         raise
     finally:client.close()
+
+
+def retain_valar_state(state, destination):
+    """Keep only the validated testnet claim identity outside emulator scratch."""
+    if not destination:
+        return
+    path = Path(destination)
+    temporary = path.with_suffix('.tmp')
+    receipt = dict(provider=VALAR_PROVIDER, status=state['status'], claim_requests=1,
+                   source_sha=os.environ['ZEC_CORE_SOURCE'], version_code=RELEASE_50_VERSION,
+                   reservation=os.environ['ZEC_CORE_RESERVATION'], run_id=os.environ['GITHUB_RUN_ID'],
+                   controller=os.environ['GITHUB_SHA'])
+    for key in ('claim_id', 'txid'):
+        if key in state:
+            receipt[key] = state[key]
+    with temporary.open('w') as stream:
+        json.dump(receipt, stream, indent=2)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def claim_valar(address, root, port, negative):
+    if not release_50_fallback_allowed() or not negative:
+        raise RuntimeError('Valar is restricted to the Release 50 hosted recovery')
+    if not isinstance(address, str) or not re.fullmatch('utest1[a-z0-9]{40,505}', address):
+        raise ValueError('Only a testnet unified address may be funded')
+    began = time.monotonic()
+    ledger = Path(os.environ.get('CORE_FAUCET_LEDGER', str(Path(root) / 'funding-claim-ledger.json')))
+    if ledger.exists():
+        raise RuntimeError('Claim already attempted; preserve ledger, no resubmission')
+
+    # Prefer the primary if its wallet recovered since initial admission.
+    _, fund = select_faucet(port, allow_fallback=True)
+    if fund is claim:
+        return claim(address, root, port, negative)
+    alternate_negative = verify_unavailable_proxy(VALAR_HOST)
+    state = dict(provider=VALAR_PROVIDER, status='request-starting', created_at=time.time(), claim_requests=1,
+                 address_sha256=hashlib.sha256(address.encode()).hexdigest())
+
+    destination = os.environ.get('ZEC_CORE_FUNDING_FAILURE')
+
+    def save():
+        ledger.write_text(json.dumps(state, indent=2) + '\n')
+        retain_valar_state(state, destination)
+
+    with TorHTTPS(VALAR_HOST, port) as client:
+        client.connect()
+        pinned = client.sock
+        if pinned is None:
+            raise RuntimeError('Missing claim TLS connection; no claim')
+        with ledger.open('x') as stream:
+            json.dump(state, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        retain_valar_state(state, destination)
+        try:
+            status, raw = request(client, 'POST', '/api/claim', dict(address=address))
+            if status != 202:
+                raise RuntimeError(f'Valar sole claim HTTP {status}; no resubmission')
+            reply = json.loads(raw)
+            claim_id = reply.get('id') if isinstance(reply, dict) else None
+            if not isinstance(claim_id, str) or not re.fullmatch('[0-9a-f]{32}', claim_id):
+                raise RuntimeError('Valar claim identity unrecognized; no resubmission')
+            state.update(status='pending', claim_id=claim_id)
+            save()
+            stop = time.monotonic() + 210
+            while time.monotonic() < stop:
+                if client.sock is not pinned:
+                    raise RuntimeError('Valar claim TLS changed; preserve outcome, no resubmission')
+                status, raw = request(client, 'GET', '/api/claim/' + claim_id)
+                reply = json.loads(raw)
+                if status != 200 or not isinstance(reply, dict) or reply.get('id') != claim_id:
+                    raise RuntimeError('Valar claim status unbound; no resubmission')
+                if reply.get('status') in ('queued', 'sending'):
+                    time.sleep(3)
+                    continue
+                txid = reply.get('txid')
+                if (reply.get('status') != 'sent' or reply.get('amount') != VALAR_PAYOUT
+                        or not isinstance(txid, str) or not re.fullmatch('[0-9a-f]{64}', txid)):
+                    raise RuntimeError('Valar claim failed, uncertain, or unexpected; no resubmission')
+                state.update(status='broadcast', txid=txid)
+                save()
+                return dict(provider=VALAR_PROVIDER, txid=txid, claim_id=claim_id, claim_requests=1,
+                            tor_transport_verified=True, proxy_unavailable_failed_closed=alternate_negative,
+                            persistent_tor_connection=True, claim_poll_same_tls=True,
+                            primary_wallet_unhealthy=True, source_blob=VALAR_SOURCE,
+                            source_url='https://github.com/valargroup/valar-testnet-faucet/blob/'
+                                       + VALAR_SOURCE + '/internal/web/server.go',
+                            seconds=time.monotonic() - began)
+            raise TimeoutError('Valar claim pending; preserve ledger, no resubmission')
+        except BaseException:
+            if state['status'] in ('request-starting', 'pending'):
+                state['status'] = 'outcome-uncertain'
+                try:
+                    save()
+                except OSError:
+                    # Keep the last confirmed sidecar and the original funding failure.
+                    pass
+            raise
+
 
 def tor_binary(root):
     if os.name != 'nt':

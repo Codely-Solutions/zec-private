@@ -109,6 +109,88 @@ class ReadinessTest(unittest.TestCase):
             claim.assert_not_called()
 
 
+class ValarRelease50Test(unittest.TestCase):
+    hosted = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='Codely-Solutions/zec-private',
+                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234054')
+    primary = dict(ReadinessTest.ready, healthy=False)
+    alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125')
+    claim_id = 'b' * 32
+    txid = 'c' * 64
+
+    def test_fallback_requires_the_exact_hosted_release_context(self):
+        with patch.dict(os.environ, self.hosted, clear=True):
+            self.assertTrue(core_faucet.release_50_fallback_allowed())
+            for key, value in self.hosted.items():
+                with self.subTest(key=key), patch.dict(os.environ, {key: value + '-other'}):
+                    self.assertFalse(core_faucet.release_50_fallback_allowed())
+
+    def test_scope_and_explicit_primary_unhealthy_status_control_selection(self):
+        for status, primary, enabled in ((200, self.primary, False), (503, self.primary, True),
+                                         (200, dict(self.primary, network='mainnet'), True)):
+            with self.subTest(status=status, primary=primary, enabled=enabled):
+                with patch('core_faucet.TorHTTPS') as transport, patch(
+                    'core_faucet.request', return_value=(status, json.dumps(primary).encode())
+                ):
+                    with self.assertRaises(RuntimeError):
+                        core_faucet.select_faucet(12345, enabled)
+                    transport.assert_called_once_with(FAUCET, 12345)
+
+    def test_valar_uses_one_post_and_binds_the_funding_transaction(self):
+        self.check_claim((202, dict(id=self.claim_id)), pending=False)
+
+    def test_ambiguous_post_records_uncertainty_without_retry(self):
+        self.check_claim(ConnectionError('closed'), pending=True)
+
+    def check_claim(self, post, *, pending):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, self.hosted, clear=True):
+            ledger = Path(root) / 'funding-claim-ledger.json'
+            sidecar = Path(root) / 'valar-claim.json'
+            env = dict(ZEC_CORE_FUNDING_FAILURE=str(sidecar), ZEC_CORE_SOURCE='e' * 40,
+                       ZEC_CORE_RESERVATION='f' * 40, GITHUB_RUN_ID='101', GITHUB_SHA='d' * 40)
+            calls = []
+            replies = iter([(200, self.primary), (200, self.alternate), post,
+                            (200, dict(id=self.claim_id, status='sent', txid=self.txid, amount='0.125'))])
+
+            def request(client, method, path, body=None):
+                calls.append((method, path))
+                if method == 'POST':
+                    self.assertEqual(json.loads(ledger.read_text())['status'], 'request-starting')
+                    self.assertEqual(json.loads(sidecar.read_text())['status'], 'request-starting')
+                response = next(replies)
+                if isinstance(response, Exception):
+                    raise response
+                return response[0], json.dumps(response[1]).encode()
+
+            with patch('core_faucet.TorHTTPS') as transport, patch(
+                'core_faucet.request', side_effect=request
+            ), patch('core_faucet.verify_unavailable_proxy', return_value=True), patch.dict(os.environ, env):
+                transport.return_value.__enter__.return_value.sock = object()
+                address = 'utest1' + 'a' * 50
+                if pending:
+                    with self.assertRaises(ConnectionError):
+                        core_faucet.claim_valar(address, root, 12345, True)
+                else:
+                    receipt = core_faucet.claim_valar(address, root, 12345, True)
+                    self.assertEqual(receipt['txid'], self.txid)
+                    self.assertEqual(receipt['provider'], 'valar-testnet')
+                    self.assertEqual(receipt['claim_requests'], 1)
+                    self.assertTrue(receipt['persistent_tor_connection'])
+                expected = 'outcome-uncertain' if pending else 'broadcast'
+                self.assertEqual(json.loads(ledger.read_text())['status'], expected)
+                retained = json.loads(sidecar.read_text())
+                self.assertEqual(retained['status'], expected)
+                self.assertEqual(retained['reservation'], 'f' * 40)
+                self.assertNotIn('address', retained)
+                self.assertNotIn('address_sha256', retained)
+                if not pending:
+                    self.assertEqual(retained['claim_id'], self.claim_id)
+                    self.assertEqual(retained['txid'], self.txid)
+                self.assertEqual(sum(method == 'POST' for method, _ in calls), 1)
+                with self.assertRaisesRegex(RuntimeError, 'already attempted'):
+                    core_faucet.claim_valar(address, root, 12345, True)
+                self.assertEqual(sum(method == 'POST' for method, _ in calls), 1)
+
+
 class ClaimTest(unittest.TestCase):
     address='utest1'+'a'*50
 

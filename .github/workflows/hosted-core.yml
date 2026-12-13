@@ -279,6 +279,7 @@ jobs:
           PY
       - name: Run isolated testnet acceptance
         env:
+          ZEC_CORE_FUNDING_FAILURE: ${{ runner.temp }}/hosted-valar-claim.json
           ZEC_CORE_RESULT: ${{ runner.temp }}/${{ inputs.reuse_funded && 'hosted-upgrade.json' || 'hosted-core.json' }}
         run: |
           git cat-file -e "$ZEC_CORE_SOURCE^{commit}" 2>/dev/null || git fetch --no-tags origin "$ZEC_CORE_SOURCE"
@@ -286,6 +287,14 @@ jobs:
             timeout 180 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'
           fi
           ZEC_HOSTED_CORE_DIR="$PWD/core-artifact" ZEC_HOSTED_FIXTURE_DIR="$RUNNER_TEMP/zec-hosted-pair" bash .private/hosted_emulator_smoke.sh
+      - name: Preserve the sole Valar attempt on failure
+        if: ${{ (failure() || cancelled()) && env.ZEC_CORE_VERSION == '3234054' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: hosted-valar-claim-diagnostic
+          path: ${{ runner.temp }}/hosted-valar-claim.json
+          if-no-files-found: ignore
+          retention-days: 3
       - id: receipt
         if: '!env.ZEC_CORE_UPGRADE_PROBE && !inputs.reuse_funded'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
