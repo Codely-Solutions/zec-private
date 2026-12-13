@@ -272,7 +272,7 @@ class RequestSwapQuoteUseCaseTest {
             instance.requestFlexInputIntoZec(amount, address, btc, BigDecimal.ONE, { true })
         }
 
-        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any()) }
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
         coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any()) }
     }
@@ -917,7 +917,7 @@ class RequestSwapQuoteUseCaseTest {
     fun incomingQuotesUseIndependentShieldedRecipients() =
         runBlocking {
             val instance = useCase(SwapQuoteData.Error(SwapMode.FLEX_INPUT, TestException()))
-            coEvery { accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any()) } returnsMany
+            coEvery { accountDataSource.requestNextShieldedAddress(true, any(), any()) } returnsMany
                 listOf("shielded-first", "shielded-second")
             instance.flex()
             instance.flex()
@@ -944,10 +944,38 @@ class RequestSwapQuoteUseCaseTest {
         }
 
     @Test
+    fun viewOnlyAccountCannotRequestOutgoingRefundOrProviderQuote() = runBlocking {
+        val viewOnly = mockk<WalletAccount> { every { isSpendable } returns false }
+        val request = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()), viewOnly)
+        request.exactInput()
+        request.exactOutput()
+
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun relockRevokesRefundRotationBeforeCallingTheProvider() = runBlocking {
+        val request = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()))
+        coEvery { accountDataSource.requestNextShieldedAddress(true, any(), any()) } coAnswers {
+            val permits = checkNotNull(thirdArg<(() -> Boolean)?>())
+            assertTrue(permits())
+            access.lock()
+            access.unlock()
+            assertFalse(permits())
+            null
+        }
+        request.exactInput()
+
+        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun outgoingQuotesUseIndependentShieldedRefunds() =
         runBlocking {
             val instance = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()))
-            coEvery { accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any()) } returnsMany
+            coEvery { accountDataSource.requestNextShieldedAddress(true, any(), any()) } returnsMany
                 listOf("refund-first", "refund-second")
             instance.exactInput()
             instance.exactInput()
@@ -975,7 +1003,7 @@ class RequestSwapQuoteUseCaseTest {
     fun addressGenerationFailureNeverRequestsASwapQuote() =
         runBlocking {
             val instance = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()))
-            coEvery { accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any()) } throws
+            coEvery { accountDataSource.requestNextShieldedAddress(true, any(), any()) } throws
                 FreshShieldedAddressUnavailableException()
             instance.exactInput()
             instance.exactOutput()
@@ -1015,7 +1043,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactInput(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
         instance.requestExactOutput(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
         instance.requestFlexInputIntoZec(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
-        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
         coVerify(exactly = 0) {
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
@@ -1035,7 +1063,7 @@ class RequestSwapQuoteUseCaseTest {
             BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", btc, BigDecimal.ONE, { true },
             contactNetwork = "eth"
         )
-        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
         coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
@@ -1060,7 +1088,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactOutput(BigDecimal.ONE, "$request&req-unsupported=1", btc, BigDecimal.ONE, { true })
         instance.requestExactInput(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
         instance.requestFlexInputIntoZec(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
-        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
         coVerify(exactly = 0) {
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
@@ -1100,7 +1128,7 @@ class RequestSwapQuoteUseCaseTest {
                 "5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70vqcetkxf"
         instance.requestExactInput(BigDecimal.ONE, recipient, zec, BigDecimal.ONE, { true })
         coVerify(exactly = 1) { synchronizer.validateAddress(recipient) }
-        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
+        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any(), any()) }
         coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
@@ -1173,7 +1201,7 @@ class RequestSwapQuoteUseCaseTest {
             result.value = SwapQuoteData.Success(quote)
             job.join()
 
-            coVerify { accountDataSource.requestNextShieldedAddress(true, first) }
+            coVerify { accountDataSource.requestNextShieldedAddress(true, first, any()) }
             coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
             coVerify(exactly = 0) { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) }
@@ -1281,7 +1309,7 @@ class RequestSwapQuoteUseCaseTest {
             coEvery { getSynchronizer() } returns this@RequestSwapQuoteUseCaseTest.synchronizer
         }
         coEvery {
-            accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any())
+            accountDataSource.requestNextShieldedAddress(true, any(), any())
         } returns shieldedAddress
         coEvery { accountDataSource.getSelectedAccount() } returns selectedAccount
         every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(selectedAccount))

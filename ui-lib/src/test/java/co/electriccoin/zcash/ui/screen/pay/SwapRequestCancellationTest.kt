@@ -205,7 +205,9 @@ class SwapRequestCancellationTest {
             val replacementAddress = CompletableDeferred<Unit>()
             val accountSource = mockk<AccountDataSource> {
                 var freshAddressRequests = 0
-                coEvery { requestNextShieldedAddress(requireFresh = true, account = any()) } coAnswers {
+                coEvery {
+                    requestNextShieldedAddress(requireFresh = true, account = any(), canRotate = any())
+                } coAnswers {
                     if (freshAddressRequests++ > 0) replacementAddress.await()
                     refund
                 }

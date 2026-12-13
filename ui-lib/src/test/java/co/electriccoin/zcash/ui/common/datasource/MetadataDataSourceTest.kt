@@ -1012,6 +1012,18 @@ class MetadataDataSourceTest {
     }
 
     @Test
+    fun revokedColorEditDoesNotCreateACanonicalFileAfterListing() = runTest {
+        var permitted = true
+        every { metadataStorageProvider.getStorageFiles(key) } answers {
+            permitted = false
+            emptyList()
+        }
+
+        assertFalse(dataSource().setAccountColor(Color(0x80BE38F3), key) { permitted })
+        verify(exactly = 0) { metadataStorageProvider.getOrCreateStorageFile(any()) }
+    }
+
+    @Test
     fun revokedColorEditKeepsLegacyFilesUntouched() = runTest {
         var permitted = true
         every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)

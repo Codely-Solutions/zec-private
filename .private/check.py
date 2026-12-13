@@ -27,11 +27,16 @@ def check(root=ROOT):
     need('QuoteRequestStage.CLIENT_CLOSE' in provider and 'client.close()' in provider,
          'Quote client cleanup changed')
     usecase=(root/COMMON/'usecase/RequestSwapQuoteUseCase.kt').read_text()
-    fresh_address = 'val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest'
-    need(usecase.count(fresh_address) == 3,
+    quote_source = ' '.join(usecase.split())
+    outgoing_address = ('val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits) '
+                        '?: return@runRequest')
+    incoming_address = ('val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, this::isCurrent) '
+                        '?: return@runRequest')
+    need(quote_source.count(outgoing_address) == 2 and quote_source.count(incoming_address) == 1,
          'Fresh shielded recipient/refund derivation changed')
-    need('accountDataSource.requestNextShieldedAddress(requireFresh = true, account = account)' in usecase,
-         'Swap address requests may fall back to an existing address')
+    need('accountDataSource.requestNextShieldedAddress( requireFresh = true, account = account, '
+         'canRotate = canRotate, )' in quote_source,
+         'Swap address requests may fall back to an existing address or outlive their owner')
     accounts=(root/COMMON/'datasource/AccountDataSource.kt').read_text()
     need('throw FreshShieldedAddressUnavailableException()' in accounts,
          'Strict fresh-address failure behavior changed')

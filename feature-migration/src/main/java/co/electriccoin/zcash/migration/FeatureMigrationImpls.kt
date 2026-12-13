@@ -259,23 +259,20 @@ class MigrationAppHooksImpl(
         retiredPlan: Boolean,
         permits: () -> Boolean,
     ): NoticeDestination? {
-        val account = if (permits()) {
-            val changes = combine(
-                navigationRouter.activeEntry.filterNotNull(), appAccess.grantChanges(),
-                walletWriteAccess.version, resetProgress.isPending,
-            ) { _, _, _, _ -> permits() }
-            awaitNotificationLookup(changes) {
-                accountDataSource.getAllAccounts().firstOrNull {
-                    it.sdkAccount.accountUuid.toStorageKeyId() == owner
-                }
+        val changes = combine(
+            navigationRouter.activeEntry.filterNotNull(), appAccess.grantChanges(),
+            walletWriteAccess.version, resetProgress.isPending,
+        ) { _, _, _, _ -> permits() }
+        return awaitNotificationLookup(changes) {
+            if (!permits()) return@awaitNotificationLookup null
+            val account = accountDataSource.getAllAccounts().firstOrNull {
+                it.sdkAccount.accountUuid.toStorageKeyId() == owner
             }
-        } else {
-            null
+            if (account == null || !permits()) return@awaitNotificationLookup null
+            val replan = if (retiredPlan) replanAccess?.capture(owner) else null
+            val route = if (replan != null) MigrationTransferInvalidArgs(owner) else MigrationProgressArgs(owner)
+            NoticeDestination(route) { permits() && replan?.invoke() != false }
         }
-        if (account == null || !permits()) return null
-        val replan = if (retiredPlan) replanAccess?.capture(owner) else null
-        val route = if (replan != null) MigrationTransferInvalidArgs(owner) else MigrationProgressArgs(owner)
-        return NoticeDestination(route) { permits() && replan?.invoke() != false }
     }
 
     private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)

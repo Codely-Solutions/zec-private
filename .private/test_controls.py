@@ -312,15 +312,16 @@ for clear in (False, True):
             p=root/checks.COMMON/'usecase/RequestSwapQuoteUseCase.kt'
             original=p.read_text()
             for before, after, expected in (
-                ('requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest',
-                 'requestFreshAddress(canNavigateToSwapQuote, owner.account)!!',
+                ('owner.permits)\n            ?: return@runRequest', 'owner.permits)!!',
                  'Fresh shielded recipient/refund derivation changed'),
-                ('requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest',
-                 'requestFreshAddress(canNavigateToSwapQuote) ?: return@runRequest',
+                ('requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)',
+                 'requestFreshAddress(canNavigateToSwapQuote, owner.account, { true })',
                  'Fresh shielded recipient/refund derivation changed'),
-                ('requestNextShieldedAddress(requireFresh = true, account = account)',
-                 'requestNextShieldedAddress(requireFresh = false, account = account)',
-                 'Swap address requests may fall back to an existing address'),
+                ('requireFresh = true,\n                    account = account,',
+                 'requireFresh = false,\n                    account = account,',
+                 'Swap address requests may fall back to an existing address or outlive their owner'),
+                ('canRotate = canRotate,', 'canRotate = null,',
+                 'Swap address requests may fall back to an existing address or outlive their owner'),
             ):
                 with self.subTest(expected=expected):
                     p.write_text(original.replace(before,after,1))

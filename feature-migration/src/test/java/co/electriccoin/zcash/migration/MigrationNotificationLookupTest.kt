@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import io.mockk.coEvery
@@ -104,6 +105,32 @@ class MigrationNotificationLookupTest {
 
         assertEquals(null, navigation.resolvingMigrationNotice)
         coVerify(exactly = 1) { accounts.getAllAccounts() }
+    }
+
+    @Test
+    fun stalledRetiredPlanClassificationReleasesNotificationPriority() = runTest {
+        val uuid = AccountUuid.new(ByteArray(16))
+        val owner = uuid.toStorageKeyId()
+        val account = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
+        val accounts = mockk<AccountDataSource> { coEvery { getAllAccounts() } returns listOf(account) }
+        val replan = mockk<MigrationReplanAccess> { coEvery { capture(owner) } coAnswers { awaitCancellation() } }
+        val navigation = LaunchNavigationRequests()
+        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
+        val hooks = MigrationAppHooksImpl(
+            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
+            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
+            appAccess = notificationAccess(), navigationRouter = resumedRouter(), replanAccess = replan,
+        )
+
+        hooks.restoreNotificationProgress(owner, this, retiredPlan = true)
+        runCurrent()
+        assertEquals(owner, navigation.resolvingMigrationNotice?.ownerKey)
+        coVerify(exactly = 1) { replan.capture(owner) }
+
+        advanceTimeBy(8_000)
+        runCurrent()
+
+        assertEquals(null, navigation.resolvingMigrationNotice)
     }
 
     private fun notificationAccess(grants: Flow<() -> Boolean> = flowOf({ true })) =

@@ -515,7 +515,7 @@ class MetadataDataSourceImpl(
                     .getOrNull()
             val canonicalFile =
                 runCatchingRecoverable {
-                    metadataStorageProvider.getOrCreateStorageFile(key).takeIf { permits?.invoke() != false }
+                    metadataWriteTarget(key, permits)
                 }.onFailure { e -> Twig.warn { "Failed to create metadata file (${e.javaClass.simpleName})" } }
                     .getOrNull()
 
@@ -734,8 +734,7 @@ class MetadataDataSourceImpl(
         beforeReplace: (() -> Boolean)? = null,
     ): Boolean = withContext(ioDispatcher) {
         runCatchingRecoverable {
-            if (beforeReplace?.invoke() == false) return@runCatchingRecoverable false
-            val file = metadataStorageProvider.getOrCreateStorageFile(key)
+            val file = metadataWriteTarget(key, beforeReplace) ?: return@runCatchingRecoverable false
             if (beforeReplace == null) {
                 metadataProvider.writeMetadataToFile(file, metadata, key)
                 true
@@ -744,6 +743,11 @@ class MetadataDataSourceImpl(
             }
         }.onFailure { e -> Twig.warn { "Failed to write metadata (${e.javaClass.simpleName})" } }
             .getOrDefault(false)
+    }
+
+    private fun metadataWriteTarget(key: MetadataKey, permits: (() -> Boolean)?): File? {
+        if (permits?.invoke() == false) return null
+        return metadataStorageProvider.getOrCreateStorageFile(key)
     }
 
     private suspend fun updateMetadataAnnotation(
@@ -820,9 +824,12 @@ class MetadataDataSourceImpl(
     ): Boolean =
         withContext(ioDispatcher) {
             val read = readMetadata(key, beforeReplace)
-            if (!read.isComplete) {
-                metadataUpdatePipeline.emit(key to read.observe())
-                Twig.error { "Skipping the metadata update, the complete metadata is unavailable" }
+            val authorized = beforeReplace?.invoke() != false
+            if (!read.isComplete || !authorized) {
+                if (authorized) {
+                    metadataUpdatePipeline.emit(key to read.observe())
+                    Twig.error { "Skipping the metadata update, the complete metadata is unavailable" }
+                }
                 return@withContext false
             }
             val metadata = read.metadata

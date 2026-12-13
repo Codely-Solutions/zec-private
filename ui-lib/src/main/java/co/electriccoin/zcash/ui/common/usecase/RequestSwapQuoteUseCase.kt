@@ -137,18 +137,19 @@ class RequestSwapQuoteUseCase(
         val walletToken get() = request.walletToken
 
         suspend fun fundingOwner(): FundingOwner? {
-            val grant = request.grant
-            val token = request.walletToken
             val account = accountDataSource.getSelectedAccount()
             val selection = accountDataSource.confirmSelection(account)
-            val permits = {
-                appAccessSession.permits(grant) && walletWriteAccess.permits(token) && selection?.canOperate() == true
+            val permits = { isCurrent() && selection?.canOperate() == true }
+            val failure = when {
+                !permits() -> IllegalStateException(QUOTE_ACCOUNT_CHANGED)
+                !account.isSpendable -> AccountOperationUnsupportedException.viewOnly()
+                else -> return FundingOwner(account, permits)
             }
-            if (permits()) return FundingOwner(account, permits)
-            error(ErrorArgs.General(IllegalStateException(QUOTE_ACCOUNT_CHANGED)))
+            error(ErrorArgs.General(failure))
             return null
         }
-        private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
+
+        fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
 
         suspend fun dispatch(fundingOwner: FundingOwner?, block: suspend () -> Unit) {
             val admission = SwapRequestAdmission(
@@ -188,7 +189,8 @@ class RequestSwapQuoteUseCase(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return@runRequest
         val owner = fundingOwner() ?: return@runRequest
-        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
+        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)
+            ?: return@runRequest
         if (!owner.permits()) return@runRequest
         requestQuote(
             requestQuote = {
@@ -218,7 +220,8 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote)
             ?: return@runRequest
         val owner = fundingOwner() ?: return@runRequest
-        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
+        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, owner.permits)
+            ?: return@runRequest
         if (!owner.permits()) return@runRequest
         requestQuote(
             requestQuote = {
@@ -250,7 +253,8 @@ class RequestSwapQuoteUseCase(
         ) ?: return@runRequest
         val token = walletToken
         val owner = IncomingSwapOwner(accountDataSource.getSelectedAccount(), token)
-        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
+        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account, this::isCurrent)
+            ?: return@runRequest
         if (!walletWriteAccess.permits(token)) return@runRequest
         requestQuote(
             requestQuote = {
@@ -284,10 +288,15 @@ class RequestSwapQuoteUseCase(
     private suspend fun QuoteNavigation.requestFreshAddress(
         canNavigate: suspend () -> Boolean,
         account: WalletAccount,
+        canRotate: () -> Boolean,
     ): String? =
         try {
             diagnostics.trace(QuoteRequestStage.FRESH_ADDRESS) {
-                accountDataSource.requestNextShieldedAddress(requireFresh = true, account = account)
+                accountDataSource.requestNextShieldedAddress(
+                    requireFresh = true,
+                    account = account,
+                    canRotate = canRotate,
+                )
             }
         } catch (e: FreshShieldedAddressUnavailableException) {
             currentCoroutineContext().ensureActive()
@@ -367,12 +376,6 @@ class RequestSwapQuoteUseCase(
         canNavigate: suspend () -> Boolean
     ): Boolean {
         currentCoroutineContext().ensureActive()
-        if (owner != null && !owner.account.isSpendable) {
-            onPreparationFailure(result, canNavigate) {
-                error(ErrorArgs.General(AccountOperationUnsupportedException.viewOnly()))
-            }
-            return false
-        }
         return swapRepository.quote.value === result && validateComposition(result, canNavigate) &&
             (owner == null || prepareProposal(result, owner, canNavigate))
     }

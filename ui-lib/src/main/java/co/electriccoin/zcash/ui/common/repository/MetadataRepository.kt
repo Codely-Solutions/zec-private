@@ -34,6 +34,8 @@ import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -498,9 +500,11 @@ class MetadataRepositoryImpl(
         permits: () -> Boolean,
     ): Boolean {
         if (!permits()) return false
-        val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, permits) }
+        val caller = currentCoroutineContext()
+        val canSave = { caller.isActive && permits() }
+        val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, canSave) }
         return when {
-            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), permits, save)
+            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), canSave, save)
             walletWriteAccess.permits(enrollment.wallet) ->
                 updateMetadataLocked(account, enrollment.wallet, block = save)
             else -> false
