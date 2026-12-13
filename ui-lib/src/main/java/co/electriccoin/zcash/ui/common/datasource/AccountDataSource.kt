@@ -49,6 +49,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -588,13 +589,15 @@ class AccountDataSourceImpl(
     ): Boolean = withContext(Dispatchers.IO) {
         if (!permits() || !walletWriteAccess.permits(walletGeneration)) return@withContext false
         val synchronizer = walletTransport.current(synchronizerProvider) ?: return@withContext false
+        val caller = currentCoroutineContext()
         walletTransport.withStableEndpoint {
             walletWriteAccess.write(walletGeneration) {
-                if (!permits() || !canUseEngine(synchronizer)) return@write false
                 withContext(NonCancellable) {
-                    synchronizer.renameAccount(account.sdkAccount.accountUuid, name)
+                    caller.ensureActive()
+                    val authorized = permits() && canUseEngine(synchronizer)
+                    if (authorized) synchronizer.renameAccount(account.sdkAccount.accountUuid, name)
+                    authorized
                 }
-                true
             }
         } ?: false
     }

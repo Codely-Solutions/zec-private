@@ -1011,6 +1011,22 @@ class MetadataDataSourceTest {
         verify(exactly = 0) { metadataProvider.writeMetadataToFileIfAllowed(any(), any(), any(), any()) }
     }
 
+    @Test
+    fun revokedColorEditKeepsLegacyFilesUntouched() = runTest {
+        var permitted = true
+        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
+        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns metadata(lastUpdated = 1)
+        every { metadataProvider.readMetadataFromFile(legacyFile, key) } answers {
+            permitted = false
+            metadata(lastUpdated = 2, read = listOf("legacy"))
+        }
+
+        assertFalse(dataSource().setAccountColor(Color(0x80BE38F3), key) { permitted })
+        verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
+        verify(exactly = 0) { metadataProvider.writeMetadataToFileIfAllowed(any(), any(), any(), any()) }
+        verify(exactly = 0) { legacyFile.delete() }
+    }
+
     /**
      * The import flow stores the colour just as the account appears and its observer starts: a
      * write that takes the lock the moment the initial read releases it, before the observer could

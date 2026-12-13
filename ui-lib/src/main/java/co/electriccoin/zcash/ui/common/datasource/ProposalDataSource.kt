@@ -35,6 +35,9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.provider.whileSubmitting
 import java.math.BigDecimal
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -382,18 +385,22 @@ class ProposalDataSourceImpl(
         logTag: String,
         beforeFirstSubmission: () -> Unit,
         lease: WalletTransportAccess.Lease,
-    ): List<TransactionSubmitResult> =
-        MultiEndpointTransactionSubmitter(
+    ): List<TransactionSubmitResult> {
+        val broadcasts = currentCoroutineContext()[SwapFundingBroadcasts]
+        return MultiEndpointTransactionSubmitter(
             beforeFirstSubmission = beforeFirstSubmission,
             onDrained = lease.retainUntilDrain(),
             submit = { transaction, endpoint ->
-                synchronizer.broadcaster.submit(transaction, endpoint)
+                val broadcaster = synchronizer.broadcaster
+                broadcasts?.record(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
+                broadcaster.submit(transaction, endpoint)
             }
         ).submitTransactions(
             transactions = transactions,
             endpoints = endpoints,
             logTag = logTag
         )
+    }
 
     /**
      * Resolves which endpoints a created transaction is broadcast to. In automatic server-selection
@@ -445,6 +452,19 @@ class ProposalDataSourceImpl(
             AddressType.Tex -> WalletAddress.Tex.new(value)
             is AddressType.Invalid -> error("Invalid address type")
         }
+}
+
+/** Records the transaction IDs actually handed to a broadcaster for one reviewed swap. */
+internal class SwapFundingBroadcasts : AbstractCoroutineContextElement(Key) {
+    private val attempted = ConcurrentHashMap.newKeySet<String>()
+
+    fun record(txId: String) {
+        if (txId.isNotEmpty()) attempted.add(txId)
+    }
+
+    operator fun contains(txId: String): Boolean = txId in attempted
+
+    companion object Key : CoroutineContext.Key<SwapFundingBroadcasts>
 }
 
 private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(

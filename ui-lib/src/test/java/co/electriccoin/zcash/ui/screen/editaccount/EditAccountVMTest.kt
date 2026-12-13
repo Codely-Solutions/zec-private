@@ -873,7 +873,7 @@ class EditAccountVMTest {
 
     @Test
     fun delayedSaveCannotChangeAnAccountInAReplacementWallet() = runTest {
-        val engine = saveWhileTheEngineLoads {
+        val engine = saveWhileTheEngineLoads(expectRevokedBeforeReconnect = true) {
             walletWriteAccess.beginReset()
             walletWriteAccess.finishReset()
             walletWriteAccess.replaceWallet { }
@@ -938,8 +938,9 @@ class EditAccountVMTest {
             assertTrue(assertNotNull(vm.state.value).saveButton.isLoading)
             onLookup()
             if (expectRevokedBeforeReconnect) {
-                runCurrent()
-                assertFalse(assertNotNull(vm.state.value).saveButton.isLoading)
+                withContext(Dispatchers.Default) {
+                    withTimeout(5_000L) { vm.state.first { it?.saveButton?.isLoading == false } }
+                }
             }
         } finally {
             restoreEngine.complete(Unit)

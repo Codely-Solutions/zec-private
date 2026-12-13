@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.common.datasource.SwapFundingBroadcasts
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -36,6 +37,7 @@ class ProcessSwapTransactionUseCase(
     private suspend fun reserveFunding(
         transactionProposal: SwapTransactionProposal,
         walletWriteToken: Long,
+        broadcasts: SwapFundingBroadcasts,
         validateFunding: () -> Unit,
     ): Instant = fundingMutex.withLock {
         validateFunding()
@@ -49,7 +51,9 @@ class ProcessSwapTransactionUseCase(
         validateFunding()
         val createdAt = Instant.now()
         writeFundingReservation(transactionProposal, walletWriteToken, createdAt)
-        reservedReferences[reference] = FundingReservation(WeakReference(transactionProposal), walletWriteToken)
+        reservedReferences[reference] = FundingReservation(
+            WeakReference(transactionProposal), walletWriteToken, broadcasts,
+        )
         val selectedSwapAsset = transactionProposal.quote.destinationAsset
         metadataRepository.addSwapAssetToHistory(
             tokenTicker = selectedSwapAsset.tokenTicker,
@@ -69,20 +73,23 @@ class ProcessSwapTransactionUseCase(
             check(walletWriteAccess.permits(generation)) { "The wallet changed before swap funding" }
             validateFunding()
         }
-        val createdAt = reserveFunding(proposal, generation, validate)
+        val broadcasts = SwapFundingBroadcasts()
+        val createdAt = reserveFunding(proposal, generation, broadcasts, validate)
         val admission = AtomicReference(FundingAdmission.RESERVED)
         try {
             validate()
-            return submit(
-                {
-                    validate()
-                    check(admission.compareAndSet(FundingAdmission.RESERVED, FundingAdmission.SDK_ENTERED))
-                },
-                {
-                    validate()
-                    check(admission.compareAndSet(FundingAdmission.SDK_ENTERED, FundingAdmission.ENDPOINT_ENTERED))
-                },
-            )
+            return withContext(broadcasts) {
+                submit(
+                    {
+                        validate()
+                        check(admission.compareAndSet(FundingAdmission.RESERVED, FundingAdmission.SDK_ENTERED))
+                    },
+                    {
+                        validate()
+                        check(admission.compareAndSet(FundingAdmission.SDK_ENTERED, FundingAdmission.ENDPOINT_ENTERED))
+                    },
+                )
+            }
         } finally {
             if (admission.getAndSet(FundingAdmission.CLOSED) == FundingAdmission.RESERVED) {
                 // After SDK entry a signed transaction can be stored for SDK background submission.
@@ -92,7 +99,11 @@ class ProcessSwapTransactionUseCase(
     }
 
     private enum class FundingAdmission { RESERVED, SDK_ENTERED, ENDPOINT_ENTERED, CLOSED }
-    private data class FundingReservation(val proposal: WeakReference<SwapTransactionProposal>, val generation: Long)
+    private data class FundingReservation(
+        val proposal: WeakReference<SwapTransactionProposal>,
+        val generation: Long,
+        val broadcasts: SwapFundingBroadcasts,
+    )
 
     private suspend fun writeFundingReservation(
         proposal: SwapTransactionProposal,
@@ -133,11 +144,11 @@ class ProcessSwapTransactionUseCase(
     }
 
     suspend operator fun invoke(transactionProposal: SwapTransactionProposal, result: SubmitResult) {
-        val generation = fundingMutex.withLock {
+        val reservation = fundingMutex.withLock {
             reservedReferences[transactionProposal.destination.address]
-                ?.takeIf { it.proposal.get() === transactionProposal }?.generation
+                ?.takeIf { it.proposal.get() === transactionProposal }
         } ?: return
-        submitDepositTransactions(transactionProposal, result, generation)
+        submitDepositTransactions(transactionProposal, result, reservation)
     }
 
     // private suspend fun invalidateEphemeralAddress(result: SubmitResult) {
@@ -178,11 +189,12 @@ class ProcessSwapTransactionUseCase(
     private suspend fun submitDepositTransactions(
         transactionProposal: SwapTransactionProposal,
         result: SubmitResult,
-        generation: Long,
+        reservation: FundingReservation,
     ) {
-        val owner = SwapDepositNotificationOwner(walletWriteAccess, generation)
+        val owner = SwapDepositNotificationOwner(walletWriteAccess, reservation.generation)
         result.txIds
-            .filter { it.isNotEmpty() }
+            .filter { it in reservation.broadcasts }
+            .distinct()
             .forEach { txId ->
                 if (!owner.permits()) return
                 runCatchingRecoverable {

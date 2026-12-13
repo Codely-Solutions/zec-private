@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -223,7 +224,10 @@ class EditAccountVM(
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 val save = coroutineContext[Job]
                 val revocation = launch(start = CoroutineStart.UNDISPATCHED) {
-                    navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).first { !permits() }
+                    merge(
+                        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
+                        walletWriteAccess.admissionChanges,
+                    ).first { !permits() }
                     save?.cancel()
                 }
                 try {

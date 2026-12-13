@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.datasource.SwapFundingBroadcasts
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapAsset
@@ -221,6 +222,20 @@ class ProcessSwapTransactionUseCaseTest {
         }
 
     @Test
+    fun resultsOnlyNotifyForRecordedBroadcasts() = runTest {
+        val fx = Fixtures()
+        val proposal = swapProposal()
+        fx.reserve(proposal) {}
+        fx.useCase(proposal, SubmitResult.GrpcFailure(
+            txIds = listOf("tx1", "created-but-never-broadcast", "tx1"),
+            reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
+        ))
+
+        coVerify(exactly = 1) { fx.swapRepository.submitDepositTransaction("tx1", proposal) }
+        coVerify(exactly = 1) { fx.swapRepository.submitDepositTransaction(any(), any()) }
+    }
+
+    @Test
     fun savesMetadataButSubmitsNothingWhenThereAreNoTxIds() =
         runTest {
             val fx = Fixtures()
@@ -302,6 +317,7 @@ class ProcessSwapTransactionUseCaseTest {
         val result = fx.useCase.submitReservedFunding(proposal, {}) { enterSdk, enterEndpoint ->
             enterSdk()
             enterEndpoint()
+            checkNotNull(currentCoroutineContext()[SwapFundingBroadcasts]).record("tx1")
             SubmitResult.Success(listOf("tx1"))
         }
         fx.wallet.beginReset()
@@ -361,6 +377,8 @@ class ProcessSwapTransactionUseCaseTest {
             useCase.submitReservedFunding(proposal, validate) { enterSdk, enterEndpoint ->
                 enterSdk()
                 enterEndpoint()
+                val broadcasts = checkNotNull(currentCoroutineContext()[SwapFundingBroadcasts])
+                listOf("tx1", "tx2").forEach(broadcasts::record)
                 SubmitResult.Success(emptyList())
             }
         }

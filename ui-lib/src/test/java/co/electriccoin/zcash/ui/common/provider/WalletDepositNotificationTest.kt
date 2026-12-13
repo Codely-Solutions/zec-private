@@ -3,11 +3,14 @@ package co.electriccoin.zcash.ui.common.provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -39,6 +42,31 @@ class WalletDepositNotificationTest {
         assertFalse(late.await())
         wallet.finishReset()
         assertFalse(owner.permits())
+    }
+
+    @Test
+    fun aStalledNotificationReleasesTheResetDrainWhenItsBudgetExpires() = runTest {
+        val wallet = WalletWriteAccess()
+        val owner = SwapDepositNotificationOwner(wallet, wallet.token())
+        val entered = CompletableDeferred<Unit>()
+        val notification = async {
+            runCatching {
+                owner.sendWhileCurrent {
+                    entered.complete(Unit)
+                    awaitCancellation()
+                }
+            }
+        }
+        entered.await()
+        val reset = async { wallet.beginReset() }
+        runCurrent()
+        assertFalse(reset.isCompleted)
+
+        advanceTimeBy(8_000)
+        runCurrent()
+        assertIs<IllegalStateException>(notification.await().exceptionOrNull())
+        assertTrue(reset.isCompleted)
+        reset.await()
     }
 
     @Test

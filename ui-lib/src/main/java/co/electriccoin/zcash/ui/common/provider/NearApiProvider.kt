@@ -22,6 +22,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinInstant
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 typealias GetNearSupportedTokensResponse = List<NearTokenDto>
 
@@ -53,8 +55,16 @@ internal class SwapRequestAdmission(
 internal class SwapDepositNotificationOwner(private val wallet: WalletWriteAccess, private val generation: Long) {
     fun permits() = wallet.permits(generation)
 
-    suspend fun sendWhileCurrent(send: suspend () -> Unit) = wallet.withDepositNotification(generation, send)
+    suspend fun sendWhileCurrent(send: suspend () -> Unit) = wallet.withDepositNotification(generation) {
+        val sent = withTimeoutOrNull(DEPOSIT_NOTIFICATION_TIMEOUT) {
+            send()
+            true
+        }
+        check(sent == true) { "Swap deposit notification timed out" }
+    }
 }
+
+private val DEPOSIT_NOTIFICATION_TIMEOUT = 8.seconds
 
 interface NearApiProvider {
     @Throws(ResponseException::class, ResponseWithNearErrorException::class)

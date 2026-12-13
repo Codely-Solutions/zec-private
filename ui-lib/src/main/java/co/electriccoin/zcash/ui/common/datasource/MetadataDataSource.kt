@@ -507,15 +507,16 @@ class MetadataDataSourceImpl(
      * missing canonical file may still be created empty first, since creating it does not depend on
      * the listing.
      */
-    private suspend fun readMetadata(key: MetadataKey): MetadataRead =
+    private suspend fun readMetadata(key: MetadataKey, permits: (() -> Boolean)? = null): MetadataRead =
         withContext(ioDispatcher) {
             val existingFiles =
                 runCatchingRecoverable { metadataStorageProvider.getStorageFiles(key) }
                     .onFailure { e -> Twig.warn { "Failed to list metadata files (${e.javaClass.simpleName})" } }
                     .getOrNull()
             val canonicalFile =
-                runCatchingRecoverable { metadataStorageProvider.getOrCreateStorageFile(key) }
-                    .onFailure { e -> Twig.warn { "Failed to create metadata file (${e.javaClass.simpleName})" } }
+                runCatchingRecoverable {
+                    metadataStorageProvider.getOrCreateStorageFile(key).takeIf { permits?.invoke() != false }
+                }.onFailure { e -> Twig.warn { "Failed to create metadata file (${e.javaClass.simpleName})" } }
                     .getOrNull()
 
             if (existingFiles == null || canonicalFile == null) {
@@ -532,14 +533,16 @@ class MetadataDataSourceImpl(
             val decodedOthers =
                 otherReads.mapNotNull { (file, read) -> (read as? FileRead.Decoded)?.let { file to it } }
 
-            if (!setAsideIfUndecodable(canonicalRead, canonicalFile)) {
+            if (!setAsideIfUndecodable(canonicalRead, canonicalFile, permits)) {
                 return@withContext MetadataRead(
                     metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
                     isComplete = false
                 )
             }
 
-            otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
+            otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) ->
+                if (permits?.invoke() != false) deleteLogged(file)
+            }
 
             val canonicalMetadata = canonicalRead.decoded()
             // Quarantine preserves potentially recoverable history. It cannot establish absence.
@@ -553,8 +556,8 @@ class MetadataDataSourceImpl(
 
             val merged =
                 (listOfNotNull(canonicalMetadata) + decodedOthers.map { it.second.metadata }).mergeOrDefault()
-            if (writeToLocalStorage(merged, key)) {
-                retireMergedFiles(canonicalFile, decodedOthers)
+            if (writeToLocalStorage(merged, key, permits)) {
+                retireMergedFiles(canonicalFile, decodedOthers, permits)
             }
             MetadataRead(metadata = merged, isComplete = complete)
         }
@@ -563,9 +566,13 @@ class MetadataDataSourceImpl(
      * Deletes the files merged into [canonicalFile] once the directory flush lands; after a failed
      * flush keeps them and remembers them in [mergedFiles] for the rest of the process.
      */
-    private fun retireMergedFiles(canonicalFile: File, merged: List<Pair<File, FileRead.Decoded>>) {
+    private fun retireMergedFiles(
+        canonicalFile: File,
+        merged: List<Pair<File, FileRead.Decoded>>,
+        permits: (() -> Boolean)?,
+    ) {
         if (syncDirectoryOf(canonicalFile)) {
-            merged.forEach { (file, _) -> deleteLogged(file) }
+            merged.forEach { (file, _) -> if (permits?.invoke() != false) deleteLogged(file) }
         } else {
             merged.forEach { (_, read) -> read.signature?.let { mergedFiles += it } }
         }
@@ -603,10 +610,14 @@ class MetadataDataSourceImpl(
      * false for an unreadable file or a failed set-aside. [FileRead.AlreadyMerged] never comes from
      * the canonical file, which is never skipped, and only completes the match.
      */
-    private fun setAsideIfUndecodable(read: FileRead, canonicalFile: File): Boolean =
+    private fun setAsideIfUndecodable(
+        read: FileRead,
+        canonicalFile: File,
+        permits: (() -> Boolean)?,
+    ): Boolean =
         when (read) {
             is FileRead.Decoded, FileRead.Absent, FileRead.Empty, FileRead.AlreadyMerged -> true
-            FileRead.Undecodable -> setAsideUndecodable(canonicalFile)
+            FileRead.Undecodable -> permits?.invoke() != false && setAsideUndecodable(canonicalFile)
             FileRead.Unreadable -> false
         }
 
@@ -722,6 +733,7 @@ class MetadataDataSourceImpl(
         beforeReplace: (() -> Boolean)? = null,
     ): Boolean = withContext(ioDispatcher) {
         runCatchingRecoverable {
+            if (beforeReplace?.invoke() == false) return@runCatchingRecoverable false
             val file = metadataStorageProvider.getOrCreateStorageFile(key)
             if (beforeReplace == null) {
                 metadataProvider.writeMetadataToFile(file, metadata, key)
@@ -806,7 +818,7 @@ class MetadataDataSourceImpl(
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
-            val read = readMetadata(key)
+            val read = readMetadata(key, beforeReplace)
             if (!read.isComplete) {
                 metadataUpdatePipeline.emit(key to read.observe())
                 Twig.error { "Skipping the metadata update, the complete metadata is unavailable" }

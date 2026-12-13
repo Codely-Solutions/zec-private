@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ProcessSwapTransactionUseCase
 import io.mockk.coEvery
@@ -66,8 +67,11 @@ class SwapBroadcastDeadlineTest {
         for (hardware in listOf(false, true)) {
             val fixture = Fixture(hardware)
             fixture.prepare()
-            fixture.verifyUncertain(fixture.whileSuspended { fixture.expire() })
+            val result = fixture.whileSuspended { fixture.expire() }
+            fixture.verifyUncertain(result)
             fixture.verifyNoAppBroadcast()
+            fixture.notifyProvider(result.getOrThrow())
+            coVerify(exactly = 0) { fixture.swaps.submitDepositTransaction(any(), any()) }
             // The durable reference remains reserved, so repeating approval cannot create a second funding.
             assertTrue(runCatching { fixture.submit() }.isFailure)
             fixture.verifyNoAppBroadcast()
@@ -126,6 +130,8 @@ class SwapBroadcastDeadlineTest {
             coVerify(exactly = 1) { fixture.broadcaster.submit(fixture.transactions[0], any()) }
             val transactionId = result.txIds.single()
             assertTrue(transactionId.isNotBlank())
+            fixture.notifyProvider(result)
+            coVerify(exactly = 1) { fixture.swaps.submitDepositTransaction(transactionId, any()) }
             val messages = ShadowLog.getLogs().map { it.msg }
             assertTrue(messages.any { "submitting to 1 endpoint(s)" in it })
             assertFalse(messages.any { transactionId in it })
@@ -197,7 +203,10 @@ class SwapBroadcastDeadlineTest {
                 }
             }
         )
-        private val tracking = ProcessSwapTransactionUseCase(metadata, mockk())
+        val swaps = mockk<SwapRepository>(relaxed = true)
+        private val tracking = ProcessSwapTransactionUseCase(metadata, swaps)
+
+        suspend fun notifyProvider(result: SubmitResult) = tracking(reviewed as SwapTransactionProposal, result)
         private val software = ZashiProposalRepositoryImpl(
             accounts, dataSource, mockk { coEvery { getZashiSpendingKey() } returns key }, tracking
         )

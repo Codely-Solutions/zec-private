@@ -500,7 +500,7 @@ class MetadataRepositoryImpl(
         if (!permits()) return false
         val save: suspend (MetadataKey) -> Boolean = { metadataDataSource.setAccountColor(color, it, permits) }
         return when {
-            enrollment == null -> updateMetadataAndAwait(account, block = save)
+            enrollment == null -> updateMetadataLocked(account, walletWriteAccess.token(), save, permits)
             walletWriteAccess.permits(enrollment.wallet) -> updateMetadataLocked(account, enrollment.wallet, save)
             else -> false
         }
@@ -534,16 +534,19 @@ class MetadataRepositoryImpl(
         account: WalletAccount? = null,
         token: Long,
         block: suspend (MetadataKey) -> Boolean,
+        permits: () -> Boolean = { true },
     ): Boolean =
         try {
-            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token)
+            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token, permits)
             mutex.withLock {
-                (walletWriteAccess.write(token) { block(key) } ?: false).also { isSaved ->
+                (walletWriteAccess.write(token) { permits() && block(key) } ?: false).also { isSaved ->
                     if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Twig.error(e) { "Unable to update Metadata" }
+            if (permits()) Twig.error(e) { "Unable to update Metadata" }
             false
         }
 
@@ -552,7 +555,11 @@ class MetadataRepositoryImpl(
      * every account but the Zodl one, the account's viewing key, then stored. Derivations run one at
      * a time and check the storage again first, so two readers never derive the same key twice.
      */
-    private suspend fun getMetadataKey(account: WalletAccount, token: Long = walletWriteAccess.token()): MetadataKey =
+    private suspend fun getMetadataKey(
+        account: WalletAccount,
+        token: Long = walletWriteAccess.token(),
+        permits: () -> Boolean = { true },
+    ): MetadataKey =
         metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
             val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
 
@@ -575,6 +582,7 @@ class MetadataRepositoryImpl(
                             }
                     )
                 checkNotNull(walletWriteAccess.write(token) {
+                    check(permits()) { "The account edit is no longer active" }
                     metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
                 }) { "Wallet changed before its metadata key could be saved" }
                 newKey
