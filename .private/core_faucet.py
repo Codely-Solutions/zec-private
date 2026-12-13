@@ -6,7 +6,7 @@ an external exit-IP service is not a dependency of wallet acceptance.
 The official Windows expert bundle is the latest stable prebuilt distribution
 verified 2026-11-05; its tor 0.4.9.15 trails source-only stable 0.4.9.16.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import http.client
 import json
@@ -205,13 +205,13 @@ def valar_readiness(client):
 
 
 def select_faucet(port, allow_fallback):
-    with TorHTTPS(FAUCET, port) as client:
+    with closing(TorHTTPS(FAUCET, port)) as client:
         try:
             return status_readiness(client), claim
         except PrimaryWalletUnhealthy:
             if not allow_fallback:
                 raise
-    with TorHTTPS(VALAR_HOST, port) as client:
+    with closing(TorHTTPS(VALAR_HOST, port)) as client:
         return valar_readiness(client), claim_valar
 
 
@@ -366,10 +366,10 @@ def claim_valar(address, root, port, negative):
     destination = os.environ.get('ZEC_CORE_FUNDING_FAILURE')
 
     def save():
-        ledger.write_text(json.dumps(state, indent=2) + '\n')
         retain_valar_state(state, destination)
+        ledger.write_text(json.dumps(state, indent=2) + '\n')
 
-    with TorHTTPS(VALAR_HOST, port) as client:
+    with closing(TorHTTPS(VALAR_HOST, port)) as client:
         client.connect()
         pinned = client.sock
         if pinned is None:

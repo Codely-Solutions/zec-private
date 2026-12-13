@@ -161,10 +161,13 @@ class ValarRelease50Test(unittest.TestCase):
                     raise response
                 return response[0], json.dumps(response[1]).encode()
 
-            with patch('core_faucet.TorHTTPS') as transport, patch(
+            def connect(client):
+                client.sock = Mock(spec=['close'])
+
+            # Keep the real HTTPS client and its lifetime contract. Substitute only network I/O.
+            with patch.object(TorHTTPS, 'connect', connect), patch(
                 'core_faucet.request', side_effect=request
             ), patch('core_faucet.verify_unavailable_proxy', return_value=True), patch.dict(os.environ, env):
-                transport.return_value.__enter__.return_value.sock = object()
                 address = 'utest1' + 'a' * 50
                 if pending:
                     with self.assertRaises(ConnectionError):
