@@ -62,7 +62,20 @@ public final class Bridge extends Instrumentation {
    Rect b=new Rect();n.getBoundsInScreen(b);
    if(!text(n).isEmpty() || n.isClickable() || n.isEditable()) data.put(new JSONObject().put("text",text(n)).put("id",n.getViewIdResourceName()).put("bounds",b.flattenToString()).put("clickable",n.isClickable()).put("enabled",n.isEnabled()).put("editable",n.isEditable()).put("checked",n.isChecked()).put("package",String.valueOf(n.getPackageName())));
   }
-  return new JSONObject().put("nodes",data);
+  JSONObject result=new JSONObject().put("nodes",data);
+  if(Build.VERSION.SDK_INT>=30) {
+   for(int i=0;i<data.length();i++) {
+    if(!"Quote details".equalsIgnoreCase(data.getJSONObject(i).getString("text")))continue;
+    AccessibilityNodeInfo button=clickTarget("Quote details");
+    if(button!=null) {
+     String description=String.valueOf(button.getStateDescription());
+     if("Expanded".equals(description) || "Collapsed".equals(description))
+      result.put("quoteExpanded","Expanded".equals(description));
+    }
+    break;
+   }
+  }
+  return result;
  }
  private boolean acceptance(AccessibilityNodeInfo n) {
   String label=text(n).toLowerCase(java.util.Locale.ROOT);
@@ -104,7 +117,15 @@ public final class Bridge extends Instrumentation {
    String wanted=c.getString("text"); if(wanted.toLowerCase(java.util.Locale.ROOT).contains("confirm") || wanted.toLowerCase(java.util.Locale.ROOT).contains("accept"))throw new IllegalArgumentException("Accepting quotes forbidden");
    AccessibilityNodeInfo found=clickTarget(wanted);
    if(found==null || !found.isEnabled() || acceptance(found))throw new IllegalArgumentException("Control disabled");
-   Rect b=new Rect();found.getBoundsInScreen(b);tap(b.centerX(),b.centerY());
+   if("Quote details".equalsIgnoreCase(wanted)) {
+    // The animated sheet can move between a coordinate lookup and a tap.
+    if(visibleText("Review Quote")==null && visibleText("Confirm")==null && visibleText("Swap anyway")==null)
+     throw new IllegalStateException();
+    boolean expanded=Build.VERSION.SDK_INT>=30 && "Expanded".contentEquals(String.valueOf(found.getStateDescription()));
+    if(!expanded && !found.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException();
+   } else {
+    Rect b=new Rect();found.getBoundsInScreen(b);tap(b.centerX(),b.centerY());
+   }
   } else if(action.equals("set_text")) {
    int index=c.optInt("index",0);String value=c.getString("value");if(!value.matches("[A-Za-z0-9._]{1,160}"))throw new IllegalArgumentException();
    List<AccessibilityNodeInfo> editable=new ArrayList<>();for(AccessibilityNodeInfo n:nodes())if(n.isEditable())editable.add(n);

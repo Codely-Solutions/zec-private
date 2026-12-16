@@ -37,6 +37,7 @@ def market_reference_state(labels):
 def inspect_market_reference(state, action, *, clock=time.monotonic):
     deadline = clock() + 22
     expansion_seconds = None
+    expansion_observed = False
     scrolls = 0
     safe_labels = {'review quote', 'quote details', 'checking market price…', 'confirm', 'swap anyway',
                    'market reference', 'reference difference', 'market comparison',
@@ -46,6 +47,7 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         nodes = state.get('nodes', [])
         current = {node['text'].casefold() for node in nodes if node.get('text')}
         seen.update(current & safe_labels)
+        expansion_observed |= state.get('quoteExpanded') is True
         on_review = 'review quote' in current or (
             'quote details' in current and bool(current & {'confirm', 'swap anyway'})
         )
@@ -60,7 +62,9 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         can_scroll = on_review or (
             expansion_seconds is not None and any(label.strip() for label in current) and not on_form
         )
-        if on_review and 'quote details' in current and expansion_seconds is None:
+        if expansion_seconds is not None and state.get('quoteExpanded') is False:
+            state = action('snapshot')
+        elif on_review and 'quote details' in current and expansion_seconds is None and not expansion_observed:
             started = clock()
             state = action('click_text', text='Quote details')
             acknowledged = clock()
@@ -78,7 +82,7 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
             state = action('snapshot')
     raise RuntimeError(f'Quote market result unavailable to the UI test (expansion_seconds={expansion_seconds}, '
                        f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)}, '
-                       f'last_nodes={len(nodes)}, returned_to_form={on_form})')
+                       f'last_nodes={len(nodes)}, expanded={expansion_observed}, returned_to_form={on_form})')
 
 
 def set_quote_tor_mode(use_tor, action, click, wait, back):

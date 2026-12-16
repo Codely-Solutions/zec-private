@@ -396,6 +396,17 @@ class QuoteRecoveryTests(unittest.TestCase):
         ), 'compared')
         self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('scroll',)])
 
+    def test_quote_details_wait_for_expansion_without_toggling_again(self):
+        review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
+        result = {'nodes': [{'text': 'Market comparison'}, {'text': 'In line with market'}]}
+        for expanded in (False, True):
+            states = [result] if expanded else [dict(review, quoteExpanded=False), dict(review, quoteExpanded=True), result]
+            action = Mock(side_effect=states)
+            self.assertEqual(inspect_market_reference(dict(review, quoteExpanded=expanded), action,
+                                                      clock=lambda: 0), 'compared')
+            self.assertEqual([call.args[0] for call in action.call_args_list],
+                             ['scroll'] if expanded else ['click_text', 'snapshot', 'scroll'])
+
     def test_blank_transition_does_not_consume_market_scroll_budget(self):
         def screen(*labels):
             return {'nodes': [{'text': label} for label in labels]}
