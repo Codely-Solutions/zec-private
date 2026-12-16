@@ -143,7 +143,10 @@ internal abstract class TransactionDetailFixture {
     protected suspend fun state(data: DetailedTransactionData): TransactionDetailState =
         withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
 
-    protected fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
+    protected fun viewModel(
+        data: DetailedTransactionData,
+        upstream: Flow<DetailedTransactionData>,
+    ): TransactionDetailVM {
         return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
     }
 
