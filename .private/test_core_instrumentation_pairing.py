@@ -135,6 +135,16 @@ unexpected private details
             installed_apk_hash(shell, PACKAGE)
         shell.assert_called_once_with('pm', 'path', PACKAGE)
 
+    def test_trace_diagnostics_use_the_role_at_connection_time(self):
+        old = ('192.0.2.1', 9001)
+        new = ('192.0.2.2', 9001)
+        inventories = {'baseline': {old}, 'candidate': {new}}
+        def diagnose(*connections):
+            return driver.unclassified_connections(connections, set(), set(), inventories)
+        self.assertEqual([], diagnose((*old, {'baseline'}), (*new, {'candidate'})))
+        self.assertEqual([old], diagnose((*old, {'candidate'})))
+        self.assertEqual([new], diagnose((*new, {'baseline', 'candidate'})))
+
     def test_bootstrap_peers_follow_each_installed_sdk(self):
         manifest = dict(baseline_source_sha='a'*40, build_source_sha='b'*40)
         def policy(version, prefix):

@@ -47,6 +47,14 @@ def safe_instrumentation_lines(output):
     return lines[-12:]
 
 
+def unclassified_connections(connections, allowed, bulk_targets, inventories):
+    # A recycled PID may span roles. Only classify a bootstrap peer if every possible role allows it.
+    return sorted({(address, port) for address, port, roles in connections
+                   if address not in allowed and not ipaddress.ip_address(address).is_loopback
+                   and (address not in bulk_targets or port != 443)
+                   and not all((address, port) in inventories[role] for role in roles)})
+
+
 def bootstrap_inventories(policy, manifest, targets):
     inventories = {}
     versions = {}
@@ -259,7 +267,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                                    executed_sha256=hashlib.sha256(baseline_test.read_bytes()).hexdigest(),
                                    source_sha=manifest['baseline_source_sha'], app_version_code=manifest['baseline_version_code'])
     stages = {}
-    application_pids=set()
+    application_pids={}
     report = dict(schema=1, passed=False,
                   evidence_class=('unfunded-installed-upgrade' if installed_upgrade else
                                   'unfunded-app-transport-probe' if transport_only else
@@ -338,7 +346,8 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         logs=adb('logcat','-d','-v','raw','--uid='+str(app_uid),'-s','System.out:I',timeout=15).stdout.decode(errors='replace')
         markers=[line for line in logs.splitlines() if line.startswith(('CORE_RESULT ','CORE_TARGETS ','CORE_SYNC_DIAGNOSTIC ','CORE_NATIVE_ERROR ','CORE_SEND_DIAGNOSTIC ','CORE_ACCOUNTING_DIAGNOSTIC '))]
         thread_logs=adb('logcat','-d','-v','threadtime','-t','2000','--uid='+str(app_uid),timeout=15).stdout.decode(errors='replace')
-        application_pids.update(int(match[1]) for match in re.finditer(r'^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+',thread_logs,re.M))
+        for match in re.finditer(r'^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+',thread_logs,re.M):
+            application_pids.setdefault(int(match[1]), set()).add(role)
         if sum(map(len,markers))>8192:raise RuntimeError('Safe core markers exceed bound')
         if readiness_only and ready:
             print('CORE_PRECLAIM: app Tor RPC and updater metadata ready', flush=True)
@@ -846,26 +855,26 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 connections=set()
                 for line in trace.splitlines():
                     tid=re.search(r'-(\d+)(?:\s+\(\s*\d+\s*\))?\s+\[',line)
-                    if not tid or tgids.get(int(tid[1]),int(tid[1])) not in application_pids:continue
+                    if not tid: continue
+                    roles = application_pids.get(tgids.get(int(tid[1]), int(tid[1])))
+                    if not roles: continue
                     port=re.search(r'\bdport=(\d+)',line)
                     family='daddrv6' if 'family=AF_INET6' in line or 'family=10 ' in line else 'daddr'
                     address=re.search(r'\b'+family+r'=([^\s]+)',line)
                     if port and address:
                         try:
                             parsed=ipaddress.ip_address(address[1]);parsed=getattr(parsed,'ipv4_mapped',None) or parsed
-                            connections.add((str(parsed),int(port[1])))
+                            connections.add((str(parsed), int(port[1]), frozenset(roles)))
                         except ValueError:pass
                 report['application_pids']=sorted(application_pids)
-                report['connection_destinations']=[dict(address=address,port=port) for address,port in sorted(connections)[:100]]
-                report['connection_destinations_truncated']=len(connections)>100
+                destinations = sorted({(address, port) for address, port, _ in connections})
+                report['connection_destinations']=[dict(address=address,port=port) for address,port in destinations[:100]]
+                report['connection_destinations_truncated']=len(destinations)>100
                 if 'egress_denial_stage' in report:
+                    unknown = unclassified_connections(connections, allowed, bulk_targets, inventories)
                     report['unclassified_connections'] = [
-                        dict(address=address, port=port)
-                        for address, port in sorted(connections)
-                        if address not in allowed and (address, port) not in bootstrap_peers
-                        and (address not in bulk_targets or port != 443)
-                        and not ipaddress.ip_address(address).is_loopback
-                    ][:20]
+                        dict(address=address, port=port) for address, port in unknown[:20]
+                    ]
             except (RuntimeError, subprocess.SubprocessError) as error:
                 report['connection_trace_error']=type(error).__name__
         if firewall:
