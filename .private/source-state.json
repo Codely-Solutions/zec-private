@@ -588,7 +588,7 @@
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryState.kt": "e1fcb07a3aeeaa05b68a3ceaeccfda90d77ab1c163c25ba80bbb8a38036d6e12",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryVM.kt": "8a5863aea0db03612c92b9a0867144939ff155ebe477e0b5f6ccd3dd8a1bc929",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteScreen.kt": "cda9ea67bb2e50e8e024ef57ed16074a97d3cc58dae14ec5df22a316d80b2832",
-  "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt": "7e5dcf8f8246572e898278a21a18071a2dcca175624d1113a58877ae97ebbdc6",
+  "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt": "abba1e81709fdb9eae644e678400e7da701f837cf8fa65e419afe2c3a85b5272",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureBottomSheet.kt": "3b5a21bc9639fcb00c117c632cdb8356f3fbedfdcf90e770c7aeaf3abf743ff9",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationPreparationDetailsBottomSheet.kt": "0fa694c94dfe089775bd5a1e89e725329cc76c014517d10fc47a169e055aea25",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationUnavailable.kt": "e4d48ddb22d9da9cc38ecc38b07fef5b231b37010552147a57a6667d847753ad",

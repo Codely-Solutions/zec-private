@@ -11582,7 +11582,7 @@ index 8d9ded4e7..a24c388e9 100644
 -                    onLockBalance = {},
 -                    onHelp = {},
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
-index ca5f70e55..937ff8895 100644
+index ca5f70e55..0a46d0dd1 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 @@ -5 +5,2 @@ import androidx.lifecycle.viewModelScope
@@ -11677,14 +11677,17 @@ index ca5f70e55..937ff8895 100644
 -
 -    private var pendingMigrateAnywayProposal: MigrateAnywayProposal? = null
 -
-@@ -98,2 +82,4 @@ class MigrationCompleteVM(
+@@ -94,6 +78,3 @@ class MigrationCompleteVM(
+-    // Locking runs inline on this screen (the "Lock balance" button) rather than in the explainer
+-    // sheet, so its loading/error state is kept OUT of groupLce below — a lock in progress shows a
+-    // spinner on the button, it must never blank the whole success screen behind a full-screen
+-    // loader, and a lock error simply re-enables the button for a retry.
 -    private val lockLce = mutableLce<Unit>()
 -    private val migrateAnywayFailure = MutableStateFlow<SubmitResult?>(null)
-+
 +    private val completionOwnerKey = viewModelScope.async(start = CoroutineStart.LAZY) {
 +        args.accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 +    }
-@@ -103,11 +89,4 @@ class MigrationCompleteVM(
+@@ -103,11 +84,4 @@ class MigrationCompleteVM(
 -            // MOB-1750: the residue variant's "In Ironwood" row is the live Ironwood pool
 -            // balance (GetIronwoodBalanceUseCase, same source GetBalancePoolsUseCase's Balance
 -            // Breakdown sheet already uses) rather than the migration engine's own campaign-
@@ -11700,7 +11703,7 @@ index ca5f70e55..937ff8895 100644
 +            val uuid = owner.sdkAccount.accountUuid
 +            val key = uuid.toStorageKeyId()
 +            val summary = if (args.isResidueOnly) {
-@@ -115,5 +94,7 @@ class MigrationCompleteVM(
+@@ -115,5 +89,7 @@ class MigrationCompleteVM(
 -                    totalTransferred = getIronwoodBalance().value,
 -                    totalCount = 0,
 -                    firstAt = 0L,
@@ -11713,7 +11716,7 @@ index ca5f70e55..937ff8895 100644
 +                    totalCount = null,
 +                    durationSeconds = null,
 +                    dustZatoshi = getOrchardBalance(uuid).value,
-@@ -122,8 +103,7 @@ class MigrationCompleteVM(
+@@ -122,8 +98,7 @@ class MigrationCompleteVM(
 -                // Read the REAL migration summary (amount migrated, transfer count, duration)
 -                // from the ENGINE's persisted migration data — the single source of truth that
 -                // survives completion. The app-side plan is cleared once migration finishes, so
@@ -11729,7 +11732,7 @@ index ca5f70e55..937ff8895 100644
 +                val canShowCompletion = transfers != null || (snapshot == null &&
 +                    getOrchardMigrationSdk(key)?.getMigrationStateUnreconciled() == MigrationState.Complete)
 +                val minedAt = transfers?.let { rows -> rows.mapNotNull { it.minedAt }.takeIf { it.size == rows.size } }
-@@ -131,5 +111,9 @@ class MigrationCompleteVM(
+@@ -131,5 +106,9 @@ class MigrationCompleteVM(
 -                    totalTransferred = summary?.totalMigratedZatoshi ?: 0L,
 -                    totalCount = summary?.transferCount ?: 0,
 -                    firstAt = summary?.firstMinedEpochSeconds ?: 0L,
@@ -11744,10 +11747,10 @@ index ca5f70e55..937ff8895 100644
 +                    durationSeconds = minedAt?.takeIf { it.isNotEmpty() }
 +                        ?.let { (it.max() - it.min()).inWholeSeconds },
 +                    dustZatoshi = getOrchardBalance(uuid).value,
-@@ -137,0 +122,2 @@ class MigrationCompleteVM(
+@@ -137,0 +117,2 @@ class MigrationCompleteVM(
 +            activeCompletionOwner()
 +            summary
-@@ -139,16 +125,7 @@ class MigrationCompleteVM(
+@@ -139,16 +120,7 @@ class MigrationCompleteVM(
 -        // Cancel the background chain and clear any leftover notification as soon as THIS screen
 -        // is shown, not deferred until the user taps "Got it" (the previous behavior — onDone()
 -        // still cancels the scheduler too, harmlessly idempotent, but the notifier calls only ever
@@ -11771,37 +11774,37 @@ index ca5f70e55..937ff8895 100644
 +        val owner = getSelectedWalletAccount()
 +        check(owner.sdkAccount.accountUuid.toStorageKeyId() == key) {
 +            "The migration belongs to a different account"
-@@ -155,0 +133 @@ class MigrationCompleteVM(
+@@ -155,0 +128 @@ class MigrationCompleteVM(
 +        return owner
-@@ -157,0 +136 @@ class MigrationCompleteVM(
+@@ -157,0 +131 @@ class MigrationCompleteVM(
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -161 +140,3 @@ class MigrationCompleteVM(
+@@ -161 +135,3 @@ class MigrationCompleteVM(
 -            hasLockedOrchardDustStorageProvider.observe(),
 +            loadLce.state.flatMapLatest { state ->
 +                state.success?.accountUuid?.let(getOrchardBalance::observe) ?: flowOf(null)
 +            },
-@@ -163,3 +144 @@ class MigrationCompleteVM(
+@@ -163,3 +139 @@ class MigrationCompleteVM(
 -            lockLce.state,
 -            migrateAnywayFailure,
 -        ) { lce, isLocked, migrateAnywayState, lockState, failure ->
 +        ) { lce, available, migrateAnywayState ->
-@@ -167 +146,4 @@ class MigrationCompleteVM(
+@@ -167 +141,4 @@ class MigrationCompleteVM(
 -                createState(summary, isLocked, migrateAnywayState.loading, lockState.loading, failure)
 +                createState(
 +                    summary.copy(dustZatoshi = available?.value ?: summary.dustZatoshi),
 +                    migrateAnywayState.loading,
 +                )
-@@ -173 +154,0 @@ class MigrationCompleteVM(
+@@ -173 +149,0 @@ class MigrationCompleteVM(
 -        isLocked: Boolean,
-@@ -175,2 +155,0 @@ class MigrationCompleteVM(
+@@ -175,2 +150,0 @@ class MigrationCompleteVM(
 -        isLocking: Boolean,
 -        failure: SubmitResult?,
-@@ -179 +158,3 @@ class MigrationCompleteVM(
+@@ -179 +153,3 @@ class MigrationCompleteVM(
 -            totalTransferred = stringRes(Zatoshi(summary.totalTransferred)),
 +            canShowCompletion = summary.canShowCompletion,
 +            canMigrateResidue = summary.canMigrateResidue,
 +            totalTransferred = summary.totalTransferred?.let { stringRes(Zatoshi(it)) },
-@@ -181,15 +162,6 @@ class MigrationCompleteVM(
+@@ -181,15 +157,6 @@ class MigrationCompleteVM(
 -            isDustLocked = isLocked,
 -            transfersProgress =
 -                stringRes(
@@ -11823,9 +11826,9 @@ index ca5f70e55..937ff8895 100644
 +            duration = summary.durationSeconds?.let {
 +                stringRes(formatMigrationDuration(it, applyPrivacyFloor = false))
 +            },
-@@ -197 +168,0 @@ class MigrationCompleteVM(
+@@ -197 +163,0 @@ class MigrationCompleteVM(
 -            isLocking = isLocking,
-@@ -200,21 +171 @@ class MigrationCompleteVM(
+@@ -200,21 +166 @@ class MigrationCompleteVM(
 -            onMigrateAnyway = { migrateAnywayLce.guardLoading(::onMigrateAnyway) },
 -            onLockBalance = { lockLce.guardLoading(::onLockBalance) },
 -            onHelp = ::onHelp,
@@ -11848,7 +11851,7 @@ index ca5f70e55..937ff8895 100644
 -                    )
 -                },
 +            onMigrateAnyway = { migrateAnywayLce.guardLoading { onMigrateAnyway(summary.dustZatoshi) } },
-@@ -223,9 +174 @@ class MigrationCompleteVM(
+@@ -223,9 +169 @@ class MigrationCompleteVM(
 -    private fun migrateAnywaySubmitFailureMessage(result: SubmitResult): StringResource =
 -        when (result) {
 -            is SubmitResult.GrpcFailure -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailureNetworkError)
@@ -11859,7 +11862,7 @@ index ca5f70e55..937ff8895 100644
 -        }
 -
 +    @Suppress("TooGenericExceptionCaught") // Leave acknowledgment available after a storage or account error.
-@@ -235,36 +178,7 @@ class MigrationCompleteVM(
+@@ -235,36 +173,7 @@ class MigrationCompleteVM(
 -                // Keystone-only auto-continuation (hot-wallet multi-run is deferred): if residual
 -                // Orchard balance is still at or above the engine's real migratable minimum (not
 -                // just non-zero — a multi-round campaign's per-round MigrationState.Complete doesn't
@@ -11903,7 +11906,7 @@ index ca5f70e55..937ff8895 100644
 +                    getOrchardBalance(uuid).value >= MIGRATION_RESIDUAL_MIN_ZATOSHI
 +                if (!moreRoundsNeeded && (args.isResidueOnly || hasCompletionEvidence(uuid.toStorageKeyId()))) {
 +                    hasSeenMigrationCompleteStorageProvider.store(uuid.toStorageKeyId(), true)
-@@ -272,4 +186,4 @@ class MigrationCompleteVM(
+@@ -272,4 +181,4 @@ class MigrationCompleteVM(
 -            } finally {
 -                // Guaranteed regardless of the above outcome (or an exception partway through it) —
 -                // navigation away from this screen must never be silently skipped.
@@ -11912,9 +11915,9 @@ index ca5f70e55..937ff8895 100644
 +                throw e
 +            } catch (e: Exception) {
 +                migrationLog("Migration acknowledgment unavailable (${e.javaClass.simpleName}).")
-@@ -276,0 +191 @@ class MigrationCompleteVM(
+@@ -276,0 +186 @@ class MigrationCompleteVM(
 +            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -280,18 +195 @@ class MigrationCompleteVM(
+@@ -280,18 +190 @@ class MigrationCompleteVM(
 -    // "Lock balance" locks the residual Orchard balance directly (real lock in Rust —
 -    // MigrationSdk.lockRemainingOrchardBalance → lockRemainingOrchardBalanceNative), then flips the
 -    // persisted flag that re-renders this screen into its "Orchard balance locked" state. No
@@ -11934,7 +11937,7 @@ index ca5f70e55..937ff8895 100644
 -    // user-triggered action, since this screen never shows a review step of its own for it.
 -    private fun onMigrateAnyway() =
 +    private fun onMigrateAnyway(reviewedDust: Long) =
-@@ -299,15 +197,12 @@ class MigrationCompleteVM(
+@@ -299,15 +192,12 @@ class MigrationCompleteVM(
 -            try {
 -                biometricRepository.requestBiometrics(
 -                    request =
@@ -11962,13 +11965,13 @@ index ca5f70e55..937ff8895 100644
 +            activeCompletionOwner()
 +            navigationRouter.stageResultFrom(sourceEntryId, { ownsCompletionEntry }) {
 +                NavigationCommand.Forward(listOf(MigrationReviewArgs(MigrationMode.IMMEDIATE, key)))
-@@ -315,5 +209,0 @@ class MigrationCompleteVM(
+@@ -315,5 +204,0 @@ class MigrationCompleteVM(
 -            val sdk = getOrchardMigrationSdk()
 -            val amount = getOrchardBalance()
 -            val proposal = sdk.proposeImmediateMigration()
 -            pendingMigrateAnywayProposal = MigrateAnywayProposal(proposal, amount)
 -            submitMigrateAnyway(proposal, amount)
-@@ -322,3 +212,5 @@ class MigrationCompleteVM(
+@@ -322,3 +207,5 @@ class MigrationCompleteVM(
 -    private suspend fun retryMigrateAnyway() {
 -        val cached = pendingMigrateAnywayProposal ?: return
 -        submitMigrateAnyway(cached.proposal, cached.amountZatoshi)
@@ -11977,7 +11980,7 @@ index ca5f70e55..937ff8895 100644
 +        val balance = getOrchardBalance(account).value
 +        activeCompletionOwner()
 +        return ownsCompletionEntry && balance == reviewed && reviewed > 0
-@@ -327,27 +219,8 @@ class MigrationCompleteVM(
+@@ -327,27 +214,8 @@ class MigrationCompleteVM(
 -    private suspend fun submitMigrateAnyway(proposal: Proposal, amountZatoshi: Zatoshi) {
 -        if (getSelectedWalletAccount() is LedgerAccount) {
 -            throw AccountOperationUnsupportedException.ledger()
@@ -12013,7 +12016,7 @@ index ca5f70e55..937ff8895 100644
 +        return snapshot?.areAllMined ?: (
 +            getOrchardMigrationSdk(key)?.getMigrationStateUnreconciled() == MigrationState.Complete
 +        )
-@@ -354,0 +228 @@ class MigrationCompleteVM(
+@@ -354,0 +223 @@ class MigrationCompleteVM(
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationUnavailable.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationUnavailable.kt
 new file mode 100644

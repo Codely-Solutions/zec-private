@@ -75,11 +75,6 @@ class MigrationCompleteVM(
     private val loadLce = mutableLce<Summary>()
     private val migrateAnywayLce = mutableLce<Unit>()
 
-    // Locking runs inline on this screen (the "Lock balance" button) rather than in the explainer
-    // sheet, so its loading/error state is kept OUT of groupLce below — a lock in progress shows a
-    // spinner on the button, it must never blank the whole success screen behind a full-screen
-    // loader, and a lock error simply re-enables the button for a retry.
-
     private val completionOwnerKey = viewModelScope.async(start = CoroutineStart.LAZY) {
         args.accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
     }
