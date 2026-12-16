@@ -969,7 +969,9 @@ class CoreWalletAcceptance {
         val renderedAmount = validateSendInput(destination, "form_input")
         dependency<NavigationRouter>().forward(Send(destination, AddressType.UNIFIED))
         waitUi(destination, "form_recipient")
-        enterEditableText("0.01", SendTag.SEND_AMOUNT_FIELD)
+        // The editable field preserves fractional digits. Enter the exact representation
+        // already validated by the app and SDK as 1,000,000 zatoshi.
+        enterEditableText(renderedAmount, SendTag.SEND_AMOUNT_FIELD)
         waitUi(renderedAmount, "form_amount")
         val memo = "core-testnet-acceptance"
         scrollToText(context.getString(co.electriccoin.zcash.ui.design.R.string.send_message))
