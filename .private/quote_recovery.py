@@ -519,6 +519,9 @@ def proved_no_post(log, *, incident=None):
     if b'CORE_STAGE fund passed' in lines or len(failures) != 1:
         return False
     stage = failures[0]
+    if stage == b'funding_time_budget, claim state no-POST':
+        return (lines.count(recipient) == lines.count(sender) == 1 and
+                lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage))
     if stage == b'networkTargets, claim state no-POST':
         return recipient not in lines and sender not in lines
     if stage == b'faucet_readiness, claim state no-POST':

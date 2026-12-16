@@ -61,6 +61,19 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.subTest(stages=stages):
                 self.assertFalse(proved_no_post(b'\n'.join(stages)))
 
+    def test_deadline_before_ledger_requires_ordered_funded_wallet_stages(self):
+        shipping = b'SHIPPING_UPGRADE_STAGE recipient passed\n'
+        recipient = b'CORE_STAGE recipient passed\n'
+        sender = b'CORE_STAGE sender passed\n'
+        failure = b'Hosted lifecycle failed at funding_time_budget, claim state no-POST'
+        self.assertTrue(proved_no_post(shipping + recipient + sender + failure))
+        for log in (shipping + sender + failure, sender + recipient + failure, recipient + sender + sender + failure,
+                    recipient + sender + failure.replace(b'no-POST', b'request-starting'),
+                    recipient + sender + b'CORE_STAGE fund passed\n' + failure):
+            self.assertFalse(proved_no_post(log))
+        cap = b'Hosted lifecycle failed at funding_setup, claim state no-POST\n' + DAILY_CAP_REFUSAL
+        self.assertTrue(proved_no_post(shipping + recipient + sender + cap))
+
     def test_failed_status_decode_is_bound_to_the_exact_preclaim_incident(self):
         def log(lines):
             return b'\r\n'.join(b'2026-12-01T10:18:55.2814102Z ' + line for line in lines)

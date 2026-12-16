@@ -253,11 +253,16 @@ def readiness(root):
     with ready_session(root, allow_release_fallback=False) as (result,_):return result
 
 
-def require_funding_window(post_by, expires=None):
+class FundingWindowExpired(TimeoutError):
+    'A time check failed before reserving a claim in the ledger.'
+
+
+def require_funding_window(post_by, expires=None, *, reserved=False):
+    error = TimeoutError if reserved else FundingWindowExpired
     if post_by is not None and time.monotonic() >= post_by:
-        raise TimeoutError('Insufficient remaining time for funded acceptance')
+        raise error('Insufficient remaining time for funded acceptance')
     if expires is not None and time.time() >= expires:
-        raise TimeoutError('Faucet proof expired before the claim')
+        raise error('Faucet proof expired before the claim')
 
 
 def claim(address,root,port,negative,*,post_by=None):
@@ -302,7 +307,7 @@ def claim(address,root,port,negative,*,post_by=None):
             json.dump(state,stream);stream.flush();os.fsync(stream.fileno())
         owns_ledger=True
         payload=dict(address=address,pow={**{k:challenge[k] for k in ('seed','difficulty','exp','sig')},'nonce':nonce},**{'async':True})
-        require_funding_window(post_by, expires)
+        require_funding_window(post_by, expires, reserved=True)
         status,raw=request(client,'POST','/api/claim',payload)
         reply=json.loads(raw)
         if status!=202 or reply.get('ok') is not True or reply.get('pending') is not True:
@@ -397,7 +402,7 @@ def claim_valar(address, root, port, negative, *, post_by=None):
             os.fsync(stream.fileno())
         retain_valar_state(state, destination)
         try:
-            require_funding_window(post_by)
+            require_funding_window(post_by, reserved=True)
             status, raw = request(client, 'POST', '/api/claim', dict(address=address))
             if status != 202:
                 raise RuntimeError(f'Valar sole claim HTTP {status}; no resubmission')

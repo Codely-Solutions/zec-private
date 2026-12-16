@@ -14,7 +14,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from core_faucet import ready_session as faucet_ready_session
+from core_faucet import FundingWindowExpired, ready_session as faucet_ready_session
 from published_history import source_revision
 from acceptance_policy import (
     git,
@@ -485,7 +485,11 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         write_fixture(private)
         current_stage = 'funding_setup'
         # The funding helper receives only the public test address.
-        report['funding_setup'] = fund_testnet(private['senderAddress'])
+        try:
+            report['funding_setup'] = fund_testnet(private['senderAddress'])
+        except FundingWindowExpired:
+            current_stage = 'funding_time_budget'
+            raise
         return private
 
     firewall = False

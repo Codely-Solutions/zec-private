@@ -220,6 +220,13 @@ class ClaimTest(unittest.TestCase):
             client.return_value.sock=object()
             return core_faucet.claim(self.address,root,12345,True)
 
+    def test_post_reservation_timeout_cannot_supply_preclaim_evidence(self):
+        with self.assertRaises(core_faucet.FundingWindowExpired):
+            core_faucet.require_funding_window(0)
+        with self.assertRaises(TimeoutError) as raised:
+            core_faucet.require_funding_window(0, reserved=True)
+        self.assertNotIsInstance(raised.exception, core_faucet.FundingWindowExpired)
+
     def test_expired_work_and_elapsed_job_never_post(self):
         with tempfile.TemporaryDirectory() as root, patch_environment({}, clear=True):
             for provider in (core_faucet.claim, core_faucet.claim_valar):
