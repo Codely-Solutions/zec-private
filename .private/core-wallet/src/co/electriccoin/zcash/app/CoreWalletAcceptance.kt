@@ -1301,8 +1301,6 @@ class CoreWalletAcceptance {
         }
     }
 
-    @Suppress("DEPRECATION")
-    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun saveOppositeTorMode(originalTor: Boolean) {
         val walletProvider = dependency<PersistableWalletProvider>()
         val preference = dependency<IsTorEnabledStorageProvider>()
@@ -1445,6 +1443,8 @@ class CoreWalletAcceptance {
         }
     }
 
+    @Suppress("DEPRECATION")
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun createWallet(role: String) {
         check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
         dependency<WalletRepository>().createNewWallet()
