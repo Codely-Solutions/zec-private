@@ -518,8 +518,13 @@ class TransactionDetailVM(
         }
     }
 
-    private fun onSendAgainClick(transaction: DetailedTransactionData) =
-        viewModelScope.launch { sendTransactionAgain(transaction, sourceEntryId) }
+    private fun onSendAgainClick(rendered: DetailedTransactionData) =
+        viewModelScope.launch {
+            sendTransactionAgain(rendered, sourceEntryId) {
+                val latest = transaction.replayCache.lastOrNull() as? TransactionDetailRead.Ready
+                latest?.details == rendered
+            }
+        }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun createTransactionHeaderState(

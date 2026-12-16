@@ -205,7 +205,8 @@ data class DetailedTransactionData(
     val canSendAgain: Boolean
         get() = (transaction as? SendTransaction)?.let { sent ->
             val fee = sent.fee
-            sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
+            sent !is SendTransaction.Pending && (sent !is SendTransaction.Failed || sent.rejection == null) &&
+                sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
                 fee != null && sent.amount > fee
         } == true
 }

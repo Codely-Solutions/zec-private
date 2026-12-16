@@ -32,7 +32,12 @@ class SendTransactionAgainUseCaseTest {
     }
 
     @Test
-    fun aCoveredDetailCannotPrefillOrOpenSendAfterAccountLookup() = runTest {
+    fun aCoveredDetailCannotPrefillOrOpenSendAfterAccountLookup() = verifyChangedDetail(covered = true)
+
+    @Test
+    fun aReplacedPaymentCannotPrefillOrOpenSendAfterAccountLookup() = verifyChangedDetail(covered = false)
+
+    private fun verifyChangedDetail(covered: Boolean) = runTest {
         val entry = "transaction-detail"
         val active = MutableStateFlow(ActiveNavigationEntry(entry, null))
         val router = mockk<NavigationRouter>(relaxed = true) {
@@ -59,9 +64,10 @@ class SendTransactionAgainUseCaseTest {
             every { transaction } returns mockk { every { accountUuid } returns sender.sdkAccount.accountUuid }
         }
 
-        val pending = launch { sendAgain(detail, entry) }
+        var current = true
+        val pending = launch { sendAgain(detail, entry) { current } }
         lookupStarted.await()
-        active.value = ActiveNavigationEntry("scanner", null)
+        if (covered) active.value = ActiveNavigationEntry("scanner", null) else current = false
         allowLookup.complete(Unit)
         pending.join()
 

@@ -388,7 +388,6 @@ class TransactionRepositoryImpl(
                             overview = transaction,
                             accountUuid = accountUuid,
                             recipient = details.recipient,
-                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
                         )
                     }
 

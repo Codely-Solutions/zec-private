@@ -177,6 +177,10 @@ class TransactionDetailVMTest {
         val ambiguous = data(sent).copy(contact = contact, recipient = recipient)
         assertNull(state(ambiguous).primaryButton)
 
+        val pending = SendTransaction.Pending(
+            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient, canRepeatPayment = true
+        )
+        assertNull(state(ambiguous.copy(transaction = pending)).primaryButton)
         val unambiguous = ambiguous.copy(transaction = sent.copy(canRepeatPayment = true))
         assertEquals(stringRes(R.string.transactionHistory_sendAgain), state(unambiguous).primaryButton?.text)
     }
@@ -684,43 +688,6 @@ class TransactionDetailVMTest {
         assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
     }
 
-    private fun status(value: SwapStatus, origin: SwapAsset, destination: SwapAsset): SwapQuoteStatus =
-        object : SwapQuoteStatus {
-            override val originAsset = origin
-            override val destinationAsset = destination
-            override val depositAddress = DynamicSwapAddress("fixture-deposit")
-            override val destinationAddress = DynamicSwapAddress("fixture-recipient")
-            override val timestamp = Instant.EPOCH
-            override val deadline = kotlin.time.Instant.fromEpochSeconds(0)
-            override val status = value
-            override val mode = SwapMode.EXACT_INPUT
-            override val amountInFormatted = BigDecimal.ONE
-            override val amountOutFormatted = BigDecimal("0.0001")
-            override val executedAmountOut = amountOutFormatted.takeIf { value == SwapStatus.SUCCESS }
-            override val amountInUsd = BigDecimal("30")
-            override val amountOutUsd = BigDecimal("29")
-            override val refundedFormatted: BigDecimal? = null
-            override val depositedAmountFormatted = BigDecimal.ONE
-            override val maxSlippage = BigDecimal.ONE
-            override val isSlippageRealized = false
-        }
-    private fun swapMetadata(
-        status: SwapStatus,
-        origin: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
-        destination: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
-    ) = TransactionSwapMetadata(
-        depositAddress = "fixture-deposit",
-        provider = "near",
-        totalFees = Zatoshi(10_000),
-        totalFeesUsd = BigDecimal("0.01"),
-        lastUpdated = Instant.EPOCH,
-        origin = origin,
-        destination = destination,
-        mode = SwapMode.EXACT_INPUT,
-        recordedStatus = status,
-        amountOutFormatted = BigDecimal("0.0001")
-    )
-
     private fun data(
         transaction: Transaction,
         metadata: TransactionSwapMetadata? = null,
@@ -769,3 +736,41 @@ class TransactionDetailVMTest {
     }
 
 }
+
+private fun status(value: SwapStatus, origin: SwapAsset, destination: SwapAsset): SwapQuoteStatus =
+    object : SwapQuoteStatus {
+        override val originAsset = origin
+        override val destinationAsset = destination
+        override val depositAddress = DynamicSwapAddress("fixture-deposit")
+        override val destinationAddress = DynamicSwapAddress("fixture-recipient")
+        override val timestamp = Instant.EPOCH
+        override val deadline = kotlin.time.Instant.fromEpochSeconds(0)
+        override val status = value
+        override val mode = SwapMode.EXACT_INPUT
+        override val amountInFormatted = BigDecimal.ONE
+        override val amountOutFormatted = BigDecimal("0.0001")
+        override val executedAmountOut = amountOutFormatted.takeIf { value == SwapStatus.SUCCESS }
+        override val amountInUsd = BigDecimal("30")
+        override val amountOutUsd = BigDecimal("29")
+        override val refundedFormatted: BigDecimal? = null
+        override val depositedAmountFormatted = BigDecimal.ONE
+        override val maxSlippage = BigDecimal.ONE
+        override val isSlippageRealized = false
+    }
+
+private fun swapMetadata(
+    status: SwapStatus,
+    origin: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
+    destination: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
+) = TransactionSwapMetadata(
+    depositAddress = "fixture-deposit",
+    provider = "near",
+    totalFees = Zatoshi(10_000),
+    totalFeesUsd = BigDecimal("0.01"),
+    lastUpdated = Instant.EPOCH,
+    origin = origin,
+    destination = destination,
+    mode = SwapMode.EXACT_INPUT,
+    recordedStatus = status,
+    amountOutFormatted = BigDecimal("0.0001")
+)

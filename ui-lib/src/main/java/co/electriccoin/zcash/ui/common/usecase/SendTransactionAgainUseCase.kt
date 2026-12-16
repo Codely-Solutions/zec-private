@@ -18,7 +18,11 @@ class SendTransactionAgainUseCase(
     private val appAccess: AppAccessSession,
     private val walletAccess: WalletWriteAccess,
 ) {
-    suspend operator fun invoke(value: DetailedTransactionData, sourceEntryId: String) {
+    suspend operator fun invoke(
+        value: DetailedTransactionData,
+        sourceEntryId: String,
+        isCurrent: () -> Boolean = { true },
+    ) {
         if (!value.canSendAgain) return
         val owner = selectedAccountId() ?: return
         val transactionOwner = value.transaction.accountUuid
@@ -28,7 +32,7 @@ class SendTransactionAgainUseCase(
             appAccess.permits(grant) && walletAccess.permits(generation) && selectedAccountId() == owner &&
                 (transactionOwner == null || transactionOwner == owner)
         }
-        val isAllowed = { navigationRouter.isAtEntry(sourceEntryId) && walletPermit() }
+        val isAllowed = { navigationRouter.isAtEntry(sourceEntryId) && isCurrent() && walletPermit() }
         if (isAllowed() && !rejectIfSelectedAccountCannotSpend { route ->
                 stageResultFrom(sourceEntryId, isAllowed) { NavigationCommand.Forward(listOf(route)) }
             } && isAllowed()
