@@ -328,7 +328,7 @@
     <string name="rejected_some">Some transactions were rejected</string>
     <string name="rejected_multiple">Transactions rejected</string>
     <string name="rejected_check_activity">Check Activity before sending again. Funds may remain unavailable until the transactions expire.</string>
-    <string name="shieldFunds_error_gprc_message">Shielding submission is unconfirmed. Check Activity before trying again.</string>
+    <string name="shieldFunds_error_gprc_message">Shielding encountered an error. Check Activity before trying again.</string>
     <string name="error_keystone_firmware_title">Keystone Firmware Update Required</string>
     <string name="error_keystone_firmware_message">Your Keystone’s firmware (%1$s) is below the minimum supported version (%2$s). Update your device’s firmware, then try again.</string>
     <string name="error_keystone_firmware_message_legacy">Your Keystone’s firmware is too old to report its version and is below the minimum supported version (%1$s). Update your device’s firmware, then try again.</string>
@@ -819,16 +819,16 @@
     <string name="swapAndPay_sendingInfo">Your coins are being sent to the deposit address…</string>
     <string name="swapAndPay_checkStatus">Check status</string>
     <string name="keystone_confirmPay">Pay with Keystone</string>
-    <string name="send_pendingTitle">Transaction Pending</string>
-    <string name="send_pendingInfo">Your transaction is being processed.</string>
+    <string name="send_pendingTitle">Transaction status</string>
+    <string name="send_pendingInfo">Check Activity for the latest status before sending again.</string>
     <string name="send_pendingTimeoutInfo">Timed out waiting for a server response. Your transaction may still have been broadcast.</string>
     <string name="send_pendingSdkStateInfo">Your transaction may have been sent. Check its status before trying again.</string>
     <string name="swapAndPay_pendingSwapTitle">Swap Pending</string>
     <string name="swapAndPay_pendingSwapInfo">Swap submission is unconfirmed. Check Activity for updates.</string>
     <string name="swapAndPay_pendingPayTitle">Payment Pending</string>
     <string name="swapAndPay_pendingPayInfo">Payment submission is unconfirmed. Check Activity for updates.</string>
-    <string name="send_pendingShieldingTitle">Shielding Pending</string>
-    <string name="send_pendingShieldingInfo">Your shielding transaction is being processed.</string>
+    <string name="send_pendingShieldingTitle">Shielding status</string>
+    <string name="send_pendingShieldingInfo">Check Activity before trying to shield these funds again.</string>
     <string name="swapAndPay_successPayInfo">You successfully initiated a cross-chain payment.\nFollow its status on the transaction screen.</string>
 
     <!-- ===== settings ===== -->

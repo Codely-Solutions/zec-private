@@ -150,7 +150,7 @@ class TransactionProgressVM(
             middleButton = null,
             secondaryButton = null,
             image = imageRes(R.drawable.ic_swap_quote_error),
-            transactionIds = transactionIds.map { stringRes(it) },
+            transactionIds = transactionIds.privateProgressIds(),
             showAppBar = true,
         )
     }
@@ -193,7 +193,7 @@ class TransactionProgressVM(
                     style = ButtonStyle.PRIMARY
                 ),
             image = imageRes(R.drawable.ic_multi_trx_send_failed),
-            transactionIds = result.txIds.map { stringRes(it) },
+            transactionIds = result.txIds.privateProgressIds(),
             showAppBar = true
         )
     }
@@ -346,7 +346,7 @@ class TransactionProgressVM(
         return TransactionProgressState(
             onBack = ::onCloseClick,
             background = PENDING,
-            transactionIds = result.txIds.takeIf { it.isNotEmpty() }?.map { stringRes(it).asPrivacySensitive() },
+            transactionIds = result.txIds.privateProgressIds(),
             title =
                 when (proposal) {
                     // Same shape as this block's RegularTransactionProposal/default arm — a
@@ -583,3 +583,6 @@ internal fun SubmitResult.GrpcFailure.rejectionsIn(
     val ids = txIds.toSet()
     return verdicts.filterKeys { it.txIdString() in ids }.values.toList()
 }
+
+internal fun List<String>.privateProgressIds() =
+    takeIf { it.isNotEmpty() }?.map { stringRes(it).asPrivacySensitive() }

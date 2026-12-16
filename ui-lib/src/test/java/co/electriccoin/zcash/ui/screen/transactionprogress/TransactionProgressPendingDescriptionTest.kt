@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import io.mockk.mockk
@@ -19,6 +20,13 @@ import kotlin.test.assertNull
  * present; otherwise nothing failure-specific is shown and the caller uses the proposal default.
  */
 class TransactionProgressPendingDescriptionTest {
+    @Test
+    fun progressIdsRemainSensitiveForEveryOutcome() {
+        assertNull(emptyList<String>().privateProgressIds())
+        val ids = listOf("first", "second")
+        assertEquals(ids.map { stringRes(it).asPrivacySensitive() }, ids.privateProgressIds())
+    }
+
     @Test
     fun onlyCurrentSubmissionVerdictsApplyAndLateAcceptanceRemovesThem() {
         val id = TransactionId.new(ByteArray(32) { it.toByte() })

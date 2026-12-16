@@ -313,7 +313,7 @@
     <string name="rejected_some">Se rechazaron algunas transacciones</string>
     <string name="rejected_multiple">Transacciones rechazadas</string>
     <string name="rejected_check_activity">Revisa la actividad antes de volver a enviar. Los fondos pueden seguir bloqueados hasta que caduquen las transacciones.</string>
-    <string name="shieldFunds_error_gprc_message">El envío de protección está sin confirmar. Revisa la actividad antes de volver a intentarlo.</string>
+    <string name="shieldFunds_error_gprc_message">Se produjo un error al proteger los fondos. Consulta la actividad antes de volver a intentarlo.</string>
     <string name="error_keystone_firmware_title">Actualización de Firmware de Keystone Requerida</string>
     <string name="error_keystone_firmware_message">El firmware de tu Keystone (%1$s) está por debajo de la versión mínima admitida (%2$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>
     <string name="error_keystone_firmware_message_legacy">El firmware de tu Keystone es demasiado antiguo para informar su versión y está por debajo de la versión mínima admitida (%1$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>
@@ -780,16 +780,16 @@
     <string name="swapAndPay_sendingInfo">Tus monedas se están enviando a la dirección de depósito…</string>
     <string name="swapAndPay_checkStatus">Revisar estatus</string>
     <string name="keystone_confirmPay">Pagar con Keystone</string>
-    <string name="send_pendingTitle">Transacción Pendiente</string>
-    <string name="send_pendingInfo">Tu transacción se está procesando.</string>
+    <string name="send_pendingTitle">Estado de la transacción</string>
+    <string name="send_pendingInfo">Consulta la actividad antes de volver a enviar.</string>
     <string name="send_pendingTimeoutInfo">Se agotó el tiempo de espera de la respuesta del servidor. Es posible que tu transacción aún se haya transmitido.</string>
     <string name="send_pendingSdkStateInfo">Es posible que se haya enviado tu transacción. Comprueba su estado antes de volver a intentarlo.</string>
     <string name="swapAndPay_pendingSwapTitle">Swap Pendiente</string>
     <string name="swapAndPay_pendingSwapInfo">El envío del intercambio sigue sin confirmar. Consulta su estado en Actividad.</string>
     <string name="swapAndPay_pendingPayTitle">Pago Pendiente</string>
     <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
-    <string name="send_pendingShieldingTitle">Fondos Protegidos Pendiente</string>
-    <string name="send_pendingShieldingInfo">Tus Fondos Protegidos se están procesando.</string>
+    <string name="send_pendingShieldingTitle">Estado de la protección</string>
+    <string name="send_pendingShieldingInfo">Consulta la actividad antes de volver a proteger estos fondos.</string>
     <string name="swapAndPay_successPayInfo">Has iniciado un pago entre cadenas exitosamente. Sigue su estado en la pantalla de transacciones.</string>
 
     <!-- ===== settings ===== -->

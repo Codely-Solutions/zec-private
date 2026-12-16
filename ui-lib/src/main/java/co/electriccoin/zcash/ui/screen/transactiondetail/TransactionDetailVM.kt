@@ -521,7 +521,8 @@ class TransactionDetailVM(
     ): TransactionDetailHeaderState =
         TransactionDetailHeaderState(
             title =
-                data.transaction.rejection?.failureTitle() ?: when (val transaction = data.transaction) {
+                data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
+                ?: when (val transaction = data.transaction) {
                     is ReceiveTransaction.Success -> {
                         stringRes(R.string.transaction_received)
                     }
