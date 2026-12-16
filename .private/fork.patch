@@ -166859,10 +166859,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..5bef0cc9b
+index 000000000..dbe56641e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,781 @@
+@@ -0,0 +1,784 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -167008,7 +167008,10 @@ index 000000000..5bef0cc9b
 +    protected suspend fun state(data: DetailedTransactionData): TransactionDetailState =
 +        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
 +
-+    protected fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
++    protected fun viewModel(
++        data: DetailedTransactionData,
++        upstream: Flow<DetailedTransactionData>,
++    ): TransactionDetailVM {
 +        return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
 +    }
 +
