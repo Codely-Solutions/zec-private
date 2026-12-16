@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import androidx.lifecycle.Lifecycle
 import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProviderImpl
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,7 +31,8 @@ class ApplicationStateRepositoryTest {
         application.onApplicationLifecycleChanged(Lifecycle.Event.ON_START)
         backgroundScope.launch {
             relaySynchronizerLifecycle(
-                flowOf(synchronizer), application.isInForeground, flowOf(false), flowOf(false)
+                flowOf(synchronizer), application.isInForeground, flowOf(false), flowOf(false),
+                walletTransport = WalletTransportAccess(),
             )
         }
         val returns = mutableListOf<Unit>()
@@ -62,7 +64,9 @@ class ApplicationStateRepositoryTest {
         val blocked = MutableStateFlow(true)
         val pending = MutableStateFlow(false)
         val suspended = MutableStateFlow(false)
-        backgroundScope.launch { relaySynchronizerLifecycle(current, foreground, blocked, pending, suspended) }
+        backgroundScope.launch {
+            relaySynchronizerLifecycle(current, foreground, blocked, pending, suspended, WalletTransportAccess())
+        }
         runCurrent()
         blocked.value = false
         runCurrent()
@@ -114,7 +118,9 @@ class ApplicationStateRepositoryTest {
         val transport = MutableStateFlow(false)
         var admitted = true
         backgroundScope.launch {
-            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport) { admitted }
+            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport, WalletTransportAccess()) {
+                admitted
+            }
         }
         runCurrent()
         advanceTimeBy(20_000)
@@ -157,5 +163,29 @@ class ApplicationStateRepositoryTest {
         state.value = Synchronizer.Status.SYNCED
         advanceTimeBy(40_000)
         assertEquals(stopped + 3, starts)
+    }
+
+    @Test
+    fun committedEndpointChangeCancelsRecoveryBeforeTheCoordinatorPublishesItsReplacement() = runTest {
+        val access = WalletTransportAccess()
+        var starts = 0
+        val previous = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)
+            every { fullyScannedHeight } returns MutableStateFlow(null)
+            every { onForeground() } answers { starts += 1 }
+        }
+        backgroundScope.launch {
+            relaySynchronizerLifecycle(
+                flowOf(previous), flowOf(true), flowOf(false), flowOf(false), walletTransport = access
+            )
+        }
+        advanceTimeBy(29_000)
+        assertEquals(1, starts)
+        assertEquals(true, access.ifIdleSwitch {
+            access.retire(previous)
+            true
+        })
+        advanceTimeBy(40_000)
+        assertEquals(1, starts)
     }
 }

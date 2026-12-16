@@ -7,6 +7,7 @@ import co.electriccoin.zcash.global.WalletMigrationSyncGate
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,7 @@ class ApplicationStateRepositoryImpl(
     private val migrationSyncGate: WalletMigrationSyncGate,
     private val resetProgressStore: ResetProgressStore,
     private val transportGate: WalletSdkTransportGate,
+    private val walletTransport: WalletTransportAccess,
 ) : ApplicationStateRepository {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -59,6 +61,7 @@ class ApplicationStateRepositoryImpl(
                 migrationSyncGate.isBlocked,
                 resetProgressStore.isPending,
                 transportGate.inputSuspension,
+                walletTransport,
                 canResume = { engine ->
                     applicationStateProvider.isInForeground.first() &&
                         synchronizerProvider.isCurrentEngine(engine) &&
@@ -77,6 +80,7 @@ internal suspend fun relaySynchronizerLifecycle(
     migrationBlocked: Flow<Boolean>,
     resetPending: Flow<Boolean>,
     transportSuspended: Flow<Boolean> = flowOf(false),
+    walletTransport: WalletTransportAccess,
     canResume: suspend (Synchronizer) -> Boolean = { true },
 ) {
     combine(synchronizers, applicationForeground, migrationBlocked, resetPending, transportSuspended) {
@@ -87,8 +91,12 @@ internal suspend fun relaySynchronizerLifecycle(
             if (runInForeground) {
                 synchronizer ?: return@collectLatest
                 synchronizer.onForeground()
-                if (synchronizer.startupStalled() && canResume(synchronizer)) {
-                    synchronizer.onForeground()
+                if (synchronizer.startupStalled()) {
+                    walletTransport.withStableEndpoint {
+                        if (!walletTransport.isRetired(synchronizer) && canResume(synchronizer)) {
+                            synchronizer.onForeground()
+                        }
+                    }
                 }
             } else {
                 synchronizer?.onBackground()
