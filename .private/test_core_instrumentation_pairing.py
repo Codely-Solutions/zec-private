@@ -18,6 +18,35 @@ from test_support import patch_environment
 
 
 class CoreInstrumentationPairingTest(unittest.TestCase):
+    def test_every_funded_transport_collects_required_transition_evidence(self):
+        from hosted_core import transport_checks
+        preparation = {'candidate.apk': 'prepared'}
+        for tor, installed, probe, needed in (
+            (True, False, '', True), (False, False, '', True), (True, False, 'restore', False),
+            (True, False, 'transport', False), (False, True, '', False),
+        ):
+            with self.subTest(tor=tor, installed=installed, probe=probe), patch(
+                'hosted_core.needs_tor_mode_transition', return_value=True
+            ) as gate:
+                checks = transport_checks('candidate', 'shipping', preparation, use_tor=tor,
+                                          installed_upgrade=installed, upgrade_probe=probe)
+                self.assertIs(checks['tor_mode_preparation'], preparation if needed else None)
+                self.assertIs(checks['live_tor_probe'], needed and not tor)
+                if needed:
+                    gate.assert_called_once_with('candidate', baseline='shipping')
+                else:
+                    gate.assert_not_called()
+
+    def test_unchanged_mode_still_checks_live_direct_transport_when_required(self):
+        from hosted_core import transport_checks
+        with patch('hosted_core.needs_tor_mode_transition', return_value=False), patch(
+            'hosted_core.needs_live_tor_probe', return_value=True
+        ) as live:
+            checks = transport_checks('candidate', 'shipping', {}, use_tor=False,
+                                      installed_upgrade=False, upgrade_probe=None)
+            self.assertEqual(dict(live_tor_probe=True, tor_mode_preparation=None), checks)
+            live.assert_called_once_with('candidate', baseline='shipping')
+
     def test_exception_diagnostics_keep_locations_and_types_without_messages(self):
         output = '''
 java.lang.IllegalArgumentException: synthetic private details

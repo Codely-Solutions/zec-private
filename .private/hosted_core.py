@@ -226,6 +226,15 @@ def instrumentation_diagnostics(root):
         print('Hosted submission evidence ' + json.dumps(data), flush=True)
 
 
+def transport_checks(source, baseline, preparation, *, use_tor, installed_upgrade, upgrade_probe):
+    if installed_upgrade or upgrade_probe:
+        return dict(live_tor_probe=False, tor_mode_preparation=None)
+    # Both funded paths must collect the same transition evidence before a claim.
+    transition = needs_tor_mode_transition(source, baseline=baseline)
+    return dict(live_tor_probe=not use_tor and (transition or needs_live_tor_probe(source, baseline=baseline)),
+                tor_mode_preparation=preparation if transition else None)
+
+
 def run(session, root, fixture, candidate, result, *, on_lifecycle_entry=None):
     require(os.environ['GITHUB_RUN_ATTEMPT'] == '1', 'Hosted wallet reruns are forbidden')
     require(not os.environ.get('GH_TOKEN') and not os.environ.get('GITHUB_TOKEN'),
@@ -283,15 +292,14 @@ def run(session, root, fixture, candidate, result, *, on_lifecycle_entry=None):
         build_input_fingerprint=(input_fingerprint(source, profile='core-build') if use_tor else
                                  direct_core_build_fingerprint(source, prepared['harness_controller'])))
     apk_preparation = prepare(apks, root, SDK)
-    direct_lifecycle = not use_tor and not installed_upgrade
-    tor_transition = direct_lifecycle and needs_tor_mode_transition(source, baseline=selected['source_sha'])
+    checks = transport_checks(source, selected['source_sha'], apk_preparation, use_tor=use_tor,
+                              installed_upgrade=installed_upgrade, upgrade_probe=upgrade_probe)
     if on_lifecycle_entry is not None:
         on_lifecycle_entry()
     try:
         lifecycle(session.adb, root, apks, manifest, transport_only=bool(upgrade_probe), upgrade_probe=upgrade_probe,
                   preclaim_check=not (upgrade_probe or installed_upgrade), use_tor=use_tor,
-                  live_tor_probe=direct_lifecycle and (tor_transition or needs_live_tor_probe(source)),
-                  installed_upgrade=installed_upgrade, tor_mode_preparation=apk_preparation if tor_transition else None)
+                  installed_upgrade=installed_upgrade, **checks)
     except Exception:
         report = root / 'core-testnet-result.json'
         if report.exists():
