@@ -83,23 +83,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class TransactionDetailVMTest {
-    private val dispatcher = StandardTestDispatcher()
-    private val store = ViewModelStore()
-    private val entry = ActiveNavigationEntry("transaction-detail", null)
-    private val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
-    private val access = AppAccessSession().apply { unlock() }
-    private val router = mockk<NavigationRouter>(relaxed = true) {
+internal abstract class TransactionDetailFixture {
+    protected val dispatcher = StandardTestDispatcher()
+    protected val store = ViewModelStore()
+    protected val entry = ActiveNavigationEntry("transaction-detail", null)
+    protected val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
+    protected val access = AppAccessSession().apply { unlock() }
+    protected val router = mockk<NavigationRouter>(relaxed = true) {
         every { activeEntry } returns route
     }
-    private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
-    private val reload = mockk<ReloadHandle>(relaxed = true)
-    private val overview = mockk<TransactionOverview> {
+    protected val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+    protected val reload = mockk<ReloadHandle>(relaxed = true)
+    protected val overview = mockk<TransactionOverview> {
         every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
     }
-    private val ownerUuid = cash.z.ecc.android.sdk.model.AccountUuid.new(ByteArray(16))
-    private val ownerKey = "00".repeat(16)
-    private val sent = SendTransaction.Success(
+    protected val ownerUuid = cash.z.ecc.android.sdk.model.AccountUuid.new(ByteArray(16))
+    protected val ownerKey = "00".repeat(16)
+    protected val sent = SendTransaction.Success(
         TransactionId.new(ByteArray(32) { 1 }), Zatoshi(123_456_789), Instant.EPOCH,
         0, Zatoshi(10_000), emptyList(), overview, "fixture-deposit", accountUuid = ownerUuid
     )
@@ -118,6 +118,64 @@ class TransactionDetailVMTest {
         Dispatchers.resetMain()
     }
 
+    protected fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount, assetId)
+        val info = assertIs<SendSwapState>(state.info, assetId)
+        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
+        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId, assetId)
+        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
+    }
+
+    protected fun data(
+        transaction: Transaction,
+        metadata: TransactionSwapMetadata? = null,
+        swap: SwapQuoteStatusData? = null
+    ) = DetailedTransactionData(
+        transaction = transaction,
+        memos = emptyList(),
+        contact = null,
+        metadata = TransactionMetadata(false, true, null, metadata, bookmarkWriteToken = 0),
+        swap = swap,
+        reloadHandle = reload,
+        recipient = null
+    )
+
+    protected suspend fun state(data: DetailedTransactionData): TransactionDetailState =
+        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
+
+    protected fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
+        return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
+    }
+
+    protected fun viewModelForRead(
+        data: DetailedTransactionData,
+        upstream: Flow<TransactionDetailRead>,
+        ownsProjection: () -> Boolean = { true },
+    ): TransactionDetailVM {
+        val details = mockk<GetTransactionDetailByIdUseCase> {
+            every { observe(data.transaction.id.txIdString()) } returns upstream
+        }
+        val vm = TransactionDetailVM(
+            getTransactionDetailById = details,
+            markTxMemoAsRead = mockk(relaxed = true),
+            transactionDetailArgs = TransactionDetailArgs(data.transaction.id.txIdString()),
+            copyToClipboard = clipboard,
+            navigationRouter = router,
+            sendTransactionAgain = mockk(relaxed = true),
+            setTransactionBookmark = mockk(relaxed = true),
+            mapper = CommonTransactionDetailMapper(),
+            getSwapMessage = SwapSupportMapper(),
+            sourceEntryId = "transaction-detail",
+            appAccess = access,
+            ownsProjection = ownsProjection,
+        )
+        store.put("detail", vm)
+        return vm
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class TransactionDetailVMTest : TransactionDetailFixture() {
     @Test
     fun transactionCopyRequiresTheDisplayedGrantAndForegroundDetail() = runTest(dispatcher) {
         val snapshot = data(sent)
@@ -231,7 +289,10 @@ class TransactionDetailVMTest {
         val stale = mockk<WalletAddress.Unified> { every { this@mockk.address } returns "previous-recipient" }
         assertNull(state(data(failed).copy(recipient = stale)).primaryButton)
     }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     @Test
     fun missingSwapTimeReflectsLocalFundingWithoutOverridingSettlement() = runTest(dispatcher) {
         val pending = SendTransaction.Pending(
@@ -679,62 +740,6 @@ class TransactionDetailVMTest {
             }
         }
     }
-
-    private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount, assetId)
-        val info = assertIs<SendSwapState>(state.info, assetId)
-        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
-        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId, assetId)
-        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
-    }
-
-    private fun data(
-        transaction: Transaction,
-        metadata: TransactionSwapMetadata? = null,
-        swap: SwapQuoteStatusData? = null
-    ) = DetailedTransactionData(
-        transaction = transaction,
-        memos = emptyList(),
-        contact = null,
-        metadata = TransactionMetadata(false, true, null, metadata, bookmarkWriteToken = 0),
-        swap = swap,
-        reloadHandle = reload,
-        recipient = null
-    )
-
-    private suspend fun state(data: DetailedTransactionData): TransactionDetailState =
-        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
-
-    private fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
-        return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
-    }
-
-    private fun viewModelForRead(
-        data: DetailedTransactionData,
-        upstream: Flow<TransactionDetailRead>,
-        ownsProjection: () -> Boolean = { true },
-    ): TransactionDetailVM {
-        val details = mockk<GetTransactionDetailByIdUseCase> {
-            every { observe(data.transaction.id.txIdString()) } returns upstream
-        }
-        val vm = TransactionDetailVM(
-            getTransactionDetailById = details,
-            markTxMemoAsRead = mockk(relaxed = true),
-            transactionDetailArgs = TransactionDetailArgs(data.transaction.id.txIdString()),
-            copyToClipboard = clipboard,
-            navigationRouter = router,
-            sendTransactionAgain = mockk(relaxed = true),
-            setTransactionBookmark = mockk(relaxed = true),
-            mapper = CommonTransactionDetailMapper(),
-            getSwapMessage = SwapSupportMapper(),
-            sourceEntryId = "transaction-detail",
-            appAccess = access,
-            ownsProjection = ownsProjection,
-        )
-        store.put("detail", vm)
-        return vm
-    }
-
 }
 
 private fun status(value: SwapStatus, origin: SwapAsset, destination: SwapAsset): SwapQuoteStatus =
