@@ -1703,7 +1703,7 @@ class CoreWalletAcceptance {
                     if (!current(sync)) return@mapLatest null
                     checkWallet("recipient")
                     check(getOwnedTestnetAddress("recipient") == fixture().getString("recipientAddress"))
-                    check(balance() == 0L)
+                    checkEmptyRecipientBalance(sync)
                     sync
                 }.first { it != null && current(it) }
             }
@@ -1722,6 +1722,23 @@ class CoreWalletAcceptance {
                 .put("sync_restarted", replaced))
             throw error
         }
+    }
+
+    private suspend fun checkEmptyRecipientBalance(sync: Synchronizer) {
+        val accounts = dependency<AccountDataSource>()
+        val id = accounts.getZashiAccount().sdkAccount.accountUuid
+        check(sync.getAccounts().any { it.accountUuid == id })
+        // SYNCED can precede the account snapshot. Require both the SDK and app amounts for
+        // the same account. An actual nonzero amount fails immediately instead of being retried.
+        combine(sync.walletBalances, accounts.zashiAccount) { balances, account ->
+            val raw = balances?.get(id)
+            val displayed = account?.takeIf { it.sdkAccount.accountUuid == id }?.totalShieldedBalance
+            if (raw != null) {
+                check(raw.sapling.total.value == 0L && raw.orchard.total.value == 0L && raw.ironwood.total.value == 0L)
+            }
+            if (displayed != null) check(displayed.value == 0L)
+            raw != null && displayed != null
+        }.first { it }
     }
 
     private suspend fun requireEndpointReady(sync: Synchronizer, label: String) {
