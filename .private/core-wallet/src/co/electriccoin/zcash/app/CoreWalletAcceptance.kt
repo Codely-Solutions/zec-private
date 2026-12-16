@@ -341,10 +341,7 @@ class CoreWalletAcceptance {
                     val wallet = walletProvider.requirePersistableWallet()
                     check(wallet.birthday?.value == state.getLong("recipientBirthday"))
                     check(getOwnedTestnetAddress("recipient") == state.getString("recipientAddress"))
-                    val sync = dependency<SynchronizerProvider>().getSynchronizer()
-                    requireEndpointReady(sync, "reopen_probe")
-                    withTimeout(120_000) { sync.status.first { it == Synchronizer.Status.SYNCED } }
-                    check(balance() == 0L)
+                    checkEmptyWalletSync("reopen_probe")
                 }
                 "restore", "restoreProbe" -> {
                     val state = fixture()
@@ -358,10 +355,7 @@ class CoreWalletAcceptance {
                     dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
                     checkWallet("recipient")
                     if (stage == "restoreProbe") {
-                        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-                        requireEndpointReady(sync, "restore_probe")
-                        withTimeout(120_000) { sync.status.first { it == Synchronizer.Status.SYNCED } }
-                        check(balance() == 0L)
+                        checkEmptyWalletSync("restore_probe")
                     } else {
                         val transaction = withTimeout(600_000) {
                             dependency<TransactionRepository>().observeTransaction(state.getString("txId"))
@@ -1669,6 +1663,36 @@ class CoreWalletAcceptance {
                     deadline.join()
                 }
             }
+        }
+    }
+
+    private suspend fun checkEmptyWalletSync(label: String) {
+        val provider = dependency<SynchronizerProvider>()
+        val sync = provider.getSynchronizer()
+        requireEndpointReady(sync, label)
+        val initial = sync.fullyScannedHeight.value
+        var last: Synchronizer.Status? = null
+        try {
+            withTimeout(120_000) {
+                sync.status.first {
+                    last = it
+                    it == Synchronizer.Status.SYNCED
+                }
+            }
+            check(balance() == 0L)
+            check(provider.synchronizer.value === sync) { "Wallet engine changed after endpoint validation" }
+        } catch (error: Exception) {
+            val scanned = sync.fullyScannedHeight.value
+            val tip = sync.networkHeight.value
+            println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                .put("phase", "empty_wallet_sync").put("readiness", label)
+                .put("exception_class", error.javaClass.simpleName)
+                .put("status", last?.toString() ?: "none")
+                .put("error_type", provider.error.value?.javaClass?.simpleName ?: "none")
+                .put("wallet_behind_tip", scanned != null && tip != null && scanned < tip)
+                .put("scan_stalled", scanned == initial)
+                .put("sync_restarted", provider.synchronizer.value !== sync))
+            throw error
         }
     }
 
