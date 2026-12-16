@@ -30,7 +30,7 @@ class WalletProvisioning(
         }
         if (wallet != null && storedKey == deriveFirstFullViewingKey(wallet)) {
             walletTransport.switchWhenIdle {
-                wallets.markProvisioned(wallet, version, ::current) { walletTransport.retire(engine) }
+                wallets.markProvisioned(wallet, version, ::current)
             }
         }
     }

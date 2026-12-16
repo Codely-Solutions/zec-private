@@ -3,6 +3,7 @@ package co.electriccoin.zcash.global
 import android.content.Context
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.WalletCoordinator
+import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
@@ -38,19 +39,34 @@ internal operator fun WalletCoordinator.Companion.invoke(
     )
     return WalletCoordinator(
         context = context,
-        persistableWallet = resetProgressStore.trackWalletInput(transportGate.walletInput(walletDecisions, generation)),
+        persistableWallet = resetProgressStore.trackWalletInput(
+            transportGate.walletInput(walletDecisions, generation)
+        ).keepProvisionedEngine(),
         accountName = context.getString(R.string.accounts_zashi),
         keySource = "zashi",
         isTorEnabled = transportGate.transportInput(isTorEnabledStorageProvider.observe(), generation),
         isExchangeRateEnabled = isExchangeRateEnabledStorageProvider.observe(),
         isSyncBlocked = isSyncBlocked(
             context,
-            walletDecisions.map { it.wallet },
+            walletDecisions.map { it.wallet }.keepProvisionedEngine(),
             resetProgressStore,
             migrationSyncGate,
         ),
     )
 }
+
+/**
+ * Provisioning records how to open the wallet next time. Keep the current scan alive.
+ * Apply after admission so withdrawal, a fresh Restore and new endpoint choices still reach the SDK.
+ */
+internal fun Flow<PersistableWallet?>.keepProvisionedEngine(): Flow<PersistableWallet?> =
+    distinctUntilChanged { running, next ->
+        running != null && next != null &&
+            running.walletInitMode != WalletInitMode.ExistingWallet &&
+            next.walletInitMode == WalletInitMode.ExistingWallet &&
+            running.network == next.network && running.seedPhrase == next.seedPhrase &&
+            running.birthday == next.birthday && running.endpoint == next.endpoint
+    }
 
 /** The SDK must never start an engine for an endpoint the app already retires at startup. */
 internal fun Flow<WalletSdkRead>.replaceRetiredWalletEndpoints(endpoints: LightWalletEndpointProvider) =

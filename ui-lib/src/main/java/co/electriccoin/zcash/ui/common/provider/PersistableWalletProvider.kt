@@ -234,7 +234,6 @@ class PersistableWalletProviderImpl(
         expected: PersistableWallet,
         version: Long,
         stillUsesEngine: () -> Boolean,
-        onCommitted: () -> Unit,
     ) {
         walletWriteAccess.withSdkRecovery(version) {
             walletWriteAccess.write(version) {
@@ -246,11 +245,10 @@ class PersistableWalletProviderImpl(
                 ) {
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
-                        val committed = persistableWalletStorageProvider.storeIfAllowed(
+                        persistableWalletStorageProvider.storeIfAllowed(
                             current.copy(wallet = current.wallet.copy(walletInitMode = WalletInitMode.ExistingWallet)),
                             canCommit = { walletWriteAccess.permits(version) && stillUsesEngine() },
                         )
-                        if (committed) onCommitted()
                     }
                 }
             }

@@ -441,7 +441,7 @@ class ResetWalletWriteOwnershipTest {
             val provider = fixture.walletProvider
             val accepted = provider.requirePersistableWallet()
             val version = provider.writeVersion
-            provider.markProvisioned(accepted, version, stillUsesEngine = { true }, onCommitted = {})
+            provider.markProvisioned(accepted, version, stillUsesEngine = { true })
             assertEquals(WalletInitMode.ExistingWallet, provider.requirePersistableWallet().walletInitMode)
             assertEquals(WalletInitMode.RestoreWallet, provider.getSetupMode())
 

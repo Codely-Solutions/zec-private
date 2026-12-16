@@ -12,6 +12,7 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.global.hideResetWallet
+import co.electriccoin.zcash.global.keepProvisionedEngine
 import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
@@ -369,7 +370,7 @@ class WalletSdkInputCommitTest {
         active.join()
         confirmation.join()
         runCurrent()
-        assertTrue(walletTransport.isRetired(engine))
+        assertFalse(walletTransport.isRetired(engine))
         assertEquals(
             listOf(null, WalletInitMode.NewWallet, WalletInitMode.ExistingWallet),
             sdkWallets.map { it?.walletInitMode },
@@ -379,6 +380,18 @@ class WalletSdkInputCommitTest {
         val staleUpdate = candidate.copy(endpoint = LightWalletEndpoint("other.fixture.invalid", 443, true))
         assertFalse(walletProvider.storeIfCurrent(candidate, staleUpdate, walletProvider.writeVersion))
         assertEquals(candidate.endpoint, coldStore().sdkWalletReads.first().wallet?.endpoint)
+    }
+
+    @Test
+    fun provisioningChangesTheNextOpenWithoutReplacingTheCurrentScan() = runTest {
+        val existing = candidate.copy(walletInitMode = WalletInitMode.ExistingWallet)
+        val restored = candidate.copy(walletInitMode = WalletInitMode.RestoreWallet)
+        val moved = existing.copy(endpoint = LightWalletEndpoint("changed.fixture.invalid", 443, true))
+        val observed = mutableListOf<PersistableWallet?>()
+        kotlinx.coroutines.flow.flowOf(candidate, existing, restored, existing, moved, null, existing)
+            .keepProvisionedEngine()
+            .collect { observed += it }
+        assertEquals(listOf(candidate, restored, moved, null, existing), observed)
     }
 
     @Test
@@ -482,7 +495,7 @@ class WalletSdkInputCommitTest {
         assertEquals(candidate.copy(walletInitMode = WalletInitMode.ExistingWallet), cold.getPersistableWallet())
         assertEquals(WalletInitMode.NewWallet, cold.getSetupMode())
         assertEquals(selection, cold.getServerSelection())
-        assertTrue(walletTransport.isRetired(engine))
+        assertFalse(walletTransport.isRetired(engine))
     }
 
     private suspend fun TestScope.assertUncommitted(

@@ -57293,24 +57293,25 @@ index 50bcc0da8..5e08abfb6 100644
 +            )
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/global/WalletCoordinatorFactory.kt b/ui-lib/src/main/java/co/electriccoin/zcash/global/WalletCoordinatorFactory.kt
-index 7ae52a552..3f22adfc3 100644
+index 7ae52a552..f660d2278 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/global/WalletCoordinatorFactory.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/global/WalletCoordinatorFactory.kt
-@@ -5,0 +6 @@ import cash.z.ecc.android.sdk.WalletCoordinator
+@@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.WalletCoordinator
++import cash.z.ecc.android.sdk.WalletInitMode
 +import cash.z.ecc.android.sdk.model.PersistableWallet
-@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
-@@ -9,0 +12,3 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+@@ -9,0 +13,3 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletSdkRead
 +import co.electriccoin.zcash.ui.common.provider.replacementForRetiredEndpoint
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -10,0 +16,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -10,0 +17,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.buffer
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -12,0 +21 @@ import kotlinx.coroutines.flow.flowOf
+@@ -12,0 +22 @@ import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.map
-@@ -19,2 +28,12 @@ internal operator fun WalletCoordinator.Companion.invoke(
+@@ -19,2 +29,12 @@ internal operator fun WalletCoordinator.Companion.invoke(
 -): WalletCoordinator =
 -    WalletCoordinator(
 +    resetProgressStore: ResetProgressStore,
@@ -57325,22 +57326,37 @@ index 7ae52a552..3f22adfc3 100644
 +        generation,
 +    )
 +    return WalletCoordinator(
-@@ -22 +41 @@ internal operator fun WalletCoordinator.Companion.invoke(
+@@ -22 +42,3 @@ internal operator fun WalletCoordinator.Companion.invoke(
 -        persistableWallet = persistableWalletProvider.persistableWallet,
-+        persistableWallet = resetProgressStore.trackWalletInput(transportGate.walletInput(walletDecisions, generation)),
-@@ -25 +44 @@ internal operator fun WalletCoordinator.Companion.invoke(
++        persistableWallet = resetProgressStore.trackWalletInput(
++            transportGate.walletInput(walletDecisions, generation)
++        ).keepProvisionedEngine(),
+@@ -25 +47 @@ internal operator fun WalletCoordinator.Companion.invoke(
 -        isTorEnabled = isTorEnabledStorageProvider.observe(),
 +        isTorEnabled = transportGate.transportInput(isTorEnabledStorageProvider.observe(), generation),
-@@ -27 +46,6 @@ internal operator fun WalletCoordinator.Companion.invoke(
+@@ -27 +49,6 @@ internal operator fun WalletCoordinator.Companion.invoke(
 -        isSyncBlocked = isSyncBlocked(context, persistableWalletProvider),
 +        isSyncBlocked = isSyncBlocked(
 +            context,
-+            walletDecisions.map { it.wallet },
++            walletDecisions.map { it.wallet }.keepProvisionedEngine(),
 +            resetProgressStore,
 +            migrationSyncGate,
 +        ),
-@@ -28,0 +53,19 @@ internal operator fun WalletCoordinator.Companion.invoke(
+@@ -28,0 +56,32 @@ internal operator fun WalletCoordinator.Companion.invoke(
 +}
++
++/**
++ * Provisioning records how to open the wallet next time. Keep the current scan alive.
++ * Apply after admission so withdrawal, a fresh Restore and new endpoint choices still reach the SDK.
++ */
++internal fun Flow<PersistableWallet?>.keepProvisionedEngine(): Flow<PersistableWallet?> =
++    distinctUntilChanged { running, next ->
++        running != null && next != null &&
++            running.walletInitMode != WalletInitMode.ExistingWallet &&
++            next.walletInitMode == WalletInitMode.ExistingWallet &&
++            running.network == next.network && running.seedPhrase == next.seedPhrase &&
++            running.birthday == next.birthday && running.endpoint == next.endpoint
++    }
 +
 +/** The SDK must never start an engine for an endpoint the app already retires at startup. */
 +internal fun Flow<WalletSdkRead>.replaceRetiredWalletEndpoints(endpoints: LightWalletEndpointProvider) =
@@ -57359,7 +57375,7 @@ index 7ae52a552..3f22adfc3 100644
 +    resetProgressStore.isSdkInputSuppressed
 +        .flatMapLatest { suppressed -> if (suppressed) flowOf(null) else this }
 +        .buffer(0)
-@@ -40,14 +83,14 @@ internal operator fun WalletCoordinator.Companion.invoke(
+@@ -40,14 +99,14 @@ internal operator fun WalletCoordinator.Companion.invoke(
 -@OptIn(ExperimentalCoroutinesApi::class)
 -private fun isSyncBlocked(context: Context, persistableWalletProvider: PersistableWalletProvider) =
 -    persistableWalletProvider.persistableWallet.flatMapLatest { wallet ->
@@ -66598,7 +66614,7 @@ index 000000000..85f546267
 +        BigInteger(1, bytes.copyOfRange(start, end).reversedArray())
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
-index c85256529..eafe961bf 100644
+index c85256529..a67ad5048 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -66774,7 +66790,7 @@ index c85256529..eafe961bf 100644
 +            persistableWalletStorageProvider.store(current)
 +        }
 +    }
-@@ -42 +172,122 @@ class PersistableWalletProviderImpl(
+@@ -42 +172,120 @@ class PersistableWalletProviderImpl(
 -    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
@@ -66841,7 +66857,6 @@ index c85256529..eafe961bf 100644
 +        expected: PersistableWallet,
 +        version: Long,
 +        stillUsesEngine: () -> Boolean,
-+        onCommitted: () -> Unit,
 +    ) {
 +        walletWriteAccess.withSdkRecovery(version) {
 +            walletWriteAccess.write(version) {
@@ -66853,11 +66868,10 @@ index c85256529..eafe961bf 100644
 +                ) {
 +                    currentCoroutineContext().ensureActive()
 +                    withContext(NonCancellable) {
-+                        val committed = persistableWalletStorageProvider.storeIfAllowed(
++                        persistableWalletStorageProvider.storeIfAllowed(
 +                            current.copy(wallet = current.wallet.copy(walletInitMode = WalletInitMode.ExistingWallet)),
 +                            canCommit = { walletWriteAccess.permits(version) && stillUsesEngine() },
 +                        )
-+                        if (committed) onCommitted()
 +                    }
 +                }
 +            }
@@ -66898,7 +66912,7 @@ index c85256529..eafe961bf 100644
 +    } else {
 +        WalletServerSelection(replacement, mode ?: false)
 +    }
-@@ -45 +296,61 @@ class PersistableWalletProviderImpl(
+@@ -45 +294,61 @@ class PersistableWalletProviderImpl(
 -private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
 +private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
 +    if (standard == null) return flowOf(true)
@@ -66961,18 +66975,18 @@ index c85256529..eafe961bf 100644
 +        WalletInitMode.RestoreWallet -> "restore"
 +        WalletInitMode.ExistingWallet, null -> null
 +    }
-@@ -49,2 +360 @@ private class PersistableWalletStorageProviderImpl(
+@@ -49,2 +358 @@ private class PersistableWalletStorageProviderImpl(
 -) : BaseNullableStorageProvider<PersistableWallet>(),
 -    PersistableWalletStorageProvider {
 +) : BaseNullableStorageProvider<WalletRecord>() {
-@@ -51,0 +362,3 @@ private class PersistableWalletStorageProviderImpl(
+@@ -51,0 +360,3 @@ private class PersistableWalletStorageProviderImpl(
 +
 +    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
 +        default.putValueIfAllowed(preferenceHolder(), record, canCommit)
-@@ -56 +369 @@ private class PersistableWalletPreferenceDefault(
+@@ -56 +367 @@ private class PersistableWalletPreferenceDefault(
 -) : PreferenceDefault<PersistableWallet?> {
 +) : PreferenceDefault<WalletRecord?> {
-@@ -58 +371,14 @@ private class PersistableWalletPreferenceDefault(
+@@ -58 +369,14 @@ private class PersistableWalletPreferenceDefault(
 -        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
 +        preferenceProvider.getString(key)?.let { serialized ->
 +            runCatchingRecoverable {
@@ -66988,7 +67002,7 @@ index c85256529..eafe961bf 100644
 +                throw StoredWalletDecodeException()
 +            }
 +        }
-@@ -62,2 +388,19 @@ private class PersistableWalletPreferenceDefault(
+@@ -62,2 +386,19 @@ private class PersistableWalletPreferenceDefault(
 -        newValue: PersistableWallet?
 -    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
 +        newValue: WalletRecord?
@@ -67010,7 +67024,7 @@ index c85256529..eafe961bf 100644
 +                put(APP_WALLET_SETUP, record.setupMode.provisioningValue())
 +            }.toString()
 +        }
-@@ -64,0 +408,2 @@ private class PersistableWalletPreferenceDefault(
+@@ -64,0 +406,2 @@ private class PersistableWalletPreferenceDefault(
 +
 +internal class StoredWalletDecodeException : IllegalStateException("Could not read the stored wallet record")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt
@@ -67844,7 +67858,7 @@ index 000000000..449b213e9
 +internal class WalletEnrollmentBusyException : IllegalStateException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletProvisioning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletProvisioning.kt
 new file mode 100644
-index 000000000..864c5d607
+index 000000000..d31c40d66
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletProvisioning.kt
 @@ -0,0 +1,46 @@
@@ -67880,7 +67894,7 @@ index 000000000..864c5d607
 +        }
 +        if (wallet != null && storedKey == deriveFirstFullViewingKey(wallet)) {
 +            walletTransport.switchWhenIdle {
-+                wallets.markProvisioned(wallet, version, ::current) { walletTransport.retire(engine) }
++                wallets.markProvisioned(wallet, version, ::current)
 +            }
 +        }
 +    }
@@ -146111,7 +146125,7 @@ index 000000000..56b4262f6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 new file mode 100644
-index 000000000..04883cbc3
+index 000000000..cab4e0935
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 @@ -0,0 +1,646 @@
@@ -146558,7 +146572,7 @@ index 000000000..04883cbc3
 +            val provider = fixture.walletProvider
 +            val accepted = provider.requirePersistableWallet()
 +            val version = provider.writeVersion
-+            provider.markProvisioned(accepted, version, stillUsesEngine = { true }, onCommitted = {})
++            provider.markProvisioned(accepted, version, stillUsesEngine = { true })
 +            assertEquals(WalletInitMode.ExistingWallet, provider.requirePersistableWallet().walletInitMode)
 +            assertEquals(WalletInitMode.RestoreWallet, provider.getSetupMode())
 +
@@ -147510,10 +147524,10 @@ index 000000000..e00d0f4a5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
 new file mode 100644
-index 000000000..af900c50a
+index 000000000..cb1c0f86b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
-@@ -0,0 +1,571 @@
+@@ -0,0 +1,584 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -147528,6 +147542,7 @@ index 000000000..af900c50a
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
 +import co.electriccoin.zcash.global.hideResetWallet
++import co.electriccoin.zcash.global.keepProvisionedEngine
 +import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 +import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 +import co.electriccoin.zcash.preference.StandardPreferenceProvider
@@ -147885,7 +147900,7 @@ index 000000000..af900c50a
 +        active.join()
 +        confirmation.join()
 +        runCurrent()
-+        assertTrue(walletTransport.isRetired(engine))
++        assertFalse(walletTransport.isRetired(engine))
 +        assertEquals(
 +            listOf(null, WalletInitMode.NewWallet, WalletInitMode.ExistingWallet),
 +            sdkWallets.map { it?.walletInitMode },
@@ -147895,6 +147910,18 @@ index 000000000..af900c50a
 +        val staleUpdate = candidate.copy(endpoint = LightWalletEndpoint("other.fixture.invalid", 443, true))
 +        assertFalse(walletProvider.storeIfCurrent(candidate, staleUpdate, walletProvider.writeVersion))
 +        assertEquals(candidate.endpoint, coldStore().sdkWalletReads.first().wallet?.endpoint)
++    }
++
++    @Test
++    fun provisioningChangesTheNextOpenWithoutReplacingTheCurrentScan() = runTest {
++        val existing = candidate.copy(walletInitMode = WalletInitMode.ExistingWallet)
++        val restored = candidate.copy(walletInitMode = WalletInitMode.RestoreWallet)
++        val moved = existing.copy(endpoint = LightWalletEndpoint("changed.fixture.invalid", 443, true))
++        val observed = mutableListOf<PersistableWallet?>()
++        kotlinx.coroutines.flow.flowOf(candidate, existing, restored, existing, moved, null, existing)
++            .keepProvisionedEngine()
++            .collect { observed += it }
++        assertEquals(listOf(candidate, restored, moved, null, existing), observed)
 +    }
 +
 +    @Test
@@ -147998,7 +148025,7 @@ index 000000000..af900c50a
 +        assertEquals(candidate.copy(walletInitMode = WalletInitMode.ExistingWallet), cold.getPersistableWallet())
 +        assertEquals(WalletInitMode.NewWallet, cold.getSetupMode())
 +        assertEquals(selection, cold.getServerSelection())
-+        assertTrue(walletTransport.isRetired(engine))
++        assertFalse(walletTransport.isRetired(engine))
 +    }
 +
 +    private suspend fun TestScope.assertUncommitted(
