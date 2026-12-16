@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import cash.z.ecc.android.sdk.model.SubmitRejection
 import android.content.Context
 import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
@@ -122,7 +123,7 @@ class TransactionRepositoryImpl(
 
                                 normalizedTransactions
                                     .conflate()
-                                    .map { transactions ->
+                                    .combine(synchronizer.rejectedTransactions) { transactions, rejections ->
                                         val now = Instant.now()
 
                                         // Refresh via batched queries whenever any tx is not yet cached,
@@ -144,6 +145,8 @@ class TransactionRepositoryImpl(
                                                         transactions.associate { transaction ->
                                                             val details =
                                                                 TxDetails(
+                                                                    recipients =
+                                                                        batchedRecipients[transaction.txId].orEmpty(),
                                                                     outputs =
                                                                         batchedOutputs[transaction.txId].orEmpty(),
                                                                     recipient =
@@ -186,7 +189,9 @@ class TransactionRepositoryImpl(
                                                     freshDetails[key]
                                                         ?: enhancedTxCache[key]
                                                         ?: TxDetails(outputs = emptyList(), recipient = null)
-                                                createTransaction(transaction, details, uuid).also { mapped ->
+                                                createTransaction(
+                                                    transaction, details, uuid, rejections[transaction.txId]
+                                                ).also { mapped ->
                                                     val recipient = mapped.recipient
                                                     if (mapped is SendTransaction.Success && recipient != null) {
                                                         if (recipient == DonationPolicy.recipient()) {
@@ -232,12 +237,15 @@ class TransactionRepositoryImpl(
         transaction: TransactionOverview,
         details: TxDetails,
         accountUuid: AccountUuid,
-    ): Transaction =
-        when (transaction.transactionState) {
+        verdict: SubmitRejection?,
+    ): Transaction {
+        val rejection = transaction.activeRejection(verdict)
+        return when (if (rejection != null) Expired else transaction.transactionState) {
             Expired -> {
                 when {
                     transaction.isShielding -> {
                         ShieldTransaction.Failed(
+                            rejection = rejection,
                             timestamp = createTimestamp(transaction),
                             transactionOutputs = details.outputs,
                             amount = transaction.totalSpent,
@@ -252,6 +260,7 @@ class TransactionRepositoryImpl(
 
                     transaction.isSentTransaction -> {
                         SendTransaction.Failed(
+                            rejection = rejection,
                             timestamp = createTimestamp(transaction),
                             transactionOutputs = details.outputs,
                             amount = sentTransactionAmount(transaction),
@@ -297,6 +306,7 @@ class TransactionRepositoryImpl(
 
                     transaction.isSentTransaction -> {
                         SendTransaction.Success(
+                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
                             timestamp = createTimestamp(transaction),
                             transactionOutputs = details.outputs,
                             amount = sentTransactionAmount(transaction),
@@ -369,6 +379,7 @@ class TransactionRepositoryImpl(
                 }
             }
         }
+    }
 
     // MOB-1577: minedHeight == null alone used to fall straight to `isSyncing -> Pending`, so an
     // Expired transaction flickered back to Pending on every sync cycle. transactionState carries
@@ -448,6 +459,7 @@ class TransactionRepositoryImpl(
 }
 
 sealed interface Transaction {
+    val rejection: SubmitRejection? get() = null
     val id: TransactionId
     val accountUuid: AccountUuid?
     val amount: Zatoshi
@@ -470,6 +482,7 @@ sealed interface SendTransaction : Transaction {
         override val overview: TransactionOverview,
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
+        val canRepeatPayment: Boolean = false,
     ) : SendTransaction
 
     data class Pending(
@@ -494,6 +507,7 @@ sealed interface SendTransaction : Transaction {
         override val overview: TransactionOverview,
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
+        override val rejection: SubmitRejection? = null,
     ) : SendTransaction
 }
 
@@ -570,6 +584,7 @@ sealed interface ShieldTransaction : Transaction {
         override val overview: TransactionOverview,
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
+        override val rejection: SubmitRejection? = null,
     ) : ShieldTransaction
 }
 
@@ -578,6 +593,7 @@ val Transaction.isPending: Boolean
 
 private data class TxDetails(
     val outputs: List<TransactionOutput>,
+    val recipients: List<TransactionRecipient> = emptyList(),
     val recipient: String?,
 )
 
@@ -623,3 +639,11 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
     recipients.sortedBy { it.accountUuid != null }.firstNotNullOfOrNull { it.addressValue }
 
 private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+
+internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
+    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
+
+internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
+    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
+        it.accountUuid == null && !it.addressValue.isNullOrBlank()
+    } == true

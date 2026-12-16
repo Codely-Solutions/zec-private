@@ -1,5 +1,11 @@
 package co.electriccoin.zcash.ui.screen.transactionprogress
 
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.flatMapLatest
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.mapper.failureTitle
+import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.SubmitRejection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
@@ -10,7 +16,6 @@ import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
@@ -57,6 +62,7 @@ class TransactionProgressVM(
     private val submissions: SubmissionProgressStore? = null,
     private val args: BoundTransactionProgressArgs = BoundTransactionProgressArgs(null),
     private val navigationRouter: NavigationRouter? = null,
+    synchronizerProvider: SynchronizerProvider,
 ) : ViewModel() {
     private val displayed = if (args.submissionId == null) {
         combine(observeTransactionProposal(), observeTransactionSubmitState(), ::Pair)
@@ -64,9 +70,14 @@ class TransactionProgressVM(
         submissions?.observe(args.submissionId) ?: flowOf(null to null)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val rejections = synchronizerProvider.synchronizer.flatMapLatest { engine ->
+        engine?.rejectedTransactions?.onStart { emit(emptyMap()) } ?: flowOf(emptyMap())
+    }
+
     val state: StateFlow<TransactionProgressState?> =
-        displayed.map { (proposal, submitState) ->
-            if (proposal == null) return@map args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
+        combine(displayed, rejections) { (proposal, submitState), rejected ->
+            if (proposal == null) return@combine args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
             when (submitState) {
                 null, SubmitProposalState.Submitting -> {
                     createSendingState(proposal)
@@ -83,7 +94,22 @@ class TransactionProgressVM(
                         }
 
                         is SubmitResult.GrpcFailure -> {
-                            createPendingState(proposal, submitState.submitResult)
+                            val result = submitState.submitResult
+                            val refusals = result.rejectionsIn(rejected)
+                            when {
+                                refusals.isEmpty() -> createPendingState(proposal, result)
+                                refusals.size < result.txIds.distinct().size ->
+                                    unavailablePaymentProgress(::openActivity).copy(
+                                        title = stringRes(R.string.rejected_some),
+                                        subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+                                    )
+                                else -> unavailablePaymentProgress(::openActivity).copy(
+                                    background = ERROR,
+                                    title = refusals.distinct().singleOrNull()?.failureTitle()
+                                        ?: stringRes(R.string.rejected_multiple),
+                                    subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+                                )
+                            }
                         }
 
                         is SubmitResult.Partial -> {
@@ -528,4 +554,11 @@ private fun SubmitResult.NonResubmittableError.isAnchorError(): Boolean {
         throwable = throwable.cause
     }
     return false
+}
+
+internal fun SubmitResult.GrpcFailure.rejectionsIn(
+    verdicts: Map<TransactionId, SubmitRejection>
+): List<SubmitRejection> {
+    val ids = txIds.toSet()
+    return verdicts.filterKeys { it.txIdString() in ids }.values.toList()
 }

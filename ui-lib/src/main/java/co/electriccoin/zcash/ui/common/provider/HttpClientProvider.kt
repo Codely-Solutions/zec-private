@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import android.util.Log
+import co.electriccoin.zcash.global.WalletSdkTransportGate
+import io.ktor.client.plugins.api.SendingRequest
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -13,6 +16,11 @@ import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
+import java.io.IOException
 
 interface HttpClientProvider {
     suspend fun create(): HttpClient
@@ -28,19 +36,39 @@ interface HttpClientProvider {
 
 class HttpClientProviderImpl(
     private val synchronizerProvider: SynchronizerProvider,
-    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
+    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
+    private val transportGate: WalletSdkTransportGate = WalletSdkTransportGate(),
 ) : HttpClientProvider {
     override suspend fun create(): HttpClient =
-        if (isTorEnabledStorageProvider.get() == true) createTor() else createDirect()
+        if (supportsKtorTimeouts()) createDirect() else createTor()
 
-    override suspend fun supportsKtorTimeouts(): Boolean = isTorEnabledStorageProvider.get() != true
+    override suspend fun supportsKtorTimeouts(): Boolean {
+        transportGate.requireAccess()
+        val usesTor = isTorEnabledStorageProvider.get()
+        transportGate.requireAccess()
+        return usesTor != true
+    }
 
-    override suspend fun createTor() =
-        synchronizerProvider
-            .getSynchronizer()
-            .getTorHttpClient {
-                configureHttpClient(installTimeouts = false)
+    override suspend fun createTor(): HttpClient {
+        transportGate.requireAccess()
+        val synchronizer: cash.z.ecc.android.sdk.Synchronizer = coroutineScope {
+            val pending = async { synchronizerProvider.getSynchronizer() }
+            val stopped = async { transportGate.restartRequired.first { it } }
+            try {
+                select {
+                    stopped.onAwait { error("Wallet transport requires a restart") }
+                    pending.onAwait { it }
+                }
+            } finally {
+                pending.cancel()
+                stopped.cancel()
             }
+        }
+        transportGate.requireAccess()
+        return synchronizer.getTorHttpClient {
+            configureHttpClient(installTimeouts = false)
+        }
+    }
 
     @Suppress("MagicNumber")
     private fun createDirect() =
@@ -52,7 +80,12 @@ class HttpClientProviderImpl(
                 // already routes through createTor(), so this clearnet client should never see a CMC
                 // request — this interceptor is a backstop that fails loudly if a future caller regresses
                 // to create(), rather than silently leaking the user's IP / request timing.
+                addNetworkInterceptor { chain ->
+                    if (!transportGate.available) throw IOException("Wallet transport unavailable")
+                    chain.proceed(chain.request())
+                }
                 addInterceptor { chain ->
+                    if (!transportGate.available) throw IOException("Wallet transport unavailable")
                     if (chain
                             .request()
                             .url.host
@@ -66,12 +99,12 @@ class HttpClientProviderImpl(
             install(HttpRequestRetry) {
                 maxRetries = MAX_RETRIES
                 retryIf { request, response ->
-                    !request.url.toString().isVotingHelperPath() &&
+                    transportGate.available && !request.url.toString().isVotingHelperPath() &&
                         !request.url.host.isExchangeRateHost() &&
                         response.status.value in 500..599
                 }
                 retryOnExceptionIf { request, _ ->
-                    !request.url.toString().isVotingHelperPath() &&
+                    transportGate.available && !request.url.toString().isVotingHelperPath() &&
                         !request.url.host.isExchangeRateHost()
                 }
                 exponentialDelay()
@@ -81,6 +114,10 @@ class HttpClientProviderImpl(
     private fun <T : HttpClientEngineConfig> HttpClientConfig<T>.configureHttpClient(
         installTimeouts: Boolean
     ) {
+        transportGate.requireAccess()
+        install(createClientPlugin("WalletModeAdmission") {
+            on(SendingRequest) { _, _ -> transportGate.requireAccess() }
+        })
         install(ContentNegotiation) { json() }
         if (installTimeouts) {
             install(HttpTimeout) {

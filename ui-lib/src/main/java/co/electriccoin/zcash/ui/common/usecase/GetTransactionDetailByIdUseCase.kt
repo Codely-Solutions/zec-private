@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -142,7 +143,15 @@ data class DetailedTransactionData(
     val swap: SwapQuoteStatusData?,
     val reloadHandle: ReloadHandle,
     val recipient: WalletAddress?
-)
+) {
+    val canSendAgain: Boolean
+        get() {
+            val sent = transaction as? SendTransaction.Success ?: return false
+            val fee = sent.fee ?: return false
+            return sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
+                sent.amount > fee && metadata.swapMetadata == null && swap == null
+        }
+}
 
 interface ReloadHandle {
     fun requestReload()

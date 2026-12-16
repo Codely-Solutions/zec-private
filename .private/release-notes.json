@@ -184,5 +184,12 @@
     "Keep an unfinished note when saving fails. Retry a load error, or go Back and reopen the note if the editor expired.",
     "Keep contact changes and deletion tied to the editor you opened, even when a write takes time.",
     "Retry wallet address validation when it becomes available again. Preserve your network choice and let you reselect it when needed."
+  ],
+  "v3.19.0-private.50": [
+    "Scheduled migration and preparation transactions no longer trigger a separate lookup on the wallet’s general connection. Check progress on the migration screen. Activity may show these transactions as Sent.",
+    "Reopen the wallet after changing Tor protection. The app shows how to force stop it in Android Settings and pauses new connections until you reopen it.",
+    "Support NU8 software-wallet transactions. Ledger signing on NU8 remains unavailable.",
+    "Show confirmed transaction rejections separately from pending submissions. Check Activity before sending again. Send again is available only for confirmed single-recipient payments.",
+    "Pause new Orchard balance locks so the wallet cannot lock more than the screen shows. You can leave the balance in Orchard or migrate it. Existing locks stay in place."
   ]
 }

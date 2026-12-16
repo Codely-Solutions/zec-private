@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import co.electriccoin.zcash.ui.common.mapper.failureTitle
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -94,7 +95,7 @@ class TransactionDetailVM(
         transaction
             .filterNotNull()
             .mapLatest { transaction ->
-                var info = createTransactionInfoState(transaction)
+                val info = createTransactionInfoState(transaction)
                 TransactionDetailState(
                     explorerLinks = createExplorerLinks(transaction),
                     onBack = ::onBack,
@@ -121,7 +122,11 @@ class TransactionDetailVM(
                     errorFooter = createErrorFooter(transaction),
                     infoFooter =
                         stringRes(R.string.deposits_info)
-                            .takeIf { transaction.swap?.status?.status == PENDING }
+                            .takeIf {
+                                transaction.swap?.status?.status == PENDING &&
+                                    (info as? SendSwapState)?.status == PENDING &&
+                                    transaction.metadata.swapMetadata?.fundingNotSubmitted != true
+                            }
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -204,8 +209,18 @@ class TransactionDetailVM(
                             transaction.swap.status
                                 ?.destinationAddress
                                 ?.address
+                        val saved = transaction.metadata.swapMetadata
+                        val live = transaction.swap.status?.status
+                        val funding = transaction.transaction
+                        val pendingFunding = funding is SendTransaction.Pending &&
+                            isPending(transaction) && saved?.fundingNotSubmitted != true
+                        val outcome = if (funding is SendTransaction.Failed && saved != null) {
+                            saved.outgoingStatus(funding, live)
+                        } else {
+                            live
+                        }
                         SendSwapState(
-                            status = transaction.swap.status?.status,
+                            status = outcome,
                             message = getSwapMessage.getMessage(transaction.swap.status),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(
@@ -250,16 +265,21 @@ class TransactionDetailVM(
                                 },
                             note = transaction.metadata.note?.let { stringRes(it) },
                             isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
-                            isPending = isPending(transaction),
+                            isPending = pendingFunding,
                             completedTimestamp = mapper.createTransactionDetailTimestamp(
-                                transaction.transaction.timestamp
+                                transaction.transaction.timestamp,
+                                missingTime = if (pendingFunding) {
+                                    R.string.transactionHistory_pending
+                                } else {
+                                    R.string.private_swap_status_unavailable
+                                },
                             ),
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
                                     .subtract(transaction.swap.status?.refundedFormatted ?: java.math.BigDecimal.ZERO)
                                     .takeIf {
-                                        !isPending(transaction) && it.signum() > 0 &&
+                                        transaction.transaction.timestamp != null && it.signum() > 0 &&
                                             transaction.swap.status?.status ==
                                             co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
                                     }?.toPlainString()
@@ -395,6 +415,7 @@ class TransactionDetailVM(
     private fun createTimestampStringRes(data: DetailedTransactionData) =
         mapper.createLocalTransactionTiming(data.transaction)
 
+    // Ordinary rows use this flag to label the missing timestamp as a status.
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
 
     private fun onCopyToClipboard(text: String) {
@@ -439,7 +460,7 @@ class TransactionDetailVM(
             }
 
             else -> {
-                if (data.transaction is SendTransaction) {
+                if (data.canSendAgain) {
                     ButtonState(
                         text = stringRes(R.string.transactionHistory_sendAgain),
                         onClick = { onSendAgainClick(data) }
@@ -502,7 +523,9 @@ class TransactionDetailVM(
     }
 
     private fun onSendAgainClick(transaction: DetailedTransactionData) =
-        viewModelScope.launch { sendTransactionAgain(transaction) }
+        viewModelScope.launch {
+            sendTransactionAgain(transaction) { this@TransactionDetailVM.transaction.value === transaction }
+        }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun createTransactionHeaderState(
@@ -511,7 +534,8 @@ class TransactionDetailVM(
     ): TransactionDetailHeaderState =
         TransactionDetailHeaderState(
             title =
-                when (val transaction = data.transaction) {
+                data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
+                ?: when (val transaction = data.transaction) {
                     is ReceiveTransaction.Success -> {
                         stringRes(R.string.transaction_received)
                     }

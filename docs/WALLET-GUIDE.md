@@ -20,6 +20,12 @@ The package is `com.personal.zecprivate.foss`, so it can coexist with the offici
 
 The wallet also checks for updates while open, at most once a day. Use **About → Check for updates** to check sooner. If the check fails, retry there to see a current update offer. Dismissing a home notice hides that version. Update links open Obtainium or your browser; those apps use their own connection settings. Install over the existing wallet to preserve its data.
 
+## Payments and Tor protection
+
+Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again requires a confirmed single-recipient payment and a matching account. Review the recipient and amount before approving. This wallet SDK cannot sign Ledger transactions on NU8.
+
+After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
+
 ## Swaps and CrossPay
 
 ZEC Private holds Zcash (ZEC); cross-chain swaps use external wallets for other assets. For example, swap Bitcoin (BTC) into shielded ZEC, or use CrossPay to pay a Bitcoin address from ZEC. Available assets and quotes depend on the provider.
@@ -42,7 +48,7 @@ Quoted output is an estimate; execution can differ. Completed swap details show 
 
 Keep your recovery phrase and wallet birthday secure. Never enter a hardware-wallet recovery phrase into this app or share it with anyone.
 
-For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
+New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
 
 Hardware firmware may call its companion app “Zodl”; that label is used in pairing instructions.
 

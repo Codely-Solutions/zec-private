@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.GiftCardSummary
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,8 @@ import cash.z.ecc.android.sdk.model.GiftCardOrigin as SdkGiftCardOrigin
  * secret derived from it.
  */
 interface GiftCardDataSource {
+    fun permitsModeChange(): Boolean = false
+
     /**
      * Parses [link] and keeps the card in memory until [close].
      *
@@ -146,6 +149,7 @@ class GiftCardDataSourceImpl(
     private val persistableWalletProvider: PersistableWalletProvider,
     private val synchronizerProvider: SynchronizerProvider,
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
+    private val access: WalletTransportAccess = WalletTransportAccess(),
 ) : GiftCardDataSource {
     internal var scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -159,7 +163,12 @@ class GiftCardDataSourceImpl(
     private val closedWallets = mutableSetOf<StoredCardWallet>()
     private var closeFailed = false
 
-    override suspend fun parse(link: String): ParsedGiftCard {
+    override fun permitsModeChange(): Boolean = synchronized(lock) {
+        if (closeFailed) throw GiftWalletRestartRequiredException()
+        cards.isEmpty() && closeJobs.isEmpty()
+    }
+
+    override suspend fun parse(link: String): ParsedGiftCard = access.whileOperating {
         val wallet = persistableWalletProvider.getPersistableWallet() ?: throw GiftCardException.NotAvailable()
         val card =
             try {
@@ -167,9 +176,15 @@ class GiftCardDataSourceImpl(
             } catch (e: SdkGiftCardException.InvalidLink) {
                 throw e.toAppException()
             }
-        if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
-        val isTorEnabled = isTorEnabledStorageProvider.get() == true
-        val redeemer = newRedeemer(card, wallet.network, wallet.endpoint, isTorEnabled)
+        var owned = false
+        val redeemer =
+            try {
+                if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
+                val isTorEnabled = isTorEnabledStorageProvider.get() == true
+                newRedeemer(card, wallet.network, wallet.endpoint, isTorEnabled).also { owned = true }
+            } finally {
+                if (!owned) card.wipe()
+            }
 
         val handle = GiftCardHandle(UUID.randomUUID().toString())
         val held = HeldCard(card = card, network = wallet.network, endpoint = wallet.endpoint, redeemer = redeemer)
@@ -177,7 +192,7 @@ class GiftCardDataSourceImpl(
             held.priorClose = closeJobs[redeemer.alias]
             cards[handle] = held
         }
-        return ParsedGiftCard(
+        ParsedGiftCard(
             summary =
                 GiftCardSummary(
                     handle = handle,

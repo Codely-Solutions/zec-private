@@ -137,6 +137,13 @@ class TransactionDetailVMTest {
         val failed = SendTransaction.Failed(
             sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
         )
+        val rejected = failed.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
+        val refused = state(data(rejected))
+        assertEquals(stringRes(R.string.rejected_invalid), refused.header.title)
+        val info = assertIs<SendShieldedState>(refused.info)
+        assertEquals(true, info.isPending)
+        assertEquals(stringRes(R.string.swapAndPay_status_failed), info.completedTimestamp)
+        assertFalse(data(rejected).canSendAgain)
         val state = state(data(failed))
         assertEquals(stringRes(R.string.transaction_history_sending_failed), state.header.title)
         assertEquals(stringRes(failed.amount, HIDDEN), state.header.amount)
@@ -240,6 +247,30 @@ class TransactionDetailVMTest {
             store.clear()
         }
         verify(exactly = 0) { router.forward(any()) }
+    }
+
+    @Test
+    fun failedFundingUsesTheSameOutcomeInTheHeaderAndBadge() = runTest(dispatcher) {
+        val rejected = SendTransaction.Failed(
+            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient,
+            rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID
+        )
+        for (reported in listOf(SwapStatus.PENDING, SwapStatus.REFUNDED)) {
+            val remote = status(reported, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+            val data = data(rejected, swapMetadata(SwapStatus.PENDING), SwapQuoteStatusData(remote, false))
+            val screen = state(data)
+            val info = assertIs<SendSwapState>(screen.info)
+            assertFalse(info.isPending)
+            assertNull(screen.infoFooter)
+            if (reported == SwapStatus.PENDING) {
+                val pending = state(data.copy(transaction = sent))
+                assertEquals(stringRes(R.string.deposits_info), pending.infoFooter)
+                assertEquals(SwapStatus.FAILED, info.status)
+                assertEquals(stringRes(R.string.swapStatus_swapFailed), screen.header.title)
+            } else {
+                assertEquals(SwapStatus.REFUNDED, info.status)
+            }
+        }
     }
 
     @Test

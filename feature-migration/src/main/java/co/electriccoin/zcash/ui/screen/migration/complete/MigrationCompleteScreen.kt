@@ -30,14 +30,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
-import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
 import co.electriccoin.zcash.ui.design.component.zashiFrostSource
@@ -66,10 +63,7 @@ data class MigrationCompleteState(
     val duration: StringResource,
     val onDone: () -> Unit,
     val onMigrateAnyway: () -> Unit,
-    val onLockBalance: () -> Unit,
-    val onHelp: () -> Unit,
     val isMigrating: Boolean = false,
-    val isLocking: Boolean = false,
     val failureSheet: co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState? = null,
     // MOB-1750: true for a small leftover Orchard balance not tied to an unseen in-app migration
     // celebration ("You've moved to Ironwood" copy, no Transfers/Duration rows) — false for the
@@ -107,22 +101,6 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                     ZcashTheme.colors.topAppBarColors.copyColors(
                         containerColor = Color.Transparent
                     ),
-                // The "?" opens the lock explainer as pure information. It's only meaningful while
-                // there's an unlocked residue that can still be locked, so it's hidden once the
-                // balance is locked or when there's no residual dust at all.
-                regularActions = {
-                    if (state.remainingDust != null && !state.isDustLocked && !state.isMigrating) {
-                        ZashiIconButton(
-                            state =
-                                IconButtonState(
-                                    icon = R.drawable.ic_help,
-                                    onClick = state.onHelp,
-                                ),
-                            modifier = Modifier.size(40.dp),
-                        )
-                        Spacer(Modifier.width(20.dp))
-                    }
-                },
             )
         },
     ) { padding ->
@@ -231,7 +209,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                                             }
                                         ),
                                     onClick = state.onMigrateAnyway,
-                                    isEnabled = !state.isMigrating && !state.isLocking,
+                                    isEnabled = !state.isMigrating,
                                     isLoading = state.isMigrating,
                                 ),
                             modifier = Modifier.fillMaxWidth(),
@@ -243,20 +221,11 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                         )
                         Spacer(Modifier.height(8.dp))
                         ZashiButton(
-                            state =
-                                ButtonState(
-                                    text =
-                                        stringRes(
-                                            if (state.isLocking) {
-                                                DesignR.string.migrationComplete_lockingBalance
-                                            } else {
-                                                DesignR.string.migrationComplete_lockBalance
-                                            }
-                                        ),
-                                    onClick = state.onLockBalance,
-                                    isEnabled = !state.isMigrating && !state.isLocking,
-                                    isLoading = state.isLocking,
-                                ),
+                            state = ButtonState(
+                                text = stringRes(DesignR.string.migration_common_gotIt),
+                                onClick = state.onDone,
+                                isEnabled = !state.isMigrating,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -384,8 +353,6 @@ private fun PreviewWithDust() =
                     duration = stringRes("~24 hours"),
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }
@@ -404,8 +371,6 @@ private fun PreviewWithLockedDust() =
                     duration = stringRes("~24 hours"),
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }
@@ -424,8 +389,6 @@ private fun PreviewNoDust() =
                     duration = stringRes("~24 hours"),
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }
@@ -445,8 +408,6 @@ private fun PreviewResidueOnly() =
                     isResidueOnly = true,
                     onDone = {},
                     onMigrateAnyway = {},
-                    onLockBalance = {},
-                    onHelp = {},
                 )
         )
     }

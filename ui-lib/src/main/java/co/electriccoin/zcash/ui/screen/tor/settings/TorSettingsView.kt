@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.ui.screen.tor.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -24,6 +31,35 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.screen.exchangerate.settings.Option
+
+@Composable
+internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
+    BlankSurface(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.tor_protection_restart_title),
+                style = ZashiTypography.header6,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.tor_protection_restart_message),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(Modifier.height(24.dp))
+            ZashiButton(
+                text = stringResource(R.string.tor_protection_open_android_settings),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenSettings,
+                colors = ZashiButtonDefaults.primaryColors(),
+            )
+        }
+    }
+}
 
 @Composable
 fun TorSettingsView(state: TorSettingsState) {

@@ -51,6 +51,16 @@ class SwapActivityStatusTest {
     )
 
     @Test
+    fun aRejectedFundingLegDoesNotOverrideTheProviderOutcome() {
+        val rejected = failed.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
+        assertEquals(stringRes(R.string.rejected_invalid), activity(rejected, null).title)
+        listOf(SwapStatus.SUCCESS, SwapStatus.REFUNDED, SwapStatus.PROCESSING, SwapStatus.INCOMPLETE_DEPOSIT).forEach {
+            val saved = swap(it)
+            assertEquals(activity(confirmed, saved).title, activity(rejected, saved).title)
+        }
+    }
+
+    @Test
     fun activityShowsSwappedWhenDetailsConfirmSuccessBeforeWalletSyncCatchesUp() = runTest {
         val storedSwap = swap(SwapStatus.PENDING)
         val metadata = MutableStateFlow(TransactionMetadata(false, true, null, storedSwap))

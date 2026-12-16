@@ -502,20 +502,11 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
             SubmitResult.Partial(txIds = txIds, statuses = map { it.statusDescription() })
         }
 
-        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
-            SubmitResult.Failure(
-                txIds = txIds,
-                code = firstNonGrpcFailure.code,
-                description = firstNonGrpcFailure.description
-            )
-        }
-
         else -> {
-            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
-            // This includes server rejections: reporting a terminal partial failure would invite a
-            // manual retry while background resubmission can still broadcast the same transaction.
+            // A single endpoint cannot decide the outcome. Progress and history observe the
+            // SDK's aggregate rejection verdict, which can change after a late acceptance.
             firstNonGrpcFailure?.let { failure ->
-                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
+                Twig.warn { "Transaction submission received code: ${failure.code}" }
             }
             SubmitResult.GrpcFailure(
                 txIds = txIds,

@@ -43,7 +43,6 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationHomeMessageSourceImpl
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
@@ -131,7 +130,6 @@ val featureMigrationModule =
         factoryOf(::GetOrchardMigrationSdkUseCase)
         factoryOf(::ObserveMigrationLiveReadoutUseCase)
         factoryOf(::GetMigrationSnapshotUseCase)
-        factoryOf(::LockOrchardBalanceUseCase)
         factoryOf(::GetMigrationPrivacyOrReviewDestinationUseCase)
         factoryOf(::GetMigrationGateInfoUseCase)
         // Reset and foreground recovery share one drain. The explicit binding keeps the default worker adapters.

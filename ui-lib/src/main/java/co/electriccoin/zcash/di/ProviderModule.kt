@@ -101,7 +101,7 @@ val providerModule =
         singleOf(::PersistableWalletProviderImpl) bind PersistableWalletProvider::class
         singleOf(::WalletProvisioning)
         single { WalletWriteAccess(get()) }
-        single { WalletTransportAccess(get()) }
+        single { WalletTransportAccess(get(), get()) }
         singleOf(::PreferredFiatProviderImpl) bind PreferredFiatProvider::class
         singleOf(::IsServerSelectionAutomaticProviderImpl) bind IsServerSelectionAutomaticProvider::class
         single {

@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.transactionprogress
 
+import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.SubmitRejection
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -14,6 +16,17 @@ import kotlin.test.assertNull
  * present; otherwise nothing failure-specific is shown and the caller uses the proposal default.
  */
 class TransactionProgressPendingDescriptionTest {
+    @Test
+    fun onlyCurrentSubmissionVerdictsApplyAndLateAcceptanceRemovesThem() {
+        val id = TransactionId.new(ByteArray(32) { it.toByte() })
+        val other = TransactionId.new(ByteArray(32) { 7 })
+        val result = SubmitResult.GrpcFailure(listOf(id.txIdString(), "other-leg"))
+        assertEquals(emptyList(), result.rejectionsIn(mapOf(other to SubmitRejection.INVALID)))
+        val rejected = mapOf(id to SubmitRejection.TOO_LARGE, other to SubmitRejection.EXPIRED)
+        assertEquals(listOf(SubmitRejection.TOO_LARGE), result.rejectionsIn(rejected))
+        assertEquals(emptyList(), result.rejectionsIn(emptyMap()))
+    }
+
     @Test
     fun timeoutReasonUsesDedicatedTimeoutCopy() {
         assertEquals(

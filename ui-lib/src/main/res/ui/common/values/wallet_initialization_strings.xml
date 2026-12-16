@@ -5,4 +5,10 @@
     <string name="wallet_initialization_continue">Continue wallet setup</string>
     <string name="wallet_store_unavailable_title">Wallet could not open</string>
     <string name="wallet_store_unavailable_message">The stored wallet could not be read. Try again or contact support.</string>
+    <string name="tor_protection_save_failed">Could not save Tor protection. Try again.</string>
+    <string name="tor_protection_wallet_busy">Finish the current wallet operation or close the gift card, then try again.</string>
+    <string name="tor_protection_restart_title">Reopen to apply Tor setting</string>
+    <string name="tor_protection_restart_message">Force stop ZEC Private in Android Settings, then reopen it.</string>
+    <string name="tor_protection_open_android_settings">Open Android Settings</string>
+    <string name="tor_protection_gift_restart">Tor setting not saved. Force stop the app in Android Settings, reopen it and try again.</string>
 </resources>

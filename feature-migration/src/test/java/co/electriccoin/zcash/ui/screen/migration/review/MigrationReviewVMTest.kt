@@ -22,7 +22,6 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
@@ -373,7 +372,6 @@ class MigrationReviewVMTest {
         mode: MigrationMode = MigrationMode.IMMEDIATE,
         restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
             mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
-        synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
     ) = MigrationReviewVM(
         args = MigrationReviewArgs(mode = mode),
         getOrchardMigrationSdk = getOrchardMigrationSdk,
@@ -391,7 +389,6 @@ class MigrationReviewVMTest {
         zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
         biometricRepository = mockk<BiometricRepository>(relaxed = true),
         submitProposal = submitProposal,
-        synchronizerProvider = synchronizerProvider,
         entryId = "migration-review",
         migrationWrites = mockk<MigrationWalletWrites> {
             val owner = MigrationWriteOwner("reviewed-account", 0, 0)

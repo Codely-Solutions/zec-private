@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import io.mockk.every
+import cash.z.ecc.android.sdk.model.SubmitRejection
+import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.TransactionState.Confirmed
 import cash.z.ecc.android.sdk.model.TransactionState.Expired
@@ -19,6 +22,29 @@ class TransactionStateNormalizationTest {
     private val repository = TransactionRepositoryImpl(mockk(relaxed = true), mockk(relaxed = true))
 
     private val minedHeight = BlockHeight.new(1_000_000L)
+
+    @Test
+    fun refusalAppliesOnlyWhileAnOutgoingPaymentIsUnminedAndPending() {
+        val transaction = mockk<TransactionOverview> {
+            every { isSentTransaction } returns true
+            every { minedHeight } returns null
+            every { transactionState } returns Pending
+        }
+        val verdict = SubmitRejection.INVALID
+        assertEquals(verdict, transaction.activeRejection(verdict))
+        assertNull(transaction.activeRejection(null))
+        every { transaction.minedHeight } returns minedHeight
+        assertNull(transaction.activeRejection(verdict))
+        every { transaction.minedHeight } returns null
+        every { transaction.transactionState } returns Expired
+        assertNull(transaction.activeRejection(verdict))
+        every { transaction.transactionState } returns Pending
+        every { transaction.isSentTransaction } returns false
+        every { transaction.isShielding } returns false
+        assertNull(transaction.activeRejection(verdict))
+        every { transaction.isShielding } returns true
+        assertEquals(verdict, transaction.activeRejection(verdict))
+    }
 
     @Test
     fun expiredAndSyncingStaysExpired() {
