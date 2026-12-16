@@ -5,7 +5,9 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import io.mockk.Called
 import io.mockk.coEvery
+import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -27,8 +29,8 @@ class SendTransactionAgainUseCaseTest {
 
         again(mockk { every { canSendAgain } returns false }, "detail")
 
-        verify(exactly = 0) { prefill.requestFromTransactionDetail(any(), any()) }
-        verify(exactly = 0) { router.custom(any()) }
+        verify { prefill wasNot Called }
+        verify { router wasNot Called }
     }
 
     @Test
@@ -71,8 +73,8 @@ class SendTransactionAgainUseCaseTest {
         allowLookup.complete(Unit)
         pending.join()
 
-        verify(exactly = 0) { prefill.requestFromTransactionDetail(any(), any()) }
-        verify(exactly = 0) { router.forward(*anyVararg()) }
-        verify(exactly = 0) { router.custom(any()) }
+        verify { prefill wasNot Called }
+        verify(atLeast = 1) { router.activeEntry }
+        confirmVerified(router)
     }
 }
