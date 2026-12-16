@@ -125962,10 +125962,10 @@ index dd9e18236..29f60402b 100644
 +        assertIs<ContactMutationExpired>(mutation.await().exceptionOrNull())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt
 new file mode 100644
-index 000000000..1eda3fc74
+index 000000000..f89517928
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,237 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import androidx.lifecycle.Lifecycle
@@ -126112,7 +126112,9 @@ index 000000000..1eda3fc74
 +        val transport = MutableStateFlow(false)
 +        var admitted = true
 +        backgroundScope.launch {
-+            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport, WalletTransportAccess()) { _, _ ->
++            relaySynchronizerLifecycle(
++                selected, foreground, migration, reset, transport, WalletTransportAccess()
++            ) { _, _ ->
 +                admitted
 +            }
 +        }

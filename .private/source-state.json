@@ -2946,7 +2946,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletSeedRecoveryFixture.kt": "f971d527a5874c1966e5ab52d5b777f9062aef3f1e9f1f6846419101d9c030e9",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletSeedRecoveryTest.kt": "b0432095dfcb402b13ed5c59cdf8e9b72e00658bc6c0300cb46f809aa5f7e88f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepositoryGiftCardGuardTest.kt": "276283cbe8291e6aa69907355644447b2e95a66f6f89be2f7895c7ff53592ef9",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt": "577db7e3ca86f8ca31f91899fb2a6e00bbffbb267a73a5770e95d3e7a6b5e378",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt": "8721bd89ff171a09b0a1c91ca18f79a7125c13efd1502bc5630c9bc33f8b4d82",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt": "1a5d6a47432148442f0bb2f776d3b1897da85b40e6cf8b9e718ddb00376b970d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt": "b544ccd5f23d9f40fe69850a6568e276876ffe3f8d5a42728580587bd7e7e23f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/EphemeralAddressRepositoryTest.kt": "8fc6ab068a3022be06246fd4eef64f3a15f5a7cd3416c2ff3c583130faef421d",

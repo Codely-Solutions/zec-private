@@ -144,7 +144,9 @@ class ApplicationStateRepositoryTest {
         val transport = MutableStateFlow(false)
         var admitted = true
         backgroundScope.launch {
-            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport, WalletTransportAccess()) { _, _ ->
+            relaySynchronizerLifecycle(
+                selected, foreground, migration, reset, transport, WalletTransportAccess()
+            ) { _, _ ->
                 admitted
             }
         }
