@@ -244,6 +244,14 @@ internal class TransactionDetailVMTest : TransactionDetailFixture() {
         assertNull(state(ambiguous.copy(transaction = pending)).primaryButton)
         val unambiguous = ambiguous.copy(transaction = sent.copy(canRepeatPayment = true))
         assertEquals(stringRes(R.string.transactionHistory_sendAgain), state(unambiguous).primaryButton?.text)
+        val swap = unambiguous.metadata.copy(swapMetadata = swapMetadata(SwapStatus.PENDING))
+        assertNull(state(unambiguous.copy(metadata = swap, swap = null)).primaryButton)
+        val expired = SendTransaction.Failed(
+            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient, canRepeatPayment = true
+        )
+        assertEquals(true, unambiguous.copy(transaction = expired).canSendAgain)
+        val rejected = expired.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
+        assertFalse(unambiguous.copy(transaction = rejected).canSendAgain)
     }
 
     @Test

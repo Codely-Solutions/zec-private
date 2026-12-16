@@ -206,6 +206,7 @@ data class DetailedTransactionData(
         get() = (transaction as? SendTransaction)?.let { sent ->
             val fee = sent.fee
             sent !is SendTransaction.Pending && (sent !is SendTransaction.Failed || sent.rejection == null) &&
+                metadata.swapMetadata == null && swap == null &&
                 sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
                 fee != null && sent.amount > fee
         } == true

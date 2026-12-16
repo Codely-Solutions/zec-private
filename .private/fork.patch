@@ -75863,7 +75863,7 @@ index a33c847ad..52f75244b 100644
 +            executedAmountOut == other.executedAmountOut && quotedAmountOut == other.quotedAmountOut &&
 +            observedRefundAmount == other.observedRefundAmount
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-index fbae02e04..fbe51c9f7 100644
+index fbae02e04..c3e83dca5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 @@ -3,0 +4,5 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -76016,7 +76016,7 @@ index fbae02e04..fbe51c9f7 100644
 +    data class Ready(val details: DetailedTransactionData) : TransactionDetailRead
 +}
 +
-@@ -144,2 +202,11 @@ data class DetailedTransactionData(
+@@ -144,2 +202,12 @@ data class DetailedTransactionData(
 -    val recipient: WalletAddress?
 -)
 +    val recipient: WalletAddress?,
@@ -76026,11 +76026,12 @@ index fbae02e04..fbe51c9f7 100644
 +        get() = (transaction as? SendTransaction)?.let { sent ->
 +            val fee = sent.fee
 +            sent !is SendTransaction.Pending && (sent !is SendTransaction.Failed || sent.rejection == null) &&
++                metadata.swapMetadata == null && swap == null &&
 +                sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
 +                fee != null && sent.amount > fee
 +        } == true
 +}
-@@ -149,0 +217,2 @@ interface ReloadHandle {
+@@ -149,0 +218,2 @@ interface ReloadHandle {
 +
 +internal class ActivityDetailUnavailableException : IllegalStateException("Activity details are unavailable")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt
@@ -85612,6 +85613,45 @@ index cf8c8cf1c..f0275c3ab 100644
 +): Boolean =
 +    this?.contact?.chain.equals(zcashBlockchain.chainTicker, ignoreCase = true) &&
 +        selectedBlockchain?.chainTicker.equals(zcashBlockchain.chainTicker, ignoreCase = true)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/crashreporting/view/CrashReportingOptInView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/crashreporting/view/CrashReportingOptInView.kt
+index 9f071d825..893871126 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/crashreporting/view/CrashReportingOptInView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/crashreporting/view/CrashReportingOptInView.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.crashreporting.view
++import androidx.compose.foundation.selection.selectableGroup
+@@ -207,15 +208,17 @@ fun CrashReportingOptInOptions(
+-        Option(
+-            modifier = Modifier.fillMaxWidth(),
+-            isChecked = isOptInSelected,
+-            title = stringResource(R.string.torSetup_learn_btnIn),
+-            subtitle = stringResource(R.string.crash_reporting_opt_in_positive_desc),
+-            onClick = { setOptInSelected(true) }
+-        )
+-        Spacer(modifier = Modifier.height(12.dp))
+-        Option(
+-            modifier = Modifier.fillMaxWidth(),
+-            isChecked = !isOptInSelected,
+-            title = stringResource(R.string.torSetup_learn_btnOut),
+-            subtitle = stringResource(R.string.crash_reporting_opt_in_negative_desc),
+-            onClick = { setOptInSelected(false) }
+-        )
++        Column(Modifier.selectableGroup()) {
++            Option(
++                modifier = Modifier.fillMaxWidth(),
++                isChecked = isOptInSelected,
++                title = stringResource(R.string.torSetup_learn_btnIn),
++                subtitle = stringResource(R.string.crash_reporting_opt_in_positive_desc),
++                onClick = { setOptInSelected(true) }
++            )
++            Spacer(modifier = Modifier.height(12.dp))
++            Option(
++                modifier = Modifier.fillMaxWidth(),
++                isChecked = !isOptInSelected,
++                title = stringResource(R.string.torSetup_learn_btnOut),
++                subtitle = stringResource(R.string.crash_reporting_opt_in_negative_desc),
++                onClick = { setOptInSelected(false) }
++            )
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt
 new file mode 100644
 index 000000000..9482b4616
@@ -88442,20 +88482,23 @@ index 6efb88e63..4e348a8dd 100644
 -            navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
 +            navigateToSelectFiatCurrency(selectedCurrency.value, sourceEntryId)?.let { picked ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
-index 1ff687453..363beb343 100644
+index 1ff687453..777179ba0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.exchangerate.settings
+@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.exchangerate.settings
++import androidx.compose.ui.semantics.Role
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
 +import androidx.activity.compose.BackHandler
-@@ -17,0 +19 @@ import androidx.compose.material3.Text
+@@ -17,0 +22 @@ import androidx.compose.material3.Text
 +import androidx.compose.material3.CircularProgressIndicator
-@@ -22,0 +25 @@ import androidx.compose.ui.draw.clip
+@@ -22,0 +28 @@ import androidx.compose.ui.draw.clip
 +import androidx.compose.ui.graphics.ColorFilter
-@@ -29,0 +33 @@ import co.electriccoin.zcash.ui.R
+@@ -29,0 +36 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.LceState
-@@ -33,0 +38 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
+@@ -33,0 +41 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
 +import co.electriccoin.zcash.ui.design.component.ZashiSelectionIndicator
-@@ -40,0 +46,46 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -40,0 +49,46 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.common.LceRenderer
 +
 +@Composable
@@ -88502,7 +88545,45 @@ index 1ff687453..363beb343 100644
 +        },
 +    )
 +}
-@@ -132,11 +183 @@ fun Option(
+@@ -57,15 +111,17 @@ internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
+-            Option(
+-                modifier = Modifier.fillMaxWidth(),
+-                isChecked = state.isOptedIn.isChecked,
+-                title = stringResource(R.string.torSetup_ccSheet_enable),
+-                subtitle = stringResource(R.string.currencyConversion_learnMoreOptionEnableDesc),
+-                onClick = state.isOptedIn.onClick
+-            )
+-            Spacer(modifier = Modifier.height(12.dp))
+-            Option(
+-                modifier = Modifier.fillMaxWidth(),
+-                isChecked = state.isOptedOut.isChecked,
+-                title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
+-                subtitle = stringResource(R.string.currencyConversion_learnMoreOptionDisableDesc),
+-                onClick = state.isOptedOut.onClick
+-            )
++            Column(Modifier.selectableGroup()) {
++                Option(
++                    modifier = Modifier.fillMaxWidth(),
++                    isChecked = state.isOptedIn.isChecked,
++                    title = stringResource(R.string.torSetup_ccSheet_enable),
++                    subtitle = stringResource(R.string.currencyConversion_learnMoreOptionEnableDesc),
++                    onClick = state.isOptedIn.onClick
++                )
++                Spacer(modifier = Modifier.height(12.dp))
++                Option(
++                    modifier = Modifier.fillMaxWidth(),
++                    isChecked = state.isOptedOut.isChecked,
++                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
++                    subtitle = stringResource(R.string.currencyConversion_learnMoreOptionDisableDesc),
++                    onClick = state.isOptedOut.onClick
++                )
++            }
+@@ -125 +181,3 @@ fun Option(
+-                ).clickable(
++                ).selectable(
++                    selected = isChecked,
++                    role = Role.RadioButton,
+@@ -132,11 +190 @@ fun Option(
 -        Image(
 -            painter =
 -                painterResource(
@@ -88515,7 +88596,7 @@ index 1ff687453..363beb343 100644
 -            contentDescription = null
 -        )
 +        ZashiSelectionIndicator(isChecked = isChecked, circular = true, useDot = true)
-@@ -205 +246,2 @@ internal fun CurrencyField(
+@@ -205 +253,2 @@ internal fun CurrencyField(
 -                contentDescription = null
 +                contentDescription = null,
 +                colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
@@ -102038,20 +102119,23 @@ index 52b18ce92..50ea1676a 100644
 +    }
 +)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
-index 079d6db54..d451890ba 100644
+index 079d6db54..3c3acab6d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
-@@ -5,0 +6 @@ import androidx.compose.foundation.layout.height
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.tor.settings
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.selection.selectableGroup
+@@ -5,0 +8 @@ import androidx.compose.foundation.layout.height
 +import androidx.compose.material3.CircularProgressIndicator
-@@ -8 +8,0 @@ import androidx.compose.runtime.Composable
+@@ -8 +10,0 @@ import androidx.compose.runtime.Composable
 -import androidx.compose.runtime.derivedStateOf
-@@ -18,0 +19 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
+@@ -18,0 +21 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
 +import co.electriccoin.zcash.ui.design.component.ButtonState
-@@ -25,0 +27,3 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+@@ -25,0 +29,3 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.error.DialogView
 +import co.electriccoin.zcash.ui.screen.error.ErrorState
-@@ -27,0 +32,46 @@ import co.electriccoin.zcash.ui.screen.exchangerate.settings.Option
+@@ -27,0 +34,46 @@ import co.electriccoin.zcash.ui.screen.exchangerate.settings.Option
 +@Composable
 +internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
 +    DialogView(
@@ -102098,13 +102182,46 @@ index 079d6db54..d451890ba 100644
 +    )
 +}
 +
-@@ -32,5 +82 @@ fun TorSettingsView(state: TorSettingsState) {
+@@ -32,5 +84 @@ fun TorSettingsView(state: TorSettingsState) {
 -    val isButtonDisabled by remember {
 -        derivedStateOf {
 -            (state.isOptedIn && isOptInSelected) || (!state.isOptedIn && !isOptInSelected)
 -        }
 -    }
 +    val isButtonDisabled = state.isOptedIn == isOptInSelected
+@@ -51,15 +99,17 @@ fun TorSettingsView(state: TorSettingsState) {
+-            Option(
+-                modifier = Modifier.fillMaxWidth(),
+-                isChecked = isOptInSelected,
+-                title = stringResource(R.string.torSetup_ccSheet_enable),
+-                subtitle = stringResource(R.string.torSetup_enableDesc),
+-                onClick = { isOptInSelected = true }
+-            )
+-            Spacer(modifier = Modifier.height(12.dp))
+-            Option(
+-                modifier = Modifier.fillMaxWidth(),
+-                isChecked = !isOptInSelected,
+-                title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
+-                subtitle = stringResource(R.string.torSetup_disableDesc),
+-                onClick = { isOptInSelected = false }
+-            )
++            Column(Modifier.selectableGroup()) {
++                Option(
++                    modifier = Modifier.fillMaxWidth(),
++                    isChecked = isOptInSelected,
++                    title = stringResource(R.string.torSetup_ccSheet_enable),
++                    subtitle = stringResource(R.string.torSetup_enableDesc),
++                    onClick = { isOptInSelected = true }
++                )
++                Spacer(modifier = Modifier.height(12.dp))
++                Option(
++                    modifier = Modifier.fillMaxWidth(),
++                    isChecked = !isOptInSelected,
++                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
++                    subtitle = stringResource(R.string.torSetup_disableDesc),
++                    onClick = { isOptInSelected = false }
++                )
++            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 index c9e6612fa..dc8c9ad62 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
@@ -166664,6 +166781,60 @@ index 000000000..5e1617224
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
+new file mode 100644
+index 000000000..1f942a2fd
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
+@@ -0,0 +1,48 @@
++package co.electriccoin.zcash.ui.screen.tor.settings
++
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w360dp-h780dp")
++class TorChoiceSemanticsTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun selectionFollowsBothChoicesBeforeSaving() {
++        val context = RuntimeEnvironment.getApplication()
++        val saved = mutableListOf<Boolean>()
++        val state = TorSettingsState(false, { saved += it }, {})
++        compose.setContent { ZcashTheme { TorSettingsView(state) } }
++
++        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
++        val enable = compose.onNodeWithText(context.getString(R.string.torSetup_ccSheet_enable))
++        val disable = compose.onNodeWithText(context.getString(R.string.currencyConversion_learnMoreOptionDisable))
++        disable.assert(radio).assertIsSelected()
++        enable.assert(radio).assertIsNotSelected().performClick()
++        enable.assertIsSelected()
++        disable.assertIsNotSelected().performClick()
++        disable.assertIsSelected()
++        enable.assertIsNotSelected()
++        assertEquals(emptyList(), saved)
++        enable.performClick()
++        compose.onNodeWithText(context.getString(R.string.currencyConversion_saveBtn)).performClick()
++        compose.runOnIdle { assertEquals(listOf(true), saved) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
 new file mode 100644
 index 000000000..c7b96b1d6
@@ -167091,10 +167262,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..dbe56641e
+index 000000000..438059dc9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,784 @@
+@@ -0,0 +1,792 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -167341,6 +167512,14 @@ index 000000000..dbe56641e
 +        assertNull(state(ambiguous.copy(transaction = pending)).primaryButton)
 +        val unambiguous = ambiguous.copy(transaction = sent.copy(canRepeatPayment = true))
 +        assertEquals(stringRes(R.string.transactionHistory_sendAgain), state(unambiguous).primaryButton?.text)
++        val swap = unambiguous.metadata.copy(swapMetadata = swapMetadata(SwapStatus.PENDING))
++        assertNull(state(unambiguous.copy(metadata = swap, swap = null)).primaryButton)
++        val expired = SendTransaction.Failed(
++            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient, canRepeatPayment = true
++        )
++        assertEquals(true, unambiguous.copy(transaction = expired).canSendAgain)
++        val rejected = expired.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
++        assertFalse(unambiguous.copy(transaction = rejected).canSendAgain)
 +    }
 +
 +    @Test
