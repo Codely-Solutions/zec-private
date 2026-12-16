@@ -142,7 +142,8 @@ class HostedValarTest(unittest.TestCase):
     def test_invalid_primary_status_cannot_select_an_alternate(self):
         for status, primary, enabled in ((200, self.primary, False), (503, self.primary, True),
                                          (200, dict(self.primary, network='mainnet'), True)):
-            with self.subTest(status=status, primary=primary, enabled=enabled):
+            with self.subTest(status=status, primary=primary, enabled=enabled), patch_environment(self.hosted, clear=True):
+                self.assertTrue(core_faucet.hosted_fallback_allowed())
                 with patch('core_faucet.TorHTTPS') as transport, patch(
                     'core_faucet.request', return_value=(status, json.dumps(primary).encode())
                 ):
