@@ -138,11 +138,24 @@ def central():
     versions = [x.text or '' for x in xml.findall('./versioning/versions/version')]
     if not versions:
         raise ValueError('empty registry')
-    return [v for v in versions if re.fullmatch(VERSION + r'(?:-[\w.-]+)?', v)][-10:]
+    return [v for v in versions if re.fullmatch(VERSION + r'(?:-[\w.-]+)?', v)]
 
 
 def snapshots(pin):
     return lines(metadata(SNAP, SDK_ARTIFACTS[0]), pin)
+
+
+def newest(versions):
+    stable = [v for v in versions if re.fullmatch(VERSION, v)]
+    return max(stable, key=lambda v: tuple(map(int, v.split('.'))), default=None)
+
+
+def coverage(report):
+    gaps = [key for key, value in report.items() if isinstance(value, dict) and 'unavailable' in value]
+    gaps.extend(key for key, result in report['triage'].items() if result == 'incomplete coverage')
+    if all(key in gaps for key in (*REPOS, 'chain', 'central', 'snapshots', 'stable')):
+        return 'unavailable', gaps
+    return ('partial' if gaps else 'complete'), gaps
 
 
 def evaluate(report, pin):
@@ -157,6 +170,9 @@ def evaluate(report, pin):
             result[name] = 'missing or inconsistent modules'
         elif values[0] == pin:
             result[name] = 'already pinned'
+        elif all(re.fullmatch(VERSION, v) for v in (values[0], pin.split('-')[0])) and (
+                tuple(map(int, values[0].split('.'))) < tuple(map(int, pin.split('-')[0].split('.')))):
+            result[name] = 'older stable'
         elif name.startswith('snapshot ') and re.fullmatch(VERSION + r'-\d{8}\.\d{6}-\d+', pin):
             result[name] = ('review newer build' if values[0].split('-')[1] >= pin.split('-')[1]
                             else 'older build')
@@ -179,26 +195,35 @@ def main():
         if 'sdk' in report['stable']:
             targets.append((SDK_REPOSITORY, report['stable']['sdk'].split('-')[0]))
         if isinstance(report['central'], list):
+            latest = newest(report['central'])
+            if latest and (SDK_REPOSITORY, latest) not in targets:
+                targets.append((SDK_REPOSITORY, latest))
             previews = [v for v in report['central'] if '-' in v and not v.endswith('-SNAPSHOT')]
             targets.extend((SDK_REPOSITORY, v) for v in previews[-2:])
         if isinstance(report['snapshots'], list):
             targets.extend((SNAP, v) for v in report['snapshots'])
-        probes = {(v, m): pool.submit(check, pair, base, m, v)
-                  for base, v in targets for m in SDK_ARTIFACTS if base == SNAP}
+        probes = {(base, v, m): pool.submit(check, pair, base, m, v)
+                  for base, v in targets for m in SDK_ARTIFACTS}
         for base, version in targets:
             kind = 'snapshot' if base == SNAP else ('preview' if '-' in version else 'stable')
             report[f'{kind} {version}'] = {
-                m: probes[version, m].result() if base == SNAP else check(pair, base, m, version)
+                m: probes[base, version, m].result()
                 for m in SDK_ARTIFACTS}
     report['triage'] = evaluate(report, pin)
+    report['coverage'], report['gaps'] = coverage(report)
     report.update(at=datetime.now(timezone.utc).isoformat(), pinned=pin, revision=os.getenv('GITHUB_SHA'))
     data = json.dumps(report, indent=2)
     Path('network-evidence.json').write_text(data + '\n', encoding='utf8')
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf8') as out:
-            out.write('## Network and SDK evidence\nAvailability and source signals only. '
+            out.write(f"## Network and SDK evidence ({report['coverage']})\n"
+                      f"Chain: {report['chain'].get('status', 'unavailable')}. "
+                      'Availability and source signals only. '
                       'Inspect unavailable checks before drawing conclusions.\n\n')
             out.write(''.join('    ' + line + '\n' for line in data.split('\n')))
+
+    if report['coverage'] == 'unavailable':
+        raise SystemExit('All network and SDK probes unavailable')
 
 
 if __name__ == '__main__':

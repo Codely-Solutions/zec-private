@@ -57,6 +57,17 @@ class NetworkWatch(unittest.TestCase):
         modules.pop(watch.SDK_ARTIFACTS[0])
         self.assertIn('incomplete', watch.evaluate({key: modules}, pin)[key])
 
+    def test_stable_before_app_adoption(self):
+        self.assertEqual(watch.newest(['8.2.1', '8.11.1', '8.12.0-rc1', '8.3.0']), '8.11.1')
+
+    def test_coverage(self):
+        report = {k: {'unavailable': 'timeout'} for k in (*watch.REPOS, 'chain', 'central', 'snapshots', 'stable')}
+        report['triage'] = {}
+        self.assertEqual(watch.coverage(report)[0], 'unavailable')
+        report['chain'] = {'status': 'pending'}
+        self.assertEqual(watch.coverage(report)[0], 'partial')
+        self.assertEqual(watch.coverage({'triage': {}}), ('complete', []))
+
     def test_properties(self):
         props = 'ZCASH_SDK_VERSION=8.2.1-SNAPSHOT\n'
         self.assertEqual(watch.sdk(props), '8.2.1-SNAPSHOT')
