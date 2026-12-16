@@ -68,7 +68,22 @@ pluginManagement {
     }
 }
 
+val reviewedOkHttp = extra["OKHTTP_VERSION"].toString()
+
 dependencyResolutionManagement {
+    // Keep the wallet client on the app's reviewed OkHttp version, including detached configurations.
+    components {
+        withModule("com.zodl.android:lightwallet-client") {
+            allVariants {
+                withDependencies {
+                    filter { it.group == "com.squareup.okhttp3" && it.name == "okhttp" }.forEach {
+                        it.version { require(reviewedOkHttp) }
+                    }
+                }
+            }
+        }
+    }
+
     @Suppress("UnstableApiUsage")
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
 
@@ -356,6 +371,19 @@ rootProject.name = "zcash-android-app"
 listOf("SDK_INCLUDED_BUILD_PATH", "BIP_39_INCLUDED_BUILD_PATH").forEach { property ->
     require(providers.gradleProperty(property).orNull.isNullOrEmpty()) {
         "$property must be empty. ZEC Private uses published Maven dependencies."
+    }
+}
+
+// Published module metadata still refers to a moving 8.2.1-SNAPSHOT, including lightwallet-client.
+val walletSdkPin = extra["ZCASH_SDK_VERSION"].toString()
+gradle.beforeProject {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.zodl.android") {
+                useVersion(walletSdkPin)
+                because("Use the same reviewed Android wallet build for every SDK module")
+            }
+        }
     }
 }
 

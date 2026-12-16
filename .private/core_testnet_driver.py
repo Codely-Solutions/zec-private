@@ -425,7 +425,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             sensitive_targets=len(targets), direct_bulk_targets=sorted(bulk_targets),
             metadata_no_direct_fallback_observed=transport_exercised,
             metadata_rpc_scope=['getServerInfo', 'getLatestBlockHeight'] if transport_exercised else [],
-            sdk_transport_policy='published SDK6.0.0 source inspected; bulk direct, sensitive calls Tor')
+            sdk_transport_policy=f"Candidate SDK {bootstrap['sdk_version']}; bulk direct, sensitive calls Tor")
         report['passed'] = True
 
     def clear_wallet():
@@ -598,7 +598,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             bootstrap_path=Path(__file__).with_name('core-network-policy.json')
             bootstrap=json.loads(bootstrap_path.read_text())
             properties=(Path(__file__).resolve().parents[1]/'gradle.properties').read_text()
-            if 'ZCASH_SDK_VERSION='+bootstrap['sdk_version'] not in properties:
+            if re.findall(r'^ZCASH_SDK_VERSION=(.*)$', properties, re.MULTILINE) != [bootstrap['sdk_version']]:
                 raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
             bootstrap_peers={(str(ipaddress.ip_address(row['address'])),int(row['port'])) for row in bootstrap['addresses']}
             if not 50<len(bootstrap_peers)<2000 or any(not 1<=port<=65535 for _,port in bootstrap_peers):
