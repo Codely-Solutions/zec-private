@@ -84,16 +84,23 @@ def funded_binding(direct):
                 baseline_instrumentation_sha256=COMPATIBILITY['instrumentation_apk_sha256'])
 
 
-def verify_transition(core, fixture, *, source, version, production, producer, original_core, run, controller):
-    from hosted_core import validate_upgrade
-    require(required(fixture, version), 'Unexpected NU8 transition')
+def verify_funded_provider(core, version):
+    from core_faucet import FIRST_VALAR_VERSION
+    if version < FIRST_VALAR_VERSION:
+        return
     from core_faucet import PRIMARY_REJECTION_RUN, VALAR_PROVIDER, VALAR_SOURCE
     funding = core.get('funding_setup')
     require(isinstance(funding, dict) and funding.get('provider') == VALAR_PROVIDER and
             funding.get('source_blob') == VALAR_SOURCE and funding.get('claim_poll_same_tls') is True and
             funding.get('primary_rejection_run') == PRIMARY_REJECTION_RUN and
             type(funding.get('claim_requests')) is int and funding['claim_requests'] == 1,
-            'Expected one reviewed Valar payout for the NU8 replacement')
+            'Expected one reviewed Valar payout for this hosted release')
+
+
+def verify_transition(core, fixture, *, source, version, production, producer, original_core, run, controller):
+    from hosted_core import validate_upgrade
+    require(required(fixture, version), 'Unexpected NU8 transition')
+    verify_funded_provider(core, version)
     proof = core['shipping_upgrade']
     validate_upgrade(proof, source=source, version=version, production=production, producer=producer,
                      original_core=original_core, fixture=fixture, run=run, controller=controller,

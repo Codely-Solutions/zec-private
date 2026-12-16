@@ -142,6 +142,7 @@ def read_receipts(directory, *, proof, source, controller, production_id, core_i
         require(core.get('artifact_run_id') == int(core_artifact_run), 'Wallet recovery used a different artifact run')
     require(core.get('rehearsal') is False and core['funding_setup']['claim_requests'] == 1,
             'Hosted release requires exactly one funded testnet claim')
+    transition.verify_funded_provider(core, version)
     previous = recovery.get('previous_reservation') if missing_core else None
     verify(binding(source, core_controller, version, int(core_run), False, previous), core['hosted_reservation'], metadata)
     require(core['producer'] == core_producer

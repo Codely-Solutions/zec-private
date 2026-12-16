@@ -345,6 +345,8 @@ def run(session, root, fixture, candidate, result):
                                      production=report['production_artifact'], producer=report['producer'],
                                      original_core=prepared['original_core'], run=report['workflow_run_id'],
                                      controller=os.environ['GITHUB_SHA'])
+    if not report['rehearsal']:
+        transition.verify_funded_provider(report, version)
     validate_core_sources(report, source, baseline=selected, use_tor=use_tor, prepared=prepared)
     require(report['funding_setup']['claim_requests'] == 1, 'Exactly one hosted faucet claim required')
     result.write_text(json.dumps(report, indent=2) + '\n')

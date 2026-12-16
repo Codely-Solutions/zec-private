@@ -52,6 +52,18 @@ class Nu8TransitionTest(unittest.TestCase):
                          baseline_instrumentation_apk_sha256=nu8.COMPATIBILITY['instrumentation_apk_sha256'],
                          candidate_apk_sha256='3'*64, instrumentation_apk_sha256='4'*64)
 
+    def test_normal_funded_release_keeps_valar_proof_without_the_transition_pair(self):
+        proof = self.core['funding_setup']
+        nu8.verify_funded_provider({'funding_setup': proof}, 3234057)
+        nu8.verify_funded_provider({'funding_setup': {'claim_requests': 1}}, 3234052)
+        for key, invalid in [('provider', 'other'), ('source_blob', 'f'*40),
+                             ('claim_poll_same_tls', False), ('primary_rejection_run', None),
+                             ('claim_requests', True), ('claim_requests', 2)]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'Valar'):
+                nu8.verify_funded_provider({'funding_setup': dict(proof, **{key: invalid})}, 3234057)
+        with self.assertRaisesRegex(ValueError, 'Valar'):
+            nu8.verify_funded_provider({}, 3234057)
+
     def test_only_after_held_versions_and_only_for_release_49(self):
         self.assertFalse(nu8.required(self.fixture, 3234054))
         self.assertFalse(nu8.required(dict(self.fixture, source_sha='d'*40), 3234057))
