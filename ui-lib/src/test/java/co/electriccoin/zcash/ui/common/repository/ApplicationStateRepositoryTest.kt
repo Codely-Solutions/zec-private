@@ -19,6 +19,32 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class ApplicationStateRepositoryTest {
     @Test
+    fun foregroundReturnStillStartsProcessorRecoveryWithoutAnExtraRetry() = runTest {
+        val foreground = MutableStateFlow(false)
+        val calls = mutableListOf<String>()
+        val engine = mockk<Synchronizer> {
+            every { onForeground() } answers { calls += "foreground" }
+            every { onBackground() } answers { calls += "background" }
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)
+            every { fullyScannedHeight } returns MutableStateFlow(null)
+        }
+        val retries = mutableListOf<Boolean>()
+        backgroundScope.launch {
+            relaySynchronizerLifecycle(
+                flowOf(engine), foreground, flowOf(false), flowOf(false), walletTransport = WalletTransportAccess()
+            ) { _, retry ->
+                retries += retry
+                !retry
+            }
+        }
+        runCurrent()
+        foreground.value = true
+        advanceTimeBy(40_000)
+        assertEquals(listOf(false, true), retries)
+        assertEquals(listOf("background", "foreground"), calls)
+    }
+
+    @Test
     fun androidStopAndReturnRelayToTheSdkAndForegroundConsumers() = runTest {
         val application = ApplicationStateProviderImpl()
         val calls = mutableListOf<String>()
@@ -118,7 +144,7 @@ class ApplicationStateRepositoryTest {
         val transport = MutableStateFlow(false)
         var admitted = true
         backgroundScope.launch {
-            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport, WalletTransportAccess()) {
+            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport, WalletTransportAccess()) { _, _ ->
                 admitted
             }
         }

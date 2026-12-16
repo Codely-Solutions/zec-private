@@ -62,10 +62,10 @@ class ApplicationStateRepositoryImpl(
                 resetProgressStore.isPending,
                 transportGate.inputSuspension,
                 walletTransport,
-                canResume = { engine ->
+                canResume = { engine, retry ->
                     applicationStateProvider.isInForeground.first() &&
                         synchronizerProvider.isCurrentEngine(engine) &&
-                        synchronizerProvider.currentEngineFailure == null &&
+                        (!retry || synchronizerProvider.currentEngineFailure == null) &&
                         !migrationSyncGate.isBlocked.value && !resetProgressStore.isPending.value &&
                         !transportGate.inputSuspended
                 },
@@ -81,7 +81,7 @@ internal suspend fun relaySynchronizerLifecycle(
     resetPending: Flow<Boolean>,
     transportSuspended: Flow<Boolean> = flowOf(false),
     walletTransport: WalletTransportAccess,
-    canResume: suspend (Synchronizer) -> Boolean = { true },
+    canResume: suspend (Synchronizer, Boolean) -> Boolean = { _, _ -> true },
 ) {
     combine(synchronizers, applicationForeground, migrationBlocked, resetPending, transportSuspended) {
         sync, foreground, migration, reset, suspended ->
@@ -91,18 +91,21 @@ internal suspend fun relaySynchronizerLifecycle(
             synchronizer ?: return@collectLatest
             if (!runInForeground) {
                 synchronizer.onBackground()
-            } else if (synchronizer.startIfAdmitted(walletTransport, canResume) && synchronizer.startupStalled()) {
-                synchronizer.startIfAdmitted(walletTransport, canResume)
+            } else if (synchronizer.startIfAdmitted(walletTransport, canResume, retry = false) &&
+                synchronizer.startupStalled()
+            ) {
+                synchronizer.startIfAdmitted(walletTransport, canResume, retry = true)
             }
         }
 }
 
 private suspend fun Synchronizer.startIfAdmitted(
     access: WalletTransportAccess,
-    canResume: suspend (Synchronizer) -> Boolean,
+    canResume: suspend (Synchronizer, Boolean) -> Boolean,
+    retry: Boolean,
 ): Boolean =
     access.withStableEndpoint {
-        val permitted = !access.isRetired(this) && canResume(this)
+        val permitted = !access.isRetired(this) && canResume(this, retry)
         if (permitted) onForeground()
         permitted
     } == true
