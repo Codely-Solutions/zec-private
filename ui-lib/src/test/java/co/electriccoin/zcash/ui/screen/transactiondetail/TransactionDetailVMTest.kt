@@ -229,6 +229,30 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun missingSwapTimeReflectsLocalFundingWithoutOverridingSettlement() = runTest(dispatcher) {
+        val pending = SendTransaction.Pending(
+            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
+        )
+        val failed = SendTransaction.Failed(
+            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
+        )
+        for ((funding, outcome) in listOf(pending to SwapStatus.PENDING, failed to SwapStatus.SUCCESS)) {
+            val live = status(outcome, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+            val detail = state(data(funding, swapMetadata(outcome), SwapQuoteStatusData(live, isLoading = false)))
+            val info = assertIs<SendSwapState>(detail.info)
+            assertEquals(outcome, info.statusRow.status)
+            assertEquals(funding == pending, info.isPending)
+            val time = if (funding == pending) {
+                R.string.transactionHistory_pending
+            } else {
+                R.string.private_swap_status_unavailable
+            }
+            assertEquals(stringRes(time), info.completedTimestamp)
+            store.clear()
+        }
+    }
+
+    @Test
     fun outgoingPendingProviderStatusRespectsLocalNoSubmissionAndExpiry() = runTest(dispatcher) {
         val failed = SendTransaction.Failed(
             sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
@@ -243,6 +267,8 @@ class TransactionDetailVMTest {
             assertEquals(stringRes(title), detail.header?.title)
             assertEquals(if (unsubmitted) SwapStatus.PENDING else SwapStatus.FAILED, info.statusRow.status)
             assertEquals(unsubmitted, info.statusRow.fundingNotSubmitted)
+            assertFalse(info.isPending)
+            assertEquals(stringRes(R.string.private_swap_status_unavailable), info.completedTimestamp)
             assertEquals(stringRes(R.string.private_swap_funding_status), info.statusRow.title)
             assertNull(detail.infoFooter)
         }

@@ -263,6 +263,8 @@ class TransactionDetailVM(
                             destinationAsset = transaction.swap.destinationAsset,
                             savedMetadata = transaction.swap.savedMetadata,
                         )
+                        val pendingFunding = transaction.transaction is SendTransaction.Pending &&
+                            isPending(transaction) && saved?.fundingNotSubmitted != true
                         SendSwapState(
                             statusRow = transaction.swap.toDetailStatusRow(
                                 metadata = saved,
@@ -307,9 +309,14 @@ class TransactionDetailVM(
                                 },
                             note = transaction.metadata.note?.let { stringRes(it) },
                             isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
-                            isPending = isPending(transaction),
+                            isPending = pendingFunding,
                             completedTimestamp = mapper.createTransactionDetailTimestamp(
-                                transaction.transaction.timestamp
+                                transaction.transaction.timestamp,
+                                missingTime = if (pendingFunding) {
+                                    R.string.transactionHistory_pending
+                                } else {
+                                    R.string.private_swap_status_unavailable
+                                },
                             ),
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
