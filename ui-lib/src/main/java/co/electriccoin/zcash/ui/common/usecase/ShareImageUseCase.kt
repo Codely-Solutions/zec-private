@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.spackle.getInternalCacheDirSuspend
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.util.FileShareUtil
 import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
@@ -18,11 +19,14 @@ internal const val CACHE_SUBDIR = DeleteDiagnosticExportWorker.QR_DIRECTORY
 
 class ShareImageUseCase(
     private val context: Context,
-    private val versionInfoProvider: GetVersionInfoProvider
+    private val versionInfoProvider: GetVersionInfoProvider,
+    private val walletWriteAccess: WalletWriteAccess,
 ) {
     internal var scheduleCleanup: (File) -> Unit = {
         DeleteDiagnosticExportWorker.scheduleQr(context, it).result.get()
     }
+
+    internal fun captureWalletToken(): Long = walletWriteAccess.token()
 
     suspend operator fun invoke(
         shareImageBitmap: Bitmap,
@@ -31,6 +35,20 @@ class ShareImageUseCase(
         filePrefix: String = "",
         fileSuffix: String = "",
         isAllowed: (() -> Boolean)? = null,
+        walletToken: Long = captureWalletToken(),
+    ): Boolean = walletWriteAccess.write(walletToken) {
+        shareData(shareImageBitmap, shareText, sharePickerText, filePrefix, fileSuffix) {
+            walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false
+        }
+    } == true
+
+    private suspend fun shareData(
+        shareImageBitmap: Bitmap,
+        shareText: String?,
+        sharePickerText: String,
+        filePrefix: String,
+        fileSuffix: String,
+        isAllowed: () -> Boolean,
     ): Boolean {
         var staged: File? = null
         var launched = false
@@ -54,7 +72,7 @@ class ShareImageUseCase(
                 )
 
                 withContext(Dispatchers.Main.immediate) {
-                    if (isAllowed?.invoke() != false) {
+                    if (isAllowed()) {
                         context.startActivity(shareIntent)
                         launched = true
                     }

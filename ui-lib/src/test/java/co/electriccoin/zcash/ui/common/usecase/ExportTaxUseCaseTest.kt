@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.sentTransactionAmount
@@ -84,6 +85,7 @@ class ExportTaxUseCaseTest {
                 listOf(date, "", "", "1000.00000002", "ZEC", "1000.00000001", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00001", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00002", "ZEC", ""),
+                listOf(date, "", "", "", "", "0.00003", "ZEC", ""),
             ),
             rows,
         )
@@ -149,6 +151,15 @@ class ExportTaxUseCaseTest {
             },
             Zatoshi(2_000),
         )
-        return listOf(receive(date.minusSeconds(1)), receive(date), external, migration, historical)
+        val shielding = mockk<ShieldTransaction.Success> {
+            every { timestamp } returns date
+            every { fee } returns Zatoshi(3_000)
+        }
+        val failedShielding = mockk<ShieldTransaction.Failed> {
+            every { timestamp } returns date
+        }
+        return listOf(
+            receive(date.minusSeconds(1)), receive(date), external, migration, historical, shielding, failedShielding,
+        )
     }
 }

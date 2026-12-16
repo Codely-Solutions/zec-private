@@ -1,7 +1,9 @@
 package co.electriccoin.zcash.ui.screen.swap.slippage
 
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -16,8 +18,10 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * [SwapSlippageVM] seeds its picker from the slippage passed in args, warns when the selection is
@@ -68,6 +72,30 @@ class SwapSlippageVMTest {
 
             coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("5"), args) }
         }
+
+    @Test
+    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
+        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
+        val args = args(currentSlippage = "30")
+        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+
+        val staleConfirm = vm.state.value.primary
+        assertTrue(staleConfirm.isEnabled)
+        vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
+        assertFalse(vm.state.value.primary.isEnabled)
+        staleConfirm.onClick()
+        vm.state.value.picker.onAmountChange(BigDecimal("0.009"))
+        assertFalse(vm.state.value.primary.isEnabled)
+        assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
+        staleConfirm.onClick()
+        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
+
+        vm.state.value.picker.onAmountChange(BigDecimal("30"))
+        assertTrue(vm.state.value.primary.isEnabled)
+        vm.state.value.primary.onClick()
+        coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
+    }
 
     @Test
     fun backRoutesCancellationThroughUseCase() =

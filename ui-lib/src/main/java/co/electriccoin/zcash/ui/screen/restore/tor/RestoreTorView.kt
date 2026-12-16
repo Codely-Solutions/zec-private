@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
@@ -96,7 +98,7 @@ private fun Content(
                 color = ZashiColors.Text.textTertiary
             )
             Spacer(24.dp)
-            Switch(state.checkbox)
+            Switch(state.checkbox, isEnabled = !state.primary.isLoading)
             Spacer(36.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -137,7 +139,7 @@ private fun Content(
 
 @Suppress("MagicNumber")
 @Composable
-private fun Switch(state: CheckboxState) {
+private fun Switch(state: CheckboxState, isEnabled: Boolean) {
     val borderColor by animateColorAsState(
         if (state.isChecked) {
             ZashiColors.Utility.Gray.utilityGray900
@@ -146,10 +148,16 @@ private fun Switch(state: CheckboxState) {
         }
     )
 
+    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
     Surface(
+        modifier = Modifier.clip(shape).toggleable(
+            value = state.isChecked,
+            enabled = isEnabled,
+            role = Role.Switch,
+            onValueChange = { state.onClick() },
+        ),
         border = BorderStroke(1.dp, borderColor),
-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
-        onClick = { state.onClick() }
+        shape = shape,
     ) {
         Row(
             modifier = Modifier.padding(20.dp)

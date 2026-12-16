@@ -389,8 +389,13 @@ private fun ScanMainContent(
                         onClick = {
                             val handler = onPickImage?.invoke()
                             if (onPickImage == null || handler != null) {
-                                imageHandler.value = handler
-                                galleryLauncher.launch("image/*")
+                                launchGalleryPicker(imageHandler, handler, { galleryLauncher.launch("image/*") }) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        R.string.gallery_unavailable,
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         }
                     )
