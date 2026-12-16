@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -69,20 +70,32 @@ def sdk_ready_commit(tag, upstream_api):
     version = re.fullmatch(r'([0-9]+\.[0-9]+\.[0-9]+)(?:-SNAPSHOT)?', versions[0].strip())
     require(version is not None, 'Upstream SDK version requires review')
     stable = version[1]
+    retried = False
     for artifact in SDK_ARTIFACTS:
         for extension in ('pom', 'aar'):
             name = f'{artifact}-{stable}.{extension}'
             url = f'{SDK_REPOSITORY}/{artifact}/{stable}/{name}'
-            try:
-                with urlopen(Request(url, method='HEAD'), timeout=10) as response:
-                    require(response.status == 200 and response.geturl() == url,
-                            'Unexpected Maven Central SDK artifact response')
-            except HTTPError as error:
-                with error:
-                    if error.code != 404 or error.url != url:
-                        raise
-                print(f'Upstream {tag} remains queued. Maven Central has not published {name}.')
-                return None
+            while True:
+                try:
+                    with urlopen(Request(url, method='HEAD'), timeout=10) as response:
+                        require(response.status == 200 and response.geturl() == url,
+                                'Unexpected Maven Central SDK artifact response')
+                    break
+                except HTTPError as error:
+                    with error:
+                        if error.url != url:
+                            raise
+                        if error.code == 404:
+                            print(f'Upstream {tag} remains queued. Maven Central has not published {name}.')
+                            return None
+                        if error.code != 429 or retried:
+                            raise
+                        delay = (error.headers or {}).get('Retry-After', '30').strip()
+                        if not re.fullmatch(r'[0-9]{1,2}', delay) or int(delay) > 60:
+                            raise
+                    # Bound the total delay across the complete set of modules.
+                    retried = True
+                    time.sleep(max(1, int(delay)))
     return commit
 
 
