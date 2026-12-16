@@ -64,8 +64,7 @@ class ApplicationStateRepositoryImpl(
                 walletTransport,
                 canResume = { engine, retry ->
                     applicationStateProvider.isInForeground.first() &&
-                        synchronizerProvider.isCurrentEngine(engine) &&
-                        (!retry || synchronizerProvider.currentEngineFailure == null) &&
+                        synchronizerProvider.canStartForeground(engine, retry) &&
                         !migrationSyncGate.isBlocked.value && !resetProgressStore.isPending.value &&
                         !transportGate.inputSuspended
                 },
@@ -73,6 +72,9 @@ class ApplicationStateRepositoryImpl(
         }
     }
 }
+
+internal fun SynchronizerProvider.canStartForeground(engine: Synchronizer, retry: Boolean): Boolean =
+    isCurrentEngine(engine) && (!retry || currentEngineFailure == null)
 
 internal suspend fun relaySynchronizerLifecycle(
     synchronizers: Flow<Synchronizer?>,

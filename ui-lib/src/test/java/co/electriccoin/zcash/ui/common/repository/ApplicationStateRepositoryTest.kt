@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import androidx.lifecycle.Lifecycle
 import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProviderImpl
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import io.mockk.every
 import io.mockk.mockk
@@ -28,13 +29,17 @@ class ApplicationStateRepositoryTest {
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)
             every { fullyScannedHeight } returns MutableStateFlow(null)
         }
+        val provider = mockk<SynchronizerProvider> {
+            every { isCurrentEngine(engine) } returns true
+            every { currentEngineFailure } returns mockk()
+        }
         val retries = mutableListOf<Boolean>()
         backgroundScope.launch {
             relaySynchronizerLifecycle(
                 flowOf(engine), foreground, flowOf(false), flowOf(false), walletTransport = WalletTransportAccess()
             ) { _, retry ->
                 retries += retry
-                !retry
+                provider.canStartForeground(engine, retry)
             }
         }
         runCurrent()
