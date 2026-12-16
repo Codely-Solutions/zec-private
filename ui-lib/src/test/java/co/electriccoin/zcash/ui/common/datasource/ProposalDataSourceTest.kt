@@ -12,6 +12,8 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -38,6 +40,55 @@ class ProposalDataSourceTest {
             every { sdkAccount } returns mockk(relaxed = true)
             every { isSpendable } returns true
         }
+
+    @Test
+    fun saplingPaymentsAndChangeRejectMixedInputsBeforeReview() = runBlocking {
+        val synchronizer = mockk<Synchronizer>()
+        val source = dataSource(synchronizer)
+        for (pool in listOf(ValuePool.Orchard, ValuePool.Ironwood, ValuePool.Transparent)) {
+            val proposal = poolProposal(pool, ValuePool.Sapling, ValuePool.Orchard)
+            coEvery { synchronizer.proposeTransfer(any(), any(), any(), any()) } returns proposal
+            val error = assertFailsWith<TransactionProposalNotCreatedException> {
+                source.createProposal(account, send())
+            }
+            assertEquals("Sapling outputs require Sapling inputs only", error.cause?.message)
+        }
+        val uri = "zcash:$ZIP321_RECIPIENT?amount=0.001"
+        val mixedChange = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Sapling)
+        coEvery { synchronizer.validateAddress(ZIP321_RECIPIENT) } returns AddressType.Transparent
+        coEvery { synchronizer.proposeFulfillingPaymentUri(any(), uri) } returns mixedChange
+        val error = assertFailsWith<TransactionProposalNotCreatedException> {
+            source.createZip321Proposal(account, uri)
+        }
+        assertEquals("Sapling outputs require Sapling inputs only", error.cause?.message)
+    }
+
+    @Test
+    fun saplingOnlySpendsAndMixedSpendsWithoutSaplingOutputsRemainAvailable() = runBlocking {
+        val synchronizer = mockk<Synchronizer>()
+        val source = dataSource(synchronizer)
+        for (pool in listOf(ValuePool.Sapling, ValuePool.Orchard)) {
+            val proposal = poolProposal(pool, pool, pool)
+            coEvery { synchronizer.proposeTransfer(any(), any(), any(), any()) } returns proposal
+            assertSame(proposal, source.createProposal(account, send()).proposal)
+        }
+    }
+
+    private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
+        fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
+            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool)
+        )
+        val step = ProposalOuterClass.ProposalStep.newBuilder()
+            .addInputs(input(ValuePool.Sapling))
+            .addInputs(input(secondInput))
+            .addPaymentOutputPools(ProposalOuterClass.PaymentOutputPool.newBuilder().setValuePool(payment))
+            .setBalance(
+                ProposalOuterClass.TransactionBalance.newBuilder()
+                    .addProposedChange(ProposalOuterClass.ChangeValue.newBuilder().setValuePool(change))
+            )
+        val bytes = ProposalOuterClass.Proposal.newBuilder().addSteps(step).build().toByteArray()
+        return mockk { every { toByteArray() } returns bytes }
+    }
 
     @Test
     fun approvedPaymentPreservesTheTransactionUntilTheSdkResolvesAnEndpointRefusal() = runBlocking {

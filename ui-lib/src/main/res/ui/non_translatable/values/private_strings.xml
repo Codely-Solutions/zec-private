@@ -39,4 +39,5 @@
     <string name="private_progress_unavailable_message">Check Activity before trying this payment again.</string>
     <string name="private_progress_open_activity">Open Activity</string>
     <string name="private_swap_funding_not_sent">Funding not sent</string>
+    <string name="private_swap_slippage_precision">Enter a percentage from 0 to 30 with up to two decimal places.</string>
 </resources>

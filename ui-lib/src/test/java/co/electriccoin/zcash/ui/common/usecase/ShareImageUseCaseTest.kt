@@ -5,19 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.util.FileShareUtil
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Rule
@@ -38,7 +43,8 @@ class ShareImageUseCaseTest {
     private val context = mockk<Context>()
     private val intent = mockk<Intent>()
     private val versionInfo = mockk<GetVersionInfoProvider> { every { this@mockk.invoke() } returns mockk() }
-    private val share = ShareImageUseCase(context, versionInfo)
+    private val walletWrites = WalletWriteAccess()
+    private val share = ShareImageUseCase(context, versionInfo, walletWrites)
 
     @BeforeTest
     fun setUp() {
@@ -104,13 +110,61 @@ class ShareImageUseCaseTest {
         verify(exactly = 1) { context.startActivity(intent) }
     }
 
-    private suspend fun shareDeposit(bitmap: Bitmap, isAllowed: () -> Boolean = { true }) =
+    @Test
+    fun aQrPreparedBeforeResetCannotBeStagedInTheReplacementWallet() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val previousWallet = share.captureWalletToken()
+        walletWrites.beginReset()
+        walletWrites.finishReset()
+        walletWrites.replaceWallet {}
+
+        val image = bitmap()
+        assertFalse(shareDeposit(image, walletToken = previousWallet))
+        verify(exactly = 0) { image.compress(any(), any(), any()) }
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun resetDrainsStagingAndRefusesThePreviousWalletsChooser() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val staged = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        share.scheduleCleanup = {
+            staged.complete(Unit)
+            runBlocking { resume.await() }
+        }
+        val sharing = async { shareDeposit(bitmap()) }
+        staged.await()
+        val reset = async {
+            walletWrites.beginReset()
+            DeleteLegacySharedExportsUseCase(context)()
+            walletWrites.finishReset()
+        }
+        try {
+            runCurrent()
+            assertFalse(reset.isCompleted)
+        } finally {
+            resume.complete(Unit)
+        }
+
+        assertFalse(sharing.await())
+        reset.await()
+        assertTrue(stagedFiles().isEmpty())
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    private suspend fun shareDeposit(
+        bitmap: Bitmap,
+        isAllowed: () -> Boolean = { true },
+        walletToken: Long = share.captureWalletToken(),
+    ) =
         share(
             bitmap,
             sharePickerText = "Synthetic share",
             filePrefix = DEPOSIT_QR_FILENAME_PREFIX,
             fileSuffix = ".png",
             isAllowed = isAllowed,
+            walletToken = walletToken,
         )
 
     private fun bitmap(onWrite: () -> Unit = {}) = mockk<Bitmap> {

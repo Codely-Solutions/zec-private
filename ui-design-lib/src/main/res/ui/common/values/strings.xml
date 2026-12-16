@@ -662,6 +662,7 @@
     <string name="scan_severalCodesFound">This image contains several valid Zcash addresses.</string>
     <string name="scan_torch_content_description">Camera torch toggle</string>
     <string name="scan_pasteLink">Paste link</string>
+    <string name="gallery_unavailable">Couldn’t open the gallery. Try again or scan with the camera.</string>
     <string name="gallery_content_description">Gallery</string>
     <string name="deeplinkWarning_screenTitle">Hello!</string>
     <string name="deeplinkWarning_title">Looks like you used a third-party app to scan for payment.</string>

@@ -27,46 +27,50 @@ class ShareQRUseCase(
         filenamePrefix: String,
         @DrawableRes centerIcon: Int? = null,
         isAllowed: (() -> Boolean)? = null,
-    ) = withContext(Dispatchers.Default) {
-        val qrCodePixelArray = JvmQrCodeGenerator.generate(data = qrData, sizePixels = QR_SIZE_PX)
-        val bitmap =
-            AndroidQrCodeImageGenerator
-                .generate(
-                    bitArray = qrCodePixelArray,
-                    sizePixels = QR_SIZE_PX,
-                    background = Color.White.toArgb(),
-                    foreground = Color.Black.toArgb(),
-                ).let {
-                    if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, true) else it
+    ): Boolean {
+        val walletToken = shareImageBitmap.captureWalletToken()
+        return withContext(Dispatchers.Default) {
+            val qrCodePixelArray = JvmQrCodeGenerator.generate(data = qrData, sizePixels = QR_SIZE_PX)
+            val bitmap =
+                AndroidQrCodeImageGenerator
+                    .generate(
+                        bitArray = qrCodePixelArray,
+                        sizePixels = QR_SIZE_PX,
+                        background = Color.White.toArgb(),
+                        foreground = Color.Black.toArgb(),
+                    ).let {
+                        if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, true) else it
+                    }
+
+            if (centerIcon != null) {
+                val newContext = createLightThemeContext()
+                val drawable = ContextCompat.getDrawable(newContext, centerIcon)
+                if (drawable != null) {
+                    val canvas = Canvas(bitmap)
+                    val iconRadius = (bitmap.width * .09f).toInt()
+                    val bitmapRadius = bitmap.width / 2
+                    val left = bitmapRadius - iconRadius
+                    val right = bitmapRadius + iconRadius
+                    val top = bitmapRadius - iconRadius
+                    val bottom = bitmapRadius + iconRadius
+                    drawable.setBounds(left, top, right, bottom)
+                    drawable.draw(canvas)
                 }
-
-        if (centerIcon != null) {
-            val newContext = createLightThemeContext()
-            val drawable = ContextCompat.getDrawable(newContext, centerIcon)
-            if (drawable != null) {
-                val canvas = Canvas(bitmap)
-                val iconRadius = (bitmap.width * .09f).toInt()
-                val bitmapRadius = bitmap.width / 2
-                val left = bitmapRadius - iconRadius
-                val right = bitmapRadius + iconRadius
-                val top = bitmapRadius - iconRadius
-                val bottom = bitmapRadius + iconRadius
-                drawable.setBounds(left, top, right, bottom)
-                drawable.draw(canvas)
             }
-        }
 
-        shareImageBitmap(
-            shareImageBitmap =
-                bitmap.let {
-                    if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, false) else it
-                },
-            filePrefix = filenamePrefix,
-            fileSuffix = ".png",
-            shareText = shareText.getString(context),
-            sharePickerText = sharePickerText.getString(context),
-            isAllowed = isAllowed,
-        )
+            shareImageBitmap(
+                shareImageBitmap =
+                    bitmap.let {
+                        if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, false) else it
+                    },
+                filePrefix = filenamePrefix,
+                fileSuffix = ".png",
+                shareText = shareText.getString(context),
+                sharePickerText = sharePickerText.getString(context),
+                isAllowed = isAllowed,
+                walletToken = walletToken,
+            )
+        }
     }
 
     private fun createLightThemeContext(): Context {

@@ -2723,16 +2723,21 @@ index 457a98c1b..4d494800e 100644
 +            repository.createExactInputSwapProposal(send, draft.quote)
 +        }
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
-index 459ac8e4e..6d1aa04df 100644
+index 459ac8e4e..d6e9cae44 100644
 --- a/feature-migration/build.gradle.kts
 +++ b/feature-migration/build.gradle.kts
 @@ -6 +5,0 @@ plugins {
 -    kotlin("android")
-@@ -28,4 +26,0 @@ android {
--    composeOptions {
--        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
+@@ -26,4 +25 @@ android {
 -    }
 -
+-    composeOptions {
+-        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
++        unitTests.isIncludeAndroidResources = true
+@@ -87,0 +84,3 @@ dependencies {
++    testImplementation(libs.robolectric)
++    testImplementation(libs.androidx.compose.test.junit)
++    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 index 294506ed1..2e5956e15 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
@@ -4647,6 +4652,26 @@ index 036f4ac42..58d78fd66 100644
 -// screen's "Lock balance" button (MigrationCompleteVM.onLockBalance → LockOrchardBalanceUseCase),
 -// so both "Got it" and the sheet's back handle just dismiss it — this VM never locks anything.
 +// Retained for a restored navigation stack. Both actions dismiss the explanation.
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyArgs.kt
+index 8e4ab8a61..beac53b40 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyArgs.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyArgs.kt
+@@ -16,0 +17 @@ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.selection.toggleable
+@@ -34,0 +36 @@ import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.semantics.Role
+@@ -153,0 +156 @@ private fun TorToggleCard(state: CheckboxState) {
++    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
+@@ -154,0 +158,5 @@ private fun TorToggleCard(state: CheckboxState) {
++        modifier = Modifier.clip(shape).toggleable(
++            value = state.isChecked,
++            role = Role.Switch,
++            onValueChange = { state.onClick() },
++        ),
+@@ -157,2 +165 @@ private fun TorToggleCard(state: CheckboxState) {
+-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
+-        onClick = state.onClick,
++        shape = shape,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressArgs.kt
 index 544d71a69..533283df5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressArgs.kt
@@ -7557,6 +7582,66 @@ index 9814d24d8..48dec095a 100644
 +        }
 +    }
 +
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacySheetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacySheetTest.kt
+new file mode 100644
+index 000000000..9d6a1ae1c
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacySheetTest.kt
+@@ -0,0 +1,54 @@
++package co.electriccoin.zcash.ui.screen.migration.privacy
++
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assertIsOff
++import androidx.compose.ui.test.assertIsOn
++import androidx.compose.ui.test.hasText
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.component.CheckboxState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@OptIn(ExperimentalMaterial3Api::class)
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationPrivacySheetTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun torChoiceExposesItsLabelRoleAndCurrentState() {
++        val useTor = mutableStateOf(true)
++        compose.setContent {
++            ZcashTheme {
++                MigrationPrivacyView(
++                    MigrationPrivacyState(
++                        body = stringRes("Choose the migration connection."),
++                        checkbox = CheckboxState(
++                            title = stringRes("Use migration Tor"),
++                            isChecked = useTor.value,
++                            onClick = { useTor.value = !useTor.value },
++                        ),
++                        onConfirm = {},
++                        onBack = {},
++                    )
++                )
++            }
++        }
++        val toggle = compose.onNode(
++            hasText("Use migration Tor") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
++        )
++        toggle.assertIsOn().performClick()
++        toggle.assertIsOff()
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt
 index 92b55c664..8a6a86286 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt
@@ -8533,7 +8618,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..9fa4579df 100644
+index ec56161b5..81615d669 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -27580,7 +27665,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..1a8226f11 100644
+index 7b9af8bf7..5a759e7d7 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -73 +73 @@
@@ -27821,147 +27906,149 @@ index 7b9af8bf7..1a8226f11 100644
 @@ -635 +618 @@
 -    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de Zodl y actívala.</string>
 +    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de ZEC Private y actívala.</string>
-@@ -645,2 +628,2 @@
+@@ -641,0 +625 @@
++    <string name="gallery_unavailable">No se pudo abrir la galería. Inténtalo de nuevo o usa la cámara.</string>
+@@ -645,2 +629,2 @@
 -    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con Zodl.</string>
 -    <string name="deeplinkWarning_cta">Reescanear en Zodl</string>
 +    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con ZEC Private.</string>
 +    <string name="deeplinkWarning_cta">Reescanear en ZEC Private</string>
-@@ -654 +637 @@
+@@ -654 +638 @@
 -        Zodl y actívala.</string>
 +        ZEC Private y actívala.</string>
-@@ -736 +719 @@
+@@ -736 +720 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
-@@ -742 +725 @@
+@@ -742 +726 @@
 -    <string name="send_confirmation_multiple_report_text">Hola, equipo de Zodl.\n\nAl enviar una transacción a una dirección TEX, encontré un error. Me comunico para recibir orientación sobre cómo recuperar mis fondos.\n\nGracias.</string>
 +    <string name="send_confirmation_multiple_report_text">Hola, equipo de ZEC Private.\n\nAl enviar una transacción a una dirección TEX, encontré un error. Me comunico para recibir orientación sobre cómo recuperar mis fondos.\n\nGracias.</string>
-@@ -768,2 +751,2 @@
+@@ -768,2 +752,2 @@
 -    <string name="send_pendingTitle">Transacción Pendiente</string>
 -    <string name="send_pendingInfo">Tu transacción se está procesando.</string>
 +    <string name="send_pendingTitle">Estado de la transacción</string>
 +    <string name="send_pendingInfo">Consulta la actividad antes de volver a enviar.</string>
-@@ -772 +755 @@
+@@ -772 +756 @@
 -    <string name="swapAndPay_pendingSwapInfo">Tu swap se está procesando. Siga el estado en la pantalla de transacción.</string>
 +    <string name="swapAndPay_pendingSwapInfo">El envío del intercambio sigue sin confirmar. Consulta su estado en Actividad.</string>
-@@ -774,3 +757,3 @@
+@@ -774,3 +758,3 @@
 -    <string name="swapAndPay_pendingPayInfo">Tu cross-chain pago se está procesando. Siga el estado en la pantalla de transacción.</string>
 -    <string name="send_pendingShieldingTitle">Fondos Protegidos Pendiente</string>
 -    <string name="send_pendingShieldingInfo">Tus Fondos Protegidos se están procesando.</string>
 +    <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
 +    <string name="send_pendingShieldingTitle">Estado de la protección</string>
 +    <string name="send_pendingShieldingInfo">Consulta la actividad antes de volver a proteger estos fondos.</string>
-@@ -810 +793 @@
+@@ -810 +794 @@
 -    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de Zodl.</string>
 +    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de ZEC Private.</string>
-@@ -816 +799 @@
+@@ -816 +800 @@
 -    <string name="pay_slippage_info">Podrías pagar hasta %s más, además de las comisiones de transacción.</string>
 +    <string name="pay_slippage_info">Podrías pagar hasta %s más si cambia el precio. Las comisiones de red de Zcash son adicionales.</string>
-@@ -846 +829 @@
+@@ -846 +830 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %s menos según el deslizamiento %s que configuraste.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %1$s menos según el deslizamiento %2$s que configuraste.</string>
-@@ -853,2 +836,2 @@
+@@ -853,2 +837,2 @@
 -    <string name="swapToZec_info2">%s en %s</string>
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
 +    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en ZEC Private</string>
-@@ -884 +867 @@
+@@ -884 +868 @@
 -    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="Zodl" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
 +    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
-@@ -894,2 +877,2 @@
+@@ -894,2 +878,2 @@
 -    <string name="texKeystone_step1_title">Envía primero a Zodl</string>
 -    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de Zodl</string>
 +    <string name="texKeystone_step1_title">Envía primero a ZEC Private</string>
 +    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de ZEC Private</string>
-@@ -897,2 +880,2 @@
+@@ -897,2 +881,2 @@
 -    <string name="texKeystone_step2_title">Envía desde Zodl a la dirección TEX</string>
 -    <string name="texKeystone_step2_desc">Una vez recibido en Zodl, envía los tokens a tu dirección TEX de destino final</string>
 +    <string name="texKeystone_step2_title">Envía desde ZEC Private a la dirección TEX</string>
 +    <string name="texKeystone_step2_desc">Una vez recibido en ZEC Private, envía los tokens a tu dirección TEX de destino final</string>
-@@ -948 +931 @@
+@@ -948 +932 @@
 -    <string name="swapAndPay_refundInfo">Tu depósito fue detectado pero el swap no pudo completarse. Tus fondos han sido devueltos, descontando las comisiones de transacción. Si aún no los recibiste, contacta al equipo de soporte de Zodl.</string>
 +    <string name="swapAndPay_refundInfo">Se detectó tu depósito, pero el swap no pudo completarse. El proveedor indica un reembolso, menos las comisiones. Si no llegó, conserva los detalles y consulta su estado con el proveedor.</string>
-@@ -951 +934 @@
+@@ -951 +935 @@
 -    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos y no recibiste tu swap, contacta a soporte para que podamos resolverlo.</string>
 +    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos, conserva los detalles y revisa su estado o reembolso con el proveedor antes de enviar de nuevo.</string>
-@@ -953 +936 @@
+@@ -953 +937 @@
 -    <string name="swapAndPay_expiredMsg">Este swap venció tras su ventana de validez de 24 horas. Si no enviaste fondos, no es necesario hacer nada. Si enviaste fondos, contacta a soporte para que podamos ayudarte.</string>
 +    <string name="swapAndPay_expiredMsg">Este swap caducó. Si no enviaste fondos, no debes hacer nada. Si enviaste, conserva los detalles y revisa su estado o reembolso con el proveedor.</string>
-@@ -957 +940 @@
+@@ -957 +941 @@
 -    <string name="reportSwap_msg">Al tocar el botón de abajo, se enviarán detalles de este swap (como la dirección de depósito y el activo destino) al equipo de soporte de Zodl para que puedan ayudarte a resolver tu problema. La información de la transacción se incluye automáticamente.</string>
 +    <string name="reportSwap_msg">Exporta detalles de este swap, como la dirección de depósito y el activo destino. Elige el destinatario y revisa el contenido antes de compartirlo. No se envía ningún informe automáticamente.</string>
-@@ -962 +945 @@
+@@ -962 +946 @@
 -    <string name="swap_mismatch_msg_2">Te agradeceríamos que nos lo reportaras para que podamos investigarlo con el proveedor de swap.</string>
 +    <string name="swap_mismatch_msg_2">Puedes exportar detalles de diagnóstico para investigar el problema. Revísalos antes de elegir un destinatario.</string>
-@@ -965,2 +948,2 @@
+@@ -965,2 +949,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: discrepancia en la API</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detectó el siguiente error en la respuesta de la API del proveedor de swap. Proporcionar estos detalles nos permite plantearlo con ellos para investigarlo. No compartiremos tus datos personales con el proveedor de swap. Puedes enviarlo tal cual o incluir una nota para nosotros. Gracias de antemano.\n\nProveedor de swap: %1$s\nTipo de swap: %2$s\nTipo de discrepancia: %3$s\nID de cotización: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: discrepancia en la API</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rechazó una respuesta del proveedor que no coincidía con la solicitud. Revisa estos detalles antes de compartirlos.\n\nProveedor: %1$s\nTipo de swap: %2$s\nDiscrepancia: %3$s\nID de cotización: %4$s</string>
-@@ -1051 +1034 @@
+@@ -1051 +1035 @@
 -    <string name="update_title_available">Zodl aquí.</string>
 +    <string name="update_title_available">ZEC Private aquí.</string>
-@@ -1054 +1037 @@
+@@ -1054 +1038 @@
 -        Hay una actualización requerida para Zodl que realiza importantes mejoras en el rendimiento y/o la seguridad.
 +        Hay una actualización requerida para ZEC Private que realiza importantes mejoras en el rendimiento y/o la seguridad.
-@@ -1057 +1040 @@
+@@ -1057 +1041 @@
 -        Hay una nueva versión de Zodl que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
 +        Hay una nueva versión de ZEC Private que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
-@@ -1069 +1052 @@
+@@ -1069 +1053 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
-@@ -1091 +1074 @@
+@@ -1091 +1075 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
-@@ -1093,2 +1076,2 @@
+@@ -1093,2 +1077,2 @@
 -    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre Zodl para revisar los detalles.</string>
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
-@@ -1106 +1089 @@
+@@ -1106 +1090 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
-@@ -1160 +1143 @@
+@@ -1160 +1144 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1176 +1159 @@
+@@ -1176 +1160 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1162 @@
+@@ -1179 +1163 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1169 @@
+@@ -1186 +1170 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,0 +1179 @@
+@@ -1195,0 +1180 @@
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1199 @@
+@@ -1215 +1200 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1248 +1232 @@
+@@ -1248 +1233 @@
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
-@@ -1262 +1246 @@
+@@ -1262 +1247 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1261 @@
+@@ -1277 +1262 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1263 @@
+@@ -1279 +1264 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1267,2 @@
+@@ -1283,2 +1268,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1306 +1289,0 @@
+@@ -1306 +1290,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1295,2 @@
+@@ -1312,2 +1296,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1321,7 @@
+@@ -1337,0 +1322,7 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -28009,7 +28096,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..411112286 100644
+index f41234151..ce2b3baeb 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -28263,106 +28350,108 @@ index f41234151..411112286 100644
 @@ -676 +658 @@
 -    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of Zodl and turn in on.</string>
 +    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of ZEC Private and turn in on.</string>
-@@ -686,2 +668,2 @@
+@@ -682,0 +665 @@
++    <string name="gallery_unavailable">Couldn’t open the gallery. Try again or scan with the camera.</string>
+@@ -686,2 +669,2 @@
 -    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with Zodl.</string>
 -    <string name="deeplinkWarning_cta">Rescan in Zodl</string>
 +    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with ZEC Private.</string>
 +    <string name="deeplinkWarning_cta">Rescan in ZEC Private</string>
-@@ -694 +676 @@
+@@ -694 +677 @@
 -        Zodl and turn in on.</string>
 +        ZEC Private and turn in on.</string>
-@@ -778 +760 @@
+@@ -778 +761 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encountered connection issues when submitting the
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encountered connection issues when submitting the
-@@ -786 +768 @@
+@@ -786 +769 @@
 -    <string name="send_confirmation_multiple_report_text">Hi, Zodl Team.\n\nWhile sending a transaction to a TEX
 +    <string name="send_confirmation_multiple_report_text">Hi, ZEC Private Team.\n\nWhile sending a transaction to a TEX
-@@ -814,2 +796,2 @@
+@@ -814,2 +797,2 @@
 -    <string name="send_pendingTitle">Transaction Pending</string>
 -    <string name="send_pendingInfo">Your transaction is being processed.</string>
 +    <string name="send_pendingTitle">Transaction status</string>
 +    <string name="send_pendingInfo">Check Activity for the latest status before sending again.</string>
-@@ -818 +800 @@
+@@ -818 +801 @@
 -    <string name="swapAndPay_pendingSwapInfo">Your swap is being processed. Follow its status on the transaction screen.</string>
 +    <string name="swapAndPay_pendingSwapInfo">Swap submission is unconfirmed. Check Activity for updates.</string>
-@@ -820,3 +802,3 @@
+@@ -820,3 +803,3 @@
 -    <string name="swapAndPay_pendingPayInfo">Your cross-chain payment is being processed. Follow its status on the transaction screen.</string>
 -    <string name="send_pendingShieldingTitle">Shielding Pending</string>
 -    <string name="send_pendingShieldingInfo">Your shielding transaction is being processed.</string>
 +    <string name="swapAndPay_pendingPayInfo">Payment submission is unconfirmed. Check Activity for updates.</string>
 +    <string name="send_pendingShieldingTitle">Shielding status</string>
 +    <string name="send_pendingShieldingInfo">Check Activity before trying to shield these funds again.</string>
-@@ -849,3 +830,0 @@
+@@ -849,3 +831,0 @@
 -    <string name="coinVote_common_confirmation" tools:ignore="MissingTranslation">Confirmation</string>
 -    <string name="coinVote_delegationSigning_instruction" tools:ignore="MissingTranslation" translatable="false">After you have signed with Keystone, tap on the Scan Signature button below.</string>
 -    <string name="coinVote_delegationSigning_scanSignature" tools:ignore="MissingTranslation" translatable="false">Scan Signature</string>
-@@ -857,2 +835,0 @@
+@@ -857,2 +836,0 @@
 -    <string name="coinVote_delegationSigning_duplicateSignature" tools:ignore="MissingTranslation" translatable="false">That Keystone signature was already scanned for bundle %1$d of %2$d. Sign the current bundle on Keystone, then scan the new QR.</string>
 -    <string name="coinVote_delegationSigning_wrongSignature" tools:ignore="MissingTranslation" translatable="false">That signature is for a different bundle. Sign bundle %1$d of %2$d on Keystone, then scan the new QR.</string>
-@@ -864,2 +840,0 @@
+@@ -864,2 +841,0 @@
 -    <string name="coinVote_delegationSigning_title" tools:ignore="MissingTranslation" translatable="false">Authorize Vote</string>
 -    <string name="coinVote_delegationSigning_currentBundleProgress" tools:ignore="MissingTranslation" translatable="false">Signature %1$d of %2$d</string>
-@@ -869 +843,0 @@
+@@ -869 +844,0 @@
 -    <string name="coinVote_delegationSigning_useSignedBundlesOnly" tools:ignore="MissingTranslation" translatable="false">Use signed bundles only</string>
-@@ -871 +844,0 @@
+@@ -871 +845,0 @@
 -    <string name="coinVote_delegationSigning_memo" tools:ignore="MissingTranslation" translatable="false">Memo</string>
-@@ -880 +853 @@
+@@ -880 +854 @@
 -    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of Zodl\'s control.</string>
 +    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of ZEC Private\'s control.</string>
-@@ -886 +859 @@
+@@ -886 +860 @@
 -    <string name="pay_slippage_info">You may pay up to %s more, in addition to transaction fees.</string>
 +    <string name="pay_slippage_info">You may pay up to %s more if the price changes. Zcash network fees are additional.</string>
-@@ -916 +889 @@
+@@ -916 +890 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %s less based on the %s slippage you set.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %1$s less based on the %2$s slippage you set.</string>
-@@ -923,2 +896,2 @@
+@@ -923,2 +897,2 @@
 -    <string name="swapToZec_info2">%s on %s</string>
 -    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in Zodl</string>
 +    <string name="swapToZec_info2">%1$s on %2$s</string>
 +    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in ZEC Private</string>
-@@ -954 +927 @@
+@@ -954 +928 @@
 -    <string name="taxExport_desc">Download your <xliff:g example="Zodl" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
 +    <string name="taxExport_desc">Download your <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
-@@ -964,2 +937,2 @@
+@@ -964,2 +938,2 @@
 -    <string name="texKeystone_step1_title">Send to Zodl first</string>
 -    <string name="texKeystone_step1_desc">Transfer ZEC to your Zodl shielded address</string>
 +    <string name="texKeystone_step1_title">Send to ZEC Private first</string>
 +    <string name="texKeystone_step1_desc">Transfer ZEC to your ZEC Private shielded address</string>
-@@ -967,2 +940,2 @@
+@@ -967,2 +941,2 @@
 -    <string name="texKeystone_step2_title">Send from Zodl to TEX address</string>
 -    <string name="texKeystone_step2_desc">Once received in Zodl, send the tokens to your final TEX destination address</string>
 +    <string name="texKeystone_step2_title">Send from ZEC Private to TEX address</string>
 +    <string name="texKeystone_step2_desc">Once received in ZEC Private, send the tokens to your final TEX destination address</string>
-@@ -1019 +992 @@
+@@ -1019 +993 @@
 -    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. Your funds have been returned, minus transaction fees. If you haven\'t received them, contact the Zodl support team.</string>
 +    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. The provider reports a refund, minus transaction fees. If it has not arrived, preserve the swap details and check its status with the provider.</string>
-@@ -1022 +995 @@
+@@ -1022 +996 @@
 -    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds and didn\'t receive your swap, contact support so we can help resolve it.</string>
 +    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds, preserve the swap details and inspect its status or refund with the provider before sending again.</string>
-@@ -1024 +997 @@
+@@ -1024 +998 @@
 -    <string name="swapAndPay_expiredMsg">This swap expired after its 24-hour validity window. If you didn\'t send funds, no action is needed. If you did send funds, contact support so we can help.</string>
 +    <string name="swapAndPay_expiredMsg">This swap expired. If you did not send funds, no action is needed. If you did, preserve the swap details and inspect its status or refund with the provider.</string>
-@@ -1028 +1001 @@
+@@ -1028 +1002 @@
 -    <string name="reportSwap_msg">Tapping the button below will send details about this swap (like the deposit address and target asset) to the Zodl support team so they can help resolve your issue. The transaction info is included automatically.</string>
 +    <string name="reportSwap_msg">Export details of this swap, including its deposit address and target asset. Choose the recipient yourself and review the contents before sharing. No report is sent automatically.</string>
-@@ -1033 +1006 @@
+@@ -1033 +1007 @@
 -    <string name="swap_mismatch_msg_2">We\’d appreciate you reporting this to us so we can investigate it with the swap provider.</string>
 +    <string name="swap_mismatch_msg_2">You can export diagnostic details for investigation. Review them before choosing a recipient.</string>
-@@ -1036,2 +1009,2 @@
+@@ -1036,2 +1010,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: API mismatch</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detected the following error in the API response from the swap provider. Providing these details allows us to raise it with them to investigate. We won\’t relay your personal details to the swap provider. You can send this as-is, or include a note to us. Thanks in advance.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: API mismatch</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rejected a swap-provider response that did not match the request. Review these diagnostic details before sharing.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
-@@ -1122 +1095 @@
+@@ -1122 +1096 @@
 -    <string name="update_title_available">Zodl here.</string>
 +    <string name="update_title_available">ZEC Private here.</string>
-@@ -1125 +1098 @@
+@@ -1125 +1099 @@
 -        There is a required update\nfor Zodl that makes major improvements to\nperformance and/or security.
 +        There is a required update\nfor ZEC Private that makes major improvements to\nperformance and/or security.
-@@ -1128 +1101 @@
+@@ -1128 +1102 @@
 -        There is a new version of Zodl that makes minor updates to
 +        There is a new version of ZEC Private that makes minor updates to
-@@ -1140,7 +1112,0 @@
+@@ -1140,7 +1113,0 @@
 -    <string name="coinVote_common_continue" tools:ignore="MissingTranslation">Continue</string>
 -    <string name="coinVote_pollsList_chainConfigAccessibility" tools:ignore="MissingTranslation">Voting chain config</string>
 -    <string name="coinVote_configSettings_screenTitle" tools:ignore="MissingTranslation">Select Data Source</string>
@@ -28370,7 +28459,7 @@ index f41234151..411112286 100644
 -    <string name="coinVote_configSettings_sectionSubtitle" tools:ignore="MissingTranslation">Pick a poll source, or add your own.</string>
 -    <string name="coinVote_configSettings_bundledName" tools:ignore="MissingTranslation">Coinholder Poll</string>
 -    <string name="coinVote_configSettings_defaultBadge" tools:ignore="MissingTranslation">Default</string>
-@@ -1149,15 +1114,0 @@
+@@ -1149,15 +1115,0 @@
 -    <string name="coinVote_configSettings_addCustomSource" tools:ignore="MissingTranslation">Add custom source</string>
 -    <string name="coinVote_configSettings_edit" tools:ignore="MissingTranslation">Edit</string>
 -    <string name="coinVote_configSettings_delete" tools:ignore="MissingTranslation">Delete</string>
@@ -28386,13 +28475,13 @@ index f41234151..411112286 100644
 -    <string name="coinVote_configSettings_titleField" tools:ignore="MissingTranslation">Title</string>
 -    <string name="coinVote_configSettings_urlField" tools:ignore="MissingTranslation">URL</string>
 -    <string name="coinVote_configSettings_urlPlaceholder" tools:ignore="MissingTranslation">Enter...</string>
-@@ -1166 +1116,0 @@
+@@ -1166 +1117,0 @@
 -    <string name="coinVote_configSettings_errorTitleTooLong" tools:ignore="MissingTranslation">Title must be 15 characters or less, including spaces.</string>
-@@ -1168 +1117,0 @@
+@@ -1168 +1118,0 @@
 -    <string name="coinVote_configSettings_errorInvalidUrl" tools:ignore="MissingTranslation">Please enter a valid URL (e.g. https://zodl.com/polls)</string>
-@@ -1170 +1118,0 @@
+@@ -1170 +1119,0 @@
 -    <string name="coinVote_configSettings_errorDuplicateUrl" tools:ignore="MissingTranslation">This source URL is already added.</string>
-@@ -1172,24 +1119,0 @@
+@@ -1172,24 +1120,0 @@
 -    <string name="coinVote_howToVote_titleZodl" tools:ignore="MissingTranslation">How to vote with %1$s</string>
 -    <string name="coinVote_howToVote_subtitle" tools:ignore="MissingTranslation">Your ZEC gives you a voice. Shape the future of the Zcash network by voting on active proposals.</string>
 -    <string name="coinVote_howToVote_stepVotingTitle" tools:ignore="MissingTranslation">Voting on Proposals</string>
@@ -28417,11 +28506,11 @@ index f41234151..411112286 100644
 -    <string name="coinVote_common_viewResults" tools:ignore="MissingTranslation">View Results</string>
 -    <string name="coinVote_delegationSigning_signedProgress" tools:ignore="MissingTranslation">%1$d of %2$d voted</string>
 -    <string name="coinVote_pollsList_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load polls</string>
-@@ -1201 +1124,0 @@
+@@ -1201 +1125,0 @@
 -    <string name="coinVote_error_configUnavailableTitle" tools:ignore="MissingTranslation">Voting unavailable</string>
-@@ -1203 +1125,0 @@
+@@ -1203 +1126,0 @@
 -    <string name="coinVote_results_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load results</string>
-@@ -1210,15 +1131,0 @@
+@@ -1210,15 +1132,0 @@
 -    <string name="coinVote_common_goBack" tools:ignore="MissingTranslation">Go Back</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedTitle" tools:ignore="MissingTranslation">Authorization Failed</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedMessage" tools:ignore="MissingTranslation">We couldn\'t authorize your vote. Check your connection and try again.</string>
@@ -28437,11 +28526,11 @@ index f41234151..411112286 100644
 -    <string name="coinVote_common_close" tools:ignore="MissingTranslation">Close</string>
 -    <string name="coinVote_confirmSubmission_confirmWithKeystone" tools:ignore="MissingTranslation">Confirm with Keystone</string>
 -    <string name="coinVote_common_confirm" tools:ignore="MissingTranslation">Confirm</string>
-@@ -1228,3 +1134,0 @@ Your vote can no longer be submitted.</string>
+@@ -1228,3 +1135,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_bundleProgress" tools:ignore="MissingTranslation">Sign bundle %1$d/%2$d</string>
 -    <string name="coinVote_submission_continuedProcessingTitle" tools:ignore="MissingTranslation">Submitting votes</string>
 -    <string name="coinVote_confirmSubmission_progressAuthorizing" tools:ignore="MissingTranslation">Authorizing...</string>
-@@ -1232,14 +1135,0 @@ Your vote can no longer be submitted.</string>
+@@ -1232,14 +1136,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_store_submissionAuthorizingVote" tools:ignore="MissingTranslation">Authorizing vote...</string>
 -    <string name="coinVote_confirmSubmission_progressSubmittingVoteCount" tools:ignore="MissingTranslation">Submitting vote %1$d of %2$d...</string>
 -    <string name="coinVote_confirmSubmission_progressRetrying" tools:ignore="MissingTranslation">Reconnecting...</string>
@@ -28456,29 +28545,29 @@ index f41234151..411112286 100644
 -    <string name="coinVote_confirmSubmission_headerSubtitleSubmitting" tools:ignore="MissingTranslation">Vote submission is in progress, please don\'t leave this screen until it is finished.</string>
 -    <string name="coinVote_confirmSubmission_headerSubtitleCompleted" tools:ignore="MissingTranslation">Your vote was successfully published and cannot be changed.</string>
 -    <string name="coinVote_confirmSubmission_submissionFailedMessage" tools:ignore="MissingTranslation">Your vote couldn\'t be submitted. Check your connection and try again.</string>
-@@ -1252 +1141,0 @@ Your vote can no longer be submitted.</string>
+@@ -1252 +1142,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_memoMessage" tools:ignore="MissingTranslation">I am authorizing this hotkey managed by my wallet to vote on %1$s with %2$s.</string>
-@@ -1254,5 +1142,0 @@ Your vote can no longer be submitted.</string>
+@@ -1254,5 +1143,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_confirmSubmission_detailPoll" tools:ignore="MissingTranslation">Poll</string>
 -    <string name="coinVote_confirmSubmission_detailVotingPower" tools:ignore="MissingTranslation">Voting power</string>
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluded from this vote</string>
 -    <string name="coinVote_confirmSubmission_detailVotingHotkey" tools:ignore="MissingTranslation">Voting hotkey</string>
 -    <string name="coinVote_confirmSubmission_detailMemo" tools:ignore="MissingTranslation">Memo</string>
-@@ -1266,2 +1149,0 @@ Your vote can no longer be submitted.</string>
+@@ -1266,2 +1150,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_ineligible_titleNoVote" tools:ignore="MissingTranslation">Not Eligible for This Round</string>
 -    <string name="coinVote_ineligible_noNotesMessage" tools:ignore="MissingTranslation">Your wallet has no shielded notes from before the snapshot block. Only funds that existed at block #%@ are eligible for this voting round.</string>
-@@ -1271,5 +1152,0 @@ Your vote can no longer be submitted.</string>
+@@ -1271,5 +1153,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalDetail_position" tools:ignore="MissingTranslation">%1$d OF %2$d</string>
 -    <string name="coinVote_proposalList_ctaConfirmSubmit" tools:ignore="MissingTranslation">Confirm &amp; Submit</string>
 -    <string name="coinVote_proposalList_ctaStartVoting" tools:ignore="MissingTranslation">Start Voting</string>
 -    <string name="coinVote_proposalList_ctaContinueVoting" tools:ignore="MissingTranslation">Continue Voting</string>
 -    <string name="coinVote_proposalList_reviewTitle" tools:ignore="MissingTranslation">Review and submit vote</string>
-@@ -1277,4 +1153,0 @@ Your vote can no longer be submitted.</string>
+@@ -1277,4 +1154,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_headerEndsAt" tools:ignore="MissingTranslation">Ends %1$s</string>
 -    <string name="coinVote_common_votedDate" tools:ignore="MissingTranslation">Voted %1$s</string>
 -    <string name="coinVote_proposalList_votingPower" tools:ignore="MissingTranslation">Voting Power %1$s</string>
 -    <string name="coinVote_tallying_detailEnded" tools:ignore="MissingTranslation">Ended</string>
-@@ -1285,13 +1157,0 @@ Your vote can no longer be submitted.</string>
+@@ -1285,13 +1158,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_viewMore" tools:ignore="MissingTranslation">View more</string>
 -    <string name="coinVote_common_viewLess" tools:ignore="MissingTranslation">View less</string>
 -    <string name="coinVote_proposalList_viewForumDiscussions" tools:ignore="MissingTranslation">View Forum Discussions</string>
@@ -28492,13 +28581,13 @@ index f41234151..411112286 100644
 -    <string name="coinVote_proposalDetail_unansweredTitle" tools:ignore="MissingTranslation">Unanswered Questions</string>
 -    <string name="coinVote_proposalDetail_skippedMessageSingle" tools:ignore="MissingTranslation">You have not responded to 1 question. Confirm to skip this question or go back to respond.</string>
 -    <string name="coinVote_proposalDetail_skippedMessageMultiple" tools:ignore="MissingTranslation">You have not responded to %1$d questions. Confirm to skip these questions or go back to respond.</string>
-@@ -1299,5 +1158,0 @@ Your vote can no longer be submitted.</string>
+@@ -1299,5 +1159,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_reviewSubtitle" tools:ignore="MissingTranslation">Tap on the question to edit any of your answers. After you review your answers, tap on Confirm &amp; Submit.</string>
 -    <string name="coinVote_proposalList_yourVote" tools:ignore="MissingTranslation">Your vote:</string>
 -    <string name="coinVote_results_title" tools:ignore="MissingTranslation">Results</string>
 -    <string name="coinVote_common_zecValue" tools:ignore="MissingTranslation">%1$.3f ZEC</string>
 -    <string name="coinVote_results_total" tools:ignore="MissingTranslation">Total: %1$.3f ZEC</string>
-@@ -1306,30 +1160,0 @@ Your vote can no longer be submitted.</string>
+@@ -1306,30 +1161,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_votingPower" tools:ignore="MissingTranslation">Voting Power %1$.3f ZEC</string>
 -    <string name="coinVote_results_metaLine" tools:ignore="MissingTranslation">%1$s  &#8226;  %2$s</string>
 -    <string name="coinVote_results_votedLine" tools:ignore="MissingTranslation">Voted: %1$s</string>
@@ -28529,72 +28618,72 @@ index f41234151..411112286 100644
 -    <string name="coinVote_store_userError_recoveredVoteMismatch" tools:ignore="MissingTranslation">The network reported an existing vote for this wallet that does not match this submission. If you voted from another device, check that device\'s voting status.</string>
 -    <string name="coinVote_store_userError_recoveredVoteUnverified" tools:ignore="MissingTranslation">An earlier vote transaction may already be on the network, but it could not be verified with the vote servers. Please try again in a moment.</string>
 -    <string name="coinVote_store_userError_roundNotPrepared" tools:ignore="MissingTranslation">This voting round\'s prepared data is missing on this device. Reopen the round to prepare it again.</string>
-@@ -1338 +1162,0 @@ Your vote can no longer be submitted.</string>
+@@ -1338 +1163,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegation_insufficientSnapshotBalance" tools:ignore="MissingTranslation">Your shielded balance at the snapshot (%1$s ZEC) is below the minimum required to vote (%2$s ZEC).</string>
-@@ -1343,2 +1166,0 @@ Your vote can no longer be submitted.</string>
+@@ -1343,2 +1167,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_walletSyncing_title" tools:ignore="MissingTranslation">Wallet Syncing</string>
 -    <string name="coinVote_walletSyncing_subtitle" tools:ignore="MissingTranslation">Your wallet needs to sync to the snapshot block height before you can participate in voting.</string>
-@@ -1355 +1177 @@ Your vote can no longer be submitted.</string>
+@@ -1355 +1178 @@ Your vote can no longer be submitted.</string>
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
-@@ -1377 +1199 @@ Your vote can no longer be submitted.</string>
+@@ -1377 +1200 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open Zodl to resolve.</string>
 +    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
-@@ -1379,2 +1201,2 @@ Your vote can no longer be submitted.</string>
+@@ -1379,2 +1202,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_planInvalidText">Migration plan needs update. Open Zodl to review the details.</string>
 -    <string name="migration_notification_transferExpiredText">A transfer expired. Open Zodl to continue your migration.</string>
 +    <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
 +    <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
-@@ -1392 +1214 @@ Your vote can no longer be submitted.</string>
+@@ -1392 +1215 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
-@@ -1453 +1275 @@ Your vote can no longer be submitted.</string>
+@@ -1453 +1276 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1462,3 +1284,3 @@ Your vote can no longer be submitted.</string>
+@@ -1462,3 +1285,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
 +    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Preserve the transaction details and export diagnostics.</string>
 +    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Preserve the transaction details and export diagnostics.</string>
 +    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Preserve the transaction details and export diagnostics.</string>
-@@ -1469 +1291 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1292 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1294 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1295 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1301 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1302 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,0 +1311 @@ Your vote can no longer be submitted.</string>
+@@ -1488,0 +1312 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1330,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1331,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1337 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1338 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1547 +1370 @@ Your vote can no longer be submitted.</string>
+@@ -1547 +1371 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
-@@ -1561 +1384 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1385 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1399 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1400 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1401 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1402 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1405,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1406,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1629,0 +1453,12 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1454,12 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>
@@ -29920,20 +30009,25 @@ index 67c1e883c..acb688ec9 100644
 +    ) : NavigationCommand
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..14f5c02ca 100644
+index 11ab4c65f..af27ade44 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-@@ -15,3 +14,0 @@ import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
+@@ -4,0 +5 @@ import android.app.Activity
++import androidx.navigation.NavDestination.Companion.hasRoute
+@@ -7,0 +9 @@ import androidx.navigation.serialization.generateHashCode
++import androidx.navigation.toRoute
+@@ -15,3 +17 @@ import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
 -import com.flexa.core.Flexa
 -import com.flexa.spend.buildSpend
-@@ -31 +27,0 @@ class NavigatorImpl(
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+@@ -31 +30,0 @@ class NavigatorImpl(
 -    private val flexaViewModel: FlexaViewModel,
-@@ -38 +34,2 @@ class NavigatorImpl(
+@@ -38 +37,2 @@ class NavigatorImpl(
 -        keyboardManager.close()
 +        executeWhen(command) { true }
 +    }
-@@ -40,5 +37,13 @@ class NavigatorImpl(
+@@ -40,5 +40,13 @@ class NavigatorImpl(
 -        when (command) {
 -            is NavigationCommand.Forward -> forward(command)
 -            is NavigationCommand.Replace -> replace(command)
@@ -29952,12 +30046,12 @@ index 11ab4c65f..14f5c02ca 100644
 +            is NavigationCommand.Replace -> replace(admitted)
 +            is NavigationCommand.ReplaceAll -> replaceAll(admitted)
 +            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted)
-@@ -46 +51 @@ class NavigatorImpl(
+@@ -46 +54 @@ class NavigatorImpl(
 -            is NavigationCommand.BackTo -> backTo(command)
 +            is NavigationCommand.BackTo -> backTo(admitted)
-@@ -48,0 +54 @@ class NavigatorImpl(
+@@ -48,0 +57 @@ class NavigatorImpl(
 +        return true
-@@ -80,16 +85,0 @@ class NavigatorImpl(
+@@ -80,16 +88,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.currentDestination?.parent?.startDestinationId?.let {
@@ -29974,7 +30068,7 @@ index 11ab4c65f..14f5c02ca 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -136,11 +125,0 @@ class NavigatorImpl(
+@@ -136,11 +128,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
@@ -29986,7 +30080,7 @@ index 11ab4c65f..14f5c02ca 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -177,11 +155,0 @@ class NavigatorImpl(
+@@ -177,11 +158,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack()
@@ -29998,12 +30092,20 @@ index 11ab4c65f..14f5c02ca 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -218 +185,0 @@ class NavigatorImpl(
+@@ -218 +188,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> createFlexaFlow(flexaViewModel)
-@@ -224 +191 @@ class NavigatorImpl(
+@@ -219,0 +190 @@ class NavigatorImpl(
++                is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
+@@ -224 +195 @@ class NavigatorImpl(
 -        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
 +        if (command.routes.lastOrNull() is ExternalUrl) {
-@@ -257,8 +223,0 @@ class NavigatorImpl(
+@@ -228,0 +200,5 @@ class NavigatorImpl(
++    private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
++        route.isFromExternalLink && navController.currentBackStackEntry
++            ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
++            ?.toRoute<ScanGiftCardArgs>() == route
++
+@@ -257,8 +232,0 @@ class NavigatorImpl(
 -    private fun createFlexaFlow(flexaViewModel: FlexaViewModel) {
 -        applicationStateProvider.onThirdPartyUiShown()
 -        Flexa
@@ -30161,7 +30263,7 @@ index 36840dcc5..3b3be56b0 100644
 +
 +        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..e0ca1a501 100644
+index a93926c57..b431bd215 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -5,0 +6 @@ import androidx.compose.runtime.LaunchedEffect
@@ -30275,7 +30377,7 @@ index a93926c57..e0ca1a501 100644
 +}
 +
 +@Composable
-+private fun ObserveExternalPaymentScan(
++internal fun ObserveExternalPaymentScan(
 +    secretState: SecretState,
 +    navigator: NavigatorImpl,
 +    hasAppAccess: () -> Boolean,
@@ -30291,7 +30393,7 @@ index a93926c57..e0ca1a501 100644
 +                val canPresent = {
 +                    currentAccess.value() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
 +                        navController.currentDestination?.parent?.route == target.qualifiedName &&
-+                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
++                        (secretState == SecretState.READY || navController.hasInterruptedSetupRoot())
 +                }
 +                requests.present(canPresent) { command, allowed ->
 +                    navController.currentDestination?.hasRoute<ThirdPartyScan>() == true ||
@@ -30609,7 +30711,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..4e49c3114 100644
+index 4d388e80f..3ce729629 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -30618,6 +30720,10 @@ index 4d388e80f..4e49c3114 100644
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
 @@ -26,0 +29 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -42 +44,0 @@ import kotlinx.coroutines.channels.ClosedSendChannelException
+-import kotlinx.coroutines.channels.awaitClose
+@@ -57,0 +60 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.onSubscription
 @@ -78,0 +82,6 @@ interface AccountDataSource {
 +    val selectionRevision: Long get() = 0
 +
@@ -30642,7 +30748,7 @@ index 4d388e80f..4e49c3114 100644
 +
 @@ -143,0 +163 @@ class AccountDataSourceImpl(
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -222 +242,29 @@ class AccountDataSourceImpl(
+@@ -222 +242,13 @@ class AccountDataSourceImpl(
 -    override suspend fun selectAccount(account: Account) =
 +    override val selectionRevision get() = selectedAccountUUIDProvider.revision
 +
@@ -30657,7 +30763,8 @@ index 4d388e80f..4e49c3114 100644
 +    }
 +
 +    override suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? =
-+        withContext(Dispatchers.IO) {
+@@ -224 +256,11 @@ class AccountDataSourceImpl(
+-            selectedAccountUUIDProvider.setUUID(account.accountUuid)
 +            val engine = synchronizerProvider.synchronizer.value ?: return@withContext null
 +            val revision = selectionRevision
 +            val id = account.sdkAccount.accountUuid
@@ -30669,15 +30776,14 @@ index 4d388e80f..4e49c3114 100644
 +            if (!current.canOperate()) return@withContext null
 +            val present = engine.getAccounts().any { it.accountUuid == id }
 +            current.takeIf { present && isCommittedSelection(account) && it.canOperate() }
-+        }
-+
+@@ -226,0 +269,7 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccount(account: Account) {
 +        val version = walletWriteAccess.token()
-@@ -224 +272 @@ class AccountDataSourceImpl(
--            selectedAccountUUIDProvider.setUUID(account.accountUuid)
++        withContext(Dispatchers.IO) {
 +            walletWriteAccess.write(version) { selectedAccountUUIDProvider.setUUID(account.accountUuid) }
-@@ -225,0 +274 @@ class AccountDataSourceImpl(
++        }
 +    }
++
 @@ -228,0 +278,15 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccountIfAllowed(
 +        account: WalletAccount,
@@ -30713,10 +30819,68 @@ index 4d388e80f..4e49c3114 100644
 @@ -526 +592 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -626 +692 @@ class AccountDataSourceImpl(
+@@ -567,8 +633,2 @@ class AccountDataSourceImpl(
+-            val addressRequest =
+-                if (isOrchardOnlyAccount(sdkAccount)) {
+-                    UnifiedAddressRequest.Orchard
+-                } else {
+-                    UnifiedAddressRequest.shielded
+-                }
+-
+-            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, addressRequest)
++            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
++            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
+@@ -582,16 +642,7 @@ class AccountDataSourceImpl(
+-            send(rotateAddress())
+-
+-            launch {
+-                requestNextShieldedAddressChannel
+-                    .filter { it.accountUuid == sdkAccount.accountUuid }
+-                    .collect {
+-                        val address =
+-                            try {
+-                                rotateAddress()
+-                            } catch (e: CancellationException) {
+-                                throw e
+-                            } catch (e: Exception) {
+-                                it.responseChannel.close(e)
+-                                throw e
+-                            }
+-                        send(address)
++            // Publish only after the replay-free rotation channel has registered this account.
++            val initial = rotateAddress()
++            requestNextShieldedAddressChannel
++                .onSubscription { send(initial) }
++                .filter { it.accountUuid == sdkAccount.accountUuid }
++                .collect {
++                    val address =
+@@ -599,4 +650,6 @@ class AccountDataSourceImpl(
+-                            it.responseChannel.send(address)
+-                            it.responseChannel.close()
+-                        } catch (_: ClosedSendChannelException) {
+-                            // ignore
++                            rotateAddress()
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (e: Exception) {
++                            it.responseChannel.close(e)
++                            throw e
+@@ -603,0 +657,6 @@ class AccountDataSourceImpl(
++                    send(address)
++                    try {
++                        it.responseChannel.send(address)
++                        it.responseChannel.close()
++                    } catch (_: ClosedSendChannelException) {
++                        // ignore
+@@ -605,3 +664 @@ class AccountDataSourceImpl(
+-            }
+-
+-            awaitClose()
++                }
+@@ -626 +683 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +694,12 @@ class AccountDataSourceImpl(
+@@ -628 +685,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -30730,10 +30894,10 @@ index 4d388e80f..4e49c3114 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -659 +736 @@ private data class AccountSnapshot(
+@@ -659 +727 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -665,0 +743,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +734,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -30749,7 +30913,7 @@ index 4d388e80f..4e49c3114 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -720,0 +813,3 @@ class AccountDeletionException(
+@@ -720,0 +804,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -31305,22 +31469,29 @@ index c38424cc6..72fb411d6 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..979f8de5a 100644
+index a5bcffdcd..c36d8395e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-@@ -16 +15,0 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
+@@ -16 +16 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
 -import co.electriccoin.zcash.ui.common.model.near.AppFee
-@@ -34 +32,0 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
++import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
+@@ -34 +33,0 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayCont
 -import co.electriccoin.zcash.ui.util.loggableNot
-@@ -50 +47,0 @@ class NearSwapDataSource(
+@@ -50 +48,0 @@ class NearSwapDataSource(
 -    private val log = loggableNot("NearSwapDataSourceImpl")
-@@ -67,0 +65 @@ class NearSwapDataSource(
+@@ -67,0 +66 @@ class NearSwapDataSource(
 +            contractAddress = dto.contractAddress,
-@@ -79,2 +77 @@ class NearSwapDataSource(
+@@ -79,2 +78 @@ class NearSwapDataSource(
 -        slippage: BigDecimal,
 -        affiliateAddress: String
 +        slippage: BigDecimal
-@@ -118,8 +115 @@ class NearSwapDataSource(
+@@ -81,0 +80,3 @@ class NearSwapDataSource(
++        val slippageToleranceBps = requireNotNull(slippage.toSwapSlippageBpsOrNull()) {
++            "Slippage must be between 0 and 30 percent in whole basis points"
++        }
+@@ -96 +96,0 @@ class NearSwapDataSource(
+-        val slippageToleranceBps = slippage.multiply(BigDecimal(100), MathContext.DECIMAL128).toInt()
+@@ -118,8 +118 @@ class NearSwapDataSource(
 -                appFees =
 -                    listOf(
 -                        AppFee(
@@ -31330,7 +31501,7 @@ index a5bcffdcd..979f8de5a 100644
 -                    ),
 -                referral = "zodl"
 +                appFees = emptyList()
-@@ -174,0 +165,9 @@ class NearSwapDataSource(
+@@ -174,0 +168,9 @@ class NearSwapDataSource(
 +            val depositType =
 +                if (originAsset.isZCashAsset) {
 +                    synchronizerProvider.getSynchronizer().validateAddress(response.quote.depositAddress)
@@ -31340,21 +31511,21 @@ index a5bcffdcd..979f8de5a 100644
 +            require(depositType != AddressType.Tex) {
 +                "TEX swap deposits require an intermediate transparent wallet address and are not supported."
 +            }
-@@ -202,0 +202 @@ class NearSwapDataSource(
+@@ -202,0 +205 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
-@@ -209 +208,0 @@ class NearSwapDataSource(
+@@ -209 +211,0 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
-@@ -220,3 +218,0 @@ class NearSwapDataSource(
+@@ -220,3 +221,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +220 @@ class NearSwapDataSource(
+@@ -224,4 +223 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -256,2 +248,0 @@ class NearSwapDataSource(
+@@ -256,2 +251,0 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt
@@ -31455,36 +31626,39 @@ index 000000000..eb097e99b
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..2b829f2dc 100644
+index bf147a8b5..ba05e49d7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
 +import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
-@@ -26,0 +28,2 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
+@@ -18,0 +20,2 @@ import cash.z.ecc.android.sdk.type.AddressType
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
+@@ -26,0 +30,2 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
-@@ -30,0 +34,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -30,0 +36,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import java.math.BigDecimal
-@@ -31,0 +38,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -31,0 +40,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -32,0 +41,2 @@ import kotlinx.coroutines.withContext
+@@ -32,0 +43,2 @@ import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlin.time.Duration.Companion.seconds
-@@ -35 +44,0 @@ import org.zecdev.zip321.parser.ParserContext
+@@ -35 +46,0 @@ import org.zecdev.zip321.parser.ParserContext
 -import java.math.BigDecimal
-@@ -37 +46 @@ import java.math.BigDecimal
+@@ -37 +48 @@ import java.math.BigDecimal
 -interface ProposalDataSource {
 +interface ProposalDataSource : TransactionSubmissionDataSource {
-@@ -75,0 +85,5 @@ interface ProposalDataSource {
+@@ -75,0 +87,5 @@ interface ProposalDataSource {
 +    @Throws(PcztException.RedactPcztForSignerException::class)
 +    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
 +}
 +
 +interface TransactionSubmissionDataSource {
-@@ -80,2 +94,10 @@ interface ProposalDataSource {
+@@ -80,2 +96,10 @@ interface ProposalDataSource {
 -    @Throws(PcztException.RedactPcztForSignerException::class)
 -    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
 +    suspend fun submitApprovedTransaction(
@@ -31497,26 +31671,27 @@ index bf147a8b5..2b829f2dc 100644
 +    data class Software(val proposal: Proposal, val spendingKey: UnifiedSpendingKey) : ApprovedSdkPayment
 +
 +    data class Hardware(val proofs: Pczt, val signatures: Pczt) : ApprovedSdkPayment
-@@ -83,0 +106,6 @@ interface ProposalDataSource {
+@@ -83,0 +108,6 @@ interface ProposalDataSource {
 +class PaymentSubmissionAdmission(
 +    val beforeCreation: () -> Unit,
 +    val beforeFirstSubmission: () -> Unit,
 +    val onBroadcastAttempt: (String) -> Unit = {},
 +)
 +
-@@ -93,0 +122,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
+@@ -93,0 +124,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
 +class UnsupportedZip321PaymentCountException : Exception("ZIP321 requests must contain exactly one payment")
 +
-@@ -104,0 +135 @@ class ProposalDataSourceImpl(
+@@ -104,0 +137 @@ class ProposalDataSourceImpl(
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
-@@ -114 +145,5 @@ class ProposalDataSourceImpl(
+@@ -114 +147,6 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send),
 +                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
++                        proposal.requireCompatibleSaplingInputs()
 +                        if (send.destination.address == DonationPolicy.recipient()) {
 +                            DonationPolicy.requireShielded(proposal, send)
 +                        }
 +                    },
-@@ -137 +172,7 @@ class ProposalDataSourceImpl(
+@@ -137 +175,7 @@ class ProposalDataSourceImpl(
 -                        is ZIP321.ParserResult.Request -> request.paymentRequest.payments[0]
 +                        is ZIP321.ParserResult.Request -> {
 +                            // Review shows one payment; the SDK fulfills the entire URI.
@@ -31525,8 +31700,12 @@ index bf147a8b5..2b829f2dc 100644
 +                            }
 +                            request.paymentRequest.payments.single()
 +                        }
-@@ -162 +203,7 @@ class ProposalDataSourceImpl(
+@@ -161,2 +205,10 @@ class ProposalDataSourceImpl(
+-                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri),
 -                )
++                    proposal = synchronizer
++                        .proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
++                        .requireCompatibleSaplingInputs(),
 +                ).also { reviewed ->
 +                    if (reviewed.destination.address == DonationPolicy.recipient()) {
 +                        DonationPolicy.requireShielded(
@@ -31534,7 +31713,16 @@ index bf147a8b5..2b829f2dc 100644
 +                        )
 +                    }
 +                }
-@@ -253,0 +301,17 @@ class ProposalDataSourceImpl(
+@@ -178 +230 @@ class ProposalDataSourceImpl(
+-                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
++                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
+@@ -196 +248 @@ class ProposalDataSourceImpl(
+-                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
++                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
+@@ -217 +269 @@ class ProposalDataSourceImpl(
+-                    ?.let { ShieldTransactionProposal(proposal = it) }
++                    ?.let { ShieldTransactionProposal(proposal = it.requireCompatibleSaplingInputs()) }
+@@ -253,0 +306,17 @@ class ProposalDataSourceImpl(
 +    override suspend fun submitApprovedTransaction(
 +        payment: ApprovedSdkPayment,
 +        admission: PaymentSubmissionAdmission,
@@ -31552,9 +31740,9 @@ index bf147a8b5..2b829f2dc 100644
 +            }
 +        }
 +
-@@ -263,0 +328 @@ class ProposalDataSourceImpl(
+@@ -263,0 +333 @@ class ProposalDataSourceImpl(
 +        admission: PaymentSubmissionAdmission? = null,
-@@ -267,15 +332,14 @@ class ProposalDataSourceImpl(
+@@ -267,15 +337,14 @@ class ProposalDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
 -            val transactions = block(synchronizer)
 -
@@ -31584,7 +31772,7 @@ index bf147a8b5..2b829f2dc 100644
 +                    if (admission == null || it is TransactionEncoderException.AnchorNotFoundException) throw it
 +                    return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
 +                }
-@@ -283,7 +347,7 @@ class ProposalDataSourceImpl(
+@@ -283,7 +352,7 @@ class ProposalDataSourceImpl(
 -            val submitResults =
 -                submitCreatedTransactions(
 -                    synchronizer = synchronizer,
@@ -31599,7 +31787,7 @@ index bf147a8b5..2b829f2dc 100644
 +                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
 +                    )
 +                }
-@@ -291 +355,21 @@ class ProposalDataSourceImpl(
+@@ -291 +360,21 @@ class ProposalDataSourceImpl(
 -            Twig.debug { "Internal transaction submit results: $submitResults" }
 +                val result = runCatchingRecoverable {
 +                    val endpoints = getSubmissionEndpoints()
@@ -31622,7 +31810,7 @@ index bf147a8b5..2b829f2dc 100644
 +                    if (admission == null) throw it
 +                    return@whileOperating transactions.uncertainSdkSubmission()
 +                }
-@@ -293 +377,9 @@ class ProposalDataSourceImpl(
+@@ -293 +382,9 @@ class ProposalDataSourceImpl(
 -            val result = submitResults.toSubmitResult()
 +                if (synchronizer is SdkSynchronizer) {
 +                    runCatchingRecoverable {
@@ -31633,40 +31821,40 @@ index bf147a8b5..2b829f2dc 100644
 +                        Twig.warn { "Could not refresh wallet after submission" }
 +                    }
 +                }
-@@ -295,3 +387 @@ class ProposalDataSourceImpl(
+@@ -295,3 +392 @@ class ProposalDataSourceImpl(
 -            if (synchronizer is SdkSynchronizer) {
 -                synchronizer.refreshTransactions()
 -                synchronizer.refreshAllBalances()
 +                result
-@@ -299,3 +388,0 @@ class ProposalDataSourceImpl(
+@@ -299,3 +393,0 @@ class ProposalDataSourceImpl(
 -
 -            Twig.debug { "Transaction submit result: $result" }
 -            result
-@@ -308 +395,4 @@ class ProposalDataSourceImpl(
+@@ -308 +400,4 @@ class ProposalDataSourceImpl(
 -        logTag: String
 +        logTag: String,
 +        beforeFirstSubmission: () -> Unit,
 +        lease: WalletTransportAccess.Lease,
 +        onBroadcastAttempt: (String) -> Unit,
-@@ -310,0 +401,2 @@ class ProposalDataSourceImpl(
+@@ -310,0 +406,2 @@ class ProposalDataSourceImpl(
 +            onDrained = lease.retainUntilDrain(),
 +            beforeFirstSubmission = beforeFirstSubmission,
-@@ -312 +404,4 @@ class ProposalDataSourceImpl(
+@@ -312 +409,4 @@ class ProposalDataSourceImpl(
 -                synchronizer.broadcaster.submit(transaction, endpoint)
 +                val broadcaster = synchronizer.broadcaster
 +                currentCoroutineContext().ensureActive()
 +                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
 +                broadcaster.submit(transaction, endpoint)
-@@ -347,0 +443,2 @@ class ProposalDataSourceImpl(
+@@ -347,0 +448,2 @@ class ProposalDataSourceImpl(
 +        } catch (e: UnsupportedZip321PaymentCountException) {
 +            throw e
-@@ -361,0 +459,5 @@ class ProposalDataSourceImpl(
+@@ -361,0 +464,5 @@ class ProposalDataSourceImpl(
 +private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
 +    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
 +    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
 +)
 +
-@@ -403,8 +504,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -403,8 +509,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
 -            SubmitResult.Failure(
 -                txIds = txIds,
@@ -31675,21 +31863,37 @@ index bf147a8b5..2b829f2dc 100644
 -            )
 -        }
 -
-@@ -412,3 +506,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -412,3 +511,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
 -            // This includes server rejections: reporting a terminal partial failure would invite a
 -            // manual retry while background resubmission can still broadcast the same transaction.
 +            // A single endpoint cannot decide the outcome. Progress and history observe the
 +            // SDK's aggregate rejection verdict, which can change after a late acceptance.
-@@ -416 +509 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -416 +514 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -481 +574,2 @@ data class RegularTransactionProposal(
+@@ -481 +579,2 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
-@@ -522,0 +617 @@ data class MigrationSweepTransactionProposal(
+@@ -522,0 +622 @@ data class MigrationSweepTransactionProposal(
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
+@@ -529,0 +630,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
++
++// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
++private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
++    val decoded = ProposalOuterClass.Proposal.parseFrom(toByteArray())
++    for (step in decoded.stepsList) {
++        val paysSapling = step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Sapling }
++        val returnsSapling = step.balance.proposedChangeList.any { it.valuePool == ValuePool.Sapling }
++        if (paysSapling || returnsSapling) {
++            require(step.inputsCount > 0 && step.inputsList.all {
++                it.hasReceivedOutput() && it.receivedOutput.valuePool == ValuePool.Sapling
++            }) { "Sapling outputs require Sapling inputs only" }
++        }
++    }
++    return this
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/SwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/SwapDataSource.kt
 index 13e9d0788..d1112a657 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/SwapDataSource.kt
@@ -32528,6 +32732,21 @@ index f57f2066d..aab8cd216 100644
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapAsset.kt
 @@ -13,0 +14 @@ interface SwapAsset {
 +    val contractAddress: String? get() = null
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
+index 7402a484f..55fcfc7a6 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
+@@ -2,0 +3,10 @@ package co.electriccoin.zcash.ui.common.model
++import java.math.BigDecimal
++
++internal val SWAP_SLIPPAGE_RANGE = BigDecimal.ZERO..BigDecimal("30")
++private const val BASIS_POINT_DECIMAL_PLACES = 2
++
++internal fun BigDecimal.toSwapSlippageBpsOrNull(): Int? =
++    takeIf { it in SWAP_SLIPPAGE_RANGE && it.stripTrailingZeros().scale() <= BASIS_POINT_DECIMAL_PLACES }
++        ?.movePointRight(BASIS_POINT_DECIMAL_PLACES)
++        ?.intValueExact()
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapPriceMarkets.kt
 new file mode 100644
 index 000000000..80a483d8f
@@ -38328,7 +38547,7 @@ index 565cd3bea..718b13bb9 100644
 +                        sendEmail(error.cause as? Exception ?: Exception(error.cause.message, error.cause))
 +                    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..c5361ec9d 100644
+index 81540cc83..098727226 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -38410,7 +38629,22 @@ index 81540cc83..c5361ec9d 100644
 @@ -185 +167 @@ class ExportTaxUseCase(
 -                            receivedQuantity = stringRes(transaction.amount, HIDDEN).getString(context),
 +                            receivedQuantity = transaction.amount.toCsvQuantity(),
-@@ -219 +201,15 @@ private data class CsvEntry(
+@@ -199 +181,13 @@ class ExportTaxUseCase(
+-                    is ShieldTransaction.Success,
++                    is ShieldTransaction.Success -> transaction.fee?.let { fee ->
++                        CsvEntry(
++                            date = dateString,
++                            receivedQuantity = "",
++                            receivedCurrency = "",
++                            sentQuantity = "",
++                            sentCurrency = "",
++                            feeAmount = fee.toCsvQuantity(),
++                            feeCurrency = CURRENCY_TICKER,
++                            tag = ""
++                        )
++                    }
++
+@@ -219 +213,15 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
 +private fun Zatoshi.toCsvQuantity(): String =
 +    convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()
@@ -40482,30 +40716,37 @@ index 5c148d4ed..4833fa681 100644
 +            selected.sdkAccount.accountUuid == payment.accountUuid && selected.isSpendable
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
-index b74cbfd37..cb00ac9a3 100644
+index b74cbfd37..679c434c8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
 @@ -4,0 +5 @@ import android.graphics.Bitmap
 +import co.electriccoin.zcash.spackle.Twig
 @@ -6 +6,0 @@ import co.electriccoin.zcash.spackle.getInternalCacheDirSuspend
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
 +import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-@@ -9,0 +12 @@ import kotlinx.coroutines.Dispatchers
+@@ -9,0 +13 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
-@@ -11,0 +15 @@ import java.io.File
+@@ -11,0 +16 @@ import java.io.File
 +import java.nio.file.Files
-@@ -13 +17 @@ import java.io.File
+@@ -13 +18 @@ import java.io.File
 -internal const val CACHE_SUBDIR = "zodl_qr_images"
 +internal const val CACHE_SUBDIR = DeleteDiagnosticExportWorker.QR_DIRECTORY
-@@ -18,0 +23,4 @@ class ShareImageUseCase(
+@@ -17 +22,2 @@ class ShareImageUseCase(
+-    private val versionInfoProvider: GetVersionInfoProvider
++    private val versionInfoProvider: GetVersionInfoProvider,
++    private val walletWriteAccess: WalletWriteAccess,
+@@ -18,0 +25,6 @@ class ShareImageUseCase(
 +    internal var scheduleCleanup: (File) -> Unit = {
 +        DeleteDiagnosticExportWorker.scheduleQr(context, it).result.get()
 +    }
 +
-@@ -24,23 +32,8 @@ class ShareImageUseCase(
++    internal fun captureWalletToken(): Long = walletWriteAccess.token()
++
+@@ -24,10 +36,8 @@ class ShareImageUseCase(
 -        fileSuffix: String = ""
 -    ) = shareData(
 -        context = context,
@@ -40516,28 +40757,31 @@ index b74cbfd37..cb00ac9a3 100644
 -        shareText = shareText,
 -        sharePickerText = sharePickerText,
 -    )
--
--    private suspend fun shareData(
++        fileSuffix: String = "",
++        isAllowed: (() -> Boolean)? = null,
++        walletToken: Long = captureWalletToken(),
++    ): Boolean = walletWriteAccess.write(walletToken) {
++        shareData(shareImageBitmap, shareText, sharePickerText, filePrefix, fileSuffix) {
++            walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false
++        }
++    } == true
+@@ -36 +45,0 @@ class ShareImageUseCase(
 -        context: Context,
--        shareImageBitmap: Bitmap,
--        shareText: String?,
--        sharePickerText: String,
+@@ -40 +48,0 @@ class ShareImageUseCase(
 -        versionInfo: VersionInfo,
--        filePrefix: String,
--        fileSuffix: String,
+@@ -43,4 +51,7 @@ class ShareImageUseCase(
 -    ): Boolean =
 -        runCatching {
 -            val bitmapFile =
 -                withContext(Dispatchers.IO) {
-+        fileSuffix: String = "",
-+        isAllowed: (() -> Boolean)? = null,
++        isAllowed: () -> Boolean,
 +    ): Boolean {
 +        var staged: File? = null
 +        var launched = false
 +        try {
 +            return runCatchingRecoverable {
 +                val bitmapFile = withContext(Dispatchers.IO) {
-@@ -48,9 +41,5 @@ class ShareImageUseCase(
+@@ -48,9 +59,5 @@ class ShareImageUseCase(
 -                    if (cacheDir.exists()) cacheDir.listFiles()?.forEach { it.delete() }
 -                    File
 -                        .createTempFile(
@@ -40552,15 +40796,15 @@ index b74cbfd37..cb00ac9a3 100644
 +                        scheduleCleanup(file)
 +                        file.storeBitmap(shareImageBitmap)
 +                    }
-@@ -58,3 +47 @@ class ShareImageUseCase(
+@@ -58,3 +65 @@ class ShareImageUseCase(
 -
 -            val shareIntent =
 -                FileShareUtil.newShareContentIntent(
 +                val shareIntent = FileShareUtil.newShareContentIntent(
-@@ -66 +53 @@ class ShareImageUseCase(
+@@ -66 +71 @@ class ShareImageUseCase(
 -                    versionInfo = versionInfo,
 +                    versionInfo = versionInfoProvider(),
-@@ -69,10 +56,16 @@ class ShareImageUseCase(
+@@ -69,10 +74,16 @@ class ShareImageUseCase(
 -            context.startActivity(shareIntent)
 -            true
 -        }.getOrElse { false }
@@ -40572,7 +40816,7 @@ index b74cbfd37..cb00ac9a3 100644
 -                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fOut)
 -                fOut.flush()
 +                withContext(Dispatchers.Main.immediate) {
-+                    if (isAllowed?.invoke() != false) {
++                    if (isAllowed()) {
 +                        context.startActivity(shareIntent)
 +                        launched = true
 +                    }
@@ -40587,7 +40831,7 @@ index b74cbfd37..cb00ac9a3 100644
 +                            .onFailure { Twig.warn(it) { "Could not remove an unshared QR image" } }
 +                    }
 +                }
-@@ -80,0 +74,6 @@ class ShareImageUseCase(
+@@ -80,0 +92,6 @@ class ShareImageUseCase(
 +    }
 +
 +    private fun File.storeBitmap(bitmap: Bitmap) = outputStream().use { output ->
@@ -40602,15 +40846,93 @@ index 0fe0198d2..1013a7aac 100644
 -        val file = File(context.filesDir, "pczt")
 +        val file = File(File(context.cacheDir, "pczt_exports").apply { mkdirs() }, "pczt")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
-index a893e714e..202a7b333 100644
+index a893e714e..7b577987a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
-@@ -28 +28,2 @@ class ShareQRUseCase(
+@@ -28,13 +28,16 @@ class ShareQRUseCase(
 -        @DrawableRes centerIcon: Int? = null
+-    ) = withContext(Dispatchers.Default) {
+-        val qrCodePixelArray = JvmQrCodeGenerator.generate(data = qrData, sizePixels = QR_SIZE_PX)
+-        val bitmap =
+-            AndroidQrCodeImageGenerator
+-                .generate(
+-                    bitArray = qrCodePixelArray,
+-                    sizePixels = QR_SIZE_PX,
+-                    background = Color.White.toArgb(),
+-                    foreground = Color.Black.toArgb(),
+-                ).let {
+-                    if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, true) else it
+-                }
 +        @DrawableRes centerIcon: Int? = null,
 +        isAllowed: (() -> Boolean)? = null,
-@@ -66,0 +68 @@ class ShareQRUseCase(
-+            isAllowed = isAllowed,
++    ): Boolean {
++        val walletToken = shareImageBitmap.captureWalletToken()
++        return withContext(Dispatchers.Default) {
++            val qrCodePixelArray = JvmQrCodeGenerator.generate(data = qrData, sizePixels = QR_SIZE_PX)
++            val bitmap =
++                AndroidQrCodeImageGenerator
++                    .generate(
++                        bitArray = qrCodePixelArray,
++                        sizePixels = QR_SIZE_PX,
++                        background = Color.White.toArgb(),
++                        foreground = Color.Black.toArgb(),
++                    ).let {
++                        if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, true) else it
++                    }
+@@ -42,13 +45,14 @@ class ShareQRUseCase(
+-        if (centerIcon != null) {
+-            val newContext = createLightThemeContext()
+-            val drawable = ContextCompat.getDrawable(newContext, centerIcon)
+-            if (drawable != null) {
+-                val canvas = Canvas(bitmap)
+-                val iconRadius = (bitmap.width * .09f).toInt()
+-                val bitmapRadius = bitmap.width / 2
+-                val left = bitmapRadius - iconRadius
+-                val right = bitmapRadius + iconRadius
+-                val top = bitmapRadius - iconRadius
+-                val bottom = bitmapRadius + iconRadius
+-                drawable.setBounds(left, top, right, bottom)
+-                drawable.draw(canvas)
++            if (centerIcon != null) {
++                val newContext = createLightThemeContext()
++                val drawable = ContextCompat.getDrawable(newContext, centerIcon)
++                if (drawable != null) {
++                    val canvas = Canvas(bitmap)
++                    val iconRadius = (bitmap.width * .09f).toInt()
++                    val bitmapRadius = bitmap.width / 2
++                    val left = bitmapRadius - iconRadius
++                    val right = bitmapRadius + iconRadius
++                    val top = bitmapRadius - iconRadius
++                    val bottom = bitmapRadius + iconRadius
++                    drawable.setBounds(left, top, right, bottom)
++                    drawable.draw(canvas)
++                }
+@@ -56 +59,0 @@ class ShareQRUseCase(
+-        }
+@@ -58,10 +61,13 @@ class ShareQRUseCase(
+-        shareImageBitmap(
+-            shareImageBitmap =
+-                bitmap.let {
+-                    if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, false) else it
+-                },
+-            filePrefix = filenamePrefix,
+-            fileSuffix = ".png",
+-            shareText = shareText.getString(context),
+-            sharePickerText = sharePickerText.getString(context),
+-        )
++            shareImageBitmap(
++                shareImageBitmap =
++                    bitmap.let {
++                        if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, false) else it
++                    },
++                filePrefix = filenamePrefix,
++                fileSuffix = ".png",
++                shareText = shareText.getString(context),
++                sharePickerText = sharePickerText.getString(context),
++                isAllowed = isAllowed,
++                walletToken = walletToken,
++            )
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644
 index 000000000..729032d8e
@@ -48435,6 +48757,33 @@ index e656c298f..d97f852b4 100644
 -        }
 +            session.clear(args.sessionId)
 +        } else Unit
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
+index 6e4abc5c9..8f501b3a6 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
+@@ -16,0 +17 @@ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.selection.toggleable
+@@ -34,0 +36 @@ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
+@@ -99 +101 @@ private fun Content(
+-            Switch(state.checkbox)
++            Switch(state.checkbox, isEnabled = !state.primary.isLoading)
+@@ -140 +142 @@ private fun Content(
+-private fun Switch(state: CheckboxState) {
++private fun Switch(state: CheckboxState, isEnabled: Boolean) {
+@@ -148,0 +151 @@ private fun Switch(state: CheckboxState) {
++    val shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl)
+@@ -149,0 +153,6 @@ private fun Switch(state: CheckboxState) {
++        modifier = Modifier.clip(shape).toggleable(
++            value = state.isChecked,
++            enabled = isEnabled,
++            role = Role.Switch,
++            onValueChange = { state.onClick() },
++        ),
+@@ -151,2 +160 @@ private fun Switch(state: CheckboxState) {
+-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
+-        onClick = { state.onClick() }
++        shape = shape,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 index d54443e9d..5c641e87b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
@@ -48735,11 +49084,34 @@ index 7db73b703..2698a3260 100644
 +                                title = stringRes(co.electriccoin.zcash.ui.R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/DeliverDecodedImage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/DeliverDecodedImage.kt
 new file mode 100644
-index 000000000..0c488c6b9
+index 000000000..330e261ec
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/DeliverDecodedImage.kt
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,37 @@
 +package co.electriccoin.zcash.ui.screen.scan
++
++import android.content.ActivityNotFoundException
++import androidx.compose.runtime.MutableState
++
++internal fun launchGalleryPicker(
++    pending: MutableState<((ImageToQrCodeResult?) -> Unit)?>,
++    handler: ((ImageToQrCodeResult?) -> Unit)?,
++    launch: () -> Unit,
++    unavailable: () -> Unit,
++) {
++    pending.value = handler
++    try {
++        launch()
++        return
++    } catch (_: ActivityNotFoundException) {
++        // No gallery provider installed.
++    } catch (_: SecurityException) {
++        // Device policy can disallow the picker.
++    }
++    pending.value = null
++    handler?.invoke(null)
++    unavailable()
++}
 +
 +internal suspend fun deliverDecodedImage(
 +    handler: (ImageToQrCodeResult?) -> Unit,
@@ -48777,7 +49149,7 @@ index 7cbe1420c..ea6fb900d 100644
 -        navigateToScanAddress.onScanned(address, amount, args)
 +        navigateToScanAddress.onScanned(address, amount, args, rawInput = raw)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..2cd0bca87 100644
+index b9bf8e78f..bc2929398 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -37,0 +38 @@ import androidx.compose.runtime.getValue
@@ -48835,12 +49207,17 @@ index b9bf8e78f..2cd0bca87 100644
 +                            setScanState = setScanState,
 +                        )
 +                    }
-@@ -370 +390,5 @@ private fun ScanMainContent(
+@@ -370 +390,10 @@ private fun ScanMainContent(
 -                            galleryLauncher.launch("image/*")
 +                            val handler = onPickImage?.invoke()
 +                            if (onPickImage == null || handler != null) {
-+                                imageHandler.value = handler
-+                                galleryLauncher.launch("image/*")
++                                launchGalleryPicker(imageHandler, handler, { galleryLauncher.launch("image/*") }) {
++                                    android.widget.Toast.makeText(
++                                        context,
++                                        R.string.gallery_unavailable,
++                                        android.widget.Toast.LENGTH_SHORT
++                                    ).show()
++                                }
 +                            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 index aaaf70d12..05e99f850 100644
@@ -51259,6 +51636,90 @@ index 1fa0df8d6..2140151a7 100644
 @@ -316 +497 @@ private fun SuccessPreview() =
 -                                description = stringRes("ZEC transaction fee"),
 +                                description = stringRes(R.string.private_wallet_transaction_fee),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
+index 1c881a2c9..68eae1f9c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePicker.kt
+@@ -10 +9,0 @@ import androidx.compose.foundation.border
+-import androidx.compose.foundation.clickable
+@@ -16,0 +16 @@ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.heightIn
+@@ -19,0 +20,2 @@ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
+@@ -37,0 +40 @@ import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.Role
+@@ -63,0 +67,2 @@ import java.math.BigDecimal
++private val SLIPPAGE_CONTROL_HEIGHT = 40.dp
++
+@@ -122 +127 @@ fun SlippagePicker(
+-            modifier = Modifier.padding(2.dp),
++            modifier = Modifier.selectableGroup().padding(2.dp),
+@@ -172 +177 @@ fun SlippagePicker(
+-                modifier = Modifier.height(40.dp),
++                modifier = Modifier.heightIn(min = SLIPPAGE_CONTROL_HEIGHT),
+@@ -215 +220 @@ fun SlippagePicker(
+-                contentPadding = PaddingValues(top = 16.dp),
++                contentPadding = PaddingValues(vertical = 8.dp),
+@@ -258,24 +263,5 @@ private fun RowWithSameWidthItems(
+-        val itemCount = subcompose("find_count", content).count()
+-        val maxWidth = constraints.maxWidth
+-        val itemWidth = maxWidth / itemCount
+-        val maxHeight =
+-            subcompose("measure_height", content)
+-                .map { measurable ->
+-                    measurable.measure(
+-                        constraints.copy(
+-                            minWidth = itemWidth,
+-                            maxWidth = itemWidth
+-                        )
+-                    )
+-                }.maxOf { it.height }
+-        val placeables =
+-            subcompose("create_pleaceables", content).map { measurable ->
+-                measurable.measure(
+-                    constraints.copy(
+-                        minWidth = itemWidth,
+-                        maxWidth = itemWidth,
+-                        minHeight = maxHeight,
+-                        maxHeight = maxHeight
+-                    )
+-                )
+-            }
++        val items = subcompose("items", content)
++        val itemWidth = constraints.maxWidth / items.size
++        val itemConstraints = constraints.copy(minWidth = itemWidth, maxWidth = itemWidth)
++        val placeables = items.map { it.measure(itemConstraints) }
++        val maxHeight = placeables.maxOf { it.height }
+@@ -300 +286 @@ private fun RowWithSameWidthItems(
+-                placeable.placeRelative(x = index * itemWidth, y = 0, zIndex = 1f)
++                placeable.placeRelative(x = index * itemWidth, y = (maxHeight - placeable.height) / 2, zIndex = 1f)
+@@ -316 +302,4 @@ private fun Button(
+-                .clickable(
++                .heightIn(min = SLIPPAGE_CONTROL_HEIGHT)
++                .selectable(
++                    selected = isSelected,
++                    role = Role.RadioButton,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
+index e9a82f687..a91fbd0a2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
+@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
++import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
+@@ -144 +146 @@ class SwapSlippageVM(
+-            isEnabled = amount != null,
++            isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
+@@ -154 +156 @@ class SwapSlippageVM(
+-                percent > BigDecimal("30") -> {
++                percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
+@@ -157,0 +160,2 @@ class SwapSlippageVM(
++                percent.toSwapSlippageBpsOrNull() == null -> stringRes(R.string.private_swap_slippage_precision)
++
+@@ -204 +208 @@ class SwapSlippageVM(
+-        val selected = slippageSelection.value ?: return
++        val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/ThemeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/ThemeVM.kt
 index 378d19dd4..2bb6022de 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/ThemeVM.kt
@@ -57862,10 +58323,10 @@ index 000000000..bdaf3e5ab
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..619eec5d1
+index 000000000..99a9bb424
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,43 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee" translatable="false">Zcash network fee</string>
 +    <string name="private_provider_costs" translatable="false">NEAR platform fee</string>
@@ -57907,6 +58368,7 @@ index 000000000..619eec5d1
 +    <string name="private_progress_unavailable_message">Check Activity before trying this payment again.</string>
 +    <string name="private_progress_open_activity">Open Activity</string>
 +    <string name="private_swap_funding_not_sent">Funding not sent</string>
++    <string name="private_swap_slippage_precision">Enter a percentage from 0 to 30 with up to two decimal places.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/strings.xml
 index 813f56457..972dcc8f8 100644
@@ -58235,6 +58697,92 @@ index 000000000..8cf8898b4
 +        assertEquals(listOf(true, false, true), values)
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt
+new file mode 100644
+index 000000000..dc1c7cc2b
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt
+@@ -0,0 +1,80 @@
++package co.electriccoin.zcash.ui
++
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.ComposeNavigator
++import androidx.navigation.compose.composable
++import androidx.navigation.createGraph
++import androidx.navigation.toRoute
++import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
++import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
++import io.mockk.mockk
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@OptIn(ExperimentalCoroutinesApi::class)
++class ExternalGiftScannerNavigationTest {
++    @Test
++    fun aSecondExternalLinkKeepsTheScannerAfterTheRouterBackoffHasElapsed() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val nav = NavHostController(RuntimeEnvironment.getApplication()).apply {
++                navigatorProvider.addNavigator(ComposeNavigator())
++                graph = createGraph(startDestination = HomeArgs) {
++                    composable<HomeArgs> {}
++                    composable<ScanGiftCardArgs> {}
++                }
++            }
++            val origin = checkNotNull(nav.currentBackStackEntry)
++            val router = NavigationRouterImpl()
++            val navigator = NavigatorImpl(mockk(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk())
++            val store = GiftCardLinkStoreImpl()
++            val open = NavigateToRedeemGiftCardUseCase(mockk(), store, router)
++            backgroundScope.launch {
++                router.observePipeline().collect { command ->
++                    when (command) {
++                        is NavigationCommand -> navigator.executeCommand(command)
++                        is CustomNavigationCommand -> navigator.executeCommand(command)
++                    }
++                }
++            }
++            runCurrent()
++
++            store.requestInAppScan()
++            open.openRequestedInAppScan()
++            runCurrent()
++            val scanner = checkNotNull(nav.currentBackStackEntry)
++            assertTrue(scanner.toRoute<ScanGiftCardArgs>().isFromExternalLink)
++
++            advanceTimeBy(501)
++            store.requestInAppScan()
++            open.openRequestedInAppScan()
++            runCurrent()
++            assertFalse(store.isInAppScanRequested.value)
++            assertEquals(scanner.id, nav.currentBackStackEntry?.id)
++            assertTrue(nav.popBackStack())
++            assertEquals(origin.id, nav.currentBackStackEntry?.id)
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
 index 000000000..220d4aa13
@@ -58509,10 +59057,10 @@ index 000000000..0d7d8f4a0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 new file mode 100644
-index 000000000..868b4575e
+index 000000000..296e16036
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,243 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -58554,6 +59102,7 @@ index 000000000..868b4575e
 +import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 +import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorTags
 +import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorVM
++import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
@@ -58650,6 +59199,35 @@ index 000000000..868b4575e
 +        }
 +    }
 +
++    @Test
++    fun aPaymentLinkWaitsWhileTheRestoreDialogAndSeedScreenOwnTheVisit() {
++        val request = ExternalPaymentScanRequest()
++        install(paymentRequest = request)
++        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
++        openSeedEntry()
++        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
++        compose.onNodeWithText(next).performClick()
++        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
++        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
++        compose.runOnIdle { request.request() }
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
++        compose.runOnIdle {
++            assertTrue(request.changes.value)
++            assertTrue(controller.popBackStack<RestoreSeedArgs>(inclusive = false))
++        }
++        awaitSeedEntry()
++        compose.runOnIdle {
++            assertTrue(request.changes.value)
++            assertTrue(controller.popBackStack())
++        }
++        compose.onNodeWithText("External payment scanner fixture").assertIsDisplayed()
++        compose.runOnIdle {
++            assertTrue(!request.changes.value)
++            assertTrue(controller.previousBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
++        }
++    }
++
 +    private fun openSeedEntry() {
 +        compose.onNodeWithTag(OnboardingTags.RESTORE_EXISTING_WALLET).performClick()
 +        awaitSeedEntry()
@@ -58660,9 +59238,14 @@ index 000000000..868b4575e
 +        compose.waitUntil(timeoutMillis = 10_000) { compose.onNodeWithTag(RestoreSeedTag.PASTE).isDisplayed() }
 +    }
 +
-+    private fun install(secretState: SecretState = SecretState.NONE, onContinue: () -> Unit = {}) {
++    private fun install(
++        secretState: SecretState = SecretState.NONE,
++        onContinue: () -> Unit = {},
++        paymentRequest: ExternalPaymentScanRequest? = null,
++    ) {
 +        val router = NavigationRouterImpl()
 +        val dependencies = module {
++            paymentRequest?.let { request -> single { request } }
 +            viewModel {
 +                RestoreSeedVM(
 +                    router,
@@ -58695,6 +59278,7 @@ index 000000000..868b4575e
 +                        }
 +                    }
 +                    CompositionLocalProvider(LocalNavController provides nav) {
++                        if (paymentRequest != null) ObserveExternalPaymentScan(secretState, navigator) { true }
 +                        NavHost(nav, startDestination = OnboardingGraph) {
 +                            navigation<OnboardingGraph>(startDestination = Onboarding) {
 +                                composable<Onboarding> {
@@ -58705,6 +59289,9 @@ index 000000000..868b4575e
 +                                    )
 +                                }
 +                                restoreScreens({ secretState }, { true })
++                                composable<ThirdPartyScan> {
++                                    androidx.compose.material3.Text("External payment scanner fixture")
++                                }
 +                            }
 +                        }
 +                    }
@@ -58918,10 +59505,33 @@ index 4e28ba3d9..ca4d7ba2e 100644
 -                coEvery { isFlexaAvailable() } returns false
 -            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..56231bdf6 100644
+index 5c72d78d5..561dc6c4a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-@@ -107,0 +108,22 @@ class AccountDataSourceImplTest {
+@@ -7,0 +8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
+@@ -72,0 +74 @@ class AccountDataSourceImplTest {
++        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
+@@ -78 +80,3 @@ class AccountDataSourceImplTest {
+-                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
++                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } answers {
++                    "unified-address-${addressRequests.size}"
++                }
+@@ -107,0 +112,36 @@ class AccountDataSourceImplTest {
++    @Test
++    fun softwareWalletIssuesOrchardAddressesAndKeepsLegacySaplingAccess() = runBlocking {
++        val requests = mutableListOf<UnifiedAddressRequest>()
++        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
++        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
++        assertEquals("sapling-address", wallet.saplingAddress)
++        assertEquals("unified-address-1", wallet.unifiedAddress)
++        assertEquals("unified-address-2", source.requestNextShieldedAddress(requireFresh = true))
++        withTimeout(5_000) {
++            source.allAccounts.filterNotNull().first { it.single().unifiedAddress == "unified-address-2" }
++        }
++        assertEquals(List<UnifiedAddressRequest>(2) { UnifiedAddressRequest.Orchard }, requests)
++    }
++
 +    @Test
 +    fun replacementAndUnavailableSnapshotsDoNotAccumulatePreviousBalances() = runBlocking {
 +        val walletBalances = MutableStateFlow<Map<AccountUuid, AccountBalance>?>(null)
@@ -59826,6 +60436,60 @@ index c0be20563..061190900 100644
 +
 @@ -389,0 +545 @@ class NearSwapDataSourceTest {
 +                    every { quote } returns mockk { every { depositAddress } returns "deposit" }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
+new file mode 100644
+index 000000000..201a15d86
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt
+@@ -0,0 +1,48 @@
++package co.electriccoin.zcash.ui.common.datasource
++
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.model.SwapMode
++import co.electriccoin.zcash.ui.common.model.near.QuoteRequest
++import co.electriccoin.zcash.ui.common.provider.NearApiProvider
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.mockk
++import io.mockk.slot
++import kotlinx.coroutines.runBlocking
++import java.math.BigDecimal
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertSame
++
++class NearSwapSlippageTest {
++    private val provider = mockk<NearApiProvider>()
++    private val dataSource = NearSwapDataSource(provider, mockk(), mockk(), mockk(), mockk())
++
++    @Test
++    fun rejectsOutOfRangeSlippageBeforeRequestingAQuote() = runBlocking {
++        for (percent in listOf(BigDecimal("-0.01"), BigDecimal("30.01"), BigDecimal("0.009"))) {
++            assertFailsWith<IllegalArgumentException> { request(percent) }
++        }
++        coVerify(exactly = 0) { provider.requestQuote(any()) }
++
++        val captured = slot<QuoteRequest>()
++        val accepted = IllegalStateException("Synthetic provider stop")
++        coEvery { provider.requestQuote(capture(captured)) } throws accepted
++        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("30")) })
++        assertEquals(3_000, captured.captured.slippageTolerance)
++
++        assertSame(accepted, assertFailsWith<IllegalStateException> { request(BigDecimal("0.010")) })
++        assertEquals(1, captured.captured.slippageTolerance)
++    }
++
++    private suspend fun request(slippage: BigDecimal) = dataSource.requestQuote(
++        swapMode = SwapMode.EXACT_INPUT,
++        amount = BigDecimal.ONE,
++        refundAddress = "refund",
++        originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
++        destinationAddress = "recipient",
++        destinationAsset = SwapAssetTestFixture.zecAsset(),
++        slippage = slippage,
++    )
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/OptionalTransparentReceiverTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/OptionalTransparentReceiverTest.kt
 new file mode 100644
 index 000000000..6dbf3b69f
@@ -59980,7 +60644,7 @@ index 000000000..2e090752b
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..4eba26fe8 100644
+index 4c13e2085..d94a91e53 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
@@ -59988,17 +60652,68 @@ index 4c13e2085..4eba26fe8 100644
 +import cash.z.ecc.android.sdk.model.FirstClassByteArray
 @@ -6,0 +9 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.TransactionSubmitResult
-@@ -10,0 +14,3 @@ import cash.z.ecc.android.sdk.model.ZecSend
+@@ -10,0 +14,5 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
-@@ -12,0 +19 @@ import io.mockk.coEvery
+@@ -12,0 +21 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -16,0 +24 @@ import org.junit.Test
+@@ -16,0 +26 @@ import org.junit.Test
 +import kotlin.test.assertEquals
-@@ -17,0 +26 @@ import kotlin.test.assertFailsWith
+@@ -17,0 +28 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +42,74 @@ class ProposalDataSourceTest {
+@@ -32,0 +44,123 @@ class ProposalDataSourceTest {
++    @Test
++    fun saplingPaymentsAndChangeRejectMixedInputsBeforeReview() = runBlocking {
++        val synchronizer = mockk<Synchronizer>()
++        val source = dataSource(synchronizer)
++        for (pool in listOf(ValuePool.Orchard, ValuePool.Ironwood, ValuePool.Transparent)) {
++            val proposal = poolProposal(pool, ValuePool.Sapling, ValuePool.Orchard)
++            coEvery { synchronizer.proposeTransfer(any(), any(), any(), any()) } returns proposal
++            val error = assertFailsWith<TransactionProposalNotCreatedException> {
++                source.createProposal(account, send())
++            }
++            assertEquals("Sapling outputs require Sapling inputs only", error.cause?.message)
++        }
++        val uri = "zcash:$ZIP321_RECIPIENT?amount=0.001"
++        val mixedChange = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Sapling)
++        coEvery { synchronizer.validateAddress(ZIP321_RECIPIENT) } returns AddressType.Transparent
++        coEvery { synchronizer.proposeFulfillingPaymentUri(any(), uri) } returns mixedChange
++        val error = assertFailsWith<TransactionProposalNotCreatedException> {
++            source.createZip321Proposal(account, uri)
++        }
++        assertEquals("Sapling outputs require Sapling inputs only", error.cause?.message)
++    }
++
++    @Test
++    fun saplingOnlySpendsAndMixedSpendsWithoutSaplingOutputsRemainAvailable() = runBlocking {
++        val synchronizer = mockk<Synchronizer>()
++        val source = dataSource(synchronizer)
++        for (pool in listOf(ValuePool.Sapling, ValuePool.Orchard)) {
++            val proposal = poolProposal(pool, pool, pool)
++            coEvery { synchronizer.proposeTransfer(any(), any(), any(), any()) } returns proposal
++            assertSame(proposal, source.createProposal(account, send()).proposal)
++        }
++    }
++
++    private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
++        fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
++            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool)
++        )
++        val step = ProposalOuterClass.ProposalStep.newBuilder()
++            .addInputs(input(ValuePool.Sapling))
++            .addInputs(input(secondInput))
++            .addPaymentOutputPools(ProposalOuterClass.PaymentOutputPool.newBuilder().setValuePool(payment))
++            .setBalance(
++                ProposalOuterClass.TransactionBalance.newBuilder()
++                    .addProposedChange(ProposalOuterClass.ChangeValue.newBuilder().setValuePool(change))
++            )
++        val bytes = ProposalOuterClass.Proposal.newBuilder().addSteps(step).build().toByteArray()
++        return mockk { every { toByteArray() } returns bytes }
++    }
++
 +    @Test
 +    fun approvedPaymentPreservesTheTransactionUntilTheSdkResolvesAnEndpointRefusal() = runBlocking {
 +        val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
@@ -60073,7 +60788,7 @@ index 4c13e2085..4eba26fe8 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -150,0 +234 @@ class ProposalDataSourceTest {
+@@ -150,0 +285 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
@@ -65225,10 +65940,10 @@ index 000000000..95f5b9165
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..422b243c6
+index 000000000..d456aa903
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,165 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -65247,6 +65962,7 @@ index 000000000..422b243c6
 +import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
++import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.repository.Transaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import co.electriccoin.zcash.ui.common.repository.sentTransactionAmount
@@ -65315,6 +66031,7 @@ index 000000000..422b243c6
 +                listOf(date, "", "", "1000.00000002", "ZEC", "1000.00000001", "ZEC", ""),
 +                listOf(date, "", "", "", "", "0.00001", "ZEC", ""),
 +                listOf(date, "", "", "", "", "0.00002", "ZEC", ""),
++                listOf(date, "", "", "", "", "0.00003", "ZEC", ""),
 +            ),
 +            rows,
 +        )
@@ -65380,7 +66097,16 @@ index 000000000..422b243c6
 +            },
 +            Zatoshi(2_000),
 +        )
-+        return listOf(receive(date.minusSeconds(1)), receive(date), external, migration, historical)
++        val shielding = mockk<ShieldTransaction.Success> {
++            every { timestamp } returns date
++            every { fee } returns Zatoshi(3_000)
++        }
++        val failedShielding = mockk<ShieldTransaction.Failed> {
++            every { timestamp } returns date
++        }
++        return listOf(
++            receive(date.minusSeconds(1)), receive(date), external, migration, historical, shielding, failedShielding,
++        )
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactByIdUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactByIdUseCaseTest.kt
@@ -67363,10 +68089,10 @@ index 000000000..f824f6c57
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt
 new file mode 100644
-index 000000000..ec838129a
+index 000000000..8073be625
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,186 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.ActivityNotFoundException
@@ -67374,19 +68100,24 @@ index 000000000..ec838129a
 +import android.content.Intent
 +import android.graphics.Bitmap
 +import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.util.FileShareUtil
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.mockkObject
 +import io.mockk.unmockkObject
 +import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import org.junit.Rule
@@ -67407,7 +68138,8 @@ index 000000000..ec838129a
 +    private val context = mockk<Context>()
 +    private val intent = mockk<Intent>()
 +    private val versionInfo = mockk<GetVersionInfoProvider> { every { this@mockk.invoke() } returns mockk() }
-+    private val share = ShareImageUseCase(context, versionInfo)
++    private val walletWrites = WalletWriteAccess()
++    private val share = ShareImageUseCase(context, versionInfo, walletWrites)
 +
 +    @BeforeTest
 +    fun setUp() {
@@ -67473,13 +68205,61 @@ index 000000000..ec838129a
 +        verify(exactly = 1) { context.startActivity(intent) }
 +    }
 +
-+    private suspend fun shareDeposit(bitmap: Bitmap, isAllowed: () -> Boolean = { true }) =
++    @Test
++    fun aQrPreparedBeforeResetCannotBeStagedInTheReplacementWallet() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val previousWallet = share.captureWalletToken()
++        walletWrites.beginReset()
++        walletWrites.finishReset()
++        walletWrites.replaceWallet {}
++
++        val image = bitmap()
++        assertFalse(shareDeposit(image, walletToken = previousWallet))
++        verify(exactly = 0) { image.compress(any(), any(), any()) }
++        verify(exactly = 0) { context.startActivity(any()) }
++    }
++
++    @Test
++    fun resetDrainsStagingAndRefusesThePreviousWalletsChooser() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val staged = CompletableDeferred<Unit>()
++        val resume = CompletableDeferred<Unit>()
++        share.scheduleCleanup = {
++            staged.complete(Unit)
++            runBlocking { resume.await() }
++        }
++        val sharing = async { shareDeposit(bitmap()) }
++        staged.await()
++        val reset = async {
++            walletWrites.beginReset()
++            DeleteLegacySharedExportsUseCase(context)()
++            walletWrites.finishReset()
++        }
++        try {
++            runCurrent()
++            assertFalse(reset.isCompleted)
++        } finally {
++            resume.complete(Unit)
++        }
++
++        assertFalse(sharing.await())
++        reset.await()
++        assertTrue(stagedFiles().isEmpty())
++        verify(exactly = 0) { context.startActivity(any()) }
++    }
++
++    private suspend fun shareDeposit(
++        bitmap: Bitmap,
++        isAllowed: () -> Boolean = { true },
++        walletToken: Long = share.captureWalletToken(),
++    ) =
 +        share(
 +            bitmap,
 +            sharePickerText = "Synthetic share",
 +            filePrefix = DEPOSIT_QR_FILENAME_PREFIX,
 +            fileSuffix = ".png",
 +            isAllowed = isAllowed,
++            walletToken = walletToken,
 +        )
 +
 +    private fun bitmap(onWrite: () -> Unit = {}) = mockk<Bitmap> {
@@ -71925,6 +72705,76 @@ index 000000000..ffe2c6815
 +        clearClipboard = clearClipboard
 +    ).also { viewModels += it }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt
+new file mode 100644
+index 000000000..9d025beda
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt
+@@ -0,0 +1,64 @@
++package co.electriccoin.zcash.ui.screen.restore.tor
++
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.assertIsOff
++import androidx.compose.ui.test.assertIsOn
++import androidx.compose.ui.test.hasText
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.CheckboxState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@OptIn(ExperimentalMaterial3Api::class)
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class RestoreTorSwitchSemanticsTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun announcesTheCurrentChoiceAndDisablesChangesDuringRestore() {
++        val useTor = mutableStateOf(false)
++        val restoring = mutableStateOf(false)
++        compose.setContent {
++            ZcashTheme {
++                RestoreTorView(
++                    RestoreTorState(
++                        checkbox = CheckboxState(
++                            title = stringRes("Test transport option"),
++                            isChecked = useTor.value,
++                            onClick = { useTor.value = !useTor.value },
++                        ),
++                        primary = ButtonState(
++                            text = stringRes("Restore"),
++                            isLoading = restoring.value,
++                            onClick = { restoring.value = true },
++                        ),
++                        secondary = ButtonState(text = stringRes("Cancel"), onClick = {}),
++                        onBack = {},
++                    )
++                )
++            }
++        }
++        val toggle = compose.onNode(
++            hasText("Test transport option") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
++        )
++        toggle.assertIsOff().performClick()
++        toggle.assertIsOn()
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
++        toggle.assertIsOn().assertIsNotEnabled()
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 index 8ad312da8..01728ba9e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
@@ -72135,6 +72985,40 @@ index 000000000..32b8b4b68
 +        val navigator = NavigatorImpl(mockk(), controller, keyboard, mockk(), mockk(), mockk())
 +        navigator.executeCommand(CustomNavigationCommand(pending.captured))
 +        verify(exactly = 0) { controller.popBackStack() }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/GalleryLaunchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/GalleryLaunchTest.kt
+new file mode 100644
+index 000000000..1590f5b73
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/GalleryLaunchTest.kt
+@@ -0,0 +1,28 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import android.content.ActivityNotFoundException
++import androidx.compose.runtime.mutableStateOf
++import org.junit.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++
++class GalleryLaunchTest {
++    @Test
++    fun missingOrRestrictedGalleryReleasesTheOwnerBeforeRetry() {
++        for (failure in listOf(ActivityNotFoundException(), SecurityException())) {
++            val pending = mutableStateOf<((ImageToQrCodeResult?) -> Unit)?>(null)
++            val events = mutableListOf<String>()
++            val handler: (ImageToQrCodeResult?) -> Unit = {
++                assertNull(it)
++                assertNull(pending.value)
++                events.add("cancelled")
++            }
++            launchGalleryPicker(pending, handler, { throw failure }) { events.add("unavailable") }
++            assertEquals(listOf("cancelled", "unavailable"), events)
++            launchGalleryPicker(pending, handler, { events.add("opened") }) { error("unexpected refusal") }
++            assertSame(handler, pending.value)
++            assertEquals("opened", events.last())
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
@@ -74241,6 +75125,118 @@ index 3027e6cda..13a6d7f26 100644
 +        }
 +        return bind(funding, PaymentDraftOwner(account, "quote", permits, permits), shown)
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
+new file mode 100644
+index 000000000..558ef7084
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
+@@ -0,0 +1,69 @@
++package co.electriccoin.zcash.ui.screen.swap.slippage
++
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performTextReplacement
++import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.math.BigDecimal
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS")
++class SlippagePickerSemanticsTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun customValueFieldGrowsAndAcceptsInputAtLargeFontScale() {
++        var amount by mutableStateOf<BigDecimal?>(BigDecimal("15"))
++        compose.setContent {
++            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
++                ZcashTheme {
++                    SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
++                }
++            }
++        }
++
++        val field = compose.onNode(hasSetTextAction())
++        field.assertIsDisplayed()
++        val bounds = field.getUnclippedBoundsInRoot()
++        assertTrue(bounds.bottom - bounds.top > 40.dp)
++        field.performTextReplacement("25")
++        compose.runOnIdle { assertEquals(BigDecimal("25"), amount) }
++    }
++
++    @Test
++    fun presetsExposeSelectionAndCanSelectAnotherPercentage() {
++        var amount by mutableStateOf<BigDecimal?>(BigDecimal.ONE)
++        compose.setContent {
++            ZcashTheme {
++                SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
++            }
++        }
++
++        compose.onNodeWithText("1%").assertIsSelected()
++        compose.onNodeWithText("2%").assertIsNotSelected().performClick()
++
++        compose.onNodeWithText("1%").assertIsNotSelected()
++        compose.onNodeWithText("2%").assertIsSelected()
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
+index 6b3aed4d0..e5ae109ba 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.slippage
++import co.electriccoin.zcash.ui.R
+@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -18,0 +21 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
+@@ -20,0 +24 @@ import kotlin.test.assertNull
++import kotlin.test.assertTrue
+@@ -71,0 +76,24 @@ class SwapSlippageVMTest {
++    @Test
++    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
++        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
++        val args = args(currentSlippage = "30")
++        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
++
++        val staleConfirm = vm.state.value.primary
++        assertTrue(staleConfirm.isEnabled)
++        vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
++        assertFalse(vm.state.value.primary.isEnabled)
++        staleConfirm.onClick()
++        vm.state.value.picker.onAmountChange(BigDecimal("0.009"))
++        assertFalse(vm.state.value.primary.isEnabled)
++        assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
++        staleConfirm.onClick()
++        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
++
++        vm.state.value.picker.onAmountChange(BigDecimal("30"))
++        assertTrue(vm.state.value.primary.isEnabled)
++        vm.state.value.primary.onClick()
++        coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt
 index e415d74b4..3d5f71cd5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt

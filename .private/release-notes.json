@@ -191,5 +191,14 @@
     "Support NU8 software-wallet transactions. Ledger signing on NU8 remains unavailable.",
     "Show confirmed transaction rejections separately from pending submissions. Check Activity before sending again. Send again is available only for confirmed single-recipient payments.",
     "Pause new Orchard balance locks so the wallet cannot lock more than the screen shows. You can leave the balance in Orchard or migrate it. Existing locks stay in place."
+  ],
+  "v3.19.0-private.51": [
+    "New unified receiving addresses use Orchard only. Existing Sapling addresses and funds remain accessible. Requesting another address immediately after opening the wallet is more reliable.",
+    "Stop payments before review if a Sapling payment or change output would use funds from another pool.",
+    "Keep Swap and Pay slippage between 0% and 30% in whole basis points. Screen readers now announce the selected preset.",
+    "Let you retry scanning if Android cannot open the gallery. Wait for Restore to finish before opening a payment scan and keep the current scanner when a gift link opens twice.",
+    "Cancel QR image sharing if the wallet resets before the share sheet opens.",
+    "Include confirmed shielding fees in tax exports.",
+    "Announce the state of the Tor switches during Restore and migration."
   ]
 }

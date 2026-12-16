@@ -2,9 +2,11 @@ package co.electriccoin.zcash.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.serialization.generateHashCode
+import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
@@ -12,6 +14,7 @@ import co.electriccoin.zcash.ui.common.provider.getOrSystem
 import co.electriccoin.zcash.ui.design.KeyboardManager
 import co.electriccoin.zcash.ui.screen.ExternalUrl
 import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
+import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.serializer
 
@@ -184,6 +187,7 @@ class NavigatorImpl(
         command.routes.forEach { route ->
             when (route) {
                 is ExternalUrl -> startWebBrowser(route)
+                is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
                 else -> navController.executeNavigation(route = route)
             }
         }
@@ -192,6 +196,11 @@ class NavigatorImpl(
             applicationStateProvider.onThirdPartyUiShown()
         }
     }
+
+    private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
+        route.isFromExternalLink && navController.currentBackStackEntry
+            ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
+            ?.toRoute<ScanGiftCardArgs>() == route
 
     private suspend fun startWebBrowser(route: ExternalUrl) {
         WebBrowserUtil.startActivity(

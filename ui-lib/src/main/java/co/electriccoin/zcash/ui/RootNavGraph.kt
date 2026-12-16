@@ -165,7 +165,7 @@ private fun WalletNavHost(
 }
 
 @Composable
-private fun ObserveExternalPaymentScan(
+internal fun ObserveExternalPaymentScan(
     secretState: SecretState,
     navigator: NavigatorImpl,
     hasAppAccess: () -> Boolean,
@@ -181,7 +181,7 @@ private fun ObserveExternalPaymentScan(
                 val canPresent = {
                     currentAccess.value() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                         navController.currentDestination?.parent?.route == target.qualifiedName &&
-                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
+                        (secretState == SecretState.READY || navController.hasInterruptedSetupRoot())
                 }
                 requests.present(canPresent) { command, allowed ->
                     navController.currentDestination?.hasRoute<ThirdPartyScan>() == true ||

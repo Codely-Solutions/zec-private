@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashSwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
 import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
 import co.electriccoin.zcash.ui.common.model.near.NearSwapQuote
 import co.electriccoin.zcash.ui.common.model.near.NearSwapQuoteStatus
@@ -76,6 +77,9 @@ class NearSwapDataSource(
         destinationAsset: SwapAsset,
         slippage: BigDecimal
     ): SwapQuote {
+        val slippageToleranceBps = requireNotNull(slippage.toSwapSlippageBpsOrNull()) {
+            "Slippage must be between 0 and 30 percent in whole basis points"
+        }
         if (mayContainGiftCardSecret(destinationAddress) || mayContainGiftCardSecret(refundAddress)) {
             throw GiftCardAddressNotAllowedException()
         }
@@ -90,7 +94,6 @@ class NearSwapDataSource(
         val integer = shifted.toBigInteger().toBigDecimal()
         val normalizedAmount = shifted.round(MathContext(integer.precision(), RoundingMode.DOWN))
 
-        val slippageToleranceBps = slippage.multiply(BigDecimal(100), MathContext.DECIMAL128).toInt()
 
         val request =
             QuoteRequest(

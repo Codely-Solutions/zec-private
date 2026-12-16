@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountBalance
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -70,12 +71,15 @@ class AccountDataSourceImplTest {
         walletBalances: MutableStateFlow<Map<AccountUuid, AccountBalance>?>,
         sdkAccount: Account = account,
         ledgerBinding: LedgerAccountBindingData? = null,
+        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
     ): AccountDataSourceImpl {
         val synchronizer =
             mockk<Synchronizer> {
                 every { accountsFlow } returns MutableStateFlow(listOf(sdkAccount))
                 every { this@mockk.walletBalances } returns walletBalances
-                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
+                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } answers {
+                    "unified-address-${addressRequests.size}"
+                }
                 coEvery { getTransparentAddress(any()) } returns "transparent-address"
                 coEvery { getSaplingAddress(any()) } returns "sapling-address"
             }
@@ -103,6 +107,20 @@ class AccountDataSourceImplTest {
             viewOnlyContent = viewOnlyContent,
             context = mockk(relaxed = true),
         )
+    }
+
+    @Test
+    fun softwareWalletIssuesOrchardAddressesAndKeepsLegacySaplingAccess() = runBlocking {
+        val requests = mutableListOf<UnifiedAddressRequest>()
+        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
+        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
+        assertEquals("sapling-address", wallet.saplingAddress)
+        assertEquals("unified-address-1", wallet.unifiedAddress)
+        assertEquals("unified-address-2", source.requestNextShieldedAddress(requireFresh = true))
+        withTimeout(5_000) {
+            source.allAccounts.filterNotNull().first { it.single().unifiedAddress == "unified-address-2" }
+        }
+        assertEquals(List<UnifiedAddressRequest>(2) { UnifiedAddressRequest.Orchard }, requests)
     }
 
     @Test

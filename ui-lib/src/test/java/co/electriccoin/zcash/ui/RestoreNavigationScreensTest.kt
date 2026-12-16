@@ -39,6 +39,7 @@ import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorTags
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorVM
+import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -135,6 +136,35 @@ class RestoreNavigationScreensTest {
         }
     }
 
+    @Test
+    fun aPaymentLinkWaitsWhileTheRestoreDialogAndSeedScreenOwnTheVisit() {
+        val request = ExternalPaymentScanRequest()
+        install(paymentRequest = request)
+        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
+        openSeedEntry()
+        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
+        compose.onNodeWithText(next).performClick()
+        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
+        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
+        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
+        compose.runOnIdle { request.request() }
+        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(request.changes.value)
+            assertTrue(controller.popBackStack<RestoreSeedArgs>(inclusive = false))
+        }
+        awaitSeedEntry()
+        compose.runOnIdle {
+            assertTrue(request.changes.value)
+            assertTrue(controller.popBackStack())
+        }
+        compose.onNodeWithText("External payment scanner fixture").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(!request.changes.value)
+            assertTrue(controller.previousBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
+        }
+    }
+
     private fun openSeedEntry() {
         compose.onNodeWithTag(OnboardingTags.RESTORE_EXISTING_WALLET).performClick()
         awaitSeedEntry()
@@ -145,9 +175,14 @@ class RestoreNavigationScreensTest {
         compose.waitUntil(timeoutMillis = 10_000) { compose.onNodeWithTag(RestoreSeedTag.PASTE).isDisplayed() }
     }
 
-    private fun install(secretState: SecretState = SecretState.NONE, onContinue: () -> Unit = {}) {
+    private fun install(
+        secretState: SecretState = SecretState.NONE,
+        onContinue: () -> Unit = {},
+        paymentRequest: ExternalPaymentScanRequest? = null,
+    ) {
         val router = NavigationRouterImpl()
         val dependencies = module {
+            paymentRequest?.let { request -> single { request } }
             viewModel {
                 RestoreSeedVM(
                     router,
@@ -180,6 +215,7 @@ class RestoreNavigationScreensTest {
                         }
                     }
                     CompositionLocalProvider(LocalNavController provides nav) {
+                        if (paymentRequest != null) ObserveExternalPaymentScan(secretState, navigator) { true }
                         NavHost(nav, startDestination = OnboardingGraph) {
                             navigation<OnboardingGraph>(startDestination = Onboarding) {
                                 composable<Onboarding> {
@@ -190,6 +226,9 @@ class RestoreNavigationScreensTest {
                                     )
                                 }
                                 restoreScreens({ secretState }, { true })
+                                composable<ThirdPartyScan> {
+                                    androidx.compose.material3.Text("External payment scanner fixture")
+                                }
                             }
                         }
                     }

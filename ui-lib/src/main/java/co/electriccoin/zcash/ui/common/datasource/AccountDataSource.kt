@@ -42,7 +42,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -58,6 +57,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -630,14 +630,8 @@ class AccountDataSourceImpl(
         suspend fun rotateAddress(): String {
             log("deriving unified address for ${sdkAccount.accountUuid}")
 
-            val addressRequest =
-                if (isOrchardOnlyAccount(sdkAccount)) {
-                    UnifiedAddressRequest.Orchard
-                } else {
-                    UnifiedAddressRequest.shielded
-                }
-
-            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, addressRequest)
+            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
+            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
 
             log("derived address $address for ${sdkAccount.accountUuid}")
 
@@ -645,32 +639,29 @@ class AccountDataSourceImpl(
         }
 
         return channelFlow {
-            send(rotateAddress())
-
-            launch {
-                requestNextShieldedAddressChannel
-                    .filter { it.accountUuid == sdkAccount.accountUuid }
-                    .collect {
-                        val address =
-                            try {
-                                rotateAddress()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                it.responseChannel.close(e)
-                                throw e
-                            }
-                        send(address)
+            // Publish only after the replay-free rotation channel has registered this account.
+            val initial = rotateAddress()
+            requestNextShieldedAddressChannel
+                .onSubscription { send(initial) }
+                .filter { it.accountUuid == sdkAccount.accountUuid }
+                .collect {
+                    val address =
                         try {
-                            it.responseChannel.send(address)
-                            it.responseChannel.close()
-                        } catch (_: ClosedSendChannelException) {
-                            // ignore
+                            rotateAddress()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            it.responseChannel.close(e)
+                            throw e
                         }
+                    send(address)
+                    try {
+                        it.responseChannel.send(address)
+                        it.responseChannel.close()
+                    } catch (_: ClosedSendChannelException) {
+                        // ignore
                     }
-            }
-
-            awaitClose()
+                }
         }.retryWhen { cause, attempt ->
             log(
                 "retrying address derivation for ${sdkAccount.accountUuid}, attempt $attempt",

@@ -17,6 +17,8 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.model.proposeSend
 import cash.z.ecc.android.sdk.type.AddressType
+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.NetworkDimension
@@ -143,6 +145,7 @@ class ProposalDataSourceImpl(
                     amount = send.amount,
                     memo = send.memo,
                     proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
+                        proposal.requireCompatibleSaplingInputs()
                         if (send.destination.address == DonationPolicy.recipient()) {
                             DonationPolicy.requireShielded(proposal, send)
                         }
@@ -199,7 +202,9 @@ class ProposalDataSourceImpl(
                             ?.toBigDecimal()
                             .convertZecToZatoshi(),
                     memo = Memo(payment.memo?.data?.decodeToString() ?: ""),
-                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri),
+                    proposal = synchronizer
+                        .proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
+                        .requireCompatibleSaplingInputs(),
                 ).also { reviewed ->
                     if (reviewed.destination.address == DonationPolicy.recipient()) {
                         DonationPolicy.requireShielded(
@@ -222,7 +227,7 @@ class ProposalDataSourceImpl(
                     destination = send.destination,
                     amount = send.amount,
                     memo = send.memo,
-                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
+                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
                     quote = quote,
                 )
             }
@@ -240,7 +245,7 @@ class ProposalDataSourceImpl(
                     destination = send.destination,
                     amount = send.amount,
                     memo = send.memo,
-                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
+                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
                     quote = quote,
                 )
             }
@@ -261,7 +266,7 @@ class ProposalDataSourceImpl(
                     )
 
                 newProposal
-                    ?.let { ShieldTransactionProposal(proposal = it) }
+                    ?.let { ShieldTransactionProposal(proposal = it.requireCompatibleSaplingInputs()) }
                     ?: throw NullPointerException("transparent balance is zero or below `shieldingThreshold`")
             }
         }
@@ -622,3 +627,18 @@ private const val MULTI_SUBMIT_EMPTY_TRANSACTION_CODE = -1
 private const val MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION = "No transactions created"
 private const val MULTI_SUBMIT_GRPC_FAILURE_STATUS = "grpcFailure"
 private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+
+// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
+private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
+    val decoded = ProposalOuterClass.Proposal.parseFrom(toByteArray())
+    for (step in decoded.stepsList) {
+        val paysSapling = step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Sapling }
+        val returnsSapling = step.balance.proposedChangeList.any { it.valuePool == ValuePool.Sapling }
+        if (paysSapling || returnsSapling) {
+            require(step.inputsCount > 0 && step.inputsList.all {
+                it.hasReceivedOutput() && it.receivedOutput.valuePool == ValuePool.Sapling
+            }) { "Sapling outputs require Sapling inputs only" }
+        }
+    }
+    return this
+}
