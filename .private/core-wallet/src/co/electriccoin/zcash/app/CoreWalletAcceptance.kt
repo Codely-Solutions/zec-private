@@ -52,6 +52,7 @@ import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -1666,32 +1668,58 @@ class CoreWalletAcceptance {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun checkEmptyWalletSync(label: String) {
         val provider = dependency<SynchronizerProvider>()
-        val sync = provider.getSynchronizer()
-        requireEndpointReady(sync, label)
-        val initial = sync.fullyScannedHeight.value
+        val transport = dependency<WalletTransportAccess>()
+        val engines = dependency<WalletCoordinator>().synchronizer
+        fun current(sync: Synchronizer) =
+            engines.value === sync && provider.synchronizer.value === sync &&
+                provider.isCurrentEngine(sync) && !transport.isRetired(sync)
+
+        var observed: Synchronizer? = null
+        var initial: BlockHeight? = null
         var last: Synchronizer.Status? = null
+        var replaced = false
         try {
-            withTimeout(120_000) {
-                sync.status.first {
-                    last = it
-                    it == Synchronizer.Status.SYNCED
-                }
+            // Account provisioning may close its setup engine. A null emission also cancels the
+            // old wait. A replacement must independently pass every check within the same budget.
+            withTimeout(170_000) {
+                engines.mapLatest { sync ->
+                    if (sync == null) return@mapLatest null
+                    if (observed != null && observed !== sync) replaced = true
+                    observed = sync
+                    initial = sync.fullyScannedHeight.value
+                    last = null
+                    provider.synchronizer.first { it === sync }
+                    if (!current(sync)) return@mapLatest null
+                    requireEndpointReady(sync, label)
+                    withTimeout(120_000) {
+                        sync.status.first {
+                            last = it
+                            it == Synchronizer.Status.SYNCED
+                        }
+                    }
+                    if (!current(sync)) return@mapLatest null
+                    checkWallet("recipient")
+                    check(getOwnedTestnetAddress("recipient") == fixture().getString("recipientAddress"))
+                    check(balance() == 0L)
+                    sync
+                }.first { it != null && current(it) }
             }
-            check(balance() == 0L)
-            check(provider.synchronizer.value === sync) { "Wallet engine changed after endpoint validation" }
         } catch (error: Exception) {
-            val scanned = sync.fullyScannedHeight.value
-            val tip = sync.networkHeight.value
+            val scanned = observed?.fullyScannedHeight?.value
+            val tip = observed?.networkHeight?.value
+            val failure = provider.error.value
             println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
                 .put("phase", "empty_wallet_sync").put("readiness", label)
                 .put("exception_class", error.javaClass.simpleName)
                 .put("status", last?.toString() ?: "none")
-                .put("error_type", provider.error.value?.javaClass?.simpleName ?: "none")
+                .put("error_type", failure?.javaClass?.simpleName ?: "none")
+                .put("cause_class", failure?.cause?.javaClass?.simpleName ?: "none")
                 .put("wallet_behind_tip", scanned != null && tip != null && scanned < tip)
-                .put("scan_stalled", scanned == initial)
-                .put("sync_restarted", provider.synchronizer.value !== sync))
+                .put("scan_stalled", scanned != null && scanned == initial && tip != null && scanned < tip)
+                .put("sync_restarted", replaced))
             throw error
         }
     }
