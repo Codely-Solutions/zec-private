@@ -50,7 +50,7 @@ def prepare(source, sha, candidate_run, core_run, owner, out, *, baseline_path=N
           ('core-testnet', 'core-runtime', 'core-build', 'production-quotes')}
     paths = sorted(p.resolve() for p in (source / '.private').rglob('*.py'))
     paths += [source / p for p in ('.private/upgrade-baseline.json', '.private/maintenance-assets.json',
-        '.private/core-network-policy.json', '.private/core-wallet/include.gradle',
+        '.private/core-network-policy.json', '.private/core-network-policy-nu8.json', '.private/core-wallet/include.gradle',
         '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt',
         '.github/workflows/build-release.yml', '.github/workflows/core-validation.yml')]
     common = dict(build_source_sha=sha, product_source_sha=sha, stable_candidate_run=candidate_run,

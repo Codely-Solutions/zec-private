@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from core_faucet import ready_session as faucet_ready_session
+from published_history import source_revision
 from acceptance_policy import (
     git,
     BASELINE_INSTRUMENTATION_STAGES, CANDIDATE_INSTRUMENTATION_STAGES, TOR_MODE_STAGES, validate_tor_mode_transition,
@@ -27,6 +28,38 @@ WALLET_PREFERENCES = 'shared_prefs/co.electriccoin.zcash.encrypted.xml'
 
 
 TOR_MODE_STAGE_NAMES = {name for name, _ in TOR_MODE_STAGES}
+
+
+def unclassified_connections(connections, allowed, bulk_targets, inventories):
+    # A recycled PID may span roles. Only classify a bootstrap peer if every possible role allows it.
+    return sorted({(address, port) for address, port, roles in connections
+                   if address not in allowed and not ipaddress.ip_address(address).is_loopback
+                   and (address not in bulk_targets or port != 443)
+                   and not all((address, port) in inventories[role] for role in roles)})
+
+
+def bootstrap_inventories(policy, manifest, targets):
+    inventories = {}
+    versions = {}
+    for role, key in [('baseline', 'baseline_source_sha'), ('candidate', 'build_source_sha')]:
+        revision = manifest[key]
+        if not re.fullmatch('[0-9a-f]{40}', revision):
+            raise RuntimeError('Exact wallet source required for Tor inventory')
+        revision = source_revision(revision)
+        sdk = policy
+        properties = git('show', f'{revision}:gradle.properties').decode().splitlines()
+        if 'ZCASH_SDK_VERSION=6.0.0' in properties:
+            sdk = json.loads(Path(__file__).with_name('core-network-policy.json').read_bytes())
+        if [line for line in properties if line.startswith('ZCASH_SDK_VERSION=')] != ['ZCASH_SDK_VERSION='+sdk['sdk_version']]:
+            raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
+        versions[role] = sdk['sdk_version']
+        peers = {(str(ipaddress.ip_address(row['address'])), int(row['port'])) for row in sdk['addresses']}
+        if not 50 < len(peers) < 2000 or any(not 1 <= port <= 65535 for _, port in peers):
+            raise RuntimeError('Tor bootstrap inventory outside reviewed bounds')
+        if {address for address, _ in peers} & targets:
+            raise RuntimeError('Tor bootstrap inventory overlaps direct wallet/provider destinations')
+        inventories[role] = peers
+    return inventories, versions
 
 
 def verify_installed_wallet(stage, clear_wallet):
@@ -200,7 +233,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         pairing[role] = dict(original_sha256=original, executed_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                              source_sha=source, app_version_code=version_code)
     stages = {}
-    application_pids=set()
+    application_pids={}
     report = dict(schema=1, passed=False,
                   evidence_class=('unfunded-installed-upgrade' if installed_upgrade else
                                   'unfunded-app-transport-probe' if transport_only else 'real-app-testnet'),
@@ -276,7 +309,8 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         logs=adb('logcat','-d','-v','raw','--uid='+str(app_uid),'-s','System.out:I',timeout=15).stdout.decode(errors='replace')
         markers=[line for line in logs.splitlines() if line.startswith(('CORE_RESULT ','CORE_TARGETS ','CORE_SYNC_DIAGNOSTIC ','CORE_NATIVE_ERROR ','CORE_SEND_DIAGNOSTIC ','CORE_ACCOUNTING_DIAGNOSTIC '))]
         thread_logs=adb('logcat','-d','-v','threadtime','-t','2000','--uid='+str(app_uid),timeout=15).stdout.decode(errors='replace')
-        application_pids.update(int(match[1]) for match in re.finditer(r'^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+',thread_logs,re.M))
+        for match in re.finditer(r'^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+',thread_logs,re.M):
+            application_pids.setdefault(int(match[1]), set()).add(role)
         if sum(map(len,markers))>8192:raise RuntimeError('Safe core markers exceed bound')
         if readiness_only and ready:
             print('CORE_PRECLAIM: app Tor RPC and updater metadata ready', flush=True)
@@ -389,7 +423,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             sensitive_targets=len(targets), direct_bulk_targets=sorted(bulk_targets),
             metadata_no_direct_fallback_observed=transport_exercised,
             metadata_rpc_scope=['getServerInfo', 'getLatestBlockHeight'] if transport_exercised else [],
-            sdk_transport_policy='published SDK6.0.0 source inspected; bulk direct, sensitive calls Tor')
+            sdk_transport_policy='Bulk direct, sensitive calls Tor. See bootstrap_sdk_versions')
         report['passed'] = True
 
     def clear_wallet():
@@ -539,17 +573,15 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                     allowed.add(str(ipaddress.ip_address(host)))
             if not 1000 <= len(allowed) <= 40000:
                 raise RuntimeError('Tor relay inventory outside reviewed bound')
-            bootstrap_path=Path(__file__).with_name('core-network-policy.json')
+            bootstrap_path=Path(__file__).with_name('core-network-policy-nu8.json')
             bootstrap=json.loads(bootstrap_path.read_text())
-            properties=(Path(__file__).resolve().parents[1]/'gradle.properties').read_text()
-            if 'ZCASH_SDK_VERSION='+bootstrap['sdk_version'] not in properties:
-                raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
-            bootstrap_peers={(str(ipaddress.ip_address(row['address'])),int(row['port'])) for row in bootstrap['addresses']}
-            if not 50<len(bootstrap_peers)<2000 or any(not 1<=port<=65535 for _,port in bootstrap_peers):
-                raise RuntimeError('Tor bootstrap inventory outside reviewed bounds')
-            if {address for address,_ in bootstrap_peers}&targets:
-                raise RuntimeError('Tor bootstrap inventory overlaps direct wallet/provider destinations')
-            report['bootstrap_policy_sha256']=hashlib.sha256(bootstrap_path.read_bytes()).hexdigest()
+            inventories, versions = bootstrap_inventories(bootstrap, manifest, targets | bulk_targets)
+            bootstrap_peers = inventories['baseline']
+            report['bootstrap_sdk_versions'] = versions
+            policies = {bootstrap['sdk_version']: bootstrap_path, '6.0.0': Path(__file__).with_name('core-network-policy.json')}
+            report['bootstrap_policy_hashes'] = {
+                role: hashlib.sha256(policies[version].read_bytes()).hexdigest() for role, version in versions.items()}
+            report['bootstrap_policy_sha256'] = report['bootstrap_policy_hashes']['candidate']
             # Snapshot established app TCP sockets after native Tor bootstrap.
             peers = set()
             for table in ('tcp', 'tcp6'):
@@ -565,31 +597,35 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                         peers.add(str(peer))
             if peers & targets or not peers.issubset(allowed | {address for address,_ in bootstrap_peers}):
                 raise RuntimeError('Cannot establish isolated native Tor relay peers')
-            for binary, family in (('iptables',4),('ip6tables',6)):
-                lines=['*filter', ':CORE_ACCEPT - [0:0]', ':CORE_TOR - [0:0]',
-                       '-A CORE_ACCEPT -d '+('127.0.0.0/8' if family==4 else '::1')+' -j ACCEPT']
-                for target in sorted(targets):
-                    if ipaddress.ip_address(target).version==family:
-                        lines.append('-A CORE_ACCEPT -d '+target+' -j REJECT')
-                for target in sorted(bulk_targets):
-                    if ipaddress.ip_address(target).version==family:
-                        lines.append('-A CORE_ACCEPT -p tcp -d '+target+' --dport 443 -j ACCEPT')
-                lines.append('-A CORE_ACCEPT -j CORE_TOR')
-                for peer in sorted(allowed):
-                    if ipaddress.ip_address(peer).version == family:
-                        lines.append('-A CORE_TOR -p tcp -d '+peer+' -j ACCEPT')
-                for peer,port in sorted(bootstrap_peers):
-                    if ipaddress.ip_address(peer).version==family and peer not in allowed:
-                        lines.append('-A CORE_TOR -p tcp -d '+peer+' --dport '+str(port)+' -j ACCEPT')
-                # No UDP DNS or unobserved endpoint/relay is allowed from the app.
-                lines.extend(['-A CORE_TOR -p udp -j REJECT','-A CORE_TOR -j REJECT','COMMIT'])
-                local=root/(binary+'-rules.txt')
-                # Windows text-mode CRLF is invalid input for Android restore.
-                local.write_bytes(('\n'.join(lines)+'\n').encode('ascii'))
-                remote='/data/local/tmp/'+local.name
-                adb('push',str(local),remote,timeout=20)
-                shell(binary+'-restore --noflush < '+remote)
-                rule(binary,'-I','OUTPUT','1','-m','owner','--uid-owner',str(app_uid),'-j','CORE_ACCEPT')
+            def apply_network_rules(bootstrap_peers, *, initial):
+                for binary, family in (('iptables',4),('ip6tables',6)):
+                    lines=['*filter', ':CORE_ACCEPT - [0:0]', ':CORE_TOR - [0:0]',
+                           '-A CORE_ACCEPT -d '+('127.0.0.0/8' if family==4 else '::1')+' -j ACCEPT']
+                    for target in sorted(targets):
+                        if ipaddress.ip_address(target).version==family:
+                            lines.append('-A CORE_ACCEPT -d '+target+' -j REJECT')
+                    for target in sorted(bulk_targets):
+                        if ipaddress.ip_address(target).version==family:
+                            lines.append('-A CORE_ACCEPT -p tcp -d '+target+' --dport 443 -j ACCEPT')
+                    lines.append('-A CORE_ACCEPT -j CORE_TOR')
+                    for peer in sorted(allowed):
+                        if ipaddress.ip_address(peer).version == family:
+                            lines.append('-A CORE_TOR -p tcp -d '+peer+' -j ACCEPT')
+                    for peer,port in sorted(bootstrap_peers):
+                        if ipaddress.ip_address(peer).version==family and peer not in allowed:
+                            lines.append('-A CORE_TOR -p tcp -d '+peer+' --dport '+str(port)+' -j ACCEPT')
+                    # No UDP DNS or unobserved endpoint/relay is allowed from the app.
+                    lines.extend(['-A CORE_TOR -p udp -j REJECT','-A CORE_TOR -j REJECT','COMMIT'])
+                    local=root/(binary+'-rules.txt')
+                    # Windows text-mode CRLF is invalid input for Android restore.
+                    local.write_bytes(('\n'.join(lines)+'\n').encode('ascii'))
+                    remote='/data/local/tmp/'+local.name
+                    adb('push',str(local),remote,timeout=20)
+                    shell(binary+'-restore --noflush < '+remote)
+                    if initial:
+                        rule(binary,'-I','OUTPUT','1','-m','owner','--uid-owner',str(app_uid),'-j','CORE_ACCEPT')
+
+            apply_network_rules(bootstrap_peers, initial=True)
             firewall = True
         if transport_only:
             stage('recipient',240)
@@ -605,6 +641,10 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 return
             if upgrade_probe:
                 shell('am','force-stop',PACKAGE)
+                if use_tor:
+                    check_denials('before_upgrade')
+                    bootstrap_peers = inventories['candidate']
+                    apply_network_rules(bootstrap_peers, initial=False)
                 adb('install','-r',str(candidate),timeout=90)
                 adb('install','-r','-t',str(test),timeout=90)
                 if uid()!=app_uid or version()!=manifest['candidate_version_code']:
@@ -634,6 +674,10 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             stage('fund',950)
             check_denials('fund')
             shell('am','force-stop',PACKAGE)
+            if use_tor:
+                check_denials('before_upgrade')
+                bootstrap_peers = inventories['candidate']
+                apply_network_rules(bootstrap_peers, initial=False)
             adb('install','-r',str(candidate),timeout=90)
             adb('install','-r','-t',str(test),timeout=90)
             if uid()!=app_uid or version()!=manifest['candidate_version_code']:
@@ -752,26 +796,26 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 connections=set()
                 for line in trace.splitlines():
                     tid=re.search(r'-(\d+)(?:\s+\(\s*\d+\s*\))?\s+\[',line)
-                    if not tid or tgids.get(int(tid[1]),int(tid[1])) not in application_pids:continue
+                    if not tid: continue
+                    roles = application_pids.get(tgids.get(int(tid[1]), int(tid[1])))
+                    if not roles: continue
                     port=re.search(r'\bdport=(\d+)',line)
                     family='daddrv6' if 'family=AF_INET6' in line or 'family=10 ' in line else 'daddr'
                     address=re.search(r'\b'+family+r'=([^\s]+)',line)
                     if port and address:
                         try:
                             parsed=ipaddress.ip_address(address[1]);parsed=getattr(parsed,'ipv4_mapped',None) or parsed
-                            connections.add((str(parsed),int(port[1])))
+                            connections.add((str(parsed), int(port[1]), frozenset(roles)))
                         except ValueError:pass
                 report['application_pids']=sorted(application_pids)
-                report['connection_destinations']=[dict(address=address,port=port) for address,port in sorted(connections)[:100]]
-                report['connection_destinations_truncated']=len(connections)>100
+                destinations = sorted({(address, port) for address, port, _ in connections})
+                report['connection_destinations']=[dict(address=address,port=port) for address,port in destinations[:100]]
+                report['connection_destinations_truncated']=len(destinations)>100
                 if 'egress_denial_stage' in report:
+                    unknown = unclassified_connections(connections, allowed, bulk_targets, inventories)
                     report['unclassified_connections'] = [
-                        dict(address=address, port=port)
-                        for address, port in sorted(connections)
-                        if address not in allowed and (address, port) not in bootstrap_peers
-                        and (address not in bulk_targets or port != 443)
-                        and not ipaddress.ip_address(address).is_loopback
-                    ][:20]
+                        dict(address=address, port=port) for address, port in unknown[:20]
+                    ]
             except (RuntimeError, subprocess.SubprocessError) as error:
                 report['connection_trace_error']=type(error).__name__
         if firewall:

@@ -158,7 +158,7 @@ def relevant(path):
     if path.startswith(('.private/', '.github/')):
         return path.startswith(('.private/core-wallet/',)) or path in {
             '.private/acceptance_policy.py', '.private/core_testnet_driver.py',
-            '.private/run_tor_emulator.py', '.private/admit_core_emulator.py', '.private/core-network-policy.json',
+            '.private/run_tor_emulator.py', '.private/admit_core_emulator.py', '.private/core-network-policy.json', '.private/core-network-policy-nu8.json',
             '.private/emulator_session.py', '.private/emulator_batch.py', '.private/admit_emulator_batch.py',
             '.private/tor_differential_driver.py', '.private/strip_emulator_apk.py',
             '.private/core_faucet.py', '.private/faucet_pow.cjs', '.private/upgrade-baseline.json',

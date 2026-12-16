@@ -1,4 +1,5 @@
 """Host role selection controls; no Android guest, network or wallet setup."""
+import json
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -11,6 +12,43 @@ from core_testnet_driver import (
 
 
 class CoreInstrumentationPairingTest(unittest.TestCase):
+    def test_trace_diagnostics_use_the_role_at_connection_time(self):
+        old = ('192.0.2.1', 9001)
+        new = ('192.0.2.2', 9001)
+        inventories = {'baseline': {old}, 'candidate': {new}}
+        def diagnose(*connections):
+            return driver.unclassified_connections(connections, set(), set(), inventories)
+        self.assertEqual([], diagnose((*old, {'baseline'}), (*new, {'candidate'})))
+        self.assertEqual([old], diagnose((*old, {'candidate'})))
+        self.assertEqual([new], diagnose((*new, {'baseline', 'candidate'})))
+
+    def test_bootstrap_peers_follow_each_installed_sdk(self):
+        manifest = dict(baseline_source_sha='a'*40, build_source_sha='b'*40)
+        def policy(version, prefix):
+            return dict(sdk_version=version, addresses=[
+                dict(address=f'192.0.{prefix}.{i}', port=443) for i in range(1, 55)])
+        old, new = policy('6.0.0', 1), policy('8.2.1-20261216.001043-1', 2)
+
+        def read(command, spec):
+            self.assertEqual(command, 'show')
+            source, path = spec.split(':')
+            if path == '.private/core-network-policy.json':
+                self.assertEqual(source, manifest['baseline_source_sha'])
+                return json.dumps(old).encode()
+            self.assertEqual(path, 'gradle.properties')
+            sdk = old if source == manifest['baseline_source_sha'] else new
+            return ('ZCASH_SDK_VERSION=' + sdk['sdk_version'] + '\n').encode()
+
+        with patch.object(driver, 'git', side_effect=read), patch.object(driver, 'source_revision', side_effect=lambda v: v), patch.object(Path, 'read_bytes', return_value=json.dumps(old).encode()):
+            peers, versions = driver.bootstrap_inventories(new, manifest, set())
+            self.assertTrue(peers['baseline'].isdisjoint(peers['candidate']))
+            self.assertEqual(versions, {'baseline': old['sdk_version'], 'candidate': new['sdk_version']})
+            for target in ['192.0.1.1', '192.0.2.1']:
+                with self.assertRaisesRegex(RuntimeError, 'overlaps'):
+                    driver.bootstrap_inventories(new, manifest, {target})
+            with self.assertRaisesRegex(RuntimeError, 'compiled SDK'):
+                driver.bootstrap_inventories(dict(new, sdk_version='8.2.1'), manifest, set())
+
     def test_every_funded_transport_collects_required_transition_evidence(self):
         from hosted_core import transport_checks
         preparation = {'candidate.apk': 'prepared'}
