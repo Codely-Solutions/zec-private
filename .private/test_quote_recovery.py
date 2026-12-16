@@ -400,12 +400,13 @@ class QuoteRecoveryTests(unittest.TestCase):
         review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
         result = {'nodes': [{'text': 'Market comparison'}, {'text': 'In line with market'}]}
         for expanded in (False, True):
-            states = [result] if expanded else [dict(review, quoteExpanded=False), dict(review, quoteExpanded=True), result]
+            states = ([{'nodes': [{'text': 'Minimum deposit'}]}, result] if expanded else
+                      [dict(review, quoteExpanded=False), dict(review, quoteExpanded=True), result])
             action = Mock(side_effect=states)
             self.assertEqual(inspect_market_reference(dict(review, quoteExpanded=expanded), action,
                                                       clock=lambda: 0), 'compared')
             self.assertEqual([call.args[0] for call in action.call_args_list],
-                             ['scroll'] if expanded else ['click_text', 'snapshot', 'scroll'])
+                             ['scroll', 'scroll'] if expanded else ['click_text', 'snapshot', 'scroll'])
 
     def test_blank_transition_does_not_consume_market_scroll_budget(self):
         def screen(*labels):

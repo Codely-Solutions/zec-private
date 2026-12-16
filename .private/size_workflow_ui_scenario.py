@@ -60,7 +60,8 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         # Expanded details can fill the visible hierarchy and push the title and footer off screen.
         # A blank clickable container during expansion is not evidence of readable details.
         can_scroll = on_review or (
-            expansion_seconds is not None and any(label.strip() for label in current) and not on_form
+            (expansion_observed or expansion_seconds is not None)
+            and any(label.strip() for label in current) and not on_form
         )
         if expansion_seconds is not None and state.get('quoteExpanded') is False:
             state = action('snapshot')
