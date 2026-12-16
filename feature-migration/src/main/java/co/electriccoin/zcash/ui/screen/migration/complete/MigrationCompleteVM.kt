@@ -45,10 +45,8 @@ import co.electriccoin.zcash.ui.common.usecase.GetIronwoodBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExplainerArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
 import co.electriccoin.zcash.work.MigrationScheduler
@@ -70,7 +68,6 @@ class MigrationCompleteVM(
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-    private val lockOrchardBalance: LockOrchardBalanceUseCase,
     private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
     private val biometricRepository: BiometricRepository,
     private val proposalDataSource: ProposalDataSource,
@@ -99,11 +96,6 @@ class MigrationCompleteVM(
     private val loadLce = mutableLce<Summary>()
     private val migrateAnywayLce = mutableLce<Unit>()
 
-    // Locking runs inline on this screen (the "Lock balance" button) rather than in the explainer
-    // sheet, so its loading/error state is kept OUT of groupLce below — a lock in progress shows a
-    // spinner on the button, it must never blank the whole success screen behind a full-screen
-    // loader, and a lock error simply re-enables the button for a retry.
-    private val lockLce = mutableLce<Unit>()
     private val migrateAnywayFailure = MutableStateFlow<SubmitResult?>(null)
 
     init {
@@ -168,11 +160,10 @@ class MigrationCompleteVM(
             loadLce.state,
             hasLockedOrchardDustStorageProvider.observe(),
             migrateAnywayLce.state,
-            lockLce.state,
             migrateAnywayFailure,
-        ) { lce, isLocked, migrateAnywayState, lockState, failure ->
+        ) { lce, isLocked, migrateAnywayState, failure ->
             lce.success?.let { summary ->
-                createState(summary, isLocked, migrateAnywayState.loading, lockState.loading, failure)
+                createState(summary, isLocked, migrateAnywayState.loading, failure)
             }
         }.withLce(groupLce(loadLce, migrateAnywayLce), errorStateMapper::mapToState).stateIn(this)
 
@@ -180,7 +171,6 @@ class MigrationCompleteVM(
         summary: Summary,
         isLocked: Boolean,
         isMigrating: Boolean,
-        isLocking: Boolean,
         failure: SubmitResult?,
     ): MigrationCompleteState =
         MigrationCompleteState(
@@ -202,12 +192,9 @@ class MigrationCompleteVM(
                     formatMigrationDuration(summary.lastAt - summary.firstAt, applyPrivacyFloor = false)
                 ),
             isMigrating = isMigrating,
-            isLocking = isLocking,
             isResidueOnly = args.isResidueOnly,
             onDone = ::onDone,
             onMigrateAnyway = { migrateAnywayLce.guardLoading(::onMigrateAnyway) },
-            onLockBalance = { lockLce.guardLoading(::onLockBalance) },
-            onHelp = ::onHelp,
             failureSheet =
                 failure?.let {
                     MigrationTransferFailureState(
@@ -277,18 +264,6 @@ class MigrationCompleteVM(
             }
         }
     }
-
-    // "Lock balance" locks the residual Orchard balance directly (real lock in Rust —
-    // MigrationSdk.lockRemainingOrchardBalance → lockRemainingOrchardBalanceNative), then flips the
-    // persisted flag that re-renders this screen into its "Orchard balance locked" state. No
-    // navigation: the user stays on this screen and confirms the result inline.
-    private fun onLockBalance() =
-        lockLce.execute {
-            lockOrchardBalance()
-        }
-
-    // The "?" in the top bar opens the lock explainer purely as information about what locking does.
-    private fun onHelp() = navigationRouter.forward(MigrationLockExplainerArgs)
 
     // Mirrors MigrationReviewVM.confirmImmediate() — the canonical reference implementation for
     // sweeping a residual balance via the IMMEDIATE-mode send-max Proposal. Unlike Review, there's

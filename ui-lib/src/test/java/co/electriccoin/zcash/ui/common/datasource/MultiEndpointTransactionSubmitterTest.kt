@@ -250,6 +250,7 @@ class MultiEndpointTransactionSubmitterTest {
             val result = assertIs<TransactionSubmitResult.Failure>(results.single())
             assertEquals(false, result.grpcError)
             assertEquals(18, result.code)
+            assertEquals(SubmitResult.GrpcFailure(listOf(transaction.txIdString())), results.toSubmitResult())
             assertEquals("failure 18", result.description)
         }
 
@@ -473,7 +474,7 @@ class MultiEndpointTransactionSubmitterTest {
     }
 
     @Test
-    fun nonGrpcFailuresMapToFirstFailureDetail() {
+    fun attemptedRejectionsAwaitTheAggregateVerdictForEachTransaction() {
         val firstTransaction = transaction(13)
         val secondTransaction = transaction(14)
 
@@ -484,10 +485,8 @@ class MultiEndpointTransactionSubmitterTest {
             ).toSubmitResult()
 
         assertEquals(
-            SubmitResult.Failure(
-                txIds = listOf(firstTransaction.txIdString(), secondTransaction.txIdString()),
-                code = 18,
-                description = "failure 18"
+            SubmitResult.GrpcFailure(
+                txIds = listOf(firstTransaction.txIdString(), secondTransaction.txIdString())
             ),
             result
         )

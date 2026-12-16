@@ -37,7 +37,6 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -85,7 +84,6 @@ class MigrationReviewVM(
     private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
     private val biometricRepository: BiometricRepository,
     private val submitProposal: SubmitProposalUseCase,
-    private val synchronizerProvider: SynchronizerProvider,
     private val migrationWrites: MigrationWalletWrites,
     private val entryId: String = "",
 ) : ViewModel() {
@@ -454,7 +452,6 @@ class MigrationReviewVM(
                 failure.value = result
                 null
             } else {
-                synchronizerProvider.synchronizer.value?.enhanceTransaction(result.txId)
                 fromSplit
             }
         } else {

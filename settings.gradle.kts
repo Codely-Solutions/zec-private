@@ -68,7 +68,22 @@ pluginManagement {
     }
 }
 
+val reviewedOkHttp = extra["OKHTTP_VERSION"].toString()
+
 dependencyResolutionManagement {
+    // Keep the wallet client on the app's reviewed OkHttp version, including detached configurations.
+    components {
+        withModule("com.zodl.android:lightwallet-client") {
+            allVariants {
+                withDependencies {
+                    filter { it.group == "com.squareup.okhttp3" && it.name == "okhttp" }.forEach {
+                        it.version { require(reviewedOkHttp) }
+                    }
+                }
+            }
+        }
+    }
+
     @Suppress("UnstableApiUsage")
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
 
@@ -353,6 +368,25 @@ dependencyResolutionManagement {
 
 rootProject.name = "zcash-android-app"
 
+listOf("SDK_INCLUDED_BUILD_PATH", "BIP_39_INCLUDED_BUILD_PATH").forEach { property ->
+    require(providers.gradleProperty(property).orNull.isNullOrEmpty()) {
+        "$property must be empty. ZEC Private uses published Maven dependencies."
+    }
+}
+
+// Published module metadata still refers to a moving 8.2.1-SNAPSHOT, including lightwallet-client.
+val walletSdkPin = extra["ZCASH_SDK_VERSION"].toString()
+gradle.beforeProject {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.zodl.android") {
+                useVersion(walletSdkPin)
+                because("Use the same reviewed Android wallet build for every SDK module")
+            }
+        }
+    }
+}
+
 includeBuild("build-conventions-secant")
 
 include("app")
@@ -377,27 +411,3 @@ include("ui-integration-test")
 include("ui-lib")
 include("wallet-foundation-lib")
 include("ui-screenshot-test")
-
-val zcashSdkIncludedBuildPath = extra["SDK_INCLUDED_BUILD_PATH"].toString()
-
-if (zcashSdkIncludedBuildPath.isNotEmpty()) {
-    logger.lifecycle("The SDK will be used from $zcashSdkIncludedBuildPath instead of Maven Central.")
-    includeBuild(zcashSdkIncludedBuildPath) {
-        dependencySubstitution {
-            substitute(module("com.zodl.android:zcash-android-sdk")).using(project(":sdk-lib"))
-            substitute(module("com.zodl.android:zcash-android-backend")).using(project(":backend-lib"))
-            substitute(module("com.zodl.android:zcash-android-sdk-incubator")).using(project(":sdk-incubator-lib"))
-        }
-    }
-}
-
-val bip39IncludedBuildPath = extra["BIP_39_INCLUDED_BUILD_PATH"].toString()
-
-if (bip39IncludedBuildPath.isNotEmpty()) {
-    logger.lifecycle("BIP-39 will be used from $bip39IncludedBuildPath instead of Maven Central.")
-    includeBuild(bip39IncludedBuildPath) {
-        dependencySubstitution {
-            substitute(module("cash.z.ecc.android:kotlin-bip39")).using(project(":bip39-lib"))
-        }
-    }
-}

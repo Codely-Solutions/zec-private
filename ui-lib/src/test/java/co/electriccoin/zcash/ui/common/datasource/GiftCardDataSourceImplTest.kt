@@ -217,9 +217,11 @@ class GiftCardDataSourceImplTest {
     @Test
     fun cardForAnotherNetworkThanTheWalletIsWrongNetwork() =
         runTest {
-            coEvery { GiftCard.parse(LINK) } returns card(ZcashNetwork.Testnet)
+            val wrongNetwork = card(ZcashNetwork.Testnet)
+            coEvery { GiftCard.parse(LINK) } returns wrongNetwork
 
             assertFailsWith<GiftCardException.WrongNetwork> { dataSource().parse(LINK) }
+            verify(exactly = 1) { wrongNetwork.wipe() }
             assertEquals(0, newRedeemerCalls)
         }
 
@@ -737,6 +739,25 @@ class GiftCardDataSourceImplTest {
         }
 
     @Test
+    fun parseWipesAnUnownedCardWhenTheTorPreferenceFails() = runTest {
+        val source = dataSource(this)
+        coEvery { isTorEnabledStorageProvider.get() } throws IllegalStateException("preferences")
+        assertFailsWith<IllegalStateException> { source.parse(LINK) }
+        verify(exactly = 1) { parsedCard.wipe() }
+        assertEquals(true, source.permitsModeChange())
+    }
+
+    @Test
+    fun modeChangeWaitsForGiftClosure() = runTest {
+        val source = dataSource(this)
+        val handle = source.parse(LINK).summary.handle
+        assertEquals(false, source.permitsModeChange())
+        source.close(handle)
+        advanceUntilIdle()
+        assertEquals(true, source.permitsModeChange())
+    }
+
+    @Test
     fun aFailingCloseStillWipesTheCardsKey() =
         runTest {
             coEvery { redeemer.close() } throws IllegalStateException("database is locked")
@@ -748,6 +769,7 @@ class GiftCardDataSourceImplTest {
 
             coVerify(exactly = 1) { redeemer.close() }
             verify(exactly = 1) { parsedCard.wipe() }
+            assertFailsWith<GiftWalletRestartRequiredException> { dataSource.permitsModeChange() }
         }
 
     private fun dataSource(scope: TestScope? = null) =
@@ -757,42 +779,40 @@ class GiftCardDataSourceImplTest {
             synchronizerProvider = synchronizerProvider,
             isTorEnabledStorageProvider = isTorEnabledStorageProvider,
         ).also { dataSource -> scope?.let { dataSource.scope = it } }
-
-    private fun wallet(network: ZcashNetwork) =
-        mockk<PersistableWallet> {
-            every { this@mockk.network } returns network
-            every { endpoint } returns ENDPOINT
-        }
-
-    private fun card(
-        network: ZcashNetwork,
-        message: String? = MESSAGE,
-        origin: SdkGiftCardOrigin = SdkGiftCardOrigin.LegacyV2
-    ) = mockk<GiftCard>(relaxUnitFun = true) {
-        every { this@mockk.network } returns network
-        every { id } returns CARD_ID
-        every { this@mockk.origin } returns origin
-        every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
-        every { statedAmount } returns Zatoshi(AMOUNT)
-        every { description } returns message
-    }
-
-    private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
-
-    private companion object {
-        const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"
-        const val OTHER_LINK = "https://gift.zodl.com/#v=1&key=zgift1other&height=3100000"
-        const val CARD_ID = "0123456789abcdef0123456789abcdef"
-        const val ALIAS = "giftcard_$CARD_ID"
-        const val OTHER_ALIAS = "giftcard_fedcba9876543210fedcba9876543210"
-        const val ADDRESS = "u1destination"
-        const val BIRTHDAY = 3_100_000L
-        const val AMOUNT = 10_000_000L
-        const val FEE = 10_000L
-        const val MESSAGE = "Welcome to Zcash Summit"
-        const val MEMO_LABEL = "Gift Card"
-        const val CLOSE_DURATION_MS = 1_000L
-        val ENDPOINT = LightWalletEndpoint(host = "zec.rocks", port = 443, isSecure = true)
-        val TX_ID = FirstClassByteArray(ByteArray(32) { it.toByte() })
-    }
 }
+
+private fun wallet(network: ZcashNetwork) =
+    mockk<PersistableWallet> {
+        every { this@mockk.network } returns network
+        every { endpoint } returns ENDPOINT
+    }
+
+private fun card(
+    network: ZcashNetwork,
+    message: String? = MESSAGE,
+    origin: SdkGiftCardOrigin = SdkGiftCardOrigin.LegacyV2
+) = mockk<GiftCard>(relaxUnitFun = true) {
+    every { this@mockk.network } returns network
+    every { id } returns CARD_ID
+    every { this@mockk.origin } returns origin
+    every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
+    every { statedAmount } returns Zatoshi(AMOUNT)
+    every { description } returns message
+}
+
+private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
+
+private const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"
+private const val OTHER_LINK = "https://gift.zodl.com/#v=1&key=zgift1other&height=3100000"
+private const val CARD_ID = "0123456789abcdef0123456789abcdef"
+private const val ALIAS = "giftcard_$CARD_ID"
+private const val OTHER_ALIAS = "giftcard_fedcba9876543210fedcba9876543210"
+private const val ADDRESS = "u1destination"
+private const val BIRTHDAY = 3_100_000L
+private const val AMOUNT = 10_000_000L
+private const val FEE = 10_000L
+private const val MESSAGE = "Welcome to Zcash Summit"
+private const val MEMO_LABEL = "Gift Card"
+private const val CLOSE_DURATION_MS = 1_000L
+private val ENDPOINT = LightWalletEndpoint(host = "zec.rocks", port = 443, isSecure = true)
+private val TX_ID = FirstClassByteArray(ByteArray(32) { it.toByte() })

@@ -30,6 +30,41 @@ class WalletCoordinatorTorDuringResetTest {
     val temporary = TemporaryFolder()
 
     @Test
+    fun savingOppositeModeWithdrawsWalletUntilProcessRestart() = runTest {
+        for (initial in listOf(false, true)) {
+            val gate = WalletSdkTransportGate()
+            val generation = MutableStateFlow(0L)
+            val suppressed = MutableStateFlow(false)
+            val saved = MutableStateFlow<Boolean?>(initial)
+            val wallet = mockk<PersistableWallet>()
+            val wallets = MutableStateFlow(WalletSdkRead(0L, wallet))
+            val modes = mutableListOf<Boolean?>()
+            val delivered = mutableListOf<PersistableWallet?>()
+            backgroundScope.launch {
+                gate.walletInput(gate.walletDecisions(wallets, generation, suppressed), generation, suppressed)
+                    .collect { delivered += it }
+            }
+            backgroundScope.launch {
+                gate.transportInput({ saved }, generation, suppressed).collect { modes += it }
+            }
+            runCurrent()
+            assertEquals(wallet, delivered.last())
+            gate.saveMode(initial) { saved.value = initial }
+            assertFalse(gate.restartRequired.value)
+            gate.saveMode(!initial) {
+                kotlin.test.assertFailsWith<IllegalStateException> { gate.requireAccess() }
+                saved.value = !initial
+            }
+            runCurrent()
+            assertTrue(gate.restartRequired.value)
+            assertFalse(gate.isVerified(0L))
+            assertEquals(null, delivered.last())
+            assertEquals(listOf<Boolean?>(initial), modes)
+            kotlin.test.assertFailsWith<IllegalStateException> { gate.requireAccess() }
+        }
+    }
+
+    @Test
     fun coldResetWithdrawsWalletWithoutReadingEncryptedTorSetting() = runTest {
         val gate = WalletSdkTransportGate()
         val generation = MutableStateFlow(0L)

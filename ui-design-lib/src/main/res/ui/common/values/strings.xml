@@ -304,7 +304,7 @@
     <string name="shieldFunds_error_title">Shielding error</string>
     <string name="shieldFunds_error_failure_message">An error happened during the last shielding transaction. You can try again
         later or report this issue if the problem persists.\n\n%s</string>
-    <string name="shieldFunds_error_gprc_message">An error happened during the last shielding transaction. We will try to resubmit the transaction later. If it fails, you may need to repeat the shielding attempt at a later time.</string>
+    <string name="shieldFunds_error_gprc_message">Shielding encountered an error. Check Activity before trying again.</string>
     <string name="error_keystone_firmware_title">Keystone Firmware Update Required</string>
     <string name="error_keystone_firmware_message">Your Keystone’s firmware (%1$s) is below the minimum supported version (%2$s). Update your device’s firmware, then try again.</string>
     <string name="error_keystone_firmware_message_legacy">Your Keystone’s firmware is too old to report its version and is below the minimum supported version (%1$s). Update your device’s firmware, then try again.</string>
@@ -793,15 +793,15 @@
     <string name="swapAndPay_sendingInfo">Your coins are being sent to the deposit address…</string>
     <string name="swapAndPay_checkStatus">Check status</string>
     <string name="keystone_confirmPay">Pay with Keystone</string>
-    <string name="send_pendingTitle">Transaction Pending</string>
-    <string name="send_pendingInfo">Your transaction is being processed.</string>
+    <string name="send_pendingTitle">Transaction status</string>
+    <string name="send_pendingInfo">Check Activity for the latest status before sending again.</string>
     <string name="send_pendingTimeoutInfo">Timed out waiting for a server response. Your transaction may still have been broadcast.</string>
     <string name="swapAndPay_pendingSwapTitle">Swap Pending</string>
-    <string name="swapAndPay_pendingSwapInfo">Your swap is being processed. Follow its status on the transaction screen.</string>
+    <string name="swapAndPay_pendingSwapInfo">Swap submission is unconfirmed. Check Activity for updates.</string>
     <string name="swapAndPay_pendingPayTitle">Payment Pending</string>
-    <string name="swapAndPay_pendingPayInfo">Your cross-chain payment is being processed. Follow its status on the transaction screen.</string>
-    <string name="send_pendingShieldingTitle">Shielding Pending</string>
-    <string name="send_pendingShieldingInfo">Your shielding transaction is being processed.</string>
+    <string name="swapAndPay_pendingPayInfo">Payment submission is unconfirmed. Check Activity for updates.</string>
+    <string name="send_pendingShieldingTitle">Shielding status</string>
+    <string name="send_pendingShieldingInfo">Check Activity before trying to shield these funds again.</string>
     <string name="swapAndPay_successPayInfo">You successfully initiated a cross-chain payment.\nFollow its status on the transaction screen.</string>
 
     <!-- ===== settings ===== -->
@@ -1272,7 +1272,7 @@
     <string name="migrationComplete_transfersLabel">Transfers</string>
     <string name="migrationComplete_durationLabel">Duration</string>
     <string name="migrationComplete_orchardBalanceRemainingTitle">Orchard balance remaining</string>
-    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
+    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
     <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
     <string name="migrationComplete_migrating">Migrating…</string>
     <string name="migrationComplete_lockBalance">Lock balance</string>
@@ -1288,7 +1288,7 @@
     <string name="migrationComplete_residueSubtitle">A small balance is still sitting in Orchard.</string>
     <string name="migrationComplete_inIronwoodLabel">In Ironwood</string>
     <string name="migrationComplete_leftInOrchardLabel">Left in Orchard</string>
-    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
+    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
 
     <string name="migrationNotifPermission_title">Allow Notifications</string>
     <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
@@ -1455,4 +1455,11 @@
     <string name="private_swap_saved_output">Saved output</string>
     <string name="private_swap_refresh_unavailable">Status refresh unavailable.</string>
     <string name="private_swap_refreshing">Refreshing status…</string>
+    <string name="rejected_expired">Transaction rejected: expired</string>
+    <string name="rejected_too_large">Transaction rejected: too large</string>
+    <string name="rejected_invalid">Transaction rejected: invalid</string>
+    <string name="rejected_some">Some transactions were rejected</string>
+    <string name="rejected_multiple">Transactions rejected</string>
+    <string name="rejected_check_activity">Check Activity before sending again. Funds may remain unavailable until the transactions expire.</string>
+    <string name="private_swap_status_unavailable">Unavailable</string>
 </resources>

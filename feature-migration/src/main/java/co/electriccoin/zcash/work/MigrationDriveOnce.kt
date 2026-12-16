@@ -506,14 +506,8 @@ class MigrationDriveOnce(
     ): DriveOnceResult =
         when (result) {
             is TransferResult.Success -> {
-                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
-                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
-                // later rescan — our own broadcast path already stores `raw` locally, which makes
-                // the normal enhancement queue skip this txid forever (`raw IS NOT NULL` guard), so
-                // without this call the tx would sit permanently NOT_CLASSIFIED ("Sent" instead of
-                // "Migrating…"/"Migrated"). One call is enough for both labels: mined-height driven
-                // Pending→Success derivation is independent of zip318_kind and isn't reset by it.
-                synchronizerProvider.getSynchronizerOrNull()?.enhanceTransaction(result.txId)
+                migrationLog("MigrationDriveOnce: sent a migration transaction.")
+                // The optional SDK lookup would fetch the exact transaction ID on the wallet-wide route.
                 // Everything below reads the engine's post-send state live — there is no cache to
                 // write through anymore (the banner reads the same live states).
                 val snapshot = sdk.snapshot()
@@ -676,7 +670,7 @@ class MigrationDriveOnce(
     }
 
     /**
-     * The NU7 activation left the run with a transaction built for the old consensus branch, which
+     * A network upgrade left the run with a transaction built for the old consensus branch, which
      * no block accepts. Cancelling ends the run and releases its unsent notes (transfers already
      * confirmed stay migrated; funds in sent but unconfirmed ones can stay reserved until they expire
      * and the wallet syncs), then the one-time Home notice offers a new migration of what is
@@ -685,7 +679,7 @@ class MigrationDriveOnce(
      */
     private suspend fun interruptedRun(sdk: OrchardMigrationSdk, accountKeyId: String, activationHeight: Long) {
         migrationLog(
-            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
+            "MigrationDriveOnce: the network upgrade ($activationHeight) interrupted the run — cancelling it, " +
                 "the user is offered a new migration. (account=$accountKeyId)"
         )
         sdk.cancelMigrationRun()

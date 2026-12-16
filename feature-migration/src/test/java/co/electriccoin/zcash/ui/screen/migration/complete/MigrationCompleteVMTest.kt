@@ -543,6 +543,35 @@ class MigrationCompleteVMTest {
             assertEquals(emptyList(), router.forwardedRoutes)
         }
 
+    @Test
+    fun remainingOrchardBalanceCanBeLeftInPlaceAndExistingLockStateIsRetained() = runTest {
+        for (locked in listOf(false, true)) {
+            val router = FakeNavigationRouter()
+            val sdk = mockk<OrchardMigrationSdk>()
+            val vm = vm(
+                account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
+                orchardBalanceZatoshi = 500_000L,
+                router = router,
+                args = MigrationCompleteArgs(isResidueOnly = true),
+                dustLocked = locked,
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            )
+            val collectJob = launch { vm.state.collect {} }
+            advanceUntilIdle()
+
+            val content = assertNotNull(vm.state.value.content)
+            assertNotNull(content.remainingDust)
+            assertEquals(locked, content.isDustLocked)
+            content.onDone()
+            advanceUntilIdle()
+
+            assertEquals(1, router.backToRootCount)
+            coVerify(exactly = 0) { sdk.lockRemainingOrchardBalance() }
+            coVerify(exactly = 0) { sdk.proposeImmediateMigration() }
+            collectJob.cancel()
+        }
+    }
+
     private fun invokeOnDone(vm: MigrationCompleteVM) {
         val onDone = MigrationCompleteVM::class.java.getDeclaredMethod("onDone")
         onDone.isAccessible = true
@@ -563,6 +592,7 @@ class MigrationCompleteVMTest {
         router: FakeNavigationRouter,
         args: MigrationCompleteArgs = MigrationCompleteArgs(),
         ironwoodBalanceZatoshi: Long = 0L,
+        dustLocked: Boolean = false,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk {
                 coEvery { this@mockk() } returns mockk(relaxed = true)
@@ -589,7 +619,7 @@ class MigrationCompleteVMTest {
                 // A relaxed mock's default Flow return is empty (never emits), which would starve
                 // state's combine() forever -- it only emits once every source has emitted at least
                 // once. Tests that read vm.state.value.content need this to actually fire.
-                every { observe() } returns flowOf(false)
+                every { observe() } returns flowOf(dustLocked)
             },
         getSelectedWalletAccount =
             mockk<GetSelectedWalletAccountUseCase> {
@@ -598,7 +628,6 @@ class MigrationCompleteVMTest {
         navigationRouter = router,
         errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
         getOrchardMigrationSdk = getOrchardMigrationSdk,
-        lockOrchardBalance = mockk(relaxed = true),
         zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
         biometricRepository = biometricRepository,
         proposalDataSource = proposalDataSource,

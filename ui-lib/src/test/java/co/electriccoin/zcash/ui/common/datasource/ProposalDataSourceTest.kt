@@ -40,7 +40,7 @@ class ProposalDataSourceTest {
         }
 
     @Test
-    fun explicitEndpointRejectionRemainsAFailureForAnApprovedPayment() = runBlocking {
+    fun approvedPaymentPreservesTheTransactionUntilTheSdkResolvesAnEndpointRefusal() = runBlocking {
         val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
         val proposal = mockk<Proposal>()
         val payment = ApprovedSdkPayment.Software(proposal, mockk())
@@ -70,9 +70,12 @@ class ProposalDataSourceTest {
 
         val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
 
-        val failure = assertIs<SubmitResult.Failure>(result)
-        assertEquals(27, failure.code)
-        assertEquals("test rejection", failure.description)
+        val pending = assertIs<SubmitResult.GrpcFailure>(result)
+        assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
+        assertEquals(null, pending.reason)
+        assertEquals(null, pending.description)
+        val broadcaster = synchronizer.broadcaster
+        coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
     }
 
     @Test

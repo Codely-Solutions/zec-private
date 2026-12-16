@@ -354,8 +354,10 @@ class ViewOnlySpendGuardTest {
             SendTransactionAgainUseCase(
                 prefillSend,
                 navigationRouter,
-                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
-            )(mockk())
+                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
+                accountDataSource,
+                mockk()
+            )(mockk { every { canSendAgain } returns true })
 
             verify(exactly = 2) { navigateToError(match { it.isViewOnlyError() }, any()) }
             verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }

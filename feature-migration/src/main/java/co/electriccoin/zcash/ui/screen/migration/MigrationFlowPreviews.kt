@@ -410,8 +410,6 @@ private fun previewCompleteStateWithDust() =
         duration = stringRes("~24 hours"),
         onDone = {},
         onMigrateAnyway = {},
-        onLockBalance = {},
-        onHelp = {},
     )
 
 private fun previewProgressStateInProgress(): MigrationProgressState {

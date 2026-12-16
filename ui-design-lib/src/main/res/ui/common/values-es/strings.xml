@@ -291,7 +291,7 @@
     <string name="smartBanner_help_syncError_title">Error de sincronización</string>
     <string name="shieldFunds_error_title">Error de protección</string>
     <string name="shieldFunds_error_failure_message">Ocurrió un error durante la última transacción de protección. Puedes intentarlo nuevamente más tarde o reportar este problema si persiste.\n\n%s</string>
-    <string name="shieldFunds_error_gprc_message">Ocurrió un error durante la última transacción de protección. Intentaremos reenviar la transacción más tarde. Si falla, es posible que debas repetir el intento de protección en otro momento.</string>
+    <string name="shieldFunds_error_gprc_message">Se produjo un error al proteger los fondos. Consulta la actividad antes de volver a intentarlo.</string>
     <string name="error_keystone_firmware_title">Actualización de Firmware de Keystone Requerida</string>
     <string name="error_keystone_firmware_message">El firmware de tu Keystone (%1$s) está por debajo de la versión mínima admitida (%2$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>
     <string name="error_keystone_firmware_message_legacy">El firmware de tu Keystone es demasiado antiguo para informar su versión y está por debajo de la versión mínima admitida (%1$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>
@@ -748,15 +748,15 @@
     <string name="swapAndPay_sendingInfo">Tus monedas se están enviando a la dirección de depósito…</string>
     <string name="swapAndPay_checkStatus">Revisar estatus</string>
     <string name="keystone_confirmPay">Pagar con Keystone</string>
-    <string name="send_pendingTitle">Transacción Pendiente</string>
-    <string name="send_pendingInfo">Tu transacción se está procesando.</string>
+    <string name="send_pendingTitle">Estado de la transacción</string>
+    <string name="send_pendingInfo">Consulta la actividad antes de volver a enviar.</string>
     <string name="send_pendingTimeoutInfo">Se agotó el tiempo de espera de la respuesta del servidor. Es posible que tu transacción aún se haya transmitido.</string>
     <string name="swapAndPay_pendingSwapTitle">Swap Pendiente</string>
-    <string name="swapAndPay_pendingSwapInfo">Tu swap se está procesando. Siga el estado en la pantalla de transacción.</string>
+    <string name="swapAndPay_pendingSwapInfo">El envío del intercambio sigue sin confirmar. Consulta su estado en Actividad.</string>
     <string name="swapAndPay_pendingPayTitle">Pago Pendiente</string>
-    <string name="swapAndPay_pendingPayInfo">Tu cross-chain pago se está procesando. Siga el estado en la pantalla de transacción.</string>
-    <string name="send_pendingShieldingTitle">Fondos Protegidos Pendiente</string>
-    <string name="send_pendingShieldingInfo">Tus Fondos Protegidos se están procesando.</string>
+    <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
+    <string name="send_pendingShieldingTitle">Estado de la protección</string>
+    <string name="send_pendingShieldingInfo">Consulta la actividad antes de volver a proteger estos fondos.</string>
     <string name="swapAndPay_successPayInfo">Has iniciado un pago entre cadenas exitosamente. Sigue su estado en la pantalla de transacciones.</string>
 
     <!-- ===== settings ===== -->
@@ -1140,7 +1140,7 @@
     <string name="migrationComplete_transfersLabel">Transferencias</string>
     <string name="migrationComplete_durationLabel">Duración</string>
     <string name="migrationComplete_orchardBalanceRemainingTitle">Saldo restante en Orchard</string>
-    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
+    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
     <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
     <string name="migrationComplete_migrating">Migrando…</string>
     <string name="migrationComplete_lockBalance">Bloquear saldo</string>
@@ -1156,7 +1156,7 @@
     <string name="migrationComplete_residueSubtitle">Un pequeño saldo todavía permanece en Orchard.</string>
     <string name="migrationComplete_inIronwoodLabel">En Ironwood</string>
     <string name="migrationComplete_leftInOrchardLabel">Restante en Orchard</string>
-    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
+    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 
     <string name="migrationNotifPermission_title">Permitir notificaciones</string>
     <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
@@ -1318,4 +1318,11 @@
     <string name="accountName_duplicate">Ya existe una cuenta con este nombre</string>
     <string name="editAccount_save">Guardar cambios</string>
 
+    <string name="rejected_expired">Transacción rechazada: caducada</string>
+    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
+    <string name="rejected_invalid">Transacción rechazada: no válida</string>
+    <string name="rejected_some">Se rechazaron algunas transacciones</string>
+    <string name="rejected_multiple">Transacciones rechazadas</string>
+    <string name="rejected_check_activity">Revisa la actividad antes de volver a enviar. Los fondos pueden seguir bloqueados hasta que caduquen las transacciones.</string>
+<string name="private_swap_status_unavailable">No disponible</string>
 </resources>

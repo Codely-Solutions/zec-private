@@ -81,6 +81,7 @@ class MainActivity : FragmentActivity() {
     val configurationOverrideFlow = MutableStateFlow<ConfigurationOverride?>(null)
 
     private val migrationAppHooks: MigrationAppHooks by inject()
+    private val transportGate: co.electriccoin.zcash.global.WalletSdkTransportGate by inject()
     private val handleExternalLink: HandleExternalLinkUseCase by inject()
     private val externalPaymentScan: ExternalPaymentScanRequest by inject()
 
@@ -183,7 +184,8 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            !themeVM.isThemeResolved.value || SecretState.LOADING == walletViewModel.secretState.value
+            !themeVM.isThemeResolved.value ||
+                (!transportGate.restartRequired.value && SecretState.LOADING == walletViewModel.secretState.value)
         }
     }
 

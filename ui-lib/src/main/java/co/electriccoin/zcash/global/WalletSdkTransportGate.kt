@@ -31,9 +31,35 @@ class WalletSdkTransportGate {
     private val delivery = Mutex()
 
     internal val readiness = current.asStateFlow()
+    private val restart = MutableStateFlow(false)
+    val restartRequired = restart.asStateFlow()
+
+    @Volatile
+    private var saving = false
+
+    internal val available: Boolean get() = !saving && !restart.value
+
+    internal fun requireAccess() {
+        check(available) { "Wallet transport is changing" }
+    }
+
+    // A preference listener may run before the durable commit returns. Hold mode delivery
+    // until the write finishes and withdraw the wallet before any new route is admitted.
+    internal suspend fun saveMode(enabled: Boolean, store: suspend () -> Unit) = delivery.withLock {
+        requireAccess()
+        val previous = checkNotNull(current.value?.takeIf { it.verified })
+        saving = true
+        try {
+            store()
+            if ((previous.choice == true) != enabled) restart.value = true
+        } finally {
+            saving = false
+        }
+    }
 
     fun isVerified(generation: Long): Boolean =
-        withdrawal.value == null && current.value?.let { it.generation == generation && it.verified } == true
+        !restart.value && withdrawal.value == null &&
+            current.value?.let { it.generation == generation && it.verified } == true
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun walletDecisions(
@@ -45,7 +71,8 @@ class WalletSdkTransportGate {
             // Reset must withdraw the wallet even when its persisted inputs have never emitted.
             if (closed) flowOf(null) else wallets.map<WalletSdkRead, WalletSdkRead?> { it }.onStart { emit(null) }
         }.buffer(0)
-        return combine(observed, generation, current, withdrawal, suppressed) { read, _, _, _, _ ->
+        val admission = combine(current, restart) { read, blocked -> read to blocked }
+        return combine(observed, generation, admission, withdrawal, suppressed) { read, _, _, _, _ ->
             WalletSdkRead(generation.value, read?.let { admittedWallet(it, generation, suppressed) })
         }
     }
@@ -89,6 +116,7 @@ class WalletSdkTransportGate {
         }.buffer(0).collect { read ->
             delivery.withLock {
                 if (read.generation != generation.value || (read.setting == null) != suppressed.value) return@withLock
+                if (restart.value) return@withLock
                 val setting = read.setting
                 if (setting == null) {
                     current.value = null

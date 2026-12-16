@@ -13,7 +13,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
+import co.electriccoin.zcash.ui.screen.tor.settings.TorRestartRequiredView
+import co.electriccoin.zcash.ui.util.SettingsUtil
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -55,9 +58,15 @@ fun RootNavGraph(
     hasAppAccess: () -> Boolean,
 ) {
     val reset = koinInject<ResetProgressStore>()
+    val transportGate = koinInject<WalletSdkTransportGate>()
+    val restartForTor by transportGate.restartRequired.collectAsStateWithLifecycle()
     val isResetPending by reset.isPending.collectAsStateWithLifecycle()
     when {
         isResetPending -> ResumeWalletReset { hasAppAccess() && reset.isPending.value }
+        restartForTor -> {
+            val activity = LocalActivity.current
+            TorRestartRequiredView { activity.startActivity(SettingsUtil.newSettingsIntent(activity.packageName)) }
+        }
         secretState == SecretState.UNAVAILABLE -> UnavailableWalletRecovery(walletViewModel, reset, hasAppAccess)
         secretState != SecretState.LOADING -> WalletNavHost(
             secretState, walletViewModel, storageCheckViewModel, hasAppAccess

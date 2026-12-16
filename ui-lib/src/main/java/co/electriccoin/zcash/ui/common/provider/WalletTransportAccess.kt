@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.provider
 
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -12,13 +13,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Keeps an admitted native submission and its endpoint workers alive until Reset can safely erase. */
-class WalletTransportAccess(private val resetProgress: ResetProgressStore? = null) {
+class WalletTransportAccess(
+    private val resetProgress: ResetProgressStore? = null,
+    private val transportGate: WalletSdkTransportGate? = null,
+) {
     private val admission = Mutex()
     private val active = MutableStateFlow(0)
+
+    internal suspend fun changeModeIfIdle(change: suspend () -> Boolean): Boolean {
+        if (!admission.tryLock()) return false
+        return try {
+            active.value == 0 && resetProgress?.isPending?.value != true && change()
+        } finally {
+            admission.unlock()
+        }
+    }
 
     internal suspend fun <T> whileOperating(block: suspend (Lease) -> T): T {
         val lease = admission.withLock {
             check(resetProgress?.isPending?.value != true) { "Wallet reset is pending" }
+            transportGate?.requireAccess()
             retain()
         }
         return try {
