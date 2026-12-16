@@ -29,7 +29,9 @@ VALAR_HOST = 'faucet.testnet.valargroup.dev'
 VALAR_PROVIDER = 'valar-testnet'
 VALAR_SOURCE = '586cb5d98b10694dee1942a24f9ab52e591aaaa4'
 VALAR_PAYOUT = '0.125'
-RELEASE_50_VERSION = '3234055'
+RELEASE_50_VERSION = '3234056'
+# The prior primary payout failed consensus even with a positive status response.
+PRIMARY_REJECTION_RUN = 49811941832
 
 
 def exact(sock,size):
@@ -201,15 +203,18 @@ def valar_readiness(client):
     ):
         raise RuntimeError('Valar testnet wallet is unavailable or incompatible; no claim')
     return dict(passed=True, network='testnet', provider=VALAR_PROVIDER, healthy=True,
-                primary_wallet_unhealthy=True, funding_posture='available', http_status=status, claim_requests=0)
+                primary_rejection_run=PRIMARY_REJECTION_RUN, funding_posture='available', http_status=status, claim_requests=0)
 
 
 def select_faucet(port, allow_fallback):
+    replacement = allow_fallback and release_50_fallback_allowed()
     with closing(TorHTTPS(FAUCET, port)) as client:
         try:
-            return status_readiness(client), claim
+            primary = status_readiness(client)
+            if not replacement:
+                return primary, claim
         except PrimaryWalletUnhealthy:
-            if not allow_fallback:
+            if not replacement:
                 raise
     with closing(TorHTTPS(VALAR_HOST, port)) as client:
         return valar_readiness(client), claim_valar
@@ -376,10 +381,10 @@ def claim_valar(address, root, port, negative, *, post_by=None):
     if ledger.exists():
         raise RuntimeError('Claim already attempted; preserve ledger, no resubmission')
 
-    # Prefer the primary if its wallet recovered since initial admission.
+    # Recheck both providers. A positive status did not establish NU8 payout compatibility.
     _, fund = select_faucet(port, allow_fallback=True)
-    if fund is claim:
-        return claim(address, root, port, negative, post_by=post_by)
+    if fund is not claim_valar:
+        raise RuntimeError('Release 50 replacement requires the reviewed provider; no claim')
     alternate_negative = verify_unavailable_proxy(VALAR_HOST)
     state = dict(provider=VALAR_PROVIDER, status='request-starting', created_at=time.time(), claim_requests=1,
                  address_sha256=hashlib.sha256(address.encode()).hexdigest())
@@ -432,7 +437,7 @@ def claim_valar(address, root, port, negative, *, post_by=None):
                 return dict(provider=VALAR_PROVIDER, txid=txid, claim_id=claim_id, claim_requests=1,
                             tor_transport_verified=True, proxy_unavailable_failed_closed=alternate_negative,
                             persistent_tor_connection=True, claim_poll_same_tls=True,
-                            primary_wallet_unhealthy=True, source_blob=VALAR_SOURCE,
+                            primary_rejection_run=PRIMARY_REJECTION_RUN, source_blob=VALAR_SOURCE,
                             source_url='https://github.com/valargroup/valar-testnet-faucet/blob/'
                                        + VALAR_SOURCE + '/internal/web/server.go',
                             seconds=time.monotonic() - began)

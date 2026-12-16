@@ -23,7 +23,7 @@ COMPATIBILITY = dict(
 def required(fixture, version):
     if fixture['source_sha'] != SHIPPING or version <= 3234054:
         return False
-    require(version == 3234055, 'Review the NU8 transition for this replacement version')
+    require(version == 3234056, 'Review the NU8 transition for this replacement version')
     require(fixture['version_code'] == COMPATIBILITY['version_code'] and
             fixture['release'] == 'v3.19.0-private.49', 'Unexpected shipping fixture for NU8')
     return True
@@ -87,6 +87,13 @@ def funded_binding(direct):
 def verify_transition(core, fixture, *, source, version, production, producer, original_core, run, controller):
     from hosted_core import validate_upgrade
     require(required(fixture, version), 'Unexpected NU8 transition')
+    from core_faucet import PRIMARY_REJECTION_RUN, VALAR_PROVIDER, VALAR_SOURCE
+    funding = core.get('funding_setup')
+    require(isinstance(funding, dict) and funding.get('provider') == VALAR_PROVIDER and
+            funding.get('source_blob') == VALAR_SOURCE and funding.get('claim_poll_same_tls') is True and
+            funding.get('primary_rejection_run') == PRIMARY_REJECTION_RUN and
+            type(funding.get('claim_requests')) is int and funding['claim_requests'] == 1,
+            'Expected one reviewed Valar payout for the NU8 replacement')
     proof = core['shipping_upgrade']
     validate_upgrade(proof, source=source, version=version, production=production, producer=producer,
                      original_core=original_core, fixture=fixture, run=run, controller=controller,

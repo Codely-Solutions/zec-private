@@ -10,7 +10,7 @@ class Nu8TransitionTest(unittest.TestCase):
     def setUp(self):
         self.fixture = dict(source_sha=nu8.SHIPPING, version_code=3234052, release='v3.19.0-private.49',
                             candidate_apk_sha256='1'*64, instrumentation_apk_sha256='2'*64)
-        self.inputs = dict(source='a'*40, version=3234055, production={'id': 7}, producer={'id': 8},
+        self.inputs = dict(source='a'*40, version=3234056, production={'id': 7}, producer={'id': 8},
                            original_core={'id': 9}, run=71, controller='b'*40)
         source = self.inputs['source']
         controller = self.inputs['controller']
@@ -18,7 +18,7 @@ class Nu8TransitionTest(unittest.TestCase):
                  'reopenProbe': 'candidate', 'restoreProbe': 'candidate'}
         pairing = dict(baseline=dict(source_sha=nu8.SHIPPING, app_version_code=3234052,
                                      original_sha256='2'*64, executed_sha256='6'*64),
-                       candidate=dict(source_sha=source, app_version_code=3234055,
+                       candidate=dict(source_sha=source, app_version_code=3234056,
                                       original_sha256='4'*64, executed_sha256='8'*64))
         pairing['stages'] = {k: dict(role=v, installed_hash_verified=True, **pairing[v]) for k, v in roles.items()}
         direct = dict(source=source, harness_controller=controller, original_core={'id': 9},
@@ -26,7 +26,7 @@ class Nu8TransitionTest(unittest.TestCase):
                       baseline_instrumentation_sha256='2'*64, candidate_apk_sha256='3'*64,
                       candidate_instrumentation_sha256='4'*64)
         proof = dict(schema=1, evidence_class='unfunded-installed-upgrade', network='zcash-testnet',
-                     build_source_sha=source, candidate_version_code=3234055, production_artifact={'id': 7},
+                     build_source_sha=source, candidate_version_code=3234056, production_artifact={'id': 7},
                      producer={'id': 8}, original_core={'id': 9}, hosted_fixture=self.fixture,
                      workflow_run_id=71, workflow_controller_sha=controller, artifact_id=8, artifact_run_id=71,
                      producer_controller_sha=controller, baseline_source_sha=nu8.SHIPPING, baseline_version_code=3234052,
@@ -43,6 +43,9 @@ class Nu8TransitionTest(unittest.TestCase):
                                                    abi='x86_64', testSignerSha256='f'*64,
                                                    executionEntriesUnchanged=True) for i in range(1, 5)})
         self.core = dict(shipping_upgrade=proof, direct_preparation=direct,
+                         funding_setup=dict(provider='valar-testnet', primary_rejection_run=49811941832,
+                                            source_blob='586cb5d98b10694dee1942a24f9ab52e591aaaa4',
+                                            claim_poll_same_tls=True, claim_requests=1),
                          compatibility_preparation=nu8.funded_binding(direct),
                          hosted_fixture=nu8.COMPATIBILITY, baseline_source_sha=nu8.SOURCE,
                          baseline_apk_sha256=nu8.COMPATIBILITY['candidate_apk_sha256'],
@@ -51,10 +54,12 @@ class Nu8TransitionTest(unittest.TestCase):
 
     def test_only_after_held_versions_and_only_for_release_49(self):
         self.assertFalse(nu8.required(self.fixture, 3234054))
-        self.assertFalse(nu8.required(dict(self.fixture, source_sha='d'*40), 3234056))
-        self.assertTrue(nu8.required(self.fixture, 3234055))
+        self.assertFalse(nu8.required(dict(self.fixture, source_sha='d'*40), 3234057))
         with self.assertRaises(ValueError):
-            nu8.required(self.fixture, 3234056)
+            nu8.required(self.fixture, 3234055)
+        self.assertTrue(nu8.required(self.fixture, 3234056))
+        with self.assertRaises(ValueError):
+            nu8.required(self.fixture, 3234057)
 
     def test_historical_funded_restore_uses_exact_public_pair(self):
         import json
@@ -77,6 +82,13 @@ class Nu8TransitionTest(unittest.TestCase):
                     'compatibility_preparation', 'hosted_fixture'):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 nu8.verify_transition(dict(self.core, **{key: None}), self.fixture, **self.inputs)
+
+    def test_requires_the_approved_replacement_payout(self):
+        for key, value in [('provider', 'primary'), ('primary_rejection_run', 1), ('source_blob', 'other'),
+                           ('claim_poll_same_tls', False), ('claim_requests', 2), ('claim_requests', True)]:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'Valar'):
+                changed = dict(self.core['funding_setup'], **{key: value})
+                nu8.verify_transition(dict(self.core, funding_setup=changed), self.fixture, **self.inputs)
 
     def test_no_substitute_for_the_original_installed_upgrade(self):
         for path, value in [
@@ -105,9 +117,9 @@ class Nu8TransitionTest(unittest.TestCase):
 
         proof = self.core['shipping_upgrade']
         direct = proof['direct_preparation']
-        manifest = dict(build_source_sha=self.inputs['source'], candidate_version_code=3234055)
+        manifest = dict(build_source_sha=self.inputs['source'], candidate_version_code=3234056)
         env = dict(GITHUB_RUN_ATTEMPT='1', GITHUB_SHA=self.inputs['controller'], GITHUB_RUN_ID='71',
-                   ZEC_CORE_VERSION='3234055', ZEC_CORE_USE_TOR='false', ZEC_CORE_SOURCE=self.inputs['source'],
+                   ZEC_CORE_VERSION='3234056', ZEC_CORE_USE_TOR='false', ZEC_CORE_SOURCE=self.inputs['source'],
                    ZEC_CORE_REHEARSAL='false', ZEC_CORE_RESERVATION='reservation')
         with TemporaryDirectory() as folder, chdir(folder), patch_environment(env, clear=True), ExitStack() as stack:
             root, fixture, candidate = Path('work'), Path('.private'), Path('candidate')
@@ -152,7 +164,7 @@ class Nu8TransitionTest(unittest.TestCase):
                 self.assertEqual(hashes[4:] + hashes[2:4], [p.read_text() for p in host.select_apk_roles(apks)])
                 seen.append('compatibility')
                 (work / 'core-testnet-result.json').write_text(json.dumps(dict(
-                    manifest, **self.core, funding_setup=dict(claim_requests=1))))
+                    manifest, **self.core)))
 
             stack.enter_context(patch('core_testnet_driver.run', side_effect=upgrade))
             stack.enter_context(patch.object(host, 'lifecycle', side_effect=funded))

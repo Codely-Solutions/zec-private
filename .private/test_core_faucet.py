@@ -112,23 +112,30 @@ class ReadinessTest(unittest.TestCase):
 
 class ValarRelease50Test(unittest.TestCase):
     hosted = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='Codely-Solutions/zec-private',
-                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234055')
+                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234056')
     primary = dict(ReadinessTest.ready, healthy=False)
     alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125')
     claim_id = 'b' * 32
     txid = 'c' * 64
 
+    def test_diagnostic_upload_tracks_the_exact_approved_version(self):
+        workflow = Path(__file__).resolve().parents[1] / '.github/workflows/hosted-core.yml'
+        upload = workflow.read_text().split(' - name: Preserve the sole Valar attempt on failure')[1].split(' - name:')[0]
+        self.assertIn(f"(failure() || cancelled()) && env.ZEC_CORE_VERSION == '{core_faucet.RELEASE_50_VERSION}'", upload)
+        self.assertIn('name: hosted-valar-claim-diagnostic', upload)
+        self.assertIn('runner.temp }}/hosted-valar-claim.json', upload)
+
     def test_fallback_requires_the_exact_hosted_release_context(self):
         with patch_environment(self.hosted, clear=True):
             self.assertTrue(core_faucet.release_50_fallback_allowed())
-            for version in ('3234054', '3234056'):
+            for version in ('3234054', '3234055', '3234057'):
                 with patch_environment(ZEC_CORE_VERSION=version):
                     self.assertFalse(core_faucet.release_50_fallback_allowed())
             for key, value in self.hosted.items():
                 with self.subTest(key=key), patch_environment({key: value + '-other'}):
                     self.assertFalse(core_faucet.release_50_fallback_allowed())
 
-    def test_scope_and_explicit_primary_unhealthy_status_control_selection(self):
+    def test_invalid_primary_status_cannot_select_an_alternate(self):
         for status, primary, enabled in ((200, self.primary, False), (503, self.primary, True),
                                          (200, dict(self.primary, network='mainnet'), True)):
             with self.subTest(status=status, primary=primary, enabled=enabled):
@@ -139,20 +146,36 @@ class ValarRelease50Test(unittest.TestCase):
                         core_faucet.select_faucet(12345, enabled)
                     transport.assert_called_once_with(FAUCET, 12345)
 
+    def test_positive_primary_status_does_not_override_the_reviewed_replacement(self):
+        self.check_claim((202, dict(id=self.claim_id)), pending=False, primary=ReadinessTest.ready)
+
+    def test_no_alternate_outside_replacement_and_no_claim_when_valar_is_unavailable(self):
+        primary = (200, json.dumps(ReadinessTest.ready).encode())
+        unavailable = (200, json.dumps(dict(self.alternate, walletSynced=False)).encode())
+        with patch('core_faucet.TorHTTPS'), patch('core_faucet.request', side_effect=[
+            primary, primary, primary, unavailable
+        ]) as request, patch_environment(self.hosted, clear=True):
+            self.assertIs(core_faucet.select_faucet(12345, False)[1], core_faucet.claim)
+            with patch_environment(ZEC_CORE_VERSION='3234055'):
+                self.assertIs(core_faucet.select_faucet(12345, True)[1], core_faucet.claim)
+            with self.assertRaisesRegex(RuntimeError, 'Valar testnet wallet'):
+                core_faucet.select_faucet(12345, True)
+            self.assertEqual([call.args[1] for call in request.call_args_list], ['GET'] * 4)
+
     def test_valar_uses_one_post_and_binds_the_funding_transaction(self):
         self.check_claim((202, dict(id=self.claim_id)), pending=False)
 
     def test_ambiguous_post_records_uncertainty_without_retry(self):
         self.check_claim(ConnectionError('closed'), pending=True)
 
-    def check_claim(self, post, *, pending):
+    def check_claim(self, post, *, pending, primary=None):
         with tempfile.TemporaryDirectory() as root, patch_environment(self.hosted, clear=True):
             ledger = Path(root) / 'funding-claim-ledger.json'
             sidecar = Path(root) / 'valar-claim.json'
             env = dict(ZEC_CORE_FUNDING_FAILURE=str(sidecar), ZEC_CORE_SOURCE='e' * 40,
                        ZEC_CORE_RESERVATION='f' * 40, GITHUB_RUN_ID='101', GITHUB_SHA='d' * 40)
             calls = []
-            replies = iter([(200, self.primary), (200, self.alternate), post,
+            replies = iter([(200, primary or self.primary), (200, self.alternate), post,
                             (200, dict(id=self.claim_id, status='sent', txid=self.txid, amount='0.125'))])
 
             def request(client, method, path, body=None):
@@ -180,6 +203,8 @@ class ValarRelease50Test(unittest.TestCase):
                     receipt = core_faucet.claim_valar(address, root, 12345, True)
                     self.assertEqual(receipt['txid'], self.txid)
                     self.assertEqual(receipt['provider'], 'valar-testnet')
+                    self.assertEqual(receipt['primary_rejection_run'], 49811941832)
+                    self.assertNotIn('primary_wallet_unhealthy', receipt)
                     self.assertEqual(receipt['claim_requests'], 1)
                     self.assertTrue(receipt['persistent_tor_connection'])
                 expected = 'outcome-uncertain' if pending else 'broadcast'
