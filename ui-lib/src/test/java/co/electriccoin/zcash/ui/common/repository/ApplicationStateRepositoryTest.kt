@@ -152,6 +152,7 @@ class ApplicationStateRepositoryTest {
         advanceTimeBy(40_000)
         assertEquals(stopped + 1, starts)
         selected.value = engine
+        runCurrent()
         admitted = false
         advanceTimeBy(40_000)
         assertEquals(stopped + 2, starts)
@@ -173,10 +174,19 @@ class ApplicationStateRepositoryTest {
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)
             every { fullyScannedHeight } returns MutableStateFlow(null)
             every { onForeground() } answers { starts += 1 }
+            every { onBackground() } returns Unit
         }
+        var replacementStarts = 0
+        val replacement = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            every { fullyScannedHeight } returns MutableStateFlow(null)
+            every { onForeground() } answers { replacementStarts += 1 }
+        }
+        val current = MutableStateFlow<Synchronizer?>(previous)
+        val foreground = MutableStateFlow(true)
         backgroundScope.launch {
             relaySynchronizerLifecycle(
-                flowOf(previous), flowOf(true), flowOf(false), flowOf(false), walletTransport = access
+                current, foreground, flowOf(false), flowOf(false), walletTransport = access
             )
         }
         advanceTimeBy(29_000)
@@ -187,5 +197,13 @@ class ApplicationStateRepositoryTest {
         })
         advanceTimeBy(40_000)
         assertEquals(1, starts)
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+        runCurrent()
+        assertEquals(1, starts)
+        current.value = replacement
+        runCurrent()
+        assertEquals(1, replacementStarts)
     }
 }

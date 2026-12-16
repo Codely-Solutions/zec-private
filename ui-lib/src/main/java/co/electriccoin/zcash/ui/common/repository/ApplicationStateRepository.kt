@@ -88,21 +88,24 @@ internal suspend fun relaySynchronizerLifecycle(
         sync to (foreground && !migration && !reset && !suspended)
     }.distinctUntilChanged()
         .collectLatest { (synchronizer, runInForeground) ->
-            if (runInForeground) {
-                synchronizer ?: return@collectLatest
-                synchronizer.onForeground()
-                if (synchronizer.startupStalled()) {
-                    walletTransport.withStableEndpoint {
-                        if (!walletTransport.isRetired(synchronizer) && canResume(synchronizer)) {
-                            synchronizer.onForeground()
-                        }
-                    }
-                }
-            } else {
-                synchronizer?.onBackground()
+            synchronizer ?: return@collectLatest
+            if (!runInForeground) {
+                synchronizer.onBackground()
+            } else if (synchronizer.startIfAdmitted(walletTransport, canResume) && synchronizer.startupStalled()) {
+                synchronizer.startIfAdmitted(walletTransport, canResume)
             }
         }
 }
+
+private suspend fun Synchronizer.startIfAdmitted(
+    access: WalletTransportAccess,
+    canResume: suspend (Synchronizer) -> Boolean,
+): Boolean =
+    access.withStableEndpoint {
+        val permitted = !access.isRetired(this) && canResume(this)
+        if (permitted) onForeground()
+        permitted
+    } == true
 
 // Slipstream queues stop and start independently while preparing. A late stop can leave the
 // first scan frozen. Reassert foreground once, only while the same foreground admission lasts.
