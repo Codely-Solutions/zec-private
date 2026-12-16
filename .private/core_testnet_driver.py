@@ -63,9 +63,15 @@ def bootstrap_inventories(policy, manifest, targets):
         if not re.fullmatch('[0-9a-f]{40}', revision):
             raise RuntimeError('Exact wallet source required for Tor inventory')
         revision = source_revision(revision)
-        sdk = json.loads(git('show', f'{revision}:.private/core-network-policy.json')) if role == 'baseline' else policy
         properties = git('show', f'{revision}:gradle.properties').decode().splitlines()
-        if [line for line in properties if line.startswith('ZCASH_SDK_VERSION=')] != ['ZCASH_SDK_VERSION='+sdk['sdk_version']]:
+        pins = [line for line in properties if line.startswith('ZCASH_SDK_VERSION=')]
+        sdk = policy
+        if role == 'baseline':
+            sdk = json.loads(git('show', f'{revision}:.private/core-network-policy.json'))
+            # Release 50 retains the SDK 6 inventory for its own installed upgrade.
+            if pins == ['ZCASH_SDK_VERSION=8.2.1-20261216.001043-1'] and sdk['sdk_version'] == '6.0.0':
+                sdk = json.loads(git('show', f'{revision}:.private/core-network-policy-nu8.json'))
+        if pins != ['ZCASH_SDK_VERSION='+sdk['sdk_version']]:
             raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
         versions[role] = sdk['sdk_version']
         peers = {(str(ipaddress.ip_address(row['address'])), int(row['port'])) for row in sdk['addresses']}

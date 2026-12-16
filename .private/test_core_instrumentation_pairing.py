@@ -180,15 +180,19 @@ unexpected private details
             return dict(sdk_version=version, addresses=[
                 dict(address=f'192.0.{prefix}.{i}', port=443) for i in range(1, 55)])
         old, new = policy('6.0.0', 1), policy('8.2.1-20261216.001043-1', 2)
+        installed, transition = old, new
 
         def read(command, spec):
             self.assertEqual(command, 'show')
             source, path = spec.split(':')
+            if path == '.private/core-network-policy-nu8.json':
+                self.assertEqual(source, manifest['baseline_source_sha'])
+                return json.dumps(transition).encode()
             if path == '.private/core-network-policy.json':
                 self.assertEqual(source, manifest['baseline_source_sha'])
                 return json.dumps(old).encode()
             self.assertEqual(path, 'gradle.properties')
-            sdk = old if source == manifest['baseline_source_sha'] else new
+            sdk = installed if source == manifest['baseline_source_sha'] else new
             return ('ZCASH_SDK_VERSION=' + sdk['sdk_version'] + '\n').encode()
 
         with patch.object(driver, 'git', side_effect=read), patch.object(driver, 'source_revision', side_effect=lambda v: v):
@@ -200,6 +204,15 @@ unexpected private details
                     driver.bootstrap_inventories(new, manifest, {target})
             with self.assertRaisesRegex(RuntimeError, 'compiled SDK'):
                 driver.bootstrap_inventories(dict(new, sdk_version='8.2.1'), manifest, set())
+            installed = new
+            peers, versions = driver.bootstrap_inventories(new, manifest, set())
+            self.assertEqual(peers['baseline'], peers['candidate'])
+            self.assertEqual(versions['baseline'], new['sdk_version'])
+            with self.assertRaisesRegex(RuntimeError, 'overlaps'):
+                driver.bootstrap_inventories(new, manifest, {'192.0.2.1'})
+            transition = old
+            with self.assertRaisesRegex(RuntimeError, 'compiled SDK'):
+                driver.bootstrap_inventories(new, manifest, set())
 
     def test_installed_wallet_must_reopen_before_clear_and_separate_restore(self):
         events = []
