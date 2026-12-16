@@ -138203,10 +138203,10 @@ index 46c7cddae..ec993c1c1 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
 new file mode 100644
-index 000000000..dc53fb628
+index 000000000..8cda046b3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,80 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
@@ -138214,7 +138214,9 @@ index 000000000..dc53fb628
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import io.mockk.Called
 +import io.mockk.coEvery
++import io.mockk.confirmVerified
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
@@ -138236,8 +138238,8 @@ index 000000000..dc53fb628
 +
 +        again(mockk { every { canSendAgain } returns false }, "detail")
 +
-+        verify(exactly = 0) { prefill.requestFromTransactionDetail(any(), any()) }
-+        verify(exactly = 0) { router.custom(any()) }
++        verify { prefill wasNot Called }
++        verify { router wasNot Called }
 +    }
 +
 +    @Test
@@ -138280,9 +138282,9 @@ index 000000000..dc53fb628
 +        allowLookup.complete(Unit)
 +        pending.join()
 +
-+        verify(exactly = 0) { prefill.requestFromTransactionDetail(any(), any()) }
-+        verify(exactly = 0) { router.forward(*anyVararg()) }
-+        verify(exactly = 0) { router.custom(any()) }
++        verify { prefill wasNot Called }
++        verify(atLeast = 1) { router.activeEntry }
++        confirmVerified(router)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt

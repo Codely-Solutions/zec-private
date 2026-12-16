@@ -3055,7 +3055,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt": "dfbf6f468855b6242c4a2a925b22c8507c8e549147141948ae7c1e8d75d367fe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCaseTest.kt": "9610f0c6dd9ed6f945fbae2819766bc867a2e74f86e83cc29b2e9b7e3f1ddcc4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCaseTest.kt": "fd79b61552cb95dea7d424f4d06086067d7836482204ab55f01147ab8a6c114b",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt": "229541fce83994c5c9a5a25097f19368c60b3e27892ce4981e28f2a0b7873ce2",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt": "8db721e1bc638a17e5b9beb09c3a14081a9217c0a1a250052f349dc06e246889",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt": "71cf9c5dbcb5b0ec133531a124148921226111c191819d8e8440a9dc3614f264",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SharePCZTUseCaseTest.kt": "d3bbb7dcb86dd0b13c89fcf923e5ba8d3e2820570d56c4285062ba6e12c20c3f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt": "9c005c3e5a2c01ff908bf934916b834ecf6a382a56e8e6c97f81e365b24e999f",
