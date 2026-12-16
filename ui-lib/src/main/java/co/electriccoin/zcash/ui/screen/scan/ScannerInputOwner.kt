@@ -69,6 +69,21 @@ class ScannerInputOwner(
         }
     }
 
+    internal fun launchGallery(
+        canStart: () -> Boolean,
+        unavailable: () -> Unit,
+        launch: () -> Unit
+    ) {
+        if (!beginGalleryRequest(canStart)) return
+        val pending = galleryRequest
+        launchImagePicker(launch) {
+            if (galleryRequest === pending) {
+                galleryRequest = null
+                if (canStart()) unavailable()
+            }
+        }
+    }
+
     internal fun takeGalleryRequest(): GalleryScanRequest? = galleryRequest?.also {
         galleryRequest = null
         decodingRequest = it
@@ -76,6 +91,16 @@ class ScannerInputOwner(
 
     internal fun finishGalleryRequest(request: GalleryScanRequest?) {
         if (decodingRequest === request) decodingRequest = null
+    }
+}
+
+internal fun launchImagePicker(launch: () -> Unit, unavailable: () -> Unit) {
+    try {
+        launch()
+    } catch (_: android.content.ActivityNotFoundException) {
+        unavailable()
+    } catch (_: SecurityException) {
+        unavailable()
     }
 }
 

@@ -28,6 +28,23 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScannerInputOwnerTest {
     @Test
+    fun restrictedGalleryReleasesCameraAndAllowsRetry() = runTest {
+        val owner = Fixture().owner
+        val camera = owner.awaitCameraDelivery()
+        val stale = owner.captureCameraDelivery(camera)
+        var errors = 0
+        owner.launchGallery({ true }, { errors++ }) { throw SecurityException() }
+        assertEquals(1, errors)
+        assertNull(owner.takeGalleryRequest())
+        assertFalse(stale())
+        assertTrue(camera())
+        owner.launchGallery({ true }, { errors++ }) { }
+        assertFalse(camera())
+        assertNotNull(owner.takeGalleryRequest())
+        assertEquals(1, errors)
+    }
+
+    @Test
     fun pickerResultBeforeResumeWaitsForTheOriginalVisitAndExpiresDuringDecode() = runTest {
         val fixture = Fixture()
         assertTrue(fixture.owner.beginGalleryRequest())

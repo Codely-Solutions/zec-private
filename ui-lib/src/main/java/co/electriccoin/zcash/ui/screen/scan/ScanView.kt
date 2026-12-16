@@ -399,9 +399,18 @@ private fun ScanMainContent(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
                         onClick = {
-                            val permitted = canStartGallery?.let { inputOwner?.beginGalleryRequest(it) } == true
-                            if (inputOwner == null || permitted) {
-                                galleryLauncher.launch("image/*")
+                            val launch = { galleryLauncher.launch("image/*") }
+                            val unavailable = {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    R.string.gallery_unavailable,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            if (inputOwner == null) {
+                                launchImagePicker(launch, unavailable)
+                            } else if (canStartGallery != null) {
+                                inputOwner.launchGallery(canStartGallery, unavailable, launch)
                             }
                         }
                     )

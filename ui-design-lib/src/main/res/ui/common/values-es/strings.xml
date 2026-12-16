@@ -647,6 +647,7 @@
     <string name="scan_severalCodesFound">Esta imagen contiene varias direcciones Zcash válidas.</string>
     <string name="scan_torch_content_description">Alternar linterna de la cámara</string>
     <string name="scan_pasteLink">Pegar enlace</string>
+    <string name="gallery_unavailable">No se pudo abrir la galería. Inténtalo de nuevo o usa la cámara.</string>
     <string name="gallery_content_description">Galería</string>
     <string name="deeplinkWarning_screenTitle">¡Hola!</string>
     <string name="deeplinkWarning_title">Parece que utilizaste una aplicación de terceros para escanear un pago.</string>
