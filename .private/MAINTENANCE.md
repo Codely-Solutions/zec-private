@@ -180,3 +180,9 @@ SDK-native Tor TLS uses a separate trust path. OkHttp's blocklist test establish
 ## Donation UI review
 
 `.private/donation-review/include.gradle` explicitly adds a debug-only activity for inspecting the production Home and donation components with synthetic activity. It uses the real local reminder policy but cannot submit a payment. Follow [UI-REVIEW.md](UI-REVIEW.md) for artifact-bound capture and inspection. Ordinary builds omit this activity. Emulator screenshots establish presentation and reminder interactions; they do not establish wallet transaction or release acceptance.
+
+## Network and SDK evidence
+
+Read the latest [hourly report](https://github.com/Codely-Solutions/zec-private/actions/workflows/network-watch.yml) before upstream selection. The summary and seven-day JSON artifact record recent source topics, releases, tags and module availability. Compare with the previous successful observation and investigate missing data. Inspect all intervening commits by SHA when the 50-commit sample is insufficient. The report checks up to eight current snapshot lines and two recent Central previews. Verify provenance and run applicable integration tests before adopting a build.
+
+For NU8 require both tips past 3,685,000, the same activation hash and branch 42e13092 from the lightwallet server. Check further tip progress on the next run. Test the shipping wallet separately. This read-only workflow never promotes a dependency or signs a release. Run python3 -B .private/test_network_watch.py for offline checks.
