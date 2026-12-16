@@ -46,6 +46,17 @@ public final class Bridge extends Instrumentation {
  }
  private String text(AccessibilityNodeInfo n) { return n.getText()!=null?n.getText().toString():(n.getContentDescription()!=null?n.getContentDescription().toString():""); }
  private JSONObject snapshot() throws Exception {
+  JSONObject state=readSnapshot();
+  JSONArray data=state.getJSONArray("nodes");
+  if(Build.VERSION.SDK_INT>=34 && (data.length()==0 ||
+     (data.length()==1 && data.getJSONObject(0).getString("text").trim().isEmpty()))) {
+   // A Compose window transition can expose just an empty container. Re-read the target once.
+   getUiAutomation().clearCache();
+   return readSnapshot();
+  }
+  return state;
+ }
+ private JSONObject readSnapshot() throws Exception {
   JSONArray data=new JSONArray();
   for(AccessibilityNodeInfo n:nodes()) {
    Rect b=new Rect();n.getBoundsInScreen(b);

@@ -56,7 +56,10 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         if clock() >= deadline:
             break
         # Expanded details can fill the visible hierarchy and push the title and footer off screen.
-        can_scroll = on_review or (expansion_seconds is not None and bool(nodes) and not on_form)
+        # A blank clickable container during expansion is not evidence of readable details.
+        can_scroll = on_review or (
+            expansion_seconds is not None and any(label.strip() for label in current) and not on_form
+        )
         if on_review and 'quote details' in current and expansion_seconds is None:
             started = clock()
             state = action('click_text', text='Quote details')
