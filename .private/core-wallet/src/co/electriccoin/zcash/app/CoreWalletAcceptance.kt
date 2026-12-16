@@ -29,6 +29,7 @@ import co.electriccoin.lightwallet.client.model.Response
 import co.electriccoin.lightwallet.client.model.RawTransactionUnsafe
 import cash.z.ecc.android.sdk.type.ServerValidation
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.WalletCoordinator
 import cash.z.ecc.android.sdk.internal.Backend
 import cash.z.ecc.android.sdk.internal.model.TorClient
 import cash.z.ecc.android.sdk.internal.model.TorHttp
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -103,7 +105,7 @@ class CoreWalletAcceptance {
         val started = System.nanoTime()
         withTimeout(900_000) {
             val preference = dependency<IsTorEnabledStorageProvider>()
-            preference.store(useTor)
+            if (stage != "reopenProbe") preference.store(useTor)
             check(preference.get() == useTor)
             if (stage !in listOf("networkTargets", "rpcProbe", "receiptProbe")) {
                 val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
@@ -310,6 +312,15 @@ class CoreWalletAcceptance {
                     checkSent()
                     finishClipboardCheck()
                 }
+                "reopenProbe" -> {
+                    check(!useTor && preference.get() == false)
+                    val state = fixture()
+                    checkWallet("recipient")
+                    val wallet = dependency<PersistableWalletProvider>().requirePersistableWallet()
+                    check(wallet.birthday?.value == state.getLong("recipientBirthday"))
+                    check(getOwnedTestnetAddress("recipient") == state.getString("recipientAddress"))
+                    checkEmptyWalletSync("reopen_probe")
+                }
                 "restore", "restoreProbe" -> {
                     val state = fixture()
                     check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
@@ -322,10 +333,7 @@ class CoreWalletAcceptance {
                     dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
                     checkWallet("recipient")
                     if (stage == "restoreProbe") {
-                        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-                        requireEndpointReady(sync, "restore_probe")
-                        withTimeout(120_000) { sync.status.first { it == Synchronizer.Status.SYNCED } }
-                        check(balance() == 0L)
+                        checkEmptyWalletSync("restore_probe")
                     } else {
                         val transaction = withTimeout(600_000) {
                             dependency<TransactionRepository>().observeTransaction(state.getString("txId"))
@@ -1341,6 +1349,103 @@ class CoreWalletAcceptance {
                 throw error
             }
         }
+    }
+
+    private suspend fun getOwnedTestnetAddress(role: String): String = withTimeoutOrNull(45_000) {
+        val engines = dependency<WalletCoordinator>().synchronizer
+        val accounts = dependency<AccountDataSource>()
+        repeat(3) {
+            val synchronizer = engines.filterNotNull().first()
+            try {
+                val accountId = accounts.getZashiAccount().sdkAccount.accountUuid
+                if (engines.value !== synchronizer) return@repeat
+                val ownedAccount = checkNotNull(synchronizer.getAccounts().singleOrNull { it.accountUuid == accountId })
+                if (engines.value !== synchronizer) return@repeat
+                val address = synchronizer.getUnifiedAddress(ownedAccount)
+                if (engines.value === synchronizer) return@withTimeoutOrNull address
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val sameEngine = engines.value === synchronizer
+                println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", role + "_address")
+                    .put("exception_class", error.javaClass.simpleName)
+                    .put("same_engine", sameEngine))
+                check(!sameEngine) { "Current testnet wallet engine could not resolve its address" }
+            }
+        }
+        error("Testnet wallet engine changed during address setup")
+    } ?: error("Timed out waiting for the current testnet wallet address")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun checkEmptyWalletSync(label: String) {
+        val provider = dependency<SynchronizerProvider>()
+        val engines = dependency<WalletCoordinator>().synchronizer
+        fun current(sync: Synchronizer) =
+            engines.value === sync && provider.synchronizer.value === sync
+
+        var observed: Synchronizer? = null
+        var initial: BlockHeight? = null
+        var last: Synchronizer.Status? = null
+        var replaced = false
+        try {
+            // Account provisioning may close its setup engine. A null emission also cancels the
+            // old wait. A replacement must independently pass every check within the same budget.
+            withTimeout(170_000) {
+                engines.mapLatest { sync ->
+                    if (sync == null) return@mapLatest null
+                    if (observed != null && observed !== sync) replaced = true
+                    observed = sync
+                    initial = sync.fullyScannedHeight.value
+                    last = null
+                    provider.synchronizer.first { it === sync }
+                    if (!current(sync)) return@mapLatest null
+                    requireEndpointReady(sync, label)
+                    withTimeout(120_000) {
+                        sync.status.first {
+                            last = it
+                            it == Synchronizer.Status.SYNCED
+                        }
+                    }
+                    if (!current(sync)) return@mapLatest null
+                    checkWallet("recipient")
+                    check(getOwnedTestnetAddress("recipient") == fixture().getString("recipientAddress"))
+                    checkEmptyRecipientBalance(sync)
+                    sync
+                }.first { it != null && current(it) }
+            }
+        } catch (error: Exception) {
+            val scanned = observed?.fullyScannedHeight?.value
+            val tip = observed?.networkHeight?.value
+            val failure = provider.error.value
+            println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                .put("phase", "empty_wallet_sync").put("readiness", label)
+                .put("exception_class", error.javaClass.simpleName)
+                .put("status", last?.toString() ?: "none")
+                .put("error_type", failure?.javaClass?.simpleName ?: "none")
+                .put("cause_class", failure?.cause?.javaClass?.simpleName ?: "none")
+                .put("wallet_behind_tip", scanned != null && tip != null && scanned < tip)
+                .put("scan_stalled", scanned != null && scanned == initial && tip != null && scanned < tip)
+                .put("sync_restarted", replaced))
+            throw error
+        }
+    }
+
+    private suspend fun checkEmptyRecipientBalance(sync: Synchronizer) {
+        val accounts = dependency<AccountDataSource>()
+        val id = accounts.getZashiAccount().sdkAccount.accountUuid
+        check(sync.getAccounts().any { it.accountUuid == id })
+        // SYNCED can precede the account snapshot. Require both the SDK and app amounts for
+        // the same account. An actual nonzero amount fails immediately instead of being retried.
+        combine(sync.walletBalances, accounts.zashiAccount) { balances, account ->
+            val raw = balances?.get(id)
+            val displayed = account?.takeIf { it.sdkAccount.accountUuid == id }?.totalShieldedBalance
+            if (raw != null) {
+                check(raw.sapling.total.value == 0L && raw.orchard.total.value == 0L && raw.ironwood.total.value == 0L)
+            }
+            if (displayed != null) check(displayed.value == 0L)
+            raw != null && displayed != null
+        }.first { it }
     }
 
     private suspend fun checkWallet(role: String) {
