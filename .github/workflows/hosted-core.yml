@@ -250,6 +250,10 @@ jobs:
               stage(path, os.environ['CORE_ID'], 'core-testnet-candidate', run=run, controller=controller)
           else:
               stage(path, os.environ['CORE_ID'], 'core-direct-candidate')
+              import nu8_transition
+              fixture = json.loads(Path('.private/hosted-fixture.json').read_bytes())
+              if nu8_transition.required(fixture, int(os.environ['ZEC_CORE_VERSION'])):
+                  nu8_transition.stage_compatibility(path / 'nu8-pair')
           product = artifact(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',
                              run, controller)
           (path/'production.json').write_text(json.dumps(product))
@@ -306,7 +310,7 @@ jobs:
       - if: always()
         run: rm -rf -- "$RUNNER_TEMP/zec-hosted-pair" "$RUNNER_TEMP/zec-tor-runtime" core-artifact original-core-artifact
       - name: Preserve the sole Valar attempt on failure
-        if: ${{ (failure() || cancelled()) && env.ZEC_CORE_VERSION == '3234054' }}
+        if: ${{ (failure() || cancelled()) && env.ZEC_CORE_VERSION == '3234055' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hosted-valar-claim-diagnostic

@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.app
 
 import androidx.test.platform.app.InstrumentationRegistry
+import java.security.MessageDigest
+import kotlinx.coroutines.CompletableDeferred
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
 import android.content.Intent
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
@@ -29,6 +33,7 @@ import co.electriccoin.lightwallet.client.model.Response
 import co.electriccoin.lightwallet.client.model.RawTransactionUnsafe
 import cash.z.ecc.android.sdk.type.ServerValidation
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.WalletCoordinator
 import cash.z.ecc.android.sdk.internal.Backend
 import cash.z.ecc.android.sdk.internal.model.TorClient
 import cash.z.ecc.android.sdk.internal.model.TorHttp
@@ -59,6 +64,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -103,7 +109,10 @@ class CoreWalletAcceptance {
         val started = System.nanoTime()
         withTimeout(900_000) {
             val preference = dependency<IsTorEnabledStorageProvider>()
-            preference.store(useTor)
+            val modeProbe = stage == "torModeSave" || stage == "torModeResume"
+            val walletProvider = dependency<PersistableWalletProvider>()
+            val initializeTransport = !modeProbe || (stage == "torModeSave" && walletProvider.getPersistableWallet() == null)
+            if (initializeTransport && stage != "reopenProbe") preference.store(useTor)
             check(preference.get() == useTor)
             if (stage !in listOf("networkTargets", "rpcProbe", "receiptProbe")) {
                 val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
@@ -113,6 +122,8 @@ class CoreWalletAcceptance {
             }
             when (stage) {
                 "receiptProbe" -> check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
+                "torModeSave" -> saveOppositeTorMode(useTor)
+                "torModeResume" -> verifyTorModeAfterRestart(useTor)
                 "recipient" -> createWallet("recipient")
                 "sender" -> createWallet("sender")
                 "fund" -> {
@@ -310,6 +321,15 @@ class CoreWalletAcceptance {
                     checkSent()
                     finishClipboardCheck()
                 }
+                "reopenProbe" -> {
+                    check(!useTor && preference.get() == false)
+                    val state = fixture()
+                    checkWallet("recipient")
+                    val wallet = dependency<PersistableWalletProvider>().requirePersistableWallet()
+                    check(wallet.birthday?.value == state.getLong("recipientBirthday"))
+                    check(getOwnedTestnetAddress("recipient") == state.getString("recipientAddress"))
+                    checkEmptyWalletSync("reopen_probe")
+                }
                 "restore", "restoreProbe" -> {
                     val state = fixture()
                     check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
@@ -319,13 +339,11 @@ class CoreWalletAcceptance {
                         birthday = BlockHeight.new(state.getLong("recipientBirthday")),
                     )
                     check(preference.get() == useTor) { "Restore changed the requested transport" }
-                    dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
+                    val restored = dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
+                    check(restored.birthday?.value == state.getLong("recipientBirthday"))
                     checkWallet("recipient")
                     if (stage == "restoreProbe") {
-                        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-                        requireEndpointReady(sync, "restore_probe")
-                        withTimeout(120_000) { sync.status.first { it == Synchronizer.Status.SYNCED } }
-                        check(balance() == 0L)
+                        checkEmptyWalletSync("restore_probe")
                     } else {
                         val transaction = withTimeout(600_000) {
                             dependency<TransactionRepository>().observeTransaction(state.getString("txId"))
@@ -420,12 +438,21 @@ class CoreWalletAcceptance {
                 }
                 else -> error("Unsupported core stage")
             }
-            check(preference.get() == useTor)
+            if (stage != "torModeSave") check(preference.get() == useTor)
         }
         val receipt = JSONObject().put("stage", stage).put("passed", true)
             .put("network", "zcash-testnet").put("tor_enabled", useTor)
             .put("transport", if (useTor) "Tor sensitive RPCs; upstream direct bulk" else "direct")
             .put("seconds", (System.nanoTime() - started) / 1_000_000_000.0)
+        if (stage == "torModeSave" || stage == "torModeResume") {
+            receipt.put("process_id", android.os.Process.myPid())
+                .put("saved_mode", if (stage == "torModeSave") !useTor else useTor)
+                .put("wallet_preserved", true)
+                .put("admission_blocked_until_restart", stage == "torModeSave")
+            if (stage == "torModeResume" && arguments.getString("torModeRouteProbe") == "true") {
+                receipt.put("sdk_endpoint_recovered", true)
+            }
+        }
         if (stage in listOf("send", "restart", "restore")) receipt.put("txId", fixture().getString("txId"))
         if (useTor && stage in listOf("rpcProbe", "networkTargets", "fund")) {
             receipt.put("native_rpc_probe", fixture().getJSONObject("nativeRpcProbe"))
@@ -1276,14 +1303,154 @@ class CoreWalletAcceptance {
 
     @Suppress("DEPRECATION")
     @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun saveOppositeTorMode(originalTor: Boolean) {
+        val walletProvider = dependency<PersistableWalletProvider>()
+        val preference = dependency<IsTorEnabledStorageProvider>()
+        val synchronizer = dependency<SynchronizerProvider>()
+        val state = fixture()
+        check(preference.observe().first() == originalTor) { "Unexpected original stored Tor choice" }
+        if (walletProvider.getPersistableWallet() == null) {
+            check(!originalTor && !state.has("torModeWalletId")) { "Test wallet disappeared during the mode change" }
+            val repository = dependency<WalletRepository>()
+            repository.markIronwoodAnnouncementShown()
+            repository.createNewWallet()
+        }
+        val walletId = withTimeout(45_000) {
+            walletProvider.persistableWallet.filterNotNull().first()
+            dependency<WalletRepository>().secretState.first {
+                it == co.electriccoin.zcash.ui.common.viewmodel.SecretState.READY
+            }
+            torModeWalletId(synchronizer.getSynchronizer())
+        }
+        if (originalTor) {
+            check(state.getString("torModeWalletId") == walletId) { "Wallet changed before the reverse transition" }
+        } else {
+            check(!state.has("torModeWalletId")) { "An initial Tor transition wallet was already recorded" }
+        }
+        check(dependency<HttpClientProvider>().supportsKtorTimeouts() == !originalTor)
+        waitUi("Receive", "tor_mode_wallet_ready")
+        dependency<NavigationRouter>().forward(TorSettingsArgs)
+        waitUi(context.getString(co.electriccoin.zcash.ui.R.string.torSetup_title), "tor_mode_settings_ready")
+        val choice = if (originalTor) co.electriccoin.zcash.ui.R.string.currencyConversion_learnMoreOptionDisable
+        else co.electriccoin.zcash.ui.R.string.torSetup_ccSheet_enable
+        clickUi(context.getString(choice), "tor_mode_opposite_choice")
+        clickUi(context.getString(co.electriccoin.zcash.ui.R.string.currencyConversion_saveBtn), "tor_mode_save")
+        waitUi("Open Android Settings", "tor_mode_restart_notice")
+        check(preference.observe().first() == !originalTor) { "Tor choice was not durably stored" }
+        withTimeout(30_000) { synchronizer.synchronizer.first { it == null } }
+        check(runCatching { dependency<HttpClientProvider>().supportsKtorTimeouts() }.isFailure) {
+            "A new request was admitted before restarting the wallet"
+        }
+        if (!originalTor) save(state.put("torModeWalletId", walletId))
+    }
+
+    private suspend fun verifyTorModeAfterRestart(usesTor: Boolean) {
+        val preference = dependency<IsTorEnabledStorageProvider>()
+        check(preference.observe().first() == usesTor) { "Reopened wallet did not retain the original choice" }
+        check(dependency<PersistableWalletProvider>().getPersistableWallet() != null) {
+            "Wallet was absent after the app process restart"
+        }
+        val synchronizer = withTimeout(45_000) { dependency<SynchronizerProvider>().getSynchronizer() }
+        val walletId = withTimeout(30_000) { torModeWalletId(synchronizer) }
+        check(walletId == fixture().getString("torModeWalletId")) { "Tor change replaced the test wallet" }
+        check(dependency<HttpClientProvider>().supportsKtorTimeouts() == !usesTor)
+        check(!hasUiText("Open Android Settings")) { "Tor restart notice is still visible after restarting" }
+        requireEndpointReady(synchronizer, "after_tor_mode_restart")
+        if (arguments.getString("torModeRouteProbe") == "true") verifySdkModeUnderInterruption(synchronizer, usesTor)
+    }
+
+    private suspend fun verifySdkModeUnderInterruption(sync: Synchronizer, usesTor: Boolean) =
+        kotlinx.coroutines.coroutineScope {
+            val endpoint = dependency<PersistableWalletProvider>().requirePersistableWallet().endpoint
+            check(endpoint.host == "testnet.zec.rocks" && endpoint.port == 443 && endpoint.isSecure)
+            val addresses = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                java.net.InetAddress.getAllByName(endpoint.host).map { it.hostAddress }
+            }
+            check(addresses.isNotEmpty())
+            File(context.filesDir, "core-mode-ready.json").writeText(JSONObject()
+                .put("public_testnet_endpoint", true).put("addresses", JSONArray(addresses)).toString())
+            awaitModeMarker("core-mode-interrupted")
+            check(dependency<SynchronizerProvider>().synchronizer.value === sync)
+            val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+            val requestEntered = CompletableDeferred<Unit>()
+            val metadata = launch(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    requestEntered.complete(Unit)
+                    reached.set(sync.validateServerEndpoint(context, endpoint) == ServerValidation.Valid)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The SDK can reject the interrupted route before the observation window ends.
+                }
+            }
+            try {
+                withTimeout(5_000) { requestEntered.await() }
+                if (usesTor) delay(8_000)
+                checkPublicEndpointTls(endpoint, java.net.InetSocketAddress(endpoint.host, endpoint.port))
+                if (!usesTor) withTimeout(8_000) { metadata.join() }
+                check(reached.get() == !usesTor) { "SDK metadata did not distinguish the applied route" }
+                File(context.filesDir, "core-mode-checked.json").writeText(JSONObject()
+                    .put("sdk_request_entered", true)
+                    .put("direct_tls", true).put("sdk_endpoint_ready", reached.get()).toString())
+                awaitModeMarker("core-mode-restored")
+                requireEndpointReady(sync, "after_tor_mode_interruption")
+                check(dependency<SynchronizerProvider>().synchronizer.value === sync)
+                check(dependency<PersistableWalletProvider>().requirePersistableWallet().endpoint == endpoint)
+            } finally {
+                metadata.cancel()
+            }
+        }
+
+    private suspend fun awaitModeMarker(name: String) {
+        val marker = File(context.filesDir, name)
+        withTimeout(40_000) { while (!marker.exists()) delay(100) }
+    }
+
+    private suspend fun torModeWalletId(synchronizer: Synchronizer): String {
+        val account = dependency<AccountDataSource>().getZashiAccount()
+        val address = synchronizer.getUnifiedAddress(account.sdkAccount)
+        check(address.startsWith("utest1"))
+        return MessageDigest.getInstance("SHA-256").digest(address.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private suspend fun checkPublicEndpointTls(
+        endpoint: LightWalletEndpoint,
+        address: java.net.InetSocketAddress,
+    ) {
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            java.net.Socket().use { plain ->
+                // Socket read timeouts alone are per-read, not a whole handshake deadline.
+                // Closing the owned socket also bounds a peer that trickles handshake data.
+                val deadline = launch(kotlinx.coroutines.Dispatchers.Default) {
+                    delay(12_000)
+                    plain.close()
+                }
+                try {
+                    plain.connect(address, 6_000)
+                    plain.soTimeout = 6_000
+                    val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+                    (factory.createSocket(plain, endpoint.host, endpoint.port, true) as javax.net.ssl.SSLSocket).use {
+                        it.soTimeout = 6_000
+                        val parameters = it.sslParameters
+                        parameters.endpointIdentificationAlgorithm = "HTTPS"
+                        it.sslParameters = parameters
+                        it.startHandshake()
+                    }
+                } finally {
+                    deadline.cancel()
+                    deadline.join()
+                }
+            }
+        }
+    }
+
     private suspend fun createWallet(role: String) {
         check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
         dependency<WalletRepository>().createNewWallet()
         val wallet = dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
         check(wallet.network == ZcashNetwork.Testnet)
-        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-        val account = dependency<AccountDataSource>().getZashiAccount()
-        val address = sync.getUnifiedAddress(account.sdkAccount)
+        val address = getOwnedTestnetAddress(role)
         check(address.startsWith("utest1"))
         val state = fixture().put(role + "Seed", wallet.seedPhrase.joinToString())
             .put(role + "Birthday", checkNotNull(wallet.birthday).value)
@@ -1292,45 +1459,64 @@ class CoreWalletAcceptance {
         // Prove the real app is syncing before requesting scarce faucet coins.
         if (role == "sender") {
             val provider = dependency<SynchronizerProvider>()
+            val engines = dependency<WalletCoordinator>().synchronizer
             data class Snapshot(val sync: Synchronizer, val status: Synchronizer.Status, val tip: BlockHeight?, val scanned: BlockHeight?)
             var last: Snapshot? = null
             var observed: Synchronizer? = null
             var initial: Long? = null
             try {
                 val ready = withTimeout(120_000) {
-                    provider.synchronizer.filterNotNull().flatMapLatest { current ->
-                        combine(current.status, current.networkHeight, current.fullyScannedHeight) { status, tip, scanned ->
-                            Snapshot(current, status, tip, scanned)
+                    val snapshot = engines.flatMapLatest { current ->
+                        if (current == null) {
+                            kotlinx.coroutines.flow.flowOf(null)
+                        } else {
+                            combine(
+                                current.status, current.networkHeight, current.fullyScannedHeight,
+                            ) { status, tip, scanned -> Snapshot(current, status, tip, scanned) }
                         }
                     }.first { snapshot ->
                         last = snapshot
-                        if (observed !== snapshot.sync) {
-                            observed = snapshot.sync
+                        if (observed !== snapshot?.sync) {
+                            observed = snapshot?.sync
+                            initial = snapshot?.scanned?.value
+                        }
+                        if (snapshot == null || engines.value !== snapshot.sync) {
+                            return@first false
+                        }
+                        if (initial == null) {
                             initial = snapshot.scanned?.value
                         }
                         val height = snapshot.scanned?.value
                         val tip = snapshot.tip?.value
-                        if (initial == null && height != null) initial = height
                         height != null && tip != null && height <= tip &&
                             ((snapshot.status == Synchronizer.Status.SYNCED && height >= tip) || height > (initial ?: height))
                     }
+                    checkNotNull(snapshot)
                 }
+                check(engines.value === ready.sync) { "Sender engine changed before endpoint readiness" }
                 save(fixture().put("preflightScannedHeight",checkNotNull(ready.scanned).value)
                     .put("preflightNetworkHeight",checkNotNull(ready.tip).value)
                     .put("preflightMode",if (ready.status == Synchronizer.Status.SYNCED) "caught-up" else "advancing-scan"))
                 requireEndpointReady(ready.sync, "before_funding")
-                // Fail parser/prefill mismatches before the host requests scarce faucet coins.
+                check(engines.value === ready.sync) { "Sender engine changed after endpoint readiness" }
+                // Fail parser/form mismatches before the host requests scarce faucet coins.
                 openPrefilledForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
-                val disabledReview = findUi(
-                    context.getString(co.electriccoin.zcash.ui.design.R.string.send_review), true, true, UiProbe()
-                )
-                disabledReview?.recycle()
-                check(disabledReview == null) { "Core UI selector escaped a disabled Review button" }
+                val reviewText = context.getString(co.electriccoin.zcash.ui.design.R.string.send_review)
+                scrollToText(reviewText)
+                waitUi(reviewText, "unfunded_review")
+                val probe = UiProbe()
+                val clickableReview = findUi(reviewText, true, true, probe)
+                clickableReview?.recycle()
+                check(probe.visibleMatch && probe.disabledAncestor && clickableReview == null) {
+                    "Unfunded Send requires a visible, disabled Review control"
+                }
+                check(engines.value === ready.sync) { "Sender engine changed during the Send form probe" }
                 check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             } catch (error: Exception) {
                 val currentError = provider.error.value
                 println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", "sender_readiness")
                     .put("status",last?.status?.toString() ?: "not-emitted")
                     .put("scanned_height",last?.scanned?.value ?: -1L)
                     .put("network_height",last?.tip?.value ?: -1L)
@@ -1341,6 +1527,103 @@ class CoreWalletAcceptance {
                 throw error
             }
         }
+    }
+
+    private suspend fun getOwnedTestnetAddress(role: String): String = withTimeoutOrNull(45_000) {
+        val engines = dependency<WalletCoordinator>().synchronizer
+        val accounts = dependency<AccountDataSource>()
+        repeat(3) {
+            val synchronizer = engines.filterNotNull().first()
+            try {
+                val accountId = accounts.getZashiAccount().sdkAccount.accountUuid
+                if (engines.value !== synchronizer) return@repeat
+                val ownedAccount = checkNotNull(synchronizer.getAccounts().singleOrNull { it.accountUuid == accountId })
+                if (engines.value !== synchronizer) return@repeat
+                val address = synchronizer.getUnifiedAddress(ownedAccount)
+                if (engines.value === synchronizer) return@withTimeoutOrNull address
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val sameEngine = engines.value === synchronizer
+                println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", role + "_address")
+                    .put("exception_class", error.javaClass.simpleName)
+                    .put("same_engine", sameEngine))
+                check(!sameEngine) { "Current testnet wallet engine could not resolve its address" }
+            }
+        }
+        error("Testnet wallet engine changed during address setup")
+    } ?: error("Timed out waiting for the current testnet wallet address")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun checkEmptyWalletSync(label: String) {
+        val provider = dependency<SynchronizerProvider>()
+        val engines = dependency<WalletCoordinator>().synchronizer
+        fun current(sync: Synchronizer) =
+            engines.value === sync && provider.synchronizer.value === sync
+
+        var observed: Synchronizer? = null
+        var initial: BlockHeight? = null
+        var last: Synchronizer.Status? = null
+        var replaced = false
+        try {
+            // Account provisioning may close its setup engine. A null emission also cancels the
+            // old wait. A replacement must independently pass every check within the same budget.
+            withTimeout(170_000) {
+                engines.mapLatest { sync ->
+                    if (sync == null) return@mapLatest null
+                    if (observed != null && observed !== sync) replaced = true
+                    observed = sync
+                    initial = sync.fullyScannedHeight.value
+                    last = null
+                    provider.synchronizer.first { it === sync }
+                    if (!current(sync)) return@mapLatest null
+                    requireEndpointReady(sync, label)
+                    withTimeout(120_000) {
+                        sync.status.first {
+                            last = it
+                            it == Synchronizer.Status.SYNCED
+                        }
+                    }
+                    if (!current(sync)) return@mapLatest null
+                    checkWallet("recipient")
+                    check(getOwnedTestnetAddress("recipient") == fixture().getString("recipientAddress"))
+                    checkEmptyRecipientBalance(sync)
+                    sync
+                }.first { it != null && current(it) }
+            }
+        } catch (error: Exception) {
+            val scanned = observed?.fullyScannedHeight?.value
+            val tip = observed?.networkHeight?.value
+            val failure = provider.error.value
+            println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                .put("phase", "empty_wallet_sync").put("readiness", label)
+                .put("exception_class", error.javaClass.simpleName)
+                .put("status", last?.toString() ?: "none")
+                .put("error_type", failure?.javaClass?.simpleName ?: "none")
+                .put("cause_class", failure?.cause?.javaClass?.simpleName ?: "none")
+                .put("wallet_behind_tip", scanned != null && tip != null && scanned < tip)
+                .put("scan_stalled", scanned != null && scanned == initial && tip != null && scanned < tip)
+                .put("sync_restarted", replaced))
+            throw error
+        }
+    }
+
+    private suspend fun checkEmptyRecipientBalance(sync: Synchronizer) {
+        val accounts = dependency<AccountDataSource>()
+        val id = accounts.getZashiAccount().sdkAccount.accountUuid
+        check(sync.getAccounts().any { it.accountUuid == id })
+        // SYNCED can precede the account snapshot. Require both the SDK and app amounts for
+        // the same account. An actual nonzero amount fails immediately instead of being retried.
+        combine(sync.walletBalances, accounts.zashiAccount) { balances, account ->
+            val raw = balances?.get(id)
+            val displayed = account?.takeIf { it.sdkAccount.accountUuid == id }?.totalShieldedBalance
+            if (raw != null) {
+                check(raw.sapling.total.value == 0L && raw.orchard.total.value == 0L && raw.ironwood.total.value == 0L)
+            }
+            if (displayed != null) check(displayed.value == 0L)
+            raw != null && displayed != null
+        }.first { it }
     }
 
     private suspend fun checkWallet(role: String) {

@@ -29,7 +29,7 @@ VALAR_HOST = 'faucet.testnet.valargroup.dev'
 VALAR_PROVIDER = 'valar-testnet'
 VALAR_SOURCE = '586cb5d98b10694dee1942a24f9ab52e591aaaa4'
 VALAR_PAYOUT = '0.125'
-RELEASE_50_VERSION = '3234054'
+RELEASE_50_VERSION = '3234055'
 
 
 def exact(sock,size):

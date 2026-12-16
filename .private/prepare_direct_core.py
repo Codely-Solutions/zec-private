@@ -72,6 +72,10 @@ def prepare(work, fixture, output, source, artifact_id, build_run, build_control
     (output / 'source-sha.txt').write_text(source + '\n')
     (output / 'SHA256SUMS').write_text(''.join(f'{sha(path)}  ./{path.name}\n' for path in sorted(output.glob('*.apk'))))
     _, released_core = recorded_pair(baseline['release'], ROOT)
+    import nu8_transition
+    from release_inputs import version_code
+    if baseline['source_sha'] == nu8_transition.SHIPPING and nu8_transition.required(baseline, version_code(ROOT, source)):
+        nu8_transition.admit(baseline, released_core)
     if (released_core.get('direct_preparation') and released_core.get('instrumentation_apk_sha256')
             == baseline['instrumentation_apk_sha256']):
         baseline_test = (fixture / 'baseline-androidTest.apk').read_bytes()

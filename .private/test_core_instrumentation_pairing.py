@@ -2,14 +2,71 @@
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+import core_testnet_driver as driver
 from core_testnet_driver import (
-    PACKAGE, RUNNER, claim_after_readiness, installed_apk_hash, instrumentation_role, run, select_apk_roles,
+    PACKAGE, RUNNER, attest_tor_mode_route, tor_route_targets, claim_after_readiness, installed_apk_hash, instrumentation_role, run, select_apk_roles,
     verify_instrumentation_pair, wait_for_preclaim_marker,
 )
 
 
 class CoreInstrumentationPairingTest(unittest.TestCase):
+    def test_every_funded_transport_collects_required_transition_evidence(self):
+        from hosted_core import transport_checks
+        preparation = {'candidate.apk': 'prepared'}
+        for tor, installed, probe, needed in (
+            (True, False, '', True), (False, False, '', True), (True, False, 'restore', False),
+            (True, False, 'transport', False), (False, True, '', False),
+        ):
+            with self.subTest(tor=tor, installed=installed, probe=probe), patch(
+                'hosted_core.needs_tor_mode_transition', return_value=True
+            ) as gate:
+                checks = transport_checks('candidate', 'shipping', preparation, use_tor=tor,
+                                          installed_upgrade=installed, upgrade_probe=probe)
+                self.assertIs(checks['tor_mode_preparation'], preparation if needed else None)
+                self.assertIs(checks['live_tor_probe'], needed and not tor)
+                if needed:
+                    gate.assert_called_once_with('candidate', baseline='shipping')
+                else:
+                    gate.assert_not_called()
+
+    def test_unchanged_mode_still_checks_live_direct_transport_when_required(self):
+        from hosted_core import transport_checks
+        with patch('hosted_core.needs_tor_mode_transition', return_value=False), patch(
+            'hosted_core.needs_live_tor_probe', return_value=True
+        ) as live:
+            checks = transport_checks('candidate', 'shipping', {}, use_tor=False,
+                                      installed_upgrade=False, upgrade_probe=None)
+            self.assertEqual(dict(live_tor_probe=True, tor_mode_preparation=None), checks)
+            live.assert_called_once_with('candidate', baseline='shipping')
+
+    def test_tor_route_interruption_exempts_only_bounded_public_addresses(self):
+        self.assertEqual({'93.184.216.34', '2001:4860:4860::8888'}, {str(address) for address in
+                         tor_route_targets(dict(public_testnet_endpoint=True,
+                                                addresses=['93.184.216.34', '2001:4860:4860::8888']))})
+        for addresses in ([], ['127.0.0.1'], ['169.254.169.254'], ['::1'],
+                          ['93.184.216.34/24'], ['93.184.216.34'] * 17):
+            with self.subTest(addresses=addresses), self.assertRaises((RuntimeError, ValueError)):
+                tor_route_targets(dict(public_testnet_endpoint=True, addresses=addresses))
+
+    def test_tor_route_check_requires_control_and_removes_the_owned_rules(self):
+        ready = dict(public_testnet_endpoint=True, addresses=['93.184.216.34'])
+        for expected_tor, sdk_ready, passes in ((True, False, True), (False, True, True), (True, True, False)):
+            with self.subTest(tor=expected_tor, sdk=sdk_ready):
+                shell = Mock(return_value='1 64 REJECT')
+                observation = dict(sdk_request_entered=True, direct_tls=True, sdk_endpoint_ready=sdk_ready)
+                with patch.object(driver, 'wait_for_guest_marker', side_effect=[ready, observation]):
+                    if passes:
+                        proof = attest_tor_mode_route(Mock(), Mock(), shell, 10012, expected_tor)
+                        self.assertEqual(proof['sdk_endpoint_ready_during_interruption'], sdk_ready)
+                        shell.assert_called_with('run-as', PACKAGE, 'touch', 'files/core-mode-restored')
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'did not distinguish'):
+                            attest_tor_mode_route(Mock(), Mock(), shell, 10012, expected_tor)
+                        shell.assert_called_with('iptables', '-X', 'CORE_MODE_PROBE')
+                for tool in ('iptables', 'ip6tables'):
+                    shell.assert_any_call(tool, '-X', 'CORE_MODE_PROBE')
+
     def test_missing_or_failed_readiness_never_calls_faucet(self):
         for marker in (b'{"ready":true,"probe_only":false}', b'{}', b'null', b'incomplete'):
             with self.subTest(marker=marker):
@@ -86,6 +143,23 @@ class CoreInstrumentationPairingTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             installed_apk_hash(shell, PACKAGE)
         shell.assert_called_once_with('pm', 'path', PACKAGE)
+
+    def test_installed_wallet_must_reopen_before_clear_and_separate_restore(self):
+        events = []
+        driver.verify_installed_wallet(lambda name, seconds: events.append(name), lambda: events.append('clear'))
+        self.assertEqual(events, ['reopenProbe', 'clear', 'restoreProbe'])
+        self.assertEqual(driver.INSTALLED_UPGRADE_STAGES, {
+            'receiptProbe': 'candidate', 'recipient': 'baseline',
+            'reopenProbe': 'candidate', 'restoreProbe': 'candidate',
+        })
+
+    def test_failed_reopen_cannot_be_hidden_by_clearing_and_restoring(self):
+        stage = Mock(side_effect=RuntimeError('reopen failed'))
+        clear = Mock()
+        with self.assertRaisesRegex(RuntimeError, 'reopen failed'):
+            driver.verify_installed_wallet(stage, clear)
+        clear.assert_not_called()
+        stage.assert_called_once_with('reopenProbe', 240)
 
     def test_installed_upgrade_rejects_any_other_mode_before_adb(self):
         for flag in ('use_tor', 'transport_only', 'repeat_cold_start', 'upgrade_probe',

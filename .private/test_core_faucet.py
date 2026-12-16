@@ -1,5 +1,6 @@
 """Funding setup cannot bypass SOCKS when the proxy is absent or refuses negotiation."""
 import unittest
+from test_support import patch_environment
 import hashlib
 import io
 from itertools import count
@@ -60,7 +61,7 @@ class ReadinessTest(unittest.TestCase):
             claim.assert_not_called()
 
     def test_existing_ledger_stops_before_tor(self):
-        with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{},clear=True),patch('core_faucet.owned_tor') as tor:
+        with tempfile.TemporaryDirectory() as root,patch_environment({},clear=True),patch('core_faucet.owned_tor') as tor:
             ledger=Path(root)/'funding-claim-ledger.json'
             ledger.write_text('prior uncertain claim')
             with self.assertRaises(RuntimeError):core_faucet.readiness(root)
@@ -111,17 +112,20 @@ class ReadinessTest(unittest.TestCase):
 
 class ValarRelease50Test(unittest.TestCase):
     hosted = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='Codely-Solutions/zec-private',
-                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234054')
+                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234055')
     primary = dict(ReadinessTest.ready, healthy=False)
     alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125')
     claim_id = 'b' * 32
     txid = 'c' * 64
 
     def test_fallback_requires_the_exact_hosted_release_context(self):
-        with patch.dict(os.environ, self.hosted, clear=True):
+        with patch_environment(self.hosted, clear=True):
             self.assertTrue(core_faucet.release_50_fallback_allowed())
+            for version in ('3234054', '3234056'):
+                with patch_environment(ZEC_CORE_VERSION=version):
+                    self.assertFalse(core_faucet.release_50_fallback_allowed())
             for key, value in self.hosted.items():
-                with self.subTest(key=key), patch.dict(os.environ, {key: value + '-other'}):
+                with self.subTest(key=key), patch_environment({key: value + '-other'}):
                     self.assertFalse(core_faucet.release_50_fallback_allowed())
 
     def test_scope_and_explicit_primary_unhealthy_status_control_selection(self):
@@ -142,7 +146,7 @@ class ValarRelease50Test(unittest.TestCase):
         self.check_claim(ConnectionError('closed'), pending=True)
 
     def check_claim(self, post, *, pending):
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, self.hosted, clear=True):
+        with tempfile.TemporaryDirectory() as root, patch_environment(self.hosted, clear=True):
             ledger = Path(root) / 'funding-claim-ledger.json'
             sidecar = Path(root) / 'valar-claim.json'
             env = dict(ZEC_CORE_FUNDING_FAILURE=str(sidecar), ZEC_CORE_SOURCE='e' * 40,
@@ -167,7 +171,7 @@ class ValarRelease50Test(unittest.TestCase):
             # Keep the real HTTPS client and its lifetime contract. Substitute only network I/O.
             with patch.object(TorHTTPS, 'connect', connect), patch(
                 'core_faucet.request', side_effect=request
-            ), patch('core_faucet.verify_unavailable_proxy', return_value=True), patch.dict(os.environ, env):
+            ), patch('core_faucet.verify_unavailable_proxy', return_value=True), patch_environment(env):
                 address = 'utest1' + 'a' * 50
                 if pending:
                     with self.assertRaises(ConnectionError):
@@ -212,7 +216,7 @@ class ClaimTest(unittest.TestCase):
             value=replies.pop(0)
             if isinstance(value,Exception):raise value
             return value[0],json.dumps(value[1]).encode()
-        with patch.dict(os.environ,{},clear=True),patch('core_faucet.TorHTTPS') as client,patch('core_faucet.request',side_effect=request),patch('core_faucet.solve_work',return_value=dict(nonce='0',seconds=.1,workers=2)),patch('core_faucet.time.time',return_value=100):
+        with patch_environment({},clear=True),patch('core_faucet.TorHTTPS') as client,patch('core_faucet.request',side_effect=request),patch('core_faucet.solve_work',return_value=dict(nonce='0',seconds=.1,workers=2)),patch('core_faucet.time.time',return_value=100):
             client.return_value.sock=object()
             return core_faucet.claim(self.address,root,12345,True)
 
@@ -238,7 +242,7 @@ class ClaimTest(unittest.TestCase):
     def test_explicit_ledger_blocks_claim_without_transport(self):
         with tempfile.TemporaryDirectory() as root:
             ledger=Path(root)/'retained-ledger.json';ledger.write_text('uncertain prior attempt')
-            with patch.dict(os.environ,{'CORE_FAUCET_LEDGER':str(ledger)}),patch('core_faucet.TorHTTPS') as client:
+            with patch_environment({'CORE_FAUCET_LEDGER':str(ledger)}),patch('core_faucet.TorHTTPS') as client:
                 with self.assertRaisesRegex(RuntimeError,'already attempted'):
                     core_faucet.claim(self.address,root,12345,True)
             client.assert_not_called()

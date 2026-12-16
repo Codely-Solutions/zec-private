@@ -14,18 +14,32 @@ import threading
 import time
 from pathlib import Path
 from core_faucet import ready_session as faucet_ready_session
-from acceptance_policy import BASELINE_INSTRUMENTATION_STAGES, CANDIDATE_INSTRUMENTATION_STAGES
+from acceptance_policy import (
+    git,
+    BASELINE_INSTRUMENTATION_STAGES, CANDIDATE_INSTRUMENTATION_STAGES, TOR_MODE_STAGES, validate_tor_mode_transition,
+)
 
 PACKAGE = 'com.personal.zecprivate.testnet.foss.debug'
 RUNNER = PACKAGE + '.test/co.electriccoin.zcash.test.ZcashUiTestRunner'
-INSTALLED_UPGRADE_STAGES = {'receiptProbe': 'candidate', 'recipient': 'baseline', 'restoreProbe': 'candidate'}
+INSTALLED_UPGRADE_STAGES = {'receiptProbe': 'candidate', 'recipient': 'baseline',
+                            'reopenProbe': 'candidate', 'restoreProbe': 'candidate'}
 WALLET_PREFERENCES = 'shared_prefs/co.electriccoin.zcash.encrypted.xml'
+
+
+TOR_MODE_STAGE_NAMES = {name for name, _ in TOR_MODE_STAGES}
+
+
+def verify_installed_wallet(stage, clear_wallet):
+    # Check the retained encrypted wallet before deleting any guest data for seed recovery.
+    stage('reopenProbe', 240)
+    clear_wallet()
+    stage('restoreProbe', 240)
 
 
 def instrumentation_role(stage):
     if stage in BASELINE_INSTRUMENTATION_STAGES:
         return 'baseline'
-    if stage in CANDIDATE_INSTRUMENTATION_STAGES or stage in ('transportProbe', 'restoreProbe', 'receiptProbe', 'rpcProbe'):
+    if stage in CANDIDATE_INSTRUMENTATION_STAGES or stage in TOR_MODE_STAGE_NAMES or stage in ('transportProbe', 'restoreProbe', 'receiptProbe', 'rpcProbe'):
         return 'candidate'
     raise ValueError('Unknown version-paired instrumentation stage: ' + stage)
 
@@ -67,23 +81,38 @@ def verify_instrumentation_pair(adb, expected_version, expected_hash):
     return dict(app_version_code=expected_version, executed_sha256=installed_hash, installed_hash_verified=True)
 
 
-def wait_for_preclaim_marker(adb, operation, timeout):
+def wait_for_guest_marker(adb, operation, name, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        marker = adb('shell', 'run-as', PACKAGE, 'cat', 'files/core-sync-ready.json',
-                     timeout=10, check=False)
+        marker = adb('shell', 'run-as', PACKAGE, 'cat', 'files/' + name, timeout=10, check=False)
         if marker.returncode == 0:
             try:
-                ready = json.loads(marker.stdout)
+                return json.loads(marker.stdout)
             except json.JSONDecodeError:
                 # The guest may still be writing the marker.
                 pass
-            else:
-                return isinstance(ready, dict) and ready.get('ready') is True and ready.get('probe_only') is True
         if operation.poll() is not None:
             break
         time.sleep(.5)
-    return False
+    return None
+
+
+def wait_for_preclaim_marker(adb, operation, timeout):
+    ready = wait_for_guest_marker(adb, operation, 'core-sync-ready.json', timeout)
+    return isinstance(ready, dict) and ready.get('ready') is True and ready.get('probe_only') is True
+
+
+def tor_route_targets(value):
+    if not isinstance(value, dict) or value.get('public_testnet_endpoint') is not True:
+        raise RuntimeError('Isolated public testnet endpoint was not established')
+    addresses = value.get('addresses')
+    if (type(addresses) is not list or not 1 <= len(addresses) <= 16
+            or any(not isinstance(address, str) for address in addresses)):
+        raise RuntimeError('Missing bounded testnet endpoint addresses')
+    targets = {ipaddress.ip_address(address) for address in addresses}
+    if not all(target.is_global for target in targets):
+        raise RuntimeError('Unexpected non-public testnet endpoint')
+    return targets
 
 
 def claim_after_readiness(check_readiness, submit_claim):
@@ -92,12 +121,59 @@ def claim_after_readiness(check_readiness, submit_claim):
     return submit_claim()
 
 
+def attest_tor_mode_route(adb, operation, shell, app_uid, expected_tor):
+    ready = wait_for_guest_marker(adb, operation, 'core-mode-ready.json', 80)
+    if ready is None and operation.poll() is not None:
+        # Preserve the normal instrumentation diagnostics if startup failed.
+        return None
+    targets = tor_route_targets(ready)
+    if type(app_uid) is not int or not 10000 <= app_uid < 20000:
+        raise RuntimeError('Unexpected isolated app UID')
+    chain = 'CORE_MODE_PROBE'
+    cleanup = []
+    blocked = 0
+    try:
+        jump = ('-m', 'owner', '--uid-owner', str(app_uid), '-p', 'tcp', '-j', chain)
+        for binary, family in (('iptables', 4), ('ip6tables', 6)):
+            shell(binary, '-N', chain)
+            cleanup.extend([(binary, '-X', chain), (binary, '-F', chain)])
+            loopback = '127.0.0.0/8' if family == 4 else '::1'
+            shell(binary, '-A', chain, '-d', loopback, '-j', 'RETURN')
+            for target in sorted(str(value) for value in targets if value.version == family):
+                shell(binary, '-A', chain, '-p', 'tcp', '-d', target, '--dport', '443', '-j', 'RETURN')
+            shell(binary, '-A', chain, '-j', 'REJECT')
+            shell(binary, '-I', 'OUTPUT', '1', *jump)
+            cleanup.append((binary, '-D', 'OUTPUT', *jump))
+        shell('run-as', PACKAGE, 'touch', 'files/core-mode-interrupted')
+        checked = wait_for_guest_marker(adb, operation, 'core-mode-checked.json', 27)
+        if (not isinstance(checked, dict) or checked.get('sdk_request_entered') is not True
+                or checked.get('direct_tls') is not True
+                or checked.get('sdk_endpoint_ready') is not (not expected_tor)):
+            raise RuntimeError('Installed SDK did not distinguish Tor interruption from direct access')
+        for binary in ('iptables', 'ip6tables'):
+            rows = shell(binary, '-L', chain, '-n', '-v', '-x').splitlines()
+            blocked += sum(int(row.split()[0]) for row in rows
+                           if len(row.split()) > 2 and row.split()[2] == 'REJECT')
+        if expected_tor and blocked < 1:
+            raise RuntimeError('Tor relay interruption had no observed Android packet')
+    finally:
+        for command in reversed(cleanup):
+            shell(*command)
+    shell('run-as', PACKAGE, 'touch', 'files/core-mode-restored')
+    return dict(sdk_request_entered=True, direct_tls=True, sdk_endpoint_ready_during_interruption=not expected_tor,
+                blocked_tcp_packets=blocked)
+
+
 def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=False, upgrade_probe=None,
-        preclaim_check=False, preclaim_only=False, use_tor=True, live_tor_probe=False, installed_upgrade=False):
+        preclaim_check=False, preclaim_only=False, use_tor=True, live_tor_probe=False, installed_upgrade=False,
+        tor_mode_preparation=None):
     started = time.monotonic()
+    tor_mode_transition = tor_mode_preparation is not None
     if installed_upgrade and (use_tor or transport_only or repeat_cold_start or upgrade_probe or preclaim_check
-                              or preclaim_only or live_tor_probe):
+                              or preclaim_only or live_tor_probe or tor_mode_transition):
         raise ValueError('Installed-upgrade verification requires the dedicated direct unfunded path')
+    if tor_mode_transition and (transport_only or (not use_tor and not live_tor_probe)):
+        raise ValueError('Tor mode transitions require full wallet acceptance and a native Tor probe')
     if not use_tor and (transport_only or repeat_cold_start or upgrade_probe or preclaim_only):
         raise ValueError('Tor-specific unfunded probes require the Tor transport')
     if preclaim_only and (not transport_only or upgrade_probe or repeat_cold_start):
@@ -144,7 +220,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
     active_instrumentation={}
     operation_lock=threading.Lock()
 
-    def stage(name, timeout=700, *, readiness_only=False):
+    def stage(name, timeout=700, *, readiness_only=False, tor_mode=None):
         nonlocal current_stage
         current_stage = 'preclaim_readiness' if readiness_only else name
         if time.monotonic() - started > 1600:
@@ -153,21 +229,33 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             role = INSTALLED_UPGRADE_STAGES[name]
         else:
             role = 'baseline' if readiness_only or (not use_tor and name == 'restoreProbe') else instrumentation_role(name)
-        stage_uses_tor = use_tor or name == 'rpcProbe'
+        stage_uses_tor = (use_tor or name == 'rpcProbe') if tor_mode is None else tor_mode
         expected = pairing[role]
         verify_instrumentation_pair(adb, expected['app_version_code'], expected['executed_sha256'])
         if not readiness_only:
             pairing['stages'][name] = dict(role=role, **expected, installed_hash_verified=True)
         adb('logcat','-c',timeout=15)
+        route_probe = name == 'torModeResume'
+        if route_probe:
+            shell('run-as', PACKAGE, 'rm', '-f', 'files/core-mode-ready.json', 'files/core-mode-checked.json',
+                  'files/core-mode-interrupted', 'files/core-mode-restored')
         command=adb.command_base+['shell', 'am', 'instrument', '-w', '-r', '-e', 'class',
                      'co.electriccoin.zcash.app.CoreWalletAcceptance', '-e', 'isolatedTestnet',
                      'valueless-coins-only', '-e', 'transport', 'tor' if stage_uses_tor else 'direct',
-                     '-e', 'stage', name, RUNNER]
+                     '-e', 'stage', name]
+        if route_probe:
+            command += ['-e', 'torModeRouteProbe', 'true']
+        command.append(RUNNER)
         timeout_seconds=min(timeout,max(1,1700-int(time.monotonic()-started)))
+        deadline = time.monotonic() + timeout_seconds
         operation=subprocess.Popen(command,env=adb.environment,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         with operation_lock:active_instrumentation[name]=operation
         ready = False
+        route = None
         try:
+            if route_probe:
+                route = attest_tor_mode_route(adb, operation, shell, uid(), stage_uses_tor)
+                timeout_seconds = max(1, deadline - time.monotonic())
             if readiness_only:
                 ready = wait_for_preclaim_marker(adb, operation, timeout_seconds)
                 # Stop at the existing unfunded marker, before the host requests an outage.
@@ -233,10 +321,20 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 diagnostic['pre_wallet_crash']=crash.stdout.decode(errors='replace')[-10000:]
             (root/'core-testnet-diagnostic.json').write_text(json.dumps(diagnostic))
             raise RuntimeError('Core test stage failed: ' + current_stage)
-        if (not use_tor or name == 'rpcProbe') and rows[0].get('tor_enabled') is not stage_uses_tor:
+        if (not use_tor or name in TOR_MODE_STAGE_NAMES or name == 'rpcProbe'
+                ) and rows[0].get('tor_enabled') is not stage_uses_tor:
             raise RuntimeError('Instrumentation did not establish the expected Tor setting')
         if name == 'rpcProbe':
             report['live_tor_probe'] = dict(pairing['stages'].pop(name), passed=True, tor_enabled=True)
+        if name in TOR_MODE_STAGE_NAMES:
+            fields = ('stage', 'passed', 'network', 'tor_enabled', 'wallet_preserved', 'process_id',
+                      'saved_mode', 'admission_blocked_until_restart')
+            paired = dict(pairing['stages'].pop(name), **{key: rows[0][key] for key in fields})
+            if route_probe:
+                if route is None or rows[0].get('sdk_endpoint_recovered') is not True:
+                    raise RuntimeError('Missing restored Android SDK route evidence')
+                paired['network_probe'] = dict(route, sdk_endpoint_recovered=True)
+            return paired
         if name in ('fund', 'upgrade', 'send', 'restart', 'restore'):
             stages[name] = rows[0]
         if installed_upgrade:
@@ -350,9 +448,22 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         if not transport_only or upgrade_probe:
             adb('install', '-r', str(candidate), timeout=90)
             adb('install', '-r', '-t', str(test), timeout=90)
+            if tor_mode_transition:
+                candidate_hash = installed_apk_hash(shell, PACKAGE)
+                if candidate_hash != hashlib.sha256(candidate.read_bytes()).hexdigest():
+                    raise RuntimeError('Installed candidate bytes differ from the prepared app APK')
             stage('receiptProbe', 50)
             if live_tor_probe:
                 stage('rpcProbe', 120)
+            if tor_mode_transition:
+                mode_steps = []
+                for name, tor in TOR_MODE_STAGES:
+                    shell('am', 'force-stop', PACKAGE)
+                    mode_steps.append(stage(name, 150 if name == 'torModeResume' else 120, tor_mode=tor))
+                transition = dict(installed_apk_sha256=candidate_hash, steps=mode_steps)
+                validate_tor_mode_transition(transition, pairing['candidate'], report['candidate_apk_sha256'],
+                                             tor_mode_preparation)
+                report['tor_mode_transition'] = transition
             adb('uninstall', PACKAGE + '.test', timeout=30)
             adb('uninstall', PACKAGE, timeout=30)
             # Probe provenance is useful in progress logs. The release receipt
@@ -387,10 +498,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 raise RuntimeError('Installed update identity, version or APK mismatch')
             if previous != wallet_snapshot():
                 raise RuntimeError('Encrypted wallet preferences or recovery fixture changed during installation')
-            # The native restore probe requires cleared app storage. This happens
-            # after the replacement/persistence assertions and restores the same seed.
-            clear_wallet()
-            stage('restoreProbe', 240)
+            verify_installed_wallet(stage, clear_wallet)
             report.update(passed=True, faucet_claims=0, installed_upgrade=dict(
                 package=PACKAGE, uid_preserved=True, encrypted_wallet_preserved=True, recovery_fixture_preserved=True,
                 baseline_installed_sha256=baseline_hash, candidate_installed_sha256=candidate_hash))

@@ -99,6 +99,14 @@ def read_receipts(directory, *, proof, source, controller, production_id, core_i
     # A verified prior Tor wallet receipt can only be reused during recovery.
     use_tor = bool(recovery and not missing_core and core.get('tor_enabled', True) is True)
     original_core = artifact(metadata, core_id, 'core-testnet-candidate', build_run, build_controller)
+    import nu8_transition as transition
+    if transition.required(fixture, version):
+        require(not use_tor, 'NU8 transition requires the direct release lifecycle')
+        require(artifact(metadata, transition.ARTIFACT['id'], 'core-testnet-candidate',
+                         transition.RUN, transition.SOURCE) == transition.ARTIFACT,
+                'NU8 pair does not match the pinned producer')
+    elif 'shipping_upgrade' in core:
+        raise ValueError('Unexpected separate shipping upgrade receipt')
     prepared = None
     if use_tor:
         require(not direct_core_id, 'Tor acceptance cannot use a direct wallet artifact')
@@ -109,7 +117,14 @@ def read_receipts(directory, *, proof, source, controller, production_id, core_i
         if recovery and not missing_core:
             direct_core_id = core['producer']['id']
         core_producer = artifact(metadata, direct_core_id, 'core-direct-candidate', core_artifact_run, core_build_controller)
-        prepared = core['direct_preparation']
+        if transition.required(fixture, version):
+            transition.verify_transition(core, fixture, source=source, version=version, production=production,
+                                         producer=core_producer, original_core=original_core, run=core_run,
+                                         controller=core_controller)
+            fixture = transition.COMPATIBILITY
+            prepared = core['compatibility_preparation']
+        else:
+            prepared = core['direct_preparation']
         require(prepared['source'] == source and prepared['harness_controller'] == core_controller
                 and prepared['original_core'] == original_core and prepared['baseline_source'] == fixture['source_sha']
                 and prepared['baseline_apk_sha256'] == fixture['candidate_apk_sha256']

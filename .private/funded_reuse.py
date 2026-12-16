@@ -83,6 +83,11 @@ def select(source, controller, metadata, root=ROOT):
             and record['production_artifact'] == core['production_artifact']
             and core['artifact_id'] == core['producer']['id'], 'Funded receipt differs from its original release')
     prepared = core.get('direct_preparation')
+    if 'shipping_upgrade' in core:
+        from nu8_transition import funded_binding
+        require(core['compatibility_preparation'] == funded_binding(prepared),
+                'Unexpected compatibility preparation for reuse')
+        prepared = core['compatibility_preparation']
     validate_core_sources(core, origin['source'], root=root, baseline=core['hosted_fixture'],
                           use_tor=core.get('tor_enabled', True), prepared=prepared)
     reservation = core['hosted_reservation']

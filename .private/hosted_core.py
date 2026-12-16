@@ -7,6 +7,7 @@ import re
 import shutil
 
 from acceptance_policy import direct_core_build_fingerprint, input_fingerprint, needs_live_tor_probe, validate_core_sources
+from acceptance_policy import needs_tor_mode_transition
 from core_testnet_driver import INSTALLED_UPGRADE_STAGES, PACKAGE, run as lifecycle, select_apk_roles
 from emulator_session import SDK
 from hosted_claim import binding, verify
@@ -160,6 +161,15 @@ def egress_diagnostics(report):
     print('Hosted egress evidence ' + json.dumps(data), flush=True)
 
 
+def transport_checks(source, baseline, preparation, *, use_tor, installed_upgrade, upgrade_probe):
+    if installed_upgrade or upgrade_probe:
+        return dict(live_tor_probe=False, tor_mode_preparation=None)
+    # Both funded paths must collect the same transition evidence before a claim.
+    transition = needs_tor_mode_transition(source, baseline=baseline)
+    return dict(live_tor_probe=not use_tor and (transition or needs_live_tor_probe(source, baseline=baseline)),
+                tor_mode_preparation=preparation if transition else None)
+
+
 def run(session, root, fixture, candidate, result):
     require(os.environ['GITHUB_RUN_ATTEMPT'] == '1', 'Hosted wallet reruns are forbidden')
     require(not os.environ.get('GH_TOKEN') and not os.environ.get('GITHUB_TOKEN'),
@@ -216,14 +226,37 @@ def run(session, root, fixture, candidate, result):
         runtime_input_fingerprint=input_fingerprint(source, profile='core-runtime'),
         build_input_fingerprint=(input_fingerprint(source, profile='core-build') if use_tor else
                                  direct_core_build_fingerprint(source, prepared['harness_controller'])))
-    apk_preparation = prepare(apks, root, SDK)
+    import nu8_transition as transition
+    shipping_proof = None
+    shipping_source = selected['source_sha']
+    diagnostics = root
     try:
+        if not installed_upgrade and os.environ['ZEC_CORE_REHEARSAL'] == 'false' and transition.required(selected, version):
+            require(not use_tor and not upgrade_probe and prepared is not None, 'NU8 requires fresh direct acceptance')
+            bridge_app, bridge_test = transition.compatibility_pair(candidate / 'nu8-pair')
+            diagnostics = root / 'shipping-upgrade'
+            shipping_proof = transition.exercise_shipping_upgrade(
+                session, root, apks, manifest, prepared, selected, candidate)
+            # The exact R49 installation was cleared only after its evidence passed. Retain its
+            # real receipt. Mark the separate compatibility pair explicitly in the funded record.
+            diagnostics = root
+            selected = transition.COMPATIBILITY
+            prepared = transition.funded_binding(prepared)
+            shutil.copyfile(bridge_app, base)
+            shutil.copyfile(bridge_test, base_test)
+            manifest.update(baseline_source_sha=selected['source_sha'], baseline_apk_sha256=sha(base),
+                            baseline_instrumentation_apk_sha256=sha(base_test),
+                            upgradeBaselineInstrumentation=dict(source_sha=selected['source_sha'], apk_sha256=sha(base_test)))
+        apk_preparation = prepare(apks, root, SDK)
+        checks = transport_checks(source, shipping_source, apk_preparation, use_tor=use_tor,
+                                  installed_upgrade=installed_upgrade, upgrade_probe=upgrade_probe)
         lifecycle(session.adb, root, apks, manifest, transport_only=bool(upgrade_probe), upgrade_probe=upgrade_probe,
                   preclaim_check=not (upgrade_probe or installed_upgrade), use_tor=use_tor,
-                  live_tor_probe=not use_tor and not installed_upgrade and needs_live_tor_probe(source),
-                  installed_upgrade=installed_upgrade)
+                  installed_upgrade=installed_upgrade, **checks)
     except Exception:
-        report = root / 'core-testnet-result.json'
+        if diagnostics != root:
+            print('Public installed upgrade failed before any faucet claim', flush=True)
+        report = diagnostics / 'core-testnet-result.json'
         if report.exists():
             value = json.loads(report.read_text())
             ledger = root / 'funding-claim-ledger.json'
@@ -236,7 +269,7 @@ def run(session, root, fixture, candidate, result):
                 funding_txid = value.get('funding_setup', {}).get('txid', '')
                 if re.fullmatch('[0-9a-f]{64}', funding_txid):
                     print('Hosted testnet funding transaction for reconciliation ' + funding_txid, flush=True)
-        diagnostic = root / 'core-testnet-diagnostic.json'
+        diagnostic = diagnostics / 'core-testnet-diagnostic.json'
         if diagnostic.is_file():
             stage_error = json.loads(diagnostic.read_text())
             markers = sorted(set(re.findall(r'CoreWalletAcceptance\.kt:\d+|^(?:java\.lang|kotlinx\.coroutines)\.\w+',
@@ -303,6 +336,14 @@ def run(session, root, fixture, candidate, result):
                                         or os.environ['GITHUB_RUN_ID'])
     if prepared is not None:
         report['direct_preparation'] = prepared
+    if shipping_proof is not None:
+        report['shipping_upgrade'] = shipping_proof
+        report['compatibility_preparation'] = prepared
+        report['direct_preparation'] = shipping_proof['direct_preparation']
+        transition.verify_transition(report, shipping_proof['hosted_fixture'], source=source, version=version,
+                                     production=report['production_artifact'], producer=report['producer'],
+                                     original_core=prepared['original_core'], run=report['workflow_run_id'],
+                                     controller=os.environ['GITHUB_SHA'])
     validate_core_sources(report, source, baseline=selected, use_tor=use_tor, prepared=prepared)
     require(report['funding_setup']['claim_requests'] == 1, 'Exactly one hosted faucet claim required')
     result.write_text(json.dumps(report, indent=2) + '\n')
