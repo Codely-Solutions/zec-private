@@ -11,11 +11,18 @@ import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 interface ApplicationStateRepository {
     fun init()
@@ -52,6 +59,13 @@ class ApplicationStateRepositoryImpl(
                 migrationSyncGate.isBlocked,
                 resetProgressStore.isPending,
                 transportGate.inputSuspension,
+                canResume = { engine ->
+                    applicationStateProvider.isInForeground.first() &&
+                        synchronizerProvider.isCurrentEngine(engine) &&
+                        synchronizerProvider.currentEngineFailure == null &&
+                        !migrationSyncGate.isBlocked.value && !resetProgressStore.isPending.value &&
+                        !transportGate.inputSuspended
+                },
             )
         }
     }
@@ -63,16 +77,37 @@ internal suspend fun relaySynchronizerLifecycle(
     migrationBlocked: Flow<Boolean>,
     resetPending: Flow<Boolean>,
     transportSuspended: Flow<Boolean> = flowOf(false),
+    canResume: suspend (Synchronizer) -> Boolean = { true },
 ) {
     combine(synchronizers, applicationForeground, migrationBlocked, resetPending, transportSuspended) {
         sync, foreground, migration, reset, suspended ->
         sync to (foreground && !migration && !reset && !suspended)
     }.distinctUntilChanged()
-        .collect { (synchronizer, runInForeground) ->
+        .collectLatest { (synchronizer, runInForeground) ->
             if (runInForeground) {
-                synchronizer?.onForeground()
+                synchronizer ?: return@collectLatest
+                synchronizer.onForeground()
+                if (synchronizer.startupStalled() && canResume(synchronizer)) {
+                    synchronizer.onForeground()
+                }
             } else {
                 synchronizer?.onBackground()
             }
         }
 }
+
+// Slipstream queues stop and start independently while preparing. A late stop can leave the
+// first scan frozen. Reassert foreground once, only while the same foreground admission lasts.
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private suspend fun Synchronizer.startupStalled(): Boolean =
+    withTimeoutOrNull(90.seconds) {
+        combine(status, fullyScannedHeight) { state, height -> state to height }
+            .distinctUntilChanged()
+            .mapLatest { (state, height) ->
+                if (state != Synchronizer.Status.INITIALIZING && state != Synchronizer.Status.SYNCING) {
+                    return@mapLatest false
+                }
+                delay(30.seconds)
+                fullyScannedHeight.value == height && status.first() == state
+            }.firstOrNull()
+    } == true

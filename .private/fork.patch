@@ -68478,7 +68478,7 @@ index c8f5b4cbd..ba37455cd 100644
 +                addressBookKeyStorageProvider.storeAddressBookKey(newKey)
 +            }) { "Wallet changed before its contact key could be saved" }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt
-index 926e60d9c..f6bc0a33d 100644
+index 926e60d9c..e0ce7bd6a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.Lifecycle
@@ -68488,19 +68488,27 @@ index 926e60d9c..f6bc0a33d 100644
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
 @@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -9,0 +14 @@ import kotlinx.coroutines.SupervisorJob
+@@ -9,0 +14,6 @@ import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.flow.Flow
-@@ -10,0 +16,2 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.firstOrNull
++import kotlinx.coroutines.flow.mapLatest
+@@ -10,0 +21,2 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.flowOf
-@@ -20,0 +28,3 @@ class ApplicationStateRepositoryImpl(
+@@ -11,0 +24,2 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeoutOrNull
++import kotlin.time.Duration.Companion.seconds
+@@ -20,0 +35,3 @@ class ApplicationStateRepositoryImpl(
 +    private val migrationSyncGate: WalletMigrationSyncGate,
 +    private val resetProgressStore: ResetProgressStore,
 +    private val transportGate: WalletSdkTransportGate,
-@@ -39 +49 @@ class ApplicationStateRepositoryImpl(
+@@ -39 +56 @@ class ApplicationStateRepositoryImpl(
 -            combine(
 +            relaySynchronizerLifecycle(
-@@ -42,8 +52,4 @@ class ApplicationStateRepositoryImpl(
+@@ -42,8 +59,11 @@ class ApplicationStateRepositoryImpl(
 -            ) { synchronizer, isInForeground -> synchronizer to isInForeground }
 -                .collect { (synchronizer, isInForeground) ->
 -                    if (isInForeground) {
@@ -68512,8 +68520,15 @@ index 926e60d9c..f6bc0a33d 100644
 +                migrationSyncGate.isBlocked,
 +                resetProgressStore.isPending,
 +                transportGate.inputSuspension,
++                canResume = { engine ->
++                    applicationStateProvider.isInForeground.first() &&
++                        synchronizerProvider.isCurrentEngine(engine) &&
++                        synchronizerProvider.currentEngineFailure == null &&
++                        !migrationSyncGate.isBlocked.value && !resetProgressStore.isPending.value &&
++                        !transportGate.inputSuspended
++                },
 +            )
-@@ -52,0 +59,20 @@ class ApplicationStateRepositoryImpl(
+@@ -52,0 +73,41 @@ class ApplicationStateRepositoryImpl(
 +
 +internal suspend fun relaySynchronizerLifecycle(
 +    synchronizers: Flow<Synchronizer?>,
@@ -68521,19 +68536,40 @@ index 926e60d9c..f6bc0a33d 100644
 +    migrationBlocked: Flow<Boolean>,
 +    resetPending: Flow<Boolean>,
 +    transportSuspended: Flow<Boolean> = flowOf(false),
++    canResume: suspend (Synchronizer) -> Boolean = { true },
 +) {
 +    combine(synchronizers, applicationForeground, migrationBlocked, resetPending, transportSuspended) {
 +        sync, foreground, migration, reset, suspended ->
 +        sync to (foreground && !migration && !reset && !suspended)
 +    }.distinctUntilChanged()
-+        .collect { (synchronizer, runInForeground) ->
++        .collectLatest { (synchronizer, runInForeground) ->
 +            if (runInForeground) {
-+                synchronizer?.onForeground()
++                synchronizer ?: return@collectLatest
++                synchronizer.onForeground()
++                if (synchronizer.startupStalled() && canResume(synchronizer)) {
++                    synchronizer.onForeground()
++                }
 +            } else {
 +                synchronizer?.onBackground()
 +            }
 +        }
 +}
++
++// Slipstream queues stop and start independently while preparing. A late stop can leave the
++// first scan frozen. Reassert foreground once, only while the same foreground admission lasts.
++@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
++private suspend fun Synchronizer.startupStalled(): Boolean =
++    withTimeoutOrNull(90.seconds) {
++        combine(status, fullyScannedHeight) { state, height -> state to height }
++            .distinctUntilChanged()
++            .mapLatest { (state, height) ->
++                if (state != Synchronizer.Status.INITIALIZING && state != Synchronizer.Status.SYNCING) {
++                    return@mapLatest false
++                }
++                delay(30.seconds)
++                fullyScannedHeight.value == height && status.first() == state
++            }.firstOrNull()
++    } == true
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
 index 322328a32..9b0a998e7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
@@ -125909,10 +125945,10 @@ index dd9e18236..29f60402b 100644
 +        assertIs<ContactMutationExpired>(mutation.await().exceptionOrNull())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt
 new file mode 100644
-index 000000000..bdce29468
+index 000000000..acfb30884
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,161 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import androidx.lifecycle.Lifecycle
@@ -125924,6 +125960,7 @@ index 000000000..bdce29468
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.advanceTimeBy
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
@@ -125936,6 +125973,8 @@ index 000000000..bdce29468
 +        val application = ApplicationStateProviderImpl()
 +        val calls = mutableListOf<String>()
 +        val synchronizer = mockk<Synchronizer> {
++            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
++            every { fullyScannedHeight } returns MutableStateFlow(null)
 +            every { onForeground() } answers { calls += "foreground" }
 +            every { onBackground() } answers { calls += "background" }
 +        }
@@ -125964,6 +126003,8 @@ index 000000000..bdce29468
 +    fun foregroundStartWaitsForMigrationStateAndStopsWhenItIsBlocked() = runTest {
 +        val lifecycleCalls = mutableListOf<String>()
 +        val synchronizer = mockk<Synchronizer> {
++            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
++            every { fullyScannedHeight } returns MutableStateFlow(null)
 +            every { onForeground() } answers { lifecycleCalls += "foreground" }
 +            every { onBackground() } answers { lifecycleCalls += "background" }
 +        }
@@ -126005,6 +126046,68 @@ index 000000000..bdce29468
 +            listOf("background", "foreground", "background", "foreground", "background", "foreground", "background"),
 +            lifecycleCalls,
 +        )
++    }
++
++    @Test
++    fun stalledStartupReassertsForegroundOnceAndOnlyForTheAdmittedEngine() = runTest {
++        val state = MutableStateFlow(Synchronizer.Status.INITIALIZING)
++        var starts = 0
++        val engine = mockk<Synchronizer> {
++            every { status } returns state
++            every { fullyScannedHeight } returns MutableStateFlow(null)
++            every { onForeground() } answers { starts += 1 }
++            every { onBackground() } returns Unit
++        }
++        val selected = MutableStateFlow<Synchronizer?>(engine)
++        val foreground = MutableStateFlow(true)
++        val migration = MutableStateFlow(false)
++        val reset = MutableStateFlow(false)
++        val transport = MutableStateFlow(false)
++        var admitted = true
++        backgroundScope.launch {
++            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport) { admitted }
++        }
++        runCurrent()
++        advanceTimeBy(20_000)
++        state.value = Synchronizer.Status.SYNCING
++        advanceTimeBy(29_999)
++        assertEquals(1, starts)
++        advanceTimeBy(120_000)
++        assertEquals(2, starts)
++        for (gate in listOf(migration, reset, transport)) {
++            gate.value = true
++            runCurrent()
++            gate.value = false
++            runCurrent()
++            val before = starts
++            advanceTimeBy(10_000)
++            gate.value = true
++            advanceTimeBy(40_000)
++            assertEquals(before, starts)
++            gate.value = false
++            runCurrent()
++        }
++        foreground.value = false
++        val stopped = starts
++        advanceTimeBy(40_000)
++        assertEquals(stopped, starts)
++        foreground.value = true
++        runCurrent()
++        selected.value = null
++        advanceTimeBy(40_000)
++        assertEquals(stopped + 1, starts)
++        selected.value = engine
++        admitted = false
++        advanceTimeBy(40_000)
++        assertEquals(stopped + 2, starts)
++        admitted = true
++        foreground.value = false
++        runCurrent()
++        foreground.value = true
++        runCurrent()
++        state.value = Synchronizer.Status.SYNCED
++        advanceTimeBy(40_000)
++        assertEquals(stopped + 3, starts)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt

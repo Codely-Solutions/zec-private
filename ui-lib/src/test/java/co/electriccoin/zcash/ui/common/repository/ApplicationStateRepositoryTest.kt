@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -21,6 +22,8 @@ class ApplicationStateRepositoryTest {
         val application = ApplicationStateProviderImpl()
         val calls = mutableListOf<String>()
         val synchronizer = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            every { fullyScannedHeight } returns MutableStateFlow(null)
             every { onForeground() } answers { calls += "foreground" }
             every { onBackground() } answers { calls += "background" }
         }
@@ -49,6 +52,8 @@ class ApplicationStateRepositoryTest {
     fun foregroundStartWaitsForMigrationStateAndStopsWhenItIsBlocked() = runTest {
         val lifecycleCalls = mutableListOf<String>()
         val synchronizer = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            every { fullyScannedHeight } returns MutableStateFlow(null)
             every { onForeground() } answers { lifecycleCalls += "foreground" }
             every { onBackground() } answers { lifecycleCalls += "background" }
         }
@@ -90,5 +95,67 @@ class ApplicationStateRepositoryTest {
             listOf("background", "foreground", "background", "foreground", "background", "foreground", "background"),
             lifecycleCalls,
         )
+    }
+
+    @Test
+    fun stalledStartupReassertsForegroundOnceAndOnlyForTheAdmittedEngine() = runTest {
+        val state = MutableStateFlow(Synchronizer.Status.INITIALIZING)
+        var starts = 0
+        val engine = mockk<Synchronizer> {
+            every { status } returns state
+            every { fullyScannedHeight } returns MutableStateFlow(null)
+            every { onForeground() } answers { starts += 1 }
+            every { onBackground() } returns Unit
+        }
+        val selected = MutableStateFlow<Synchronizer?>(engine)
+        val foreground = MutableStateFlow(true)
+        val migration = MutableStateFlow(false)
+        val reset = MutableStateFlow(false)
+        val transport = MutableStateFlow(false)
+        var admitted = true
+        backgroundScope.launch {
+            relaySynchronizerLifecycle(selected, foreground, migration, reset, transport) { admitted }
+        }
+        runCurrent()
+        advanceTimeBy(20_000)
+        state.value = Synchronizer.Status.SYNCING
+        advanceTimeBy(29_999)
+        assertEquals(1, starts)
+        advanceTimeBy(120_000)
+        assertEquals(2, starts)
+        for (gate in listOf(migration, reset, transport)) {
+            gate.value = true
+            runCurrent()
+            gate.value = false
+            runCurrent()
+            val before = starts
+            advanceTimeBy(10_000)
+            gate.value = true
+            advanceTimeBy(40_000)
+            assertEquals(before, starts)
+            gate.value = false
+            runCurrent()
+        }
+        foreground.value = false
+        val stopped = starts
+        advanceTimeBy(40_000)
+        assertEquals(stopped, starts)
+        foreground.value = true
+        runCurrent()
+        selected.value = null
+        advanceTimeBy(40_000)
+        assertEquals(stopped + 1, starts)
+        selected.value = engine
+        admitted = false
+        advanceTimeBy(40_000)
+        assertEquals(stopped + 2, starts)
+        admitted = true
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+        runCurrent()
+        state.value = Synchronizer.Status.SYNCED
+        advanceTimeBy(40_000)
+        assertEquals(stopped + 3, starts)
     }
 }

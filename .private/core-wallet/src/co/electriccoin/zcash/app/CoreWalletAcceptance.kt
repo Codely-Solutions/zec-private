@@ -354,7 +354,8 @@ class CoreWalletAcceptance {
                         birthday = BlockHeight.new(state.getLong("recipientBirthday")),
                     )
                     check(preference.get() == useTor) { "Restore changed the requested transport" }
-                    dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
+                    val restored = dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
+                    check(restored.birthday?.value == state.getLong("recipientBirthday"))
                     checkWallet("recipient")
                     if (stage == "restoreProbe") {
                         checkEmptyWalletSync("restore_probe")
