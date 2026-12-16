@@ -135,6 +135,23 @@ unexpected private details
             installed_apk_hash(shell, PACKAGE)
         shell.assert_called_once_with('pm', 'path', PACKAGE)
 
+    def test_installed_wallet_must_reopen_before_clear_and_separate_restore(self):
+        events = []
+        driver.verify_installed_wallet(lambda name, seconds: events.append(name), lambda: events.append('clear'))
+        self.assertEqual(events, ['reopenProbe', 'clear', 'restoreProbe'])
+        self.assertEqual(driver.INSTALLED_UPGRADE_STAGES, {
+            'receiptProbe': 'candidate', 'recipient': 'baseline',
+            'reopenProbe': 'candidate', 'restoreProbe': 'candidate',
+        })
+
+    def test_failed_reopen_cannot_be_hidden_by_clearing_and_restoring(self):
+        stage = Mock(side_effect=RuntimeError('reopen failed'))
+        clear = Mock()
+        with self.assertRaisesRegex(RuntimeError, 'reopen failed'):
+            driver.verify_installed_wallet(stage, clear)
+        clear.assert_not_called()
+        stage.assert_called_once_with('reopenProbe', 240)
+
     def test_installed_upgrade_rejects_any_other_mode_before_adb(self):
         for flag in ('use_tor', 'transport_only', 'repeat_cold_start', 'upgrade_probe',
                      'preclaim_check', 'preclaim_only', 'live_tor_probe', 'tor_mode_preparation'):

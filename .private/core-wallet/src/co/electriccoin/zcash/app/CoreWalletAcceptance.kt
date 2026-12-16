@@ -123,7 +123,7 @@ class CoreWalletAcceptance {
             val modeProbe = stage == "torModeSave" || stage == "torModeResume"
             val walletProvider = dependency<PersistableWalletProvider>()
             val initializeTransport = !modeProbe || (stage == "torModeSave" && walletProvider.getPersistableWallet() == null)
-            if (initializeTransport && stage != "settingsResetVerify") {
+            if (initializeTransport && stage !in setOf("settingsResetVerify", "reopenProbe")) {
                 preference.store(useTor)
                 check(preference.get() == useTor)
             }
@@ -333,6 +333,18 @@ class CoreWalletAcceptance {
                     state.put("txId", result.txIds.single()); save(state)
                     checkSent()
                     finishClipboardCheck()
+                }
+                "reopenProbe" -> {
+                    check(!useTor && preference.get() == false)
+                    val state = fixture()
+                    checkWallet("recipient")
+                    val wallet = walletProvider.requirePersistableWallet()
+                    check(wallet.birthday?.value == state.getLong("recipientBirthday"))
+                    check(getOwnedTestnetAddress("recipient") == state.getString("recipientAddress"))
+                    val sync = dependency<SynchronizerProvider>().getSynchronizer()
+                    requireEndpointReady(sync, "reopen_probe")
+                    withTimeout(120_000) { sync.status.first { it == Synchronizer.Status.SYNCED } }
+                    check(balance() == 0L)
                 }
                 "restore", "restoreProbe" -> {
                     val state = fixture()

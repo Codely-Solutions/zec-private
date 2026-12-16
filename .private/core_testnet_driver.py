@@ -22,7 +22,8 @@ from acceptance_policy import (
 
 PACKAGE = 'com.personal.zecprivate.testnet.foss.debug'
 RUNNER = PACKAGE + '.test/co.electriccoin.zcash.test.ZcashUiTestRunner'
-INSTALLED_UPGRADE_STAGES = {'receiptProbe': 'candidate', 'recipient': 'baseline', 'restoreProbe': 'candidate'}
+INSTALLED_UPGRADE_STAGES = {'receiptProbe': 'candidate', 'recipient': 'baseline',
+                            'reopenProbe': 'candidate', 'restoreProbe': 'candidate'}
 WALLET_PREFERENCES = 'shared_prefs/co.electriccoin.zcash.encrypted.xml'
 TOR_MODE_STAGE_NAMES = {name for name, _ in TOR_MODE_STAGES}
 STAGE_START_SECONDS = 1600
@@ -42,6 +43,13 @@ def safe_instrumentation_lines(output):
             if http:
                 lines.append(http[0])
     return lines[-12:]
+
+
+def verify_installed_wallet(stage, clear_wallet):
+    # Exercise the retained wallet before erasing it for the independent seed recovery.
+    stage('reopenProbe', 240)
+    clear_wallet()
+    stage('restoreProbe', 240)
 
 
 def instrumentation_role(stage):
@@ -546,10 +554,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 raise RuntimeError('Installed update identity, version or APK mismatch')
             if previous != wallet_snapshot():
                 raise RuntimeError('Encrypted wallet preferences or recovery fixture changed during installation')
-            # The native restore probe requires cleared app storage. This happens
-            # after the replacement/persistence assertions and restores the same seed.
-            clear_wallet()
-            stage('restoreProbe', 240)
+            verify_installed_wallet(stage, clear_wallet)
             report.update(passed=True, faucet_claims=0, installed_upgrade=dict(
                 package=PACKAGE, uid_preserved=True, encrypted_wallet_preserved=True, recovery_fixture_preserved=True,
                 baseline_installed_sha256=baseline_hash, candidate_installed_sha256=candidate_hash))
