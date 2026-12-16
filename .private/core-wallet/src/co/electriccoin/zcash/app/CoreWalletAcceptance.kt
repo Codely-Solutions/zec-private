@@ -1289,9 +1289,7 @@ class CoreWalletAcceptance {
         dependency<WalletRepository>().createNewWallet()
         val wallet = dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
         check(wallet.network == ZcashNetwork.Testnet)
-        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-        val account = dependency<AccountDataSource>().getZashiAccount()
-        val address = sync.getUnifiedAddress(account.sdkAccount)
+        val address = getOwnedTestnetAddress(role)
         check(address.startsWith("utest1"))
         val state = fixture().put(role + "Seed", wallet.seedPhrase.joinToString())
             .put(role + "Birthday", checkNotNull(wallet.birthday).value)
@@ -1300,45 +1298,64 @@ class CoreWalletAcceptance {
         // Prove the real app is syncing before requesting scarce faucet coins.
         if (role == "sender") {
             val provider = dependency<SynchronizerProvider>()
+            val engines = dependency<WalletCoordinator>().synchronizer
             data class Snapshot(val sync: Synchronizer, val status: Synchronizer.Status, val tip: BlockHeight?, val scanned: BlockHeight?)
             var last: Snapshot? = null
             var observed: Synchronizer? = null
             var initial: Long? = null
             try {
                 val ready = withTimeout(120_000) {
-                    provider.synchronizer.filterNotNull().flatMapLatest { current ->
-                        combine(current.status, current.networkHeight, current.fullyScannedHeight) { status, tip, scanned ->
-                            Snapshot(current, status, tip, scanned)
+                    val snapshot = engines.flatMapLatest { current ->
+                        if (current == null) {
+                            kotlinx.coroutines.flow.flowOf(null)
+                        } else {
+                            combine(
+                                current.status, current.networkHeight, current.fullyScannedHeight,
+                            ) { status, tip, scanned -> Snapshot(current, status, tip, scanned) }
                         }
                     }.first { snapshot ->
                         last = snapshot
-                        if (observed !== snapshot.sync) {
-                            observed = snapshot.sync
+                        if (observed !== snapshot?.sync) {
+                            observed = snapshot?.sync
+                            initial = snapshot?.scanned?.value
+                        }
+                        if (snapshot == null || engines.value !== snapshot.sync) {
+                            return@first false
+                        }
+                        if (initial == null) {
                             initial = snapshot.scanned?.value
                         }
                         val height = snapshot.scanned?.value
                         val tip = snapshot.tip?.value
-                        if (initial == null && height != null) initial = height
                         height != null && tip != null && height <= tip &&
                             ((snapshot.status == Synchronizer.Status.SYNCED && height >= tip) || height > (initial ?: height))
                     }
+                    checkNotNull(snapshot)
                 }
+                check(engines.value === ready.sync) { "Sender engine changed before endpoint readiness" }
                 save(fixture().put("preflightScannedHeight",checkNotNull(ready.scanned).value)
                     .put("preflightNetworkHeight",checkNotNull(ready.tip).value)
                     .put("preflightMode",if (ready.status == Synchronizer.Status.SYNCED) "caught-up" else "advancing-scan"))
                 requireEndpointReady(ready.sync, "before_funding")
-                // Fail parser/prefill mismatches before the host requests scarce faucet coins.
+                check(engines.value === ready.sync) { "Sender engine changed after endpoint readiness" }
+                // Fail parser/form mismatches before the host requests scarce faucet coins.
                 openPrefilledForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
-                val disabledReview = findUi(
-                    context.getString(co.electriccoin.zcash.ui.design.R.string.send_review), true, true, UiProbe()
-                )
-                disabledReview?.recycle()
-                check(disabledReview == null) { "Core UI selector escaped a disabled Review button" }
+                val reviewText = context.getString(co.electriccoin.zcash.ui.design.R.string.send_review)
+                scrollToText(reviewText)
+                waitUi(reviewText, "unfunded_review")
+                val probe = UiProbe()
+                val clickableReview = findUi(reviewText, true, true, probe)
+                clickableReview?.recycle()
+                check(probe.visibleMatch && probe.disabledAncestor && clickableReview == null) {
+                    "Unfunded Send requires a visible, disabled Review control"
+                }
+                check(engines.value === ready.sync) { "Sender engine changed during the Send form probe" }
                 check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             } catch (error: Exception) {
                 val currentError = provider.error.value
                 println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", "sender_readiness")
                     .put("status",last?.status?.toString() ?: "not-emitted")
                     .put("scanned_height",last?.scanned?.value ?: -1L)
                     .put("network_height",last?.tip?.value ?: -1L)
