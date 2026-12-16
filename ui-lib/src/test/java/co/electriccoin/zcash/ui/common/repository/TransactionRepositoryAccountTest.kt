@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import android.content.Context
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.model.SubmitRejection
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.TransactionState
@@ -137,6 +138,7 @@ class TransactionRepositoryAccountTest {
         val sdk = mockk<Synchronizer> {
             coEvery { getTransactions(firstId) } returns firstRows
             coEvery { getTransactions(secondId) } returns secondRows
+            every { rejectedTransactions } returns flowOf(emptyMap())
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
             coEvery { getTransactionOutputs() } returns emptyMap()
             coEvery { getRecipients() } returns emptyMap()
@@ -184,6 +186,7 @@ class TransactionRepositoryAccountTest {
         val sdk = mockk<Synchronizer> {
             coEvery { getTransactions(approvedUuid) } returns approvedTransactions
             coEvery { getTransactions(otherUuid) } returns flowOf(listOf(transaction(2)))
+            every { rejectedTransactions } returns flowOf(emptyMap())
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
             every { networkHeight } returns MutableStateFlow(BlockHeight.new(100))
             every { fullyScannedHeight } returns MutableStateFlow(BlockHeight.new(100))
@@ -221,6 +224,7 @@ class TransactionRepositoryAccountTest {
         val tip = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
         val scanned = MutableStateFlow(tip.value)
         val engine = mockk<Synchronizer> {
+            every { rejectedTransactions } returns flowOf(emptyMap())
             every { status } returns this@HistoryReadinessFixture.status
             every { networkHeight } returns tip
             every { fullyScannedHeight } returns scanned
@@ -246,6 +250,20 @@ class TransactionRepositoryAccountTest {
                 single<MetadataRepository> { mockk(relaxed = true) }
             })
         }
+    }
+
+    @Test
+    fun onlyUnminedOutgoingRowsFollowTheCurrentSdkRejection() {
+        val incoming = transaction(1)
+        val sent = incoming.copy(isSentTransaction = true)
+        val shield = incoming.copy(isShielding = true)
+        val refusal = SubmitRejection.INVALID
+        assertEquals(null, incoming.activeRejection(refusal))
+        assertEquals(refusal, sent.activeRejection(refusal))
+        assertEquals(refusal, shield.activeRejection(refusal))
+        assertEquals(null, sent.activeRejection(null))
+        assertEquals(null, sent.copy(minedHeight = BlockHeight.new(100)).activeRejection(refusal))
+        assertEquals(null, sent.copy(transactionState = TransactionState.Expired).activeRejection(refusal))
     }
 
     private fun transaction(marker: Byte) =

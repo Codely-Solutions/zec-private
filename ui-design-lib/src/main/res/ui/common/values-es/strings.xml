@@ -307,7 +307,13 @@
     <string name="smartBanner_help_syncError_title">Error de sincronización</string>
     <string name="shieldFunds_error_title">Error de protección</string>
     <string name="shieldFunds_error_failure_message">Ocurrió un error durante la última transacción de protección. Puedes intentarlo nuevamente más tarde o reportar este problema si persiste.\n\n%s</string>
-    <string name="shieldFunds_error_gprc_message">Ocurrió un error durante la última transacción de protección. Intentaremos reenviar la transacción más tarde. Si falla, es posible que debas repetir el intento de protección en otro momento.</string>
+    <string name="rejected_expired">Transacción rechazada: caducada</string>
+    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
+    <string name="rejected_invalid">Transacción rechazada: no válida</string>
+    <string name="rejected_some">Se rechazaron algunas transacciones</string>
+    <string name="rejected_multiple">Transacciones rechazadas</string>
+    <string name="rejected_check_activity">Revisa la actividad antes de volver a enviar. Los fondos pueden seguir bloqueados hasta que caduquen las transacciones.</string>
+    <string name="shieldFunds_error_gprc_message">El envío de protección está sin confirmar. Revisa la actividad antes de volver a intentarlo.</string>
     <string name="error_keystone_firmware_title">Actualización de Firmware de Keystone Requerida</string>
     <string name="error_keystone_firmware_message">El firmware de tu Keystone (%1$s) está por debajo de la versión mínima admitida (%2$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>
     <string name="error_keystone_firmware_message_legacy">El firmware de tu Keystone es demasiado antiguo para informar su versión y está por debajo de la versión mínima admitida (%1$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>

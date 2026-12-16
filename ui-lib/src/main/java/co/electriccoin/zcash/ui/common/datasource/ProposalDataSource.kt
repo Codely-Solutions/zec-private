@@ -514,11 +514,10 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
         }
 
         else -> {
-            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
-            // This includes server rejections: reporting a terminal partial failure would invite a
-            // manual retry while background resubmission can still broadcast the same transaction.
+            // A single endpoint cannot decide the outcome. Progress and history observe the
+            // SDK's aggregate rejection verdict, which can change after a late acceptance.
             firstNonGrpcFailure?.let { failure ->
-                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
+                Twig.warn { "Transaction submission received code: ${failure.code}" }
             }
             SubmitResult.GrpcFailure(
                 txIds = txIds,

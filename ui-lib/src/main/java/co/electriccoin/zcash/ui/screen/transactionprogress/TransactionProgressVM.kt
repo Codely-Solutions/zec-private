@@ -10,7 +10,11 @@ import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
+import cash.z.ecc.android.sdk.model.SubmitRejection
+import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.mapper.failureTitle
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
@@ -49,7 +53,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,6 +73,7 @@ class TransactionProgressVM(
     private val submissionProgress: SubmissionProgressStore? = null,
     private val progressArgs: BoundTransactionProgressArgs? = null,
     private val sourceEntryId: String? = null,
+    synchronizerProvider: SynchronizerProvider? = null,
 ) : ViewModel() {
     private var reportDismissed = false
     private val reportPermission = reportAccess.bind(viewModelScope) { !reportDismissed }
@@ -83,8 +90,13 @@ class TransactionProgressVM(
         submissionProgress?.observe(progressArgs.submissionId) ?: flowOf(null to null)
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val rejections = synchronizerProvider?.synchronizer?.flatMapLatest { engine ->
+        engine?.rejectedTransactions?.onStart { emit(emptyMap()) } ?: flowOf(emptyMap())
+    } ?: flowOf(emptyMap())
+
     val state: StateFlow<TransactionProgressState?> =
-        submission.combine(reportAccess.grantChanges()) { (proposal, submitState), _ ->
+        combine(submission, reportAccess.grantChanges(), rejections) { (proposal, submitState), _, rejected ->
             if (proposal == null) {
                 return@combine createUnavailableState(submitState)
             }
@@ -93,7 +105,22 @@ class TransactionProgressVM(
                 is SubmitProposalState.Result -> when (val result = submitState.submitResult) {
                     is SubmitResult.Success -> createSuccessState(proposal, result)
                     is SubmitResult.NonResubmittableError -> createNonResubmittableErrorState(proposal, result)
-                    is SubmitResult.GrpcFailure -> createPendingState(proposal, result)
+                    is SubmitResult.GrpcFailure -> {
+                        val refusals = result.rejectionsIn(rejected)
+                        when {
+                            refusals.isEmpty() -> createPendingState(proposal, result)
+                            refusals.size < result.txIds.distinct().size -> createUnavailableState(submitState).copy(
+                                title = stringRes(R.string.rejected_some),
+                                subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+                            )
+                            else -> createUnavailableState(submitState).copy(
+                                background = ERROR,
+                                title = refusals.distinct().singleOrNull()?.failureTitle()
+                                    ?: stringRes(R.string.rejected_multiple),
+                                subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+                            )
+                        }
+                    }
                     is SubmitResult.Partial -> createFundsStuckState(result)
                 }
             }
@@ -548,4 +575,11 @@ private fun SubmitResult.NonResubmittableError.isAnchorError(): Boolean {
         throwable = throwable.cause
     }
     return false
+}
+
+internal fun SubmitResult.GrpcFailure.rejectionsIn(
+    verdicts: Map<TransactionId, SubmitRejection>
+): List<SubmitRejection> {
+    val ids = txIds.toSet()
+    return verdicts.filterKeys { it.txIdString() in ids }.values.toList()
 }

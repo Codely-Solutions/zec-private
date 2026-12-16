@@ -322,7 +322,13 @@
     <string name="shieldFunds_error_title">Shielding error</string>
     <string name="shieldFunds_error_failure_message">An error happened during the last shielding transaction. You can try again
         later or report this issue if the problem persists.\n\n%s</string>
-    <string name="shieldFunds_error_gprc_message">An error happened during the last shielding transaction. We will try to resubmit the transaction later. If it fails, you may need to repeat the shielding attempt at a later time.</string>
+    <string name="rejected_expired">Transaction rejected: expired</string>
+    <string name="rejected_too_large">Transaction rejected: too large</string>
+    <string name="rejected_invalid">Transaction rejected: invalid</string>
+    <string name="rejected_some">Some transactions were rejected</string>
+    <string name="rejected_multiple">Transactions rejected</string>
+    <string name="rejected_check_activity">Check Activity before sending again. Funds may remain unavailable until the transactions expire.</string>
+    <string name="shieldFunds_error_gprc_message">Shielding submission is unconfirmed. Check Activity before trying again.</string>
     <string name="error_keystone_firmware_title">Keystone Firmware Update Required</string>
     <string name="error_keystone_firmware_message">Your Keystone’s firmware (%1$s) is below the minimum supported version (%2$s). Update your device’s firmware, then try again.</string>
     <string name="error_keystone_firmware_message_legacy">Your Keystone’s firmware is too old to report its version and is below the minimum supported version (%1$s). Update your device’s firmware, then try again.</string>

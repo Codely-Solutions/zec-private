@@ -9,6 +9,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.mapper.failureTitle
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
@@ -520,7 +521,7 @@ class TransactionDetailVM(
     ): TransactionDetailHeaderState =
         TransactionDetailHeaderState(
             title =
-                when (val transaction = data.transaction) {
+                data.transaction.rejection?.failureTitle() ?: when (val transaction = data.transaction) {
                     is ReceiveTransaction.Success -> {
                         stringRes(R.string.transaction_received)
                     }

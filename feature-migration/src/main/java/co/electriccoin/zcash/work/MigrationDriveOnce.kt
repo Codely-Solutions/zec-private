@@ -798,7 +798,7 @@ class MigrationDriveOnce(
     }
 
     /**
-     * The NU7 activation left the run with a transaction built for the old consensus branch, which
+     * A network upgrade left the run with a transaction built for the old consensus branch, which
      * no block accepts. Cancelling ends the run and releases its unsent notes (transfers already
      * confirmed stay migrated; funds in sent but unconfirmed ones can stay reserved until they expire
      * and the wallet syncs), then the one-time Home notice offers a new migration of what is
@@ -807,7 +807,7 @@ class MigrationDriveOnce(
      */
     private suspend fun interruptedRun(sdk: OrchardMigrationSdk, accountKeyId: String, activationHeight: Long) {
         migrationLog(
-            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run. " +
+            "MigrationDriveOnce: the network upgrade at height $activationHeight interrupted the run. " +
                 "Cancelling it and offering a new migration."
         )
         currentCoroutineContext().ensureActive()

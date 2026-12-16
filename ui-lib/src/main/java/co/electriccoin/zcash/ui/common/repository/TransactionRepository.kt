@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.model.SubmitRejection
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOutput
 import cash.z.ecc.android.sdk.model.TransactionOverview
@@ -160,7 +161,7 @@ class TransactionRepositoryImpl(
 
                                 normalizedTransactions
                                     .conflate()
-                                    .map { transactions ->
+                                    .combine(synchronizer.rejectedTransactions) { transactions, rejections ->
                                         val now = Instant.now()
 
                                         // Refresh via batched queries whenever any tx is not yet cached,
@@ -219,7 +220,9 @@ class TransactionRepositoryImpl(
                                                     freshDetails[key]
                                                         ?: enhancedTxCache[key]
                                                         ?: TxDetails(outputs = emptyList(), recipient = null)
-                                                createTransaction(transaction, details, uuid).also { mapped ->
+                                                createTransaction(
+                                                    transaction, details, uuid, rejections[transaction.txId]
+                                                ).also { mapped ->
                                                     val recipient = mapped.recipient
                                                     if (mapped is SendTransaction.Success && recipient != null) {
                                                         if (recipient == DonationPolicy.recipient()) {
@@ -248,59 +251,71 @@ class TransactionRepositoryImpl(
                 }
             }
 
+    private fun failedTransaction(
+        transaction: TransactionOverview,
+        details: TxDetails,
+        accountUuid: AccountUuid,
+        rejection: SubmitRejection?,
+    ): Transaction =
+        when {
+            transaction.isShielding -> {
+                ShieldTransaction.Failed(
+                    rejection = rejection,
+                    timestamp = createTimestamp(transaction),
+                    transactionOutputs = details.outputs,
+                    amount = transaction.totalSpent,
+                    id = transaction.txId,
+                    memoCount = transaction.memoCount,
+                    fee = transaction.netValue,
+                    overview = transaction,
+                    accountUuid = accountUuid,
+                    recipient = null
+                )
+            }
+
+            transaction.isSentTransaction -> {
+                SendTransaction.Failed(
+                    rejection = rejection,
+                    timestamp = createTimestamp(transaction),
+                    transactionOutputs = details.outputs,
+                    amount = sentTransactionAmount(transaction),
+                    id = transaction.txId,
+                    memoCount = transaction.memoCount,
+                    fee = transaction.feePaid,
+                    overview = transaction,
+                    accountUuid = accountUuid,
+                    recipient = details.recipient,
+                    canRepeatPayment = rejection == null && hasOneExternalPayment(details.recipients, accountUuid),
+                )
+            }
+
+            else -> {
+                ReceiveTransaction.Failed(
+                    timestamp = createTimestamp(transaction),
+                    transactionOutputs = details.outputs,
+                    amount = transaction.netValue,
+                    id = transaction.txId,
+                    memoCount = transaction.memoCount,
+                    overview = transaction,
+                    accountUuid = accountUuid,
+                    recipient = null
+                )
+            }
+        }
+
     private fun createTransaction(
         transaction: TransactionOverview,
         details: TxDetails,
         accountUuid: AccountUuid,
-    ): Transaction =
-        when (transaction.transactionState) {
-            Expired -> {
-                when {
-                    transaction.isShielding -> {
-                        ShieldTransaction.Failed(
-                            timestamp = createTimestamp(transaction),
-                            transactionOutputs = details.outputs,
-                            amount = transaction.totalSpent,
-                            id = transaction.txId,
-                            memoCount = transaction.memoCount,
-                            fee = transaction.netValue,
-                            overview = transaction,
-                            accountUuid = accountUuid,
-                            recipient = null
-                        )
-                    }
-
-                    transaction.isSentTransaction -> {
-                        SendTransaction.Failed(
-                            timestamp = createTimestamp(transaction),
-                            transactionOutputs = details.outputs,
-                            amount = sentTransactionAmount(transaction),
-                            id = transaction.txId,
-                            memoCount = transaction.memoCount,
-                            fee = transaction.feePaid,
-                            overview = transaction,
-                            accountUuid = accountUuid,
-                            recipient = details.recipient,
-                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-                        )
-                    }
-
-                    else -> {
-                        ReceiveTransaction.Failed(
-                            timestamp = createTimestamp(transaction),
-                            transactionOutputs = details.outputs,
-                            amount = transaction.netValue,
-                            id = transaction.txId,
-                            memoCount = transaction.memoCount,
-                            overview = transaction,
-                            accountUuid = accountUuid,
-                            recipient = null
-                        )
-                    }
-                }
+        verdict: SubmitRejection?,
+    ): Transaction {
+        val rejection = transaction.activeRejection(verdict)
+        return when {
+            transaction.transactionState == Expired || rejection != null -> {
+                failedTransaction(transaction, details, accountUuid, rejection)
             }
 
-            Confirmed -> {
+            transaction.transactionState == Confirmed -> {
                 when {
                     transaction.isShielding -> {
                         ShieldTransaction.Success(
@@ -346,7 +361,7 @@ class TransactionRepositoryImpl(
                 }
             }
 
-            Pending -> {
+            else -> {
                 when {
                     transaction.isShielding -> {
                         ShieldTransaction.Pending(
@@ -392,6 +407,7 @@ class TransactionRepositoryImpl(
                 }
             }
         }
+    }
 
     // MOB-1577: minedHeight == null alone used to fall straight to `isSyncing -> Pending`, so an
     // Expired transaction flickered back to Pending on every sync cycle. transactionState carries
@@ -494,7 +510,11 @@ class TransactionRepositoryImpl(
         }
 }
 
+internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
+    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
+
 sealed interface Transaction {
+    val rejection: SubmitRejection? get() = null
     val id: TransactionId
     val accountUuid: AccountUuid?
     val amount: Zatoshi
@@ -546,6 +566,7 @@ sealed interface SendTransaction : Transaction {
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
         override val canRepeatPayment: Boolean = false,
+        override val rejection: SubmitRejection? = null,
     ) : SendTransaction
 }
 
@@ -622,6 +643,7 @@ sealed interface ShieldTransaction : Transaction {
         override val overview: TransactionOverview,
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
+        override val rejection: SubmitRejection? = null,
     ) : ShieldTransaction
 }
 
