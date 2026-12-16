@@ -127713,13 +127713,30 @@ index b236d1833..6cbfb404b 100644
 +        }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..e4be59522 100644
+index 37317f918..868db45e2 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 +import co.electriccoin.zcash.ui.common.datasource.MetadataObservation
-@@ -28,0 +30 @@ import kotlinx.coroutines.flow.first
+@@ -26 +26,0 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.flow.Flow
+@@ -27,0 +28 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.dropWhile
+@@ -29,3 +30,3 @@ import kotlinx.coroutines.flow.first
+-import kotlinx.coroutines.launch
+-import kotlinx.coroutines.test.TestScope
+-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.produceIn
++import kotlinx.coroutines.test.runCurrent
+@@ -35 +35,0 @@ import java.time.Instant
+-import java.util.Collections
+@@ -37,0 +38 @@ import kotlin.test.assertEquals
++import kotlin.test.assertTrue
+@@ -56 +57,2 @@ class MetadataRepositorySelectedAccountTest {
+-    private val assets = Collections.synchronizedMap(mutableMapOf<String, SimpleSwapAsset>())
++    private val assets =
++        listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
 @@ -67,2 +69,4 @@ class MetadataRepositorySelectedAccountTest {
 -                    every { observe(firstKey) } returns firstMetadata
 -                    every { observe(secondKey) } returns secondMetadata
@@ -127727,6 +127744,43 @@ index 37317f918..e4be59522 100644
 +                        firstMetadata.map { it?.let { content -> MetadataObservation.Available(content) } }
 +                    every { observe(secondKey) } returns
 +                        secondMetadata.map { it?.let { content -> MetadataObservation.Available(content) } }
+@@ -85,2 +89,2 @@ class MetadataRepositorySelectedAccountTest {
+-            val seen = record(repository.observeLastUsedAssetHistory())
+-            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
++            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
++            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
+@@ -92 +96 @@ class MetadataRepositorySelectedAccountTest {
+-            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
++            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
+@@ -98,2 +102,2 @@ class MetadataRepositorySelectedAccountTest {
+-            val seen = record(repository.observeSwapMetadata())
+-            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
++            val seen = repository.observeSwapMetadata().dropWhile { it == null }.produceIn(backgroundScope)
++            assertEquals(listOf(FIRST_SWAP), seen.receive()?.depositAddresses())
+@@ -105 +109 @@ class MetadataRepositorySelectedAccountTest {
+-            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
++            assertEquals(listOf(SECOND_SWAP), seen.receive()?.depositAddresses())
+@@ -111,2 +115,2 @@ class MetadataRepositorySelectedAccountTest {
+-            val seen = record(repository.observeColor(SECOND_UUID))
+-            repository.observeColor(SECOND_UUID).first { it != null }
++            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
++            assertEquals(Color(SECOND_COLOR), seen.receive())
+@@ -119 +123,2 @@ class MetadataRepositorySelectedAccountTest {
+-            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
++            runCurrent()
++            assertTrue(seen.tryReceive().isFailure)
+@@ -122 +127 @@ class MetadataRepositorySelectedAccountTest {
+-            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
++            assertEquals(Color(OTHER_COLOR), seen.receive())
+@@ -126,7 +131 @@ class MetadataRepositorySelectedAccountTest {
+-    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
+-        val seen = Collections.synchronizedList(mutableListOf<T>())
+-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
+-        return seen
+-    }
+-
+-    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
++    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 index 918c80169..1a6f7d723 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt

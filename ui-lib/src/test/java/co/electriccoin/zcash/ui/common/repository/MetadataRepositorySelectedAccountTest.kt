@@ -24,19 +24,18 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.math.BigDecimal
 import java.time.Instant
-import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * [MetadataRepositoryImpl]'s selected-account readers: the swap history and the swap list follow the
@@ -55,7 +54,8 @@ class MetadataRepositorySelectedAccountTest {
     private val secondMetadata =
         MutableStateFlow<MetadataV3?>(metadata(history = setOf(SECOND_ASSET), swap = SECOND_SWAP, color = SECOND_COLOR))
 
-    private val assets = Collections.synchronizedMap(mutableMapOf<String, SimpleSwapAsset>())
+    private val assets =
+        listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
 
     private val repository =
         MetadataRepositoryImpl(
@@ -86,54 +86,49 @@ class MetadataRepositorySelectedAccountTest {
     @Test
     fun swapHistoryFollowsTheSelectedAccount() =
         runTest {
-            val seen = record(repository.observeLastUsedAssetHistory())
-            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
+            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
+            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
             repository.metadata.first { FIRST_UUID in it && SECOND_UUID in it }
 
             selection.value = second
 
             assertEquals(setOf(asset(SECOND_ASSET)), repository.observeLastUsedAssetHistory().first())
-            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
+            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
         }
 
     @Test
     fun swapMetadataOfTheNewSelectionReplacesTheOld() =
         runTest {
-            val seen = record(repository.observeSwapMetadata())
-            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
+            val seen = repository.observeSwapMetadata().dropWhile { it == null }.produceIn(backgroundScope)
+            assertEquals(listOf(FIRST_SWAP), seen.receive()?.depositAddresses())
             repository.metadata.first { FIRST_UUID in it && SECOND_UUID in it }
 
             selection.value = second
 
             assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
-            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
+            assertEquals(listOf(SECOND_SWAP), seen.receive()?.depositAddresses())
         }
 
     @Test
     fun observeColorFollowsOnlyItsAccount() =
         runTest {
-            val seen = record(repository.observeColor(SECOND_UUID))
-            repository.observeColor(SECOND_UUID).first { it != null }
+            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
+            assertEquals(Color(SECOND_COLOR), seen.receive())
 
             selection.value = second
             selection.value = first
             firstMetadata.value = metadata(history = emptySet(), swap = FIRST_SWAP, color = OTHER_COLOR)
             repository.metadata.first { it[FIRST_UUID]?.accountMetadata?.appearance?.color == Color(OTHER_COLOR) }
 
-            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
+            runCurrent()
+            assertTrue(seen.tryReceive().isFailure)
 
             secondMetadata.value = metadata(history = emptySet(), swap = SECOND_SWAP, color = OTHER_COLOR)
-            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
+            assertEquals(Color(OTHER_COLOR), seen.receive())
             assertEquals(Color(OTHER_COLOR), repository.observeColor(SECOND_UUID).first())
         }
 
-    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
-        val seen = Collections.synchronizedList(mutableListOf<T>())
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
-        return seen
-    }
-
-    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
+    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 
     private fun List<TransactionSwapMetadata>.depositAddresses() = map { it.depositAddress }
 
