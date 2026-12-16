@@ -28,6 +28,35 @@ def release(date):
 
 
 class CadenceTest(unittest.TestCase):
+    def test_transient_sdk_throttle_retries_once_for_the_whole_probe(self):
+        encoded = base64.b64encode(b'ZCASH_SDK_VERSION=8.2.1').decode()
+        api = lambda path: dict(encoding='base64', content=encoded) if '/contents/' in path else {'sha': SHA}
+        throttles = {}
+        calls = []
+
+        def central(request, *, timeout):
+            calls.append(request.full_url)
+            if len(calls) in throttles:
+                raise HTTPError(request.full_url, 429, 'fixture', throttles[len(calls)], None)
+            manager = MagicMock()
+            manager.__enter__.return_value.status = 200
+            manager.__enter__.return_value.geturl.return_value = request.full_url
+            return manager
+
+        with patch.object(cadence, 'urlopen', side_effect=central), patch.object(cadence.time, 'sleep') as sleep:
+            throttles = {1: {'Retry-After': '15'}}
+            self.assertEqual(cadence.sdk_ready_commit('fixture', api), SHA)
+            self.assertEqual(calls[0], calls[1])
+            self.assertEqual(len(set(calls)), 2 * len(cadence.SDK_ARTIFACTS))
+            sleep.assert_called_once_with(15)
+            for throttles, waits in [({1: {}, 3: {}}, 1), ({1: {'Retry-After': '120'}}, 0),
+                                     ({1: {'Retry-After': 'invalid'}}, 0)]:
+                calls.clear()
+                sleep.reset_mock()
+                with self.assertRaises(HTTPError):
+                    cadence.sdk_ready_commit('fixture', api)
+                self.assertEqual(sleep.call_count, waits)
+
     def test_sdk_gate_reads_the_tagged_version_and_requires_every_stable_artifact(self):
         tag = '3.21.0-3881'
         properties = b'# ZCASH_SDK_VERSION=6.0.0\nZCASH_SDK_VERSION=8.1.0-SNAPSHOT\n'
