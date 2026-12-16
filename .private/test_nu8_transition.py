@@ -137,7 +137,7 @@ class Nu8TransitionTest(unittest.TestCase):
             seen = []
 
             def upgrade(adb, work, apks, inputs, **options):
-                self.assertEqual(dict(installed_upgrade=True, use_tor=False), options)
+                self.assertEqual(dict(installed_upgrade=True, use_tor=False, shipping_upgrade=True), options)
                 self.assertEqual(nu8.SHIPPING, inputs['baseline_source_sha'])
                 self.assertEqual(hashes[:4], [p.read_text() for p in host.select_apk_roles(apks)])
                 seen.append('public')
@@ -162,3 +162,21 @@ class Nu8TransitionTest(unittest.TestCase):
             self.assertEqual(['public', 'compatibility'], seen)
             self.assertEqual(direct, record['direct_preparation'])
             self.assertEqual(nu8.funded_binding(direct), record['compatibility_preparation'])
+
+    def test_cleanup_sees_the_producer_and_expiring_pin_is_not_admitted(self):
+        from actions_artifact_cleanup import referenced
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+        nu8.require_lifetime(dict(expires_at='2026-12-16T13:00:01Z'), now)
+        with self.assertRaises(ValueError):
+            nu8.require_lifetime(dict(expires_at='2026-12-16T13:00:00Z'), now)
+        self.assertTrue(referenced(nu8.PIN, dict(nu8.ARTIFACT, run_id=nu8.RUN, head_sha=nu8.SOURCE)))
+
+    def test_lifecycle_and_full_job_each_bound_the_last_claim(self):
+        from core_testnet_driver import funding_deadline
+        self.assertEqual(700, funding_deadline(100, False, 0))
+        self.assertEqual(550, funding_deadline(100, True, 0))
+        self.assertEqual(1460, funding_deadline(1100, False, 0))
+        self.assertLess(funding_deadline(1600, True, 0), 1600)
+        with self.assertRaises(ValueError):
+            funding_deadline(1100, False, 1200)

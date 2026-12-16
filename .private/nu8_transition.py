@@ -2,14 +2,16 @@
 import json
 import os
 import shutil
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 from release_metadata import require
 
 SHIPPING = '32345925edc1872ae6928c731d765443d6db5e89'
-SOURCE = '778dacf1ecc8afeeaed081fe0a446d618c4471a4'
-RUN = 49780001701
-ARTIFACT = dict(id=16990740215, size_in_bytes=76992132,
-                digest='sha256:827fbdc4e00ee3e67a454c58426116c4a19f1ce0e2a2bcdbee94403fb8215782')
+PIN = json.loads(Path(__file__).with_name('nu8-transition.json').read_bytes())
+SOURCE = PIN['head_sha']
+RUN = PIN['run_id']
+ARTIFACT = PIN['artifact']
 COMPATIBILITY = dict(
     source_sha=SOURCE, version_code=3234052, reference=f'actions:{RUN}/{ARTIFACT["id"]}',
     candidate_apk_sha256='1bb2da3e3330981363e50593acb68397b87fb792e19474b6664533d24d48384b',
@@ -30,9 +32,18 @@ def required(fixture, version):
 def admit(fixture, released_core):
     from hosted_release import artifact
     from release_metadata import Metadata
-    require(artifact(Metadata(), ARTIFACT['id'], 'core-testnet-candidate', RUN, SOURCE) == ARTIFACT,
+    metadata = Metadata()
+    value = metadata.api('/actions/artifacts/' + str(ARTIFACT['id']))
+    require_lifetime(value, datetime.now(timezone.utc))
+    require(artifact(metadata, ARTIFACT['id'], 'core-testnet-candidate', RUN, SOURCE) == ARTIFACT,
             'NU8 compatibility artifact unavailable before reservation')
     validate_history(fixture, released_core)
+
+
+def require_lifetime(value, now):
+    # Leave enough time for wallet, quotes and final signing verification.
+    require(datetime.fromisoformat(value['expires_at'].replace('Z', '+00:00')) > now + timedelta(hours=3),
+            'Refresh the compatibility pair before reservation')
 
 
 def validate_history(fixture, core):
@@ -106,7 +117,7 @@ def exercise_shipping_upgrade(session, root, apks, manifest, direct, fixture, ca
     for source, target in zip(apks, original, strict=True):
         shutil.copyfile(source, target)
     prepared = prepare(original, work, SDK)
-    run(session.adb, work, original, manifest, installed_upgrade=True, use_tor=False)
+    run(session.adb, work, original, manifest, installed_upgrade=True, use_tor=False, shipping_upgrade=True)
     result = json.loads((work / 'core-testnet-result.json').read_bytes())
     producer = json.loads((candidate / 'producer.json').read_bytes())
     production = json.loads((candidate / 'production.json').read_bytes())

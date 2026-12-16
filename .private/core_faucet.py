@@ -216,7 +216,7 @@ def select_faucet(port, allow_fallback):
 
 
 @contextmanager
-def ready_session(root, *, allow_release_fallback=True):
+def ready_session(root, *, allow_release_fallback=True, post_by=None):
     """Reuse one owned Tor lifetime for pre-wallet status and the later sole claim."""
     root=Path(root)
     began=time.monotonic()
@@ -234,7 +234,7 @@ def ready_session(root, *, allow_release_fallback=True):
             def fund_ready(address):
                 if not isinstance(address,str) or not re.fullmatch('utest1[a-z0-9]{40,505}',address):
                     raise ValueError('Only a testnet unified address may be funded')
-                funded=fund(address,root,port,negative)
+                funded=fund(address,root,port,negative,post_by=post_by)
                 funded.update(metadata)
                 return funded
             yield result,fund_ready
@@ -253,7 +253,15 @@ def readiness(root):
     with ready_session(root, allow_release_fallback=False) as (result,_):return result
 
 
-def claim(address,root,port,negative):
+def require_funding_window(post_by, expires=None):
+    if post_by is not None and time.monotonic() >= post_by:
+        raise TimeoutError('Insufficient remaining time for funded acceptance')
+    if expires is not None and time.time() >= expires:
+        raise TimeoutError('Faucet proof expired before the claim')
+
+
+def claim(address,root,port,negative,*,post_by=None):
+    require_funding_window(post_by)
     if not isinstance(address,str) or not re.fullmatch('utest1[a-z0-9]{40,505}',address):
         raise ValueError('Only a testnet unified address may be funded')
     began=time.monotonic()
@@ -273,21 +281,28 @@ def claim(address,root,port,negative):
             raise ValueError('Faucet work exceeds reviewed bounds')
         if not re.fullmatch('[0-9a-f]{32}',str(challenge.get('seed',''))) or not re.fullmatch('[0-9a-f]{64}',str(challenge.get('sig',''))):
             raise ValueError('Invalid signed challenge')
-        if not time.time()+200<=challenge.get('exp',0)<=time.time()+905:raise ValueError('Challenge expiry')
+        now = time.time()
+        expires = challenge.get('exp', 0)
+        if type(expires) not in (int, float) or not now+200 <= expires <= now+905:
+            raise ValueError('Challenge expiry')
         # This faucet binds its signature to the address, not IP or TLS session.
         # Close the challenge connection during CPU work; claim/poll share new TLS.
         client.close()
+        require_funding_window(post_by, expires)
         proof=solve_work(challenge)
+        require_funding_window(post_by, expires)
         nonce=proof.get('nonce','')
         if not re.fullmatch(r'\d{1,15}',nonce):raise ValueError('Invalid nonce')
         client=TorHTTPS(FAUCET,port);client.connect();pinned=client.sock
         if pinned is None:raise RuntimeError('Missing claim TLS connection; no claim')
         state=dict(provider='argon-testnet',status='request-starting',created_at=time.time(),claim_requests=1,
                    address_sha256=hashlib.sha256(address.encode()).hexdigest())
+        require_funding_window(post_by, expires)
         with ledger.open('x') as stream:
             json.dump(state,stream);stream.flush();os.fsync(stream.fileno())
         owns_ledger=True
         payload=dict(address=address,pow={**{k:challenge[k] for k in ('seed','difficulty','exp','sig')},'nonce':nonce},**{'async':True})
+        require_funding_window(post_by, expires)
         status,raw=request(client,'POST','/api/claim',payload)
         reply=json.loads(raw)
         if status!=202 or reply.get('ok') is not True or reply.get('pending') is not True:
@@ -345,7 +360,8 @@ def retain_valar_state(state, destination):
     os.replace(temporary, path)
 
 
-def claim_valar(address, root, port, negative):
+def claim_valar(address, root, port, negative, *, post_by=None):
+    require_funding_window(post_by)
     if not release_50_fallback_allowed() or not negative:
         raise RuntimeError('Valar is restricted to the Release 50 hosted recovery')
     if not isinstance(address, str) or not re.fullmatch('utest1[a-z0-9]{40,505}', address):
@@ -358,7 +374,7 @@ def claim_valar(address, root, port, negative):
     # Prefer the primary if its wallet recovered since initial admission.
     _, fund = select_faucet(port, allow_fallback=True)
     if fund is claim:
-        return claim(address, root, port, negative)
+        return claim(address, root, port, negative, post_by=post_by)
     alternate_negative = verify_unavailable_proxy(VALAR_HOST)
     state = dict(provider=VALAR_PROVIDER, status='request-starting', created_at=time.time(), claim_requests=1,
                  address_sha256=hashlib.sha256(address.encode()).hexdigest())
@@ -374,12 +390,14 @@ def claim_valar(address, root, port, negative):
         pinned = client.sock
         if pinned is None:
             raise RuntimeError('Missing claim TLS connection; no claim')
+        require_funding_window(post_by)
         with ledger.open('x') as stream:
             json.dump(state, stream)
             stream.flush()
             os.fsync(stream.fileno())
         retain_valar_state(state, destination)
         try:
+            require_funding_window(post_by)
             status, raw = request(client, 'POST', '/api/claim', dict(address=address))
             if status != 202:
                 raise RuntimeError(f'Valar sole claim HTTP {status}; no resubmission')

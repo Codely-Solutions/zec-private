@@ -261,7 +261,8 @@ def run(session, root, fixture, candidate, result):
             value = json.loads(report.read_text())
             ledger = root / 'funding-claim-ledger.json'
             state = json.loads(ledger.read_text())['status'] if ledger.exists() else 'no-POST'
-            print(f'Hosted lifecycle failed at {value["last_stage"]}, claim state {state}', flush=True)
+            label = 'Hosted lifecycle' if diagnostics == root else 'Public installed upgrade'
+            print(f'{label} failed at {value["last_stage"]}, claim state {state}', flush=True)
             egress_diagnostics(value)
             if 'transport_failure' in value:
                 print('Hosted transport failure ' + json.dumps(value['transport_failure']), flush=True)

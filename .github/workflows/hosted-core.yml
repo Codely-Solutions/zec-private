@@ -184,6 +184,9 @@ jobs:
       ZEC_CORE_USE_TOR: ${{ inputs.source_sha == '' || inputs.use_tor }}
       ZEC_CORE_REUSE_FUNDED: ${{ inputs.reuse_funded || false }}
     steps:
+      - name: Reserve time for wallet acceptance and cleanup
+        run: |
+          echo "ZEC_WALLET_STARTED=$(python3 -c 'import time; print(int(time.monotonic()))')" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

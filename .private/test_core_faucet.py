@@ -220,6 +220,27 @@ class ClaimTest(unittest.TestCase):
             client.return_value.sock=object()
             return core_faucet.claim(self.address,root,12345,True)
 
+    def test_expired_work_and_elapsed_job_never_post(self):
+        with tempfile.TemporaryDirectory() as root, patch_environment({}, clear=True):
+            for provider in (core_faucet.claim, core_faucet.claim_valar):
+                with patch('core_faucet.TorHTTPS') as client, self.assertRaises(TimeoutError):
+                    provider(self.address, root, 12345, True, post_by=0)
+                client.assert_not_called()
+            clock = [100]
+            replies = self.replies()
+            def solve(challenge):
+                clock[0] = challenge['exp']
+                return dict(nonce='0')
+            with patch('core_faucet.time.time', side_effect=lambda: clock[0]), patch(
+                'core_faucet.TorHTTPS'
+            ), patch('core_faucet.solve_work', side_effect=solve), patch(
+                'core_faucet.request', side_effect=[(code, json.dumps(data).encode()) for code, data in replies]
+            ) as request:
+                with self.assertRaisesRegex(TimeoutError, 'expired'):
+                    core_faucet.claim(self.address, root, 12345, True)
+                self.assertEqual([call.args[1] for call in request.call_args_list], ['GET', 'GET'])
+                self.assertFalse((Path(root) / 'funding-claim-ledger.json').exists())
+
     def test_single_claim_and_broadcast_ledger(self):
         with tempfile.TemporaryDirectory() as root:
             result=self.run_claim(root,self.replies())

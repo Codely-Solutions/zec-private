@@ -37,6 +37,10 @@ class QuoteRecoveryTests(unittest.TestCase):
         before = b'2026-12-12T18:27:42.9644471Z '
         completed_log = b'\r\n'.join(before + line for line in (receipt, rpc, failure, report))
         self.assertTrue(proved_no_post(completed_log))
+        shipping = b'\r\n'.join(before + b'SHIPPING_UPGRADE_STAGE ' + stage + b' passed'
+                                for stage in (b'receiptProbe', b'recipient', b'reopenProbe', b'restoreProbe'))
+        self.assertTrue(proved_no_post(shipping + b'\r\n' + completed_log))
+        self.assertFalse(proved_no_post(shipping + b'\r\n' + before + failure + b'\r\n' + before + report))
         self.assertTrue(proved_no_post(b'\n'.join((receipt, failure, report))))
         for changes in (
             (failure,), (report, failure), (failure, report, report), (failure, prefix + b'{'),
@@ -864,7 +868,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / '.private').mkdir()
-            (root / '.private/hosted-fixture.json').write_text('{}')
+            (root / '.private/hosted-fixture.json').write_text(json.dumps(dict(source_sha='d' * 40)))
             original_apk = {'id': 5}
             shared = dict(build_source_sha=SOURCE, candidate_version_code=42, production_artifact=original_apk)
             (root / 'hosted-core.json').write_text(json.dumps(dict(shared, workflow_run_id=7)))

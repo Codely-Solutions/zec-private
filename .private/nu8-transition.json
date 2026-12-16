@@ -1,0 +1,9 @@
+{
+  "run_id": 49780001701,
+  "head_sha": "778dacf1ecc8afeeaed081fe0a446d618c4471a4",
+  "artifact": {
+    "id": 16990740215,
+    "size_in_bytes": 76992132,
+    "digest": "sha256:827fbdc4e00ee3e67a454c58426116c4a19f1ce0e2a2bcdbee94403fb8215782"
+  }
+}

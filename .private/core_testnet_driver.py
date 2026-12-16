@@ -5,6 +5,7 @@ summaries, artifact identities and the testnet transaction ID leave the guest.
 """
 import hashlib
 import ipaddress
+import os
 import json
 import re
 import struct
@@ -28,6 +29,17 @@ WALLET_PREFERENCES = 'shared_prefs/co.electriccoin.zcash.encrypted.xml'
 
 
 TOR_MODE_STAGE_NAMES = {name for name, _ in TOR_MODE_STAGES}
+
+
+def funding_deadline(started, use_tor, wallet_start):
+    # Bound the last POST by both the per-lifecycle deadline and the complete hosted job.
+    # Keep 3 minutes for guest teardown, evidence upload and runner overhead.
+    until = started + 1600
+    if wallet_start is not None:
+        if wallet_start > started or wallet_start < 0:
+            raise ValueError('Invalid hosted wallet start')
+        until = min(until, wallet_start + 44 * 60 - 180)
+    return until - 330 - (820 if use_tor else 670)
 
 
 def unclassified_connections(connections, allowed, bulk_targets, inventories):
@@ -199,8 +211,10 @@ def attest_tor_mode_route(adb, operation, shell, app_uid, expected_tor):
 
 def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=False, upgrade_probe=None,
         preclaim_check=False, preclaim_only=False, use_tor=True, live_tor_probe=False, installed_upgrade=False,
-        tor_mode_preparation=None):
+        tor_mode_preparation=None, shipping_upgrade=False):
     started = time.monotonic()
+    if shipping_upgrade and not installed_upgrade:
+        raise ValueError('Only the unfunded public installation may use shipping diagnostics')
     tor_mode_transition = tor_mode_preparation is not None
     if installed_upgrade and (use_tor or transport_only or repeat_cold_start or upgrade_probe or preclaim_check
                               or preclaim_only or live_tor_probe or tor_mode_transition):
@@ -377,7 +391,8 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                 raise RuntimeError('Unexpected unfunded upgrade stage network or transport')
         if name=='sender':report['sync_preflight']=rows[0]
         (root/'core-testnet-progress.json').write_text(json.dumps(dict(last_completed_stage=name,stages=stages,elapsed_seconds=time.monotonic()-started)))
-        print('CORE_STAGE '+name+' passed', flush=True)
+        prefix = 'SHIPPING_UPGRADE_STAGE ' if shipping_upgrade else 'CORE_STAGE '
+        print(prefix+name+' passed', flush=True)
         return output
 
     def shell(*args):
@@ -656,7 +671,11 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                     return
         else:
             current_stage='faucet_readiness'
-            with faucet_ready_session(root) as (readiness, fund_testnet):
+            wallet_start = os.environ.get('ZEC_WALLET_STARTED')
+            if os.environ.get('GITHUB_ACTIONS') == 'true' and not wallet_start:
+                raise RuntimeError('Missing hosted wallet start before funding')
+            post_by = funding_deadline(started, use_tor, int(wallet_start) if wallet_start else None)
+            with faucet_ready_session(root, post_by=post_by) as (readiness, fund_testnet):
                 report['faucet_readiness']=readiness
                 stage('recipient',240)
                 check_denials('recipient')

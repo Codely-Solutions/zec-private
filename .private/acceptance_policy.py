@@ -222,7 +222,7 @@ def profile_input(path, profile='core-testnet'):
     """
     if profile not in PROFILES:
         raise ValueError('Unknown acceptance profile: '+profile)
-    if path in {'.private/nu8_transition.py', '.private/hosted_core.py', '.private/hosted_claim.py', '.private/hosted_release.py',
+    if path in {'.private/nu8_transition.py', '.private/nu8-transition.json', '.private/hosted_core.py', '.private/hosted_claim.py', '.private/hosted_release.py',
                 '.private/pull_hosted_fixture.sh', '.private/run_tor_ci.sh', '.private/hosted-fixture.json',
                 '.github/workflows/hosted-core.yml'}:
         return profile == 'core-testnet'
