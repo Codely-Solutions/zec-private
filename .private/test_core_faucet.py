@@ -110,30 +110,34 @@ class ReadinessTest(unittest.TestCase):
             claim.assert_not_called()
 
 
-class ValarRelease50Test(unittest.TestCase):
+class HostedValarTest(unittest.TestCase):
     hosted = dict(GITHUB_ACTIONS='true', GITHUB_REPOSITORY='Codely-Solutions/zec-private',
-                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234056')
+                  GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234057',
+                  ZEC_CORE_RESERVATION='f'*40, ZEC_CORE_SOURCE='e'*40, GITHUB_SHA='d'*40, GITHUB_RUN_ID='101')
     primary = dict(ReadinessTest.ready, healthy=False)
     alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125')
     claim_id = 'b' * 32
     txid = 'c' * 64
 
-    def test_diagnostic_upload_tracks_the_exact_approved_version(self):
+    def test_diagnostic_upload_requires_reserved_release(self):
         workflow = Path(__file__).resolve().parents[1] / '.github/workflows/hosted-core.yml'
         upload = workflow.read_text().split(' - name: Preserve the sole Valar attempt on failure')[1].split(' - name:')[0]
-        self.assertIn(f"(failure() || cancelled()) && env.ZEC_CORE_VERSION == '{core_faucet.RELEASE_50_VERSION}'", upload)
+        self.assertIn("(failure() || cancelled()) && env.ZEC_CORE_REHEARSAL == 'false' && env.ZEC_CORE_RESERVATION != ''", upload)
         self.assertIn('name: hosted-valar-claim-diagnostic', upload)
         self.assertIn('runner.temp }}/hosted-valar-claim.json', upload)
 
     def test_fallback_requires_the_exact_hosted_release_context(self):
         with patch_environment(self.hosted, clear=True):
-            self.assertTrue(core_faucet.release_50_fallback_allowed())
-            for version in ('3234054', '3234055', '3234057'):
+            self.assertTrue(core_faucet.hosted_fallback_allowed())
+            for version in ('3234056', '3234058', '2100000000'):
                 with patch_environment(ZEC_CORE_VERSION=version):
-                    self.assertFalse(core_faucet.release_50_fallback_allowed())
+                    self.assertTrue(core_faucet.hosted_fallback_allowed())
+            for version in ('3234054', '3234055', '', '03234057', '2100000001', 'future'):
+                with patch_environment(ZEC_CORE_VERSION=version):
+                    self.assertFalse(core_faucet.hosted_fallback_allowed())
             for key, value in self.hosted.items():
                 with self.subTest(key=key), patch_environment({key: value + '-other'}):
-                    self.assertFalse(core_faucet.release_50_fallback_allowed())
+                    self.assertFalse(core_faucet.hosted_fallback_allowed())
 
     def test_invalid_primary_status_cannot_select_an_alternate(self):
         for status, primary, enabled in ((200, self.primary, False), (503, self.primary, True),
@@ -169,7 +173,9 @@ class ValarRelease50Test(unittest.TestCase):
         self.check_claim(ConnectionError('closed'), pending=True)
 
     def check_claim(self, post, *, pending, primary=None):
-        with tempfile.TemporaryDirectory() as root, patch_environment(self.hosted, clear=True):
+        # Windows TLS initialization needs SystemRoot even when all network I/O is mocked.
+        platform = {'SystemRoot': os.environ['SystemRoot']} if os.name == 'nt' else {}
+        with tempfile.TemporaryDirectory() as root, patch_environment({**platform, **self.hosted}, clear=True):
             ledger = Path(root) / 'funding-claim-ledger.json'
             sidecar = Path(root) / 'valar-claim.json'
             env = dict(ZEC_CORE_FUNDING_FAILURE=str(sidecar), ZEC_CORE_SOURCE='e' * 40,
@@ -211,6 +217,7 @@ class ValarRelease50Test(unittest.TestCase):
                 self.assertEqual(json.loads(ledger.read_text())['status'], expected)
                 retained = json.loads(sidecar.read_text())
                 self.assertEqual(retained['status'], expected)
+                self.assertEqual(retained['version_code'], '3234057')
                 self.assertEqual(retained['reservation'], 'f' * 40)
                 self.assertNotIn('address', retained)
                 self.assertNotIn('address_sha256', retained)

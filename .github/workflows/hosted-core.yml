@@ -313,7 +313,7 @@ jobs:
       - if: always()
         run: rm -rf -- "$RUNNER_TEMP/zec-hosted-pair" "$RUNNER_TEMP/zec-tor-runtime" core-artifact original-core-artifact
       - name: Preserve the sole Valar attempt on failure
-        if: ${{ (failure() || cancelled()) && env.ZEC_CORE_VERSION == '3234056' }}
+        if: ${{ (failure() || cancelled()) && env.ZEC_CORE_REHEARSAL == 'false' && env.ZEC_CORE_RESERVATION != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hosted-valar-claim-diagnostic

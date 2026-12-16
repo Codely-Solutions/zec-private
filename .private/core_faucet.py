@@ -29,7 +29,7 @@ VALAR_HOST = 'faucet.testnet.valargroup.dev'
 VALAR_PROVIDER = 'valar-testnet'
 VALAR_SOURCE = '586cb5d98b10694dee1942a24f9ab52e591aaaa4'
 VALAR_PAYOUT = '0.125'
-RELEASE_50_VERSION = '3234056'
+FIRST_VALAR_VERSION = 3234056
 # The prior primary payout failed consensus even with a positive status response.
 PRIMARY_REJECTION_RUN = 49811941832
 
@@ -183,13 +183,18 @@ def status_readiness(client):
     return dict(passed=True,network='testnet',healthy=True,auth='pow',funding_posture='available',http_status=status,claim_requests=0)
 
 
-def release_50_fallback_allowed():
+def hosted_fallback_allowed():
+    version = os.environ.get('ZEC_CORE_VERSION', '')
     return (
         os.environ.get('GITHUB_ACTIONS') == 'true'
         and os.environ.get('GITHUB_REPOSITORY') == 'Codely-Solutions/zec-private'
         and os.environ.get('GITHUB_REF') == 'refs/heads/main'
         and os.environ.get('ZEC_CORE_REHEARSAL') == 'false'
-        and os.environ.get('ZEC_CORE_VERSION') == RELEASE_50_VERSION
+        and re.fullmatch(r'[1-9][0-9]{0,9}', version) is not None
+        and FIRST_VALAR_VERSION <= int(version) <= 2_100_000_000
+        and all(re.fullmatch('[a-f0-9]{40}', os.environ.get(key, ''))
+                for key in ('ZEC_CORE_RESERVATION', 'ZEC_CORE_SOURCE', 'GITHUB_SHA'))
+        and re.fullmatch('[1-9][0-9]*', os.environ.get('GITHUB_RUN_ID', '')) is not None
     )
 
 
@@ -207,7 +212,8 @@ def valar_readiness(client):
 
 
 def select_faucet(port, allow_fallback):
-    replacement = allow_fallback and release_50_fallback_allowed()
+    # Keep the primary out of funded acceptance until NU8 payouts are independently verified.
+    replacement = allow_fallback and hosted_fallback_allowed()
     with closing(TorHTTPS(FAUCET, port)) as client:
         try:
             primary = status_readiness(client)
@@ -231,7 +237,7 @@ def ready_session(root, *, allow_release_fallback=True, post_by=None):
         if ledger.exists():raise RuntimeError('Claim already attempted; preserve ledger, no resubmission')
         with owned_tor(root) as (port,negative,metadata):
             result['stage']='faucet_status'
-            readiness, fund = select_faucet(port, allow_release_fallback and release_50_fallback_allowed())
+            readiness, fund = select_faucet(port, allow_release_fallback and hosted_fallback_allowed())
             result.update(readiness)
             result.update(metadata)
             result['elapsed_seconds']=time.monotonic()-began
@@ -356,7 +362,7 @@ def retain_valar_state(state, destination):
     path = Path(destination)
     temporary = path.with_suffix('.tmp')
     receipt = dict(provider=VALAR_PROVIDER, status=state['status'], claim_requests=1,
-                   source_sha=os.environ['ZEC_CORE_SOURCE'], version_code=RELEASE_50_VERSION,
+                   source_sha=os.environ['ZEC_CORE_SOURCE'], version_code=os.environ['ZEC_CORE_VERSION'],
                    reservation=os.environ['ZEC_CORE_RESERVATION'], run_id=os.environ['GITHUB_RUN_ID'],
                    controller=os.environ['GITHUB_SHA'])
     for key in ('claim_id', 'txid'):
@@ -372,8 +378,8 @@ def retain_valar_state(state, destination):
 
 def claim_valar(address, root, port, negative, *, post_by=None):
     require_funding_window(post_by)
-    if not release_50_fallback_allowed() or not negative:
-        raise RuntimeError('Valar is restricted to the Release 50 hosted recovery')
+    if not hosted_fallback_allowed() or not negative:
+        raise RuntimeError('Valar requires a reserved hosted release')
     if not isinstance(address, str) or not re.fullmatch('utest1[a-z0-9]{40,505}', address):
         raise ValueError('Only a testnet unified address may be funded')
     began = time.monotonic()
@@ -384,7 +390,7 @@ def claim_valar(address, root, port, negative, *, post_by=None):
     # Recheck both providers. A positive status did not establish NU8 payout compatibility.
     _, fund = select_faucet(port, allow_fallback=True)
     if fund is not claim_valar:
-        raise RuntimeError('Release 50 replacement requires the reviewed provider; no claim')
+        raise RuntimeError('Hosted fallback requires the reviewed provider; no claim')
     alternate_negative = verify_unavailable_proxy(VALAR_HOST)
     state = dict(provider=VALAR_PROVIDER, status='request-starting', created_at=time.time(), claim_requests=1,
                  address_sha256=hashlib.sha256(address.encode()).hexdigest())
