@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import zipfile
 
 from emulator_session import EmulatorSession, prepare_image
 
@@ -29,6 +30,8 @@ def verify(output, stage):
 def decoder_result(output):
     results = re.findall(rb'^INSTRUMENTATION_STATUS: observation=decode_([567])_(ok|error_[A-Za-z0-9]{1,80})\r?$',
                          output, re.M)
+    markers = re.findall(rb'^INSTRUMENTATION_STATUS: observation=(foreground|wallet|engine|scanned_[0-9]+|rotated|unfunded|backend|method|(?:asset|invoke|identity)_[567]|failure_[A-Za-z0-9]{1,80})\r?$', output, re.M)
+    print('restart stages', markers, flush=True)
     print('public formats', results, flush=True)
     if results != [(str(n).encode(), b'ok') for n in (5, 6, 7)]:
         raise RuntimeError('Full decoding incomplete')
@@ -48,6 +51,12 @@ def main():
                 print(apk.name, hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
                 guest.adb('install', '-t', str(apk.resolve()), timeout=90)
             decode = os.environ.get('OBSERVE_DECODER', 'false')
+            if decode == 'true':
+                with zipfile.ZipFile(apk) as tests:
+                    for version in (5, 6, 7):
+                        for suffix in ('', '.id'):
+                            if tests.getinfo(f'assets/nu8-{version}{suffix}').file_size == 0:
+                                raise RuntimeError('Empty fixture')
             for stage in ('cross', 'restart'):
                 if stage == 'restart':
                     guest.adb('shell', 'am', 'force-stop', PACKAGE)

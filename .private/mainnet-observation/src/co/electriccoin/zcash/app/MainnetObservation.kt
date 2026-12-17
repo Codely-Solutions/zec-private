@@ -32,12 +32,22 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 
+private const val ACTIVATION = 3_685_000L
+private const val START_HEIGHT = 3_684_900L
+private const val SYNC_TIMEOUT_MS = 600_000L
+private const val FIRST_FORMAT = 5
+private const val LAST_FORMAT = 7
+private const val HEX_RADIX = 16
+
 class MainnetObservation {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private inline fun <reified T : Any> dependency(): T = GlobalContext.get().get()
     private fun digest(data: ByteArray) =
-        android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data), android.util.Base64.NO_WRAP)
+        android.util.Base64.encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(data),
+            android.util.Base64.NO_WRAP,
+        )
 
     private fun checkpoint(value: String) {
         instrumentation.sendStatus(1, Bundle().apply { putString("observation", value) })
@@ -45,28 +55,35 @@ class MainnetObservation {
 
     // This SDK exposes no public parser. Invoke the same debug backend used for enhancement.
     private suspend fun decodePublicFixtures(sync: Synchronizer) {
+        checkpoint("backend")
         val backend = checkNotNull(sync.javaClass.getDeclaredField("backend").apply { isAccessible = true }.get(sync))
         val decode = backend.javaClass.getMethod(
             "decryptAndStoreTransaction", ByteArray::class.java, BlockHeight::class.java,
             kotlin.coroutines.Continuation::class.java,
         )
+        checkpoint("method")
         val history = dependency<TransactionRepository>()
         val assets = instrumentation.context.assets
-        for (version in 5..7) {
+        for (version in FIRST_FORMAT..LAST_FORMAT) {
+            checkpoint("asset_" + version)
             val raw = assets.open("nu8-$version").use { it.readBytes() }
             val txid = assets.open("nu8-$version.id").bufferedReader().use { it.readText() }
-            val result = try {
+            checkpoint("invoke_" + version)
+            val result = runCatching {
                 suspendCoroutineUninterceptedOrReturn<FirstClassByteArray> { continuation ->
-                    decode.invoke(backend, raw, BlockHeight.new(3685000L), continuation)
+                    decode.invoke(backend, raw, BlockHeight.new(ACTIVATION), continuation)
                 }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
+            }.getOrElse { error ->
+                if (error is CancellationException || error !is Exception) throw error
                 checkpoint("decode_" + version + "_error_" + error.javaClass.simpleName)
+                null
+            } ?: continue
+            val expected = txid.chunked(2).map { it.toInt(HEX_RADIX).toByte() }.reversed().toByteArray()
+            if (!result.byteArray.contentEquals(expected)) {
+                checkpoint("decode_" + version + "_error_IdMismatch")
                 continue
             }
-            val expected = txid.chunked(2).map { it.toInt(16).toByte() }.reversed().toByteArray()
-            check(result.byteArray.contentEquals(expected))
+            checkpoint("identity_" + version)
             // These unrelated public transactions must never appear as wallet details.
             check(history.transactions.filterNotNull().first().isEmpty())
             check(history.observeTransaction(txid).first() == null)
@@ -81,9 +98,9 @@ class MainnetObservation {
         check(ZcashNetwork.fromResources(context) == ZcashNetwork.Mainnet)
         val stage = InstrumentationRegistry.getArguments().getString("stage")
         check(stage == "cross" || stage == "restart")
-        val birthday = 3684900L
+        val birthday = START_HEIGHT
         runBlocking {
-            withTimeout(600_000) {
+            withTimeout(SYNC_TIMEOUT_MS) {
                 val wallets = dependency<PersistableWalletProvider>()
                 val tor = dependency<IsTorEnabledStorageProvider>()
                 if (stage == "cross") {
@@ -117,7 +134,7 @@ class MainnetObservation {
                 checkpoint("engine")
                 val scanned = combine(sync.status, sync.networkHeight, sync.fullyScannedHeight) { state, tip, height ->
                     height?.value?.takeIf {
-                        state == Synchronizer.Status.SYNCED && tip != null && it >= tip.value && it > 3685000L
+                        state == Synchronizer.Status.SYNCED && tip != null && it >= tip.value && it > ACTIVATION
                     }
                 }.filterNotNull().first()
                 check(provider.synchronizer.value === sync)
@@ -126,7 +143,8 @@ class MainnetObservation {
                 val original = accounts.getSelectedAccount()
                 val next = accounts.requestNextShieldedAddress(requireFresh = true)
                 check(next.startsWith("u1") && next != original.unifiedAddress)
-                val continuity = context.getSharedPreferences("isolated-observation", android.content.Context.MODE_PRIVATE)
+                val continuity =
+                    context.getSharedPreferences("isolated-observation", android.content.Context.MODE_PRIVATE)
                 val owner = digest(original.sdkAccount.accountUuid.value)
                 val address = digest(next.toByteArray())
                 if (stage == "cross") {
@@ -145,7 +163,9 @@ class MainnetObservation {
                     checkpoint("unfunded")
                 }
                 if (stage == "restart" && InstrumentationRegistry.getArguments().getString("decode") == "true") {
-                    decodePublicFixtures(sync)
+                    runCatching { decodePublicFixtures(sync) }
+                        .onFailure { checkpoint("failure_" + it.javaClass.simpleName) }
+                        .getOrThrow()
                 }
             }
         }

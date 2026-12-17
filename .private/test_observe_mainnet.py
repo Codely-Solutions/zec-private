@@ -19,6 +19,12 @@ class ObservationTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     decoder_result(incomplete)
 
+    def test_progress_does_not_print_guest_text(self):
+        with contextlib.redirect_stdout(io.StringIO()) as captured, self.assertRaises(RuntimeError):
+            decoder_result(b'INSTRUMENTATION_STATUS: observation=method\nprivate data\n')
+        self.assertIn('method', captured.getvalue())
+        self.assertNotIn('private data', captured.getvalue())
+
     def test_complete(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(3685010, verify(self.report(), 'cross'))
