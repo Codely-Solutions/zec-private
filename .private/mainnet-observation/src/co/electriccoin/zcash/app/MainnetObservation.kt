@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.app
 
+import cash.z.ecc.android.sdk.model.FirstClassByteArray
+import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import kotlinx.coroutines.CancellationException
 import android.app.Application
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -37,6 +41,37 @@ class MainnetObservation {
 
     private fun checkpoint(value: String) {
         instrumentation.sendStatus(1, Bundle().apply { putString("observation", value) })
+    }
+
+    // This SDK exposes no public parser. Invoke the same debug backend used for enhancement.
+    private suspend fun decodePublicFixtures(sync: Synchronizer) {
+        val backend = checkNotNull(sync.javaClass.getDeclaredField("backend").apply { isAccessible = true }.get(sync))
+        val decode = backend.javaClass.getMethod(
+            "decryptAndStoreTransaction", ByteArray::class.java, BlockHeight::class.java,
+            kotlin.coroutines.Continuation::class.java,
+        )
+        val history = dependency<TransactionRepository>()
+        val assets = instrumentation.context.assets
+        for (version in 5..7) {
+            val raw = assets.open("nu8-$version").use { it.readBytes() }
+            val txid = assets.open("nu8-$version.id").bufferedReader().use { it.readText() }
+            val result = try {
+                suspendCoroutineUninterceptedOrReturn<FirstClassByteArray> { continuation ->
+                    decode.invoke(backend, raw, BlockHeight.new(3685000L), continuation)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                checkpoint("decode_" + version + "_error_" + error.javaClass.simpleName)
+                continue
+            }
+            val expected = txid.chunked(2).map { it.toInt(16).toByte() }.reversed().toByteArray()
+            check(result.byteArray.contentEquals(expected))
+            // These unrelated public transactions must never appear as wallet details.
+            check(history.transactions.filterNotNull().first().isEmpty())
+            check(history.observeTransaction(txid).first() == null)
+            checkpoint("decode_" + version + "_ok")
+        }
     }
 
     @Test
@@ -108,6 +143,9 @@ class MainnetObservation {
                 } catch (_: InsufficientFundsException) {
                     check(provider.synchronizer.value === sync && tor.get() == true)
                     checkpoint("unfunded")
+                }
+                if (stage == "restart" && InstrumentationRegistry.getArguments().getString("decode") == "true") {
+                    decodePublicFixtures(sync)
                 }
             }
         }

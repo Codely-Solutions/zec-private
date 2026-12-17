@@ -2,6 +2,7 @@
 allprojects { app ->
     app.plugins.withId('com.android.application') {
         if (app.path == ':app') {
+            app.android.sourceSets.getByName('androidTest').assets.srcDir(new File(app.rootProject.projectDir, '.private/mainnet-observation/assets'))
             app.android.sourceSets.getByName('androidTest').kotlin.directories.add(new File(app.rootProject.projectDir, '.private/mainnet-observation/src').path)
             app.dependencies.add('androidTestImplementation', app.dependencies.project(path: ':ui-lib'))
             app.dependencies.add('androidTestImplementation', app.dependencies.project(path: ':sdk-ext-lib'))

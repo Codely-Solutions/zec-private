@@ -26,6 +26,14 @@ def verify(output, stage):
     return height
 
 
+def decoder_result(output):
+    results = re.findall(rb'^INSTRUMENTATION_STATUS: observation=decode_([567])_(ok|error_[A-Za-z0-9]{1,80})\r?$',
+                         output, re.M)
+    print('public formats', results, flush=True)
+    if results != [(str(n).encode(), b'ok') for n in (5, 6, 7)]:
+        raise RuntimeError('Full decoding incomplete')
+
+
 def main():
     if os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise RuntimeError('Requires an isolated hosted main job')
@@ -39,11 +47,14 @@ def main():
                 apk, = Path('app/build/outputs/apk', prefix, 'zcashmainnetFoss/debug').glob('*.apk')
                 print(apk.name, hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
                 guest.adb('install', '-t', str(apk.resolve()), timeout=90)
+            decode = os.environ.get('OBSERVE_DECODER', 'false')
             for stage in ('cross', 'restart'):
                 if stage == 'restart':
                     guest.adb('shell', 'am', 'force-stop', PACKAGE)
                 result = guest.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS,
-                                   '-e', 'stage', stage, RUNNER, timeout=645, check=False)
+                                   '-e', 'stage', stage, '-e', 'decode', decode, RUNNER, timeout=645, check=False)
+                if stage == 'restart' and decode == 'true':
+                    decoder_result(result.stdout)
                 height = verify(result.stdout, stage)
                 result.check_returncode()
                 if stage == 'cross':

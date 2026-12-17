@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from observe_mainnet import verify
+from observe_mainnet import verify, decoder_result
 
 
 class ObservationTest(unittest.TestCase):
@@ -11,8 +11,17 @@ class ObservationTest(unittest.TestCase):
                         for marker in b'foreground wallet engine scanned_3685010 rotated unfunded'.split()
                         ) + b'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
 
+    def test_decoder_requires_all_formats(self):
+        output = b''.join(b'INSTRUMENTATION_STATUS: observation=decode_%d_ok\n' % v for v in (5, 6, 7))
+        with contextlib.redirect_stdout(io.StringIO()):
+            decoder_result(output)
+            for incomplete in (output.replace(b'7_ok', b'7_error_RuntimeException'), output[:-9], output + output):
+                with self.assertRaises(RuntimeError):
+                    decoder_result(incomplete)
+
     def test_complete(self):
-        self.assertEqual(3685010, verify(self.report(), 'cross'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(3685010, verify(self.report(), 'cross'))
 
     def test_reject_partial_or_older_and_hide_guest_output(self):
         for key in (b'rotated', b'OK (1 test)', b'3685010', b'CODE: -1'):

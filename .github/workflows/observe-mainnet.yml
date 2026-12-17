@@ -1,6 +1,11 @@
 name: Observe unfunded NU8 mainnet wallet
 on:
   workflow_dispatch:
+    inputs:
+      decode:
+        type: boolean
+        description: Check pinned public transaction formats on restart
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -9,6 +14,8 @@ concurrency:
 jobs:
   observe:
     if: github.repository == 'Codely-Solutions/zec-private' && github.ref == 'refs/heads/main'
+    env:
+      OBSERVE_DECODER: ${{ inputs.decode }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -34,6 +41,7 @@ jobs:
         timeout-minutes: 32
         run: |
           python3 -B .private/test_observe_mainnet.py
+          if [[ "$OBSERVE_DECODER" == true ]]; then python3 -B .private/activation_fixtures.py; fi
           chmod +x gradlew
           python3 -B .private/gradle_resolution.py -- ./gradlew -I .private/tor-ui-abi.gradle -I .private/mainnet-observation/include.gradle --dependency-verification strict --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process :app:assembleZcashmainnetFossDebug :app:assembleZcashmainnetFossDebugAndroidTest
       - name: Check activation, restart, rotation and proposal refusal
