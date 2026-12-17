@@ -152,16 +152,23 @@ def pending_recovery(prefix, evidence_dir=RELEASE_EVIDENCE, resolve=None):
     raise ValueError('Latest wallet release is unrecorded and no live matching publication proof was found')
 
 
+def schedule_age(prefix, current_id, now):
+    # A scheduled caller can already be the newest result in its own history.
+    runs = api(f'{prefix}/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=2')['workflow_runs']
+    previous = next((run for run in runs if str(run['id']) != current_id), None)
+    if previous is None:
+        return None
+    return (now - dt.datetime.fromisoformat(previous['created_at'])).total_seconds() / 3600
+
+
 def main():
     prefix = f'repos/{REPOSITORY}'
     repository = api(prefix)
     upstream = api(f'{prefix}/actions/workflows/sync-upstream.yml')
-    runs = api(f'{prefix}/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=1')['workflow_runs']
     now = dt.datetime.now(dt.timezone.utc)
-    age = ((now - dt.datetime.fromisoformat(runs[0]['created_at'])).total_seconds() / 3600
-           if runs else None)
+    age = schedule_age(prefix, os.environ.get('GITHUB_RUN_ID'), now)
     status = ('missing' if age is None else f'{age:.1f}h ago')
-    messages = ['## Maintenance watch', '', f'Upstream discovery is {upstream["state"]}. Last schedule {status}.']
+    messages = ['## Maintenance watch', '', f'Upstream discovery is {upstream["state"]}. Latest other scheduled run {status}.']
     ready = repository['has_pull_requests'] and repository['pull_request_creation_policy'] == 'collaborators_only'
     if not ready:
         raise RuntimeError('Expected collaborator-only maintenance proposals')

@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -6,11 +7,23 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, pending_recovery, trusted_proposal,
+from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, pending_recovery, schedule_age, trusted_proposal,
                                verified_wrapper, wrapper_patch)
 
 
 class MaintenanceWatchTest(unittest.TestCase):
+    def test_age_excludes_only_the_current_run(self):
+        now = dt.datetime.fromisoformat('2026-12-17T12:00:00+00:00')
+        current = {'id': 11, 'created_at': '2026-12-17T11:45:00Z'}
+        prior = {'id': 10, 'created_at': '2026-12-17T02:00:00Z'}
+        with patch('maintenance_watch.api', return_value={'workflow_runs': [current, prior]}) as api:
+            self.assertEqual(schedule_age('repos/test', '11', now), 10)
+            api.assert_called_once_with('repos/test/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=2')
+            self.assertEqual(schedule_age('repos/test', '12', now), 0.25)
+            self.assertEqual(schedule_age('repos/test', '10', now), 0.25)
+            api.return_value = {'workflow_runs': [current]}
+            self.assertIsNone(schedule_age('repos/test', '11', now))
+
     def test_delayed_timer_is_quiet_without_blocking_live_discovery(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -61,6 +74,29 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertTrue(trusted_proposal(pr, 7))
         self.assertFalse(trusted_proposal(dict(pr, user={'login': 'dependabot[bot]', 'type': 'User'}), 7))
         self.assertFalse(trusted_proposal(dict(pr, head=dict(pr['head'], repo={'id': 8})), 7))
+
+    def test_delayed_schedule_still_selects_verified_wrapper_inside_window(self):
+        base, head = 'a'*40, 'b'*40
+        pr = {'state': 'open', 'draft': False, 'changed_files': 1,
+              'user': {'login': 'dependabot[bot]', 'type': 'Bot'},
+              'head': {'repo': {'id': 7}, 'ref': 'dependabot/gradle/update', 'sha': head},
+              'base': {'repo': {'id': 7}, 'ref': 'main', 'sha': base}}
+        files = [{'filename': WRAPPER_PROPERTIES, 'status': 'modified'}]
+        date = '2026-11-01T00:00:00Z'
+        pr.update(number=42, created_at=date)
+        repo = {'id': 7, 'has_pull_requests': True, 'pull_request_creation_policy': 'collaborators_only'}
+        responses = [repo, {'state': 'active'}, {'workflow_runs': []}, [pr], pr, files, pr,
+                     {'sha': base}, {'commit': {'committer': {'date': date}}}]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env = {'GITHUB_SHA': base, 'GITHUB_OUTPUT': str(root/'out'), 'GITHUB_STEP_SUMMARY': str(root/'summary')}
+            with (patch.dict(os.environ, env), patch('maintenance_watch.pending_recovery', return_value=None),
+                  patch('maintenance_watch.api', side_effect=responses),
+                  patch('maintenance_watch.verified_wrapper', return_value=('9.9.2', None)),
+                  patch('maintenance_watch.window', return_value=dt.datetime.fromisoformat(date)) as window):
+                main()
+                self.assertEqual(window.call_args.args[0].tzinfo, dt.timezone.utc)
+                self.assertEqual((root/'out').read_text().splitlines(), ['proposal=42', f'proposal_head={head}'])
 
     def test_verified_wrapper_rechecks_the_proposal_after_resolving_the_checksum(self):
         base, head = 'a'*40, 'b'*40
