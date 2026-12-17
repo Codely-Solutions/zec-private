@@ -81,13 +81,13 @@ class MainnetObservation {
             val expected = txid.chunked(2).map { it.toInt(HEX_RADIX).toByte() }.reversed().toByteArray()
             if (!result.byteArray.contentEquals(expected)) {
                 checkpoint("decode_" + version + "_error_IdMismatch")
-                continue
+            } else {
+                checkpoint("identity_" + version)
+                // These unrelated public transactions must never appear as wallet details.
+                check(history.transactions.filterNotNull().first().isEmpty())
+                check(history.observeTransaction(txid).first() == null)
+                checkpoint("decode_" + version + "_ok")
             }
-            checkpoint("identity_" + version)
-            // These unrelated public transactions must never appear as wallet details.
-            check(history.transactions.filterNotNull().first().isEmpty())
-            check(history.observeTransaction(txid).first() == null)
-            checkpoint("decode_" + version + "_ok")
         }
     }
 
