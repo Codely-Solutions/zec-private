@@ -9,7 +9,21 @@ import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.android.sdk.model.Zip318Kind
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.coVerify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.assertNotEquals
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.DistributionDimension
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -39,6 +53,7 @@ import java.time.Year
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExportTaxUseCaseTest {
@@ -46,10 +61,14 @@ class ExportTaxUseCaseTest {
     fun exportsExactReceiptsExternalPaymentsAndInternalFeesForTheSameUtcYear() = runTest {
         val context = RuntimeEnvironment.getApplication()
         val year = Year.now(ZoneOffset.UTC).minusYears(1).value
-        val selected = mockk<ZodlAccount>()
-        val accounts = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns selected }
+        val uuid = AccountUuid.new(ByteArray(16) { it.toByte() })
+        val selected = mockk<ZodlAccount> { every { sdkAccount.accountUuid } returns uuid }
+        var current = true
+        val accounts = mockk<AccountDataSource> {
+            coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { current }
+        }
         val history = mockk<TransactionRepository> {
-            coEvery { getTransactions() } returns transactions(year)
+            coEvery { getTaxTransactions(uuid) } returns transactions(year)
         }
         val versions = mockk<GetVersionInfoProvider>()
         every { versions.invoke() } returns mockk {
@@ -57,20 +76,49 @@ class ExportTaxUseCaseTest {
             every { distribution } returns DistributionDimension.FOSS
             every { isDebuggable } returns true
         }
-        val router = mockk<NavigationRouter>(relaxed = true)
-        lateinit var file: File
-
+        val export = ExportTaxUseCase(history, accounts, versions, context, WalletWriteAccess(), mockk())
+        val paths = mutableListOf<File>()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         mockkStatic(FileProvider::class)
+        mockkObject(DeleteDiagnosticExportWorker.Companion)
         try {
+            every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } returns Unit
             every { FileProvider.getUriForFile(context, any(), any()) } answers {
-                file = thirdArg()
+                paths += thirdArg<File>()
                 Uri.parse("content://synthetic/tax.csv")
             }
-            ExportTaxUseCase(history, accounts, versions, context, router, mockk())()
+            assertTrue(export(selected) { true })
+            assertTrue(export(selected) { true })
+            assertNotEquals(paths[0], paths[1])
+            assertTrue(paths[0].isFile)
+            assertFalse(export(selected) { false })
+            coEvery { history.getTaxTransactions(uuid) } coAnswers {
+                current = false
+                emptyList()
+            }
+            assertFalse(export(selected) { true })
+            assertEquals(2, paths.size)
+            coVerify(exactly = 0) { history.getTransactions() }
+            current = true
+            coEvery { history.getTaxTransactions(uuid) } returns emptyList()
+            lateinit var revoked: File
+            every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } answers {
+                revoked = secondArg()
+                current = false
+            }
+            assertFalse(export(selected) { true })
+            assertFalse(revoked.parentFile!!.exists())
+            assertEquals(2, paths.size)
+            current = true
+            coEvery { accounts.confirmSelection(selected) } returns null
+            assertFalse(export(selected) { true })
+            coVerify(exactly = 4) { history.getTaxTransactions(uuid) }
         } finally {
+            unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)
+            Dispatchers.resetMain()
         }
-
+        val file = paths.first()
         assertEquals(Intent.ACTION_CHOOSER, shadowOf(context).nextStartedActivity.action)
         assertEquals("Zodl_Transaction_History_$year.csv", file.name)
         val date = "01/01/$year 00:00:00"

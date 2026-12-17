@@ -62,6 +62,8 @@ interface TransactionRepository {
 
     suspend fun getTransactions(): List<Transaction>
 
+    suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction>
+
     suspend fun resolveWalletAddress(address: String): WalletAddress?
 }
 
@@ -105,20 +107,7 @@ class TransactionRepositoryImpl(
                                         synchronizer.getTransactions(uuid),
                                         synchronizer.status
                                     ) { transactions, status ->
-                                        transactions.map {
-                                            if (it.isSentTransaction) {
-                                                it.copy(
-                                                    transactionState =
-                                                        createTransactionState(
-                                                            minedHeight = it.minedHeight,
-                                                            transactionState = it.transactionState,
-                                                            isSyncing = status == Synchronizer.Status.SYNCING
-                                                        ) ?: it.transactionState
-                                                )
-                                            } else {
-                                                it
-                                            }
-                                        }
+                                        transactions.map { normalize(it, status == Synchronizer.Status.SYNCING) }
                                     }.distinctUntilChanged()
 
                                 normalizedTransactions
@@ -396,9 +385,6 @@ class TransactionRepositoryImpl(
             else -> null
         }
 
-    private fun createTimestamp(overview: TransactionOverview): Instant? =
-        overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }
-
     override suspend fun getMemos(transaction: Transaction): List<String> =
         withContext(Dispatchers.IO) {
             synchronizerProvider
@@ -423,6 +409,31 @@ class TransactionRepositoryImpl(
             }.distinctUntilChanged()
 
     override suspend fun getTransactions(): List<Transaction> = transactions.filterNotNull().first()
+
+    // The selected history is replayed and can still belong to a previously selected account.
+    // CSV rows need the overview and rejection state only, never recipient metadata or memos.
+    override suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction> {
+        val engine = checkNotNull(synchronizerProvider.synchronizer.value)
+        val tip = synchronizerProvider.syncedTip(engine)
+        val overviews = engine.getTransactions(accountUuid).first()
+        val rejections = engine.rejectedTransactions.first()
+        val details = TxDetails(outputs = emptyList(), recipient = null)
+        val rows = overviews.map {
+            createTransaction(normalize(it, false), details, accountUuid, rejections[it.txId])
+        }.sortedByDescending { it.timestamp }
+        check(synchronizerProvider.syncedTip(engine) == tip)
+        return rows
+    }
+
+    private fun normalize(tx: TransactionOverview, syncing: Boolean): TransactionOverview =
+        if (tx.isSentTransaction) {
+            tx.copy(
+                transactionState = createTransactionState(tx.minedHeight, tx.transactionState, syncing)
+                    ?: tx.transactionState
+            )
+        } else {
+            tx
+        }
 
     override suspend fun resolveWalletAddress(address: String): WalletAddress? =
         when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
@@ -647,3 +658,14 @@ internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner
     recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
         it.accountUuid == null && !it.addressValue.isNullOrBlank()
     } == true
+
+private suspend fun SynchronizerProvider.syncedTip(engine: Synchronizer): BlockHeight {
+    check(engine.status.first() == Synchronizer.Status.SYNCED)
+    val tip = checkNotNull(engine.networkHeight.value)
+    check(checkNotNull(engine.fullyScannedHeight.value).value >= tip.value)
+    check(isCurrentSynchronizer(engine))
+    return tip
+}
+
+private fun createTimestamp(overview: TransactionOverview): Instant? =
+    overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }

@@ -56,6 +56,12 @@ Hardware firmware may call its companion app “Zodl”; that label is used in p
 
 Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep unfinished redemption state until completion and keep gift links out of diagnostics and public issue reports.
 
+## Export transaction history
+
+Select the account you want, wait for sync to finish, then open Data Export in Advanced Settings. Authenticate and tap Download to share a CSV for the previous calendar year in UTC. Check the destination in the Android share chooser. Anyone you share the file with can read its contents.
+
+If the account or sync state changes while the report is being prepared, check the selected account and retry after sync finishes. Each export uses a separate temporary file. The wallet schedules cleanup after one hour. Copies saved by other apps remain under their control.
+
 ## Donations and diagnostics
 
 To [support development](DONATIONS.md), choose an amount and review the payment before sending. In-app donations require a software wallet.

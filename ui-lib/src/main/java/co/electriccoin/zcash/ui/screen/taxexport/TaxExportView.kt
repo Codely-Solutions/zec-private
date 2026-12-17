@@ -103,6 +103,14 @@ private fun Content(
             color = ZashiColors.Text.textPrimary
         )
 
+        if (state.failed) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.taxExport_failed),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textPrimary
+            )
+        }
         Spacer(Modifier.weight(1f))
 
         ZashiButton(

@@ -13,6 +13,29 @@ class DeleteLegacySharedExportsUseCaseTest {
     @get:Rule val directory = TemporaryFolder()
 
     @Test
+    fun resetToleratesScheduledCleanupWinningAfterEnumeration() {
+        val folder = directory.newFolder("tax_exports", "tax-" + java.util.UUID.randomUUID())
+        val enumerated = folder.toPath()
+        check(folder.delete())
+        DeleteLegacySharedExportsUseCase(mockk()).removeStagedTaxReport(enumerated)
+    }
+
+    @Test
+    fun resetRemovesStagedTaxReportsAndKeepsUnrelatedFiles() = runTest {
+        val context = mockk<Context> { every { cacheDir } returns directory.root }
+        val parent = directory.newFolder("tax_exports")
+        val name = "Ledger_Transaction_History_2025.csv"
+        val staged = parent.resolve("tax-" + java.util.UUID.randomUUID()).apply { mkdir() }
+        val unrelated = parent.resolve("tax-other").apply { mkdir() }
+        staged.resolve(name).writeText("synthetic")
+        staged.resolve("keep.csv").writeText("keep")
+        unrelated.resolve(name).writeText("keep")
+        DeleteLegacySharedExportsUseCase(context)()
+        assertEquals(listOf("keep.csv"), staged.list()?.toList())
+        assertEquals(listOf(name), unrelated.list()?.toList())
+    }
+
+    @Test
     fun resetRemovesCurrentAndLegacyQrFilesAndPreservesUnrelatedFiles() = runTest {
         val context = mockk<Context> { every { cacheDir } returns directory.root }
         val cache = directory.newFolder(CACHE_SUBDIR)

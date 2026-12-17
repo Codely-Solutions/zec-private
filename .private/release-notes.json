@@ -205,5 +205,10 @@
     "New scheduled migrations use the Tor choice you review for that account. An older choice to connect directly can no longer override it.",
     "If you choose Tor and a scheduled migration needs a preparation transaction that can only be sent directly, the wallet stops and explains your options.",
     "Immediate migration follows your wallet Tor setting. The app now explains when it will connect directly."
+  ],
+  "v3.19.0-private.53": [
+    "Data Export now checks that history belongs to the selected account and is synced before preparing the previous year's CSV.",
+    "Each export uses a separate temporary file. A later export can no longer overwrite a file you already shared.",
+    "Leaving the screen or locking the wallet stops a pending share. If the export fails, you can retry from Data Export."
   ]
 }

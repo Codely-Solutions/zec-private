@@ -3,7 +3,14 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
+import java.nio.file.Files
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.currentCoroutineContext
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -32,56 +39,78 @@ class ExportTaxUseCase(
     private val accountDataSource: AccountDataSource,
     private val versionInfoProvider: GetVersionInfoProvider,
     private val context: Context,
-    private val navigationRouter: NavigationRouter,
+    private val walletAccess: WalletWriteAccess,
     private val viewOnlyContent: ViewOnlyContent,
 ) {
-    suspend operator fun invoke() =
-        withContext(Dispatchers.IO) {
-            val previousYear = Year.now(ZoneOffset.UTC).minusYears(1).value
-
-            val outputFile =
-                File(
-                    File(context.cacheDir, "tax_exports").apply { mkdirs() },
-                    when (accountDataSource.getSelectedAccount()) {
-                        is KeystoneAccount -> {
-                            "Keystone_Transaction_History_$previousYear.csv"
-                        }
-
-                        is LedgerAccount -> {
-                            "Ledger_Transaction_History_$previousYear.csv"
-                        }
-
-                        is ViewOnlyAccount -> {
-                            "${viewOnlyContent.taxExportFileNamePrefix}_Transaction_History_$previousYear.csv"
-                        }
-
-                        is ZodlAccount -> {
-                            "Zodl_Transaction_History_$previousYear.csv"
-                        }
-                    }
-                )
-
-            writeCsvToFile(
-                outputFile = outputFile,
-                data = getCsvEntries(previousYear)
-            )
-
-            runCatching {
-                val intent =
-                    FileShareUtil.newShareContentIntent(
-                        context = context,
-                        file = outputFile,
-                        shareText = context.getString(R.string.taxExport_taxFile),
-                        sharePickerText = context.getString(R.string.taxExport_taxFile),
-                        versionInfo = versionInfoProvider(),
-                        fileType = ZASHI_INTERNAL_DATA_MIME_TYPE
-                    )
-
-                context.startActivity(intent)
-            }
-
-            navigationRouter.back()
+    suspend operator fun invoke(
+        account: WalletAccount,
+        onShared: () -> Unit = {},
+        ownsVisit: () -> Boolean,
+    ): Boolean {
+        val token = walletAccess.token()
+        if (!ownsVisit() || !walletAccess.permits(token)) return false
+        val selection = accountDataSource.confirmSelection(account)
+        val allowed = { selection?.canOperate() == true && walletAccess.permits(token) && ownsVisit() }
+        return allowed() && withContext(Dispatchers.IO) {
+            val year = Year.now(ZoneOffset.UTC).minusYears(1).value
+            val rows = getCsvEntries(account.sdkAccount.accountUuid, year)
+            ensureActive()
+            allowed() && share(account, year, rows, token, allowed, onShared)
         }
+    }
+
+    private suspend fun share(
+        account: WalletAccount,
+        year: Int,
+        rows: List<CsvEntry>,
+        token: Long,
+        allowed: () -> Boolean,
+        onShared: () -> Unit,
+    ): Boolean {
+        val prefix = when (account) {
+            is KeystoneAccount -> "Keystone"
+            is LedgerAccount -> "Ledger"
+            is ViewOnlyAccount -> viewOnlyContent.taxExportFileNamePrefix
+            is ZodlAccount -> "Zodl"
+        }
+        val root = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
+        check(Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        val folder = File(root, "tax-" + java.util.UUID.randomUUID())
+        val output = File(folder, "${prefix}_Transaction_History_$year.csv")
+        // WorkManager admission must not hold the wallet reset lock or leave untracked data.
+        runInterruptible { DeleteDiagnosticExportWorker.scheduleTax(context, output) }
+        return walletAccess.write(token) {
+            currentCoroutineContext().ensureActive()
+            if (!allowed()) return@write false
+            Files.createDirectory(folder.toPath())
+            var handedOff = false
+            try {
+                writeCsvToFile(output, rows)
+                val intent = FileShareUtil.newShareContentIntent(
+                    context = context,
+                    file = output,
+                    shareText = context.getString(R.string.taxExport_taxFile),
+                    sharePickerText = context.getString(R.string.taxExport_taxFile),
+                    versionInfo = versionInfoProvider(),
+                    fileType = ZASHI_INTERNAL_DATA_MIME_TYPE
+                )
+                withContext(Dispatchers.Main.immediate) {
+                    ensureActive()
+                    if (allowed()) {
+                        context.startActivity(intent)
+                        handedOff = true
+                        onShared()
+                    }
+                }
+                handedOff
+            } finally {
+                if (!handedOff) {
+                    output.delete()
+                    folder.delete()
+                }
+            }
+        } == true
+    }
 
     private fun writeCsvToFile(
         outputFile: File,
@@ -118,9 +147,9 @@ class ExportTaxUseCase(
         }
     }
 
-    private suspend fun getCsvEntries(previousYear: Int) =
+    private suspend fun getCsvEntries(accountUuid: AccountUuid, previousYear: Int) =
         transactionRepository
-            .getTransactions()
+            .getTaxTransactions(accountUuid)
             .mapNotNull { transaction ->
                 val date = transaction.timestamp?.atZone(ZoneOffset.UTC) ?: return@mapNotNull null
                 if (date.year != previousYear) return@mapNotNull null

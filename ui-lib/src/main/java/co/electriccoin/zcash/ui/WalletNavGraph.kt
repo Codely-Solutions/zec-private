@@ -340,7 +340,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<TransactionNote> { entry ->
             AndroidTransactionNote(entry.toRoute(), entry, navController)
         }
-        composable<TaxExport> { AndroidTaxExport() }
+        composable<TaxExport> { AndroidTaxExport(it) }
         composable<ReceiveArgs> { ReceiveScreen(it) }
         composable<Send> { WrapSend(it.toRoute(), it) }
         dialogComposable<TEXUnsupportedArgs> { AndroidTEXUnsupported(it.toRoute()) }
