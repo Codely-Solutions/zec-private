@@ -1,8 +1,7 @@
 package co.electriccoin.zcash.app
 
-import cash.z.ecc.android.sdk.model.FirstClassByteArray
+import cash.z.ecc.android.sdk.internal.Backend
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
-import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlinx.coroutines.CancellationException
 import android.app.Application
 import android.content.Intent
@@ -56,11 +55,7 @@ class MainnetObservation {
     // This SDK exposes no public parser. Invoke the same debug backend used for enhancement.
     private suspend fun decodePublicFixtures(sync: Synchronizer) {
         checkpoint("backend")
-        val backend = checkNotNull(sync.javaClass.getDeclaredField("backend").apply { isAccessible = true }.get(sync))
-        val decode = backend.javaClass.getMethod(
-            "decryptAndStoreTransaction", ByteArray::class.java, BlockHeight::class.java,
-            kotlin.coroutines.Continuation::class.java,
-        )
+        val backend = sync.javaClass.getDeclaredField("backend").apply { isAccessible = true }.get(sync) as Backend
         checkpoint("method")
         val history = dependency<TransactionRepository>()
         val assets = instrumentation.context.assets
@@ -70,16 +65,14 @@ class MainnetObservation {
             val txid = assets.open("nu8-$version.id").bufferedReader().use { it.readText() }
             checkpoint("invoke_" + version)
             val result = runCatching {
-                suspendCoroutineUninterceptedOrReturn<FirstClassByteArray> { continuation ->
-                    decode.invoke(backend, raw, BlockHeight.new(ACTIVATION), continuation)
-                }
+                backend.decryptAndStoreTransaction(raw, ACTIVATION)
             }.getOrElse { error ->
                 if (error is CancellationException || error !is Exception) throw error
                 checkpoint("decode_" + version + "_error_" + error.javaClass.simpleName)
                 null
             } ?: continue
             val expected = txid.chunked(2).map { it.toInt(HEX_RADIX).toByte() }.reversed().toByteArray()
-            if (!result.byteArray.contentEquals(expected)) {
+            if (!result.contentEquals(expected)) {
                 checkpoint("decode_" + version + "_error_IdMismatch")
             } else {
                 checkpoint("identity_" + version)
