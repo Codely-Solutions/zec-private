@@ -1,0 +1,48 @@
+name: Observe unfunded NU8 mainnet wallet
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: isolated-mainnet-observation
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: github.repository == 'Codely-Solutions/zec-private' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind to the public app source
+        run: |
+          set -eu
+          tag=$(git describe --tags --match 'v*-private.*' --abbrev=0 HEAD)
+          source=$(git rev-parse "$tag^{commit}")
+          git diff --exit-code --quiet "$source" HEAD -- . ':!.private' ':!.github'
+          echo "Inspecting app from $tag at $source"
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '25.0.5+8'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-read-only: true
+      - name: Compile only debug and isolated tests
+        timeout-minutes: 32
+        run: |
+          python3 -B .private/test_observe_mainnet.py
+          chmod +x gradlew
+          python3 -B .private/gradle_resolution.py -- ./gradlew -I .private/tor-ui-abi.gradle -I .private/mainnet-observation/include.gradle --dependency-verification strict --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process :app:assembleZcashmainnetFossDebug :app:assembleZcashmainnetFossDebugAndroidTest
+      - name: Check activation, restart, rotation and proposal refusal
+        timeout-minutes: 27
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then
+            timeout 180 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator
+          fi
+          python3 -B .private/observe_mainnet.py

@@ -1,0 +1,102 @@
+package co.electriccoin.zcash.app
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
+import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.WalletInitMode
+import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.model.PersistableWallet
+import cash.z.ecc.android.sdk.model.ZcashNetwork
+import cash.z.ecc.sdk.type.fromResources
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
+import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.usecase.RestoreWalletUseCase
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Test
+import org.koin.core.context.GlobalContext
+
+class MainnetObservation {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private inline fun <reified T : Any> dependency(): T = GlobalContext.get().get()
+    private fun checkpoint(value: String) {
+        instrumentation.sendStatus(1, Bundle().apply { putString("observation", value) })
+    }
+
+    @Test
+    fun observe() {
+        check(context.packageName == "com.personal.zecprivate.foss.debug")
+        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        check(ZcashNetwork.fromResources(context) == ZcashNetwork.Mainnet)
+        val stage = InstrumentationRegistry.getArguments().getString("stage")
+        check(stage == "cross" || stage == "restart")
+        val birthday = 3684900L
+        runBlocking {
+            withTimeout(600_000) {
+                val wallets = dependency<PersistableWalletProvider>()
+                val tor = dependency<IsTorEnabledStorageProvider>()
+                if (stage == "cross") {
+                    check(wallets.getPersistableWallet() == null)
+                    tor.store(true)
+                }
+                check(tor.get() == true)
+                val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                instrumentation.startActivitySync(intent)
+                dependency<ApplicationStateProvider>().isInForeground.first { it }
+                checkpoint("foreground")
+                if (stage == "cross") {
+                    val disposable = PersistableWallet.new(
+                        application = context.applicationContext as Application,
+                        zcashNetwork = ZcashNetwork.Mainnet,
+                        endpoint = dependency<LightWalletEndpointProvider>().getDefaultEndpoint(),
+                        walletInitMode = WalletInitMode.NewWallet,
+                    )
+                    dependency<RestoreWalletUseCase>()(
+                        seedPhrase = disposable.seedPhrase,
+                        enableTor = true,
+                        birthday = BlockHeight.new(birthday),
+                    )
+                }
+                val wallet = wallets.persistableWallet.filterNotNull().first()
+                check(wallet.network == ZcashNetwork.Mainnet && wallet.birthday?.value == birthday)
+                checkpoint("wallet")
+                val provider = dependency<SynchronizerProvider>()
+                val sync = provider.getSynchronizer()
+                checkpoint("engine")
+                val scanned = combine(sync.status, sync.networkHeight, sync.fullyScannedHeight) { state, tip, height ->
+                    height?.value?.takeIf {
+                        state == Synchronizer.Status.SYNCED && tip != null && it >= tip.value && it > 3685000L
+                    }
+                }.filterNotNull().first()
+                check(provider.synchronizer.value === sync)
+                checkpoint("scanned_" + scanned)
+                val accounts = dependency<AccountDataSource>()
+                val original = accounts.getSelectedAccount()
+                val next = accounts.requestNextShieldedAddress(requireFresh = true)
+                check(next.startsWith("u1") && next != original.unifiedAddress)
+                checkpoint("rotated")
+                try {
+                    dependency<ProposalDataSource>().createZip321Proposal(original, "zcash:" + next + "?amount=0.01")
+                    error("Unexpected funded proposal")
+                } catch (_: InsufficientFundsException) {
+                    check(provider.synchronizer.value === sync && tor.get() == true)
+                    checkpoint("unfunded")
+                }
+            }
+        }
+    }
+}

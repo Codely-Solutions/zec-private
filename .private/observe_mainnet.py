@@ -1,0 +1,56 @@
+"""Unfunded, disposable mainnet observation on a hosted debug emulator."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import tempfile
+
+from emulator_session import EmulatorSession, prepare_image
+
+PACKAGE = 'com.personal.zecprivate.foss.debug'
+RUNNER = PACKAGE + '.test/co.electriccoin.zcash.test.ZcashUiTestRunner'
+CLASS = 'co.electriccoin.zcash.app.MainnetObservation'
+
+
+def verify(output, stage):
+    steps = re.findall(rb'^INSTRUMENTATION_STATUS: observation=(foreground|wallet|engine|scanned_\d+|rotated|unfunded)\r?$',
+                       output, re.M)
+    print(stage, ' '.join(step.decode() for step in steps), flush=True)
+    if len(steps) != 6 or steps[:3] != [b'foreground', b'wallet', b'engine'] or (
+            steps[4:] != [b'rotated', b'unfunded'] or not steps[3].startswith(b'scanned_')
+            or b'OK (1 test)' not in output or not output.rstrip().endswith(b'INSTRUMENTATION_CODE: -1')):
+        raise RuntimeError('Incomplete mainnet observation')
+    height = int(steps[3][8:])
+    if height <= 3685000:
+        raise RuntimeError('No post-activation scan')
+    return height
+
+
+def main():
+    if os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
+        raise RuntimeError('Requires an isolated hosted main job')
+    with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as temp:
+        root = Path(temp)
+        os.environ['CODEX_GUARD_OUTPUT'] = temp
+        image = prepare_image(root / 'image-input', environ={})
+        os.environ['CODEX_EMULATOR_IMAGE'] = str(image)
+        with EmulatorSession(root / 'session', guest_memory=3072) as guest:
+            for prefix in ('', 'androidTest/'):
+                apk, = Path('app/build/outputs/apk', prefix, 'zcashmainnetFoss/debug').glob('*.apk')
+                print(apk.name, hashlib.sha256(apk.read_bytes()).hexdigest(), flush=True)
+                guest.adb('install', '-t', str(apk.resolve()), timeout=90)
+            for stage in ('cross', 'restart'):
+                if stage == 'restart':
+                    guest.adb('shell', 'am', 'force-stop', PACKAGE)
+                result = guest.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS,
+                                   '-e', 'stage', stage, RUNNER, timeout=645, check=False)
+                height = verify(result.stdout, stage)
+                result.check_returncode()
+                if stage == 'cross':
+                    original = height
+                elif height < original:
+                    raise RuntimeError('Scan regressed on restart')
+
+
+if __name__ == '__main__':
+    main()
