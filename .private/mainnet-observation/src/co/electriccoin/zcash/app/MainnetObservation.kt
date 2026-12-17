@@ -32,6 +32,9 @@ class MainnetObservation {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private inline fun <reified T : Any> dependency(): T = GlobalContext.get().get()
+    private fun digest(data: ByteArray) =
+        android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(data), android.util.Base64.NO_WRAP)
+
     private fun checkpoint(value: String) {
         instrumentation.sendStatus(1, Bundle().apply { putString("observation", value) })
     }
@@ -88,6 +91,16 @@ class MainnetObservation {
                 val original = accounts.getSelectedAccount()
                 val next = accounts.requestNextShieldedAddress(requireFresh = true)
                 check(next.startsWith("u1") && next != original.unifiedAddress)
+                val continuity = context.getSharedPreferences("isolated-observation", android.content.Context.MODE_PRIVATE)
+                val owner = digest(original.sdkAccount.accountUuid.value)
+                val address = digest(next.toByteArray())
+                if (stage == "cross") {
+                    check(continuity.edit().putString("owner", owner).putString("address", address).commit())
+                } else {
+                    check(continuity.getString("owner", null) == owner)
+                    check(checkNotNull(continuity.getString("address", null)) != address)
+                    check(continuity.edit().clear().commit())
+                }
                 checkpoint("rotated")
                 try {
                     dependency<ProposalDataSource>().createZip321Proposal(original, "zcash:" + next + "?amount=0.01")
