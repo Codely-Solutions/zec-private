@@ -363,7 +363,8 @@ class MigrationReviewPlanShapeTest {
                 coEvery { estimatedSecondsPerBlock() } returns 75L
             }
         return MigrationReviewVM(
-            args = MigrationReviewArgs(mode = MigrationMode.AUTOMATIC),
+            args = MigrationReviewArgs(MigrationMode.AUTOMATIC, "reviewed-account", true),
+            migrationTor = mockk(relaxed = true),
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
             pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
             restartMigrationScheduleRepository =

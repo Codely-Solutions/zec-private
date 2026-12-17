@@ -52,6 +52,7 @@ class MigrationSetupVM(
     private val migrationUpgradeNotice: MigrationUpgradeNoticeStorageProvider,
 ) : ViewModel() {
     private val accountLce = mutableLce<Zatoshi>()
+    private val routeLce = mutableLce<Unit>()
     private val selectedMode = MutableStateFlow(MigrationMode.AUTOMATIC)
 
     /** Null until the SDK has answered. The screen is loading then, so the scheduled option never flashes enabled. */
@@ -83,11 +84,11 @@ class MigrationSetupVM(
         }
 
     val state: StateFlow<LceState<MigrationSetupState>> =
-        combine(content, accountLce.loading, accountLce.error, gate) { setup, isLoading, error, currentGate ->
+        combine(content, accountLce.state, routeLce.state, gate) { setup, account, route, currentGate ->
             LceState(
                 content = setup,
-                isLoading = isLoading || currentGate == null,
-                error = error?.let(errorStateMapper::mapToState),
+                isLoading = account.loading || route.loading || currentGate == null,
+                error = (account.error ?: route.error)?.let(errorStateMapper::mapToState),
             )
         }.stateIn(this)
 
@@ -139,10 +140,11 @@ class MigrationSetupVM(
         )
 
     private fun onConfirm() {
+        if (routeLce.state.value.loading) return
         val currentGate = gate.value ?: return
         when (effectiveMigrationMode(selectedMode.value, currentGate)) {
             MigrationMode.IMMEDIATE -> {
-                viewModelScope.launch {
+                routeLce.execute {
                     navigationRouter.forward(
                         getMigrationPrivacyOrReviewDestination(mode = MigrationMode.IMMEDIATE)
                     )

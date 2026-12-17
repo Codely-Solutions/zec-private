@@ -71,6 +71,8 @@ class RestoreNavigationPrivacyTest {
     fun activityOnlyRestoresSavedStateWithTheCurrentRouteFormat() {
         val previous = Bundle().apply { putString("older-restore-route", "synthetic") }
         assertNull(MainActivity.restorableNavigationState(previous))
+        val release51 = Bundle().apply { putInt("wallet_navigation_state_version", 2) }
+        assertNull(MainActivity.restorableNavigationState(release51))
         val current = Bundle()
         MainActivity.stampNavigationState(current)
         assertSame(current, MainActivity.restorableNavigationState(current))

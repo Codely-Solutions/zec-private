@@ -23,7 +23,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
+import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
 
 class MigrationTransferInvalidVM(
+    private val chooseTransport: GetMigrationPrivacyOrReviewDestinationUseCase,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val writes: MigrationWalletWrites,
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
@@ -40,6 +41,7 @@ class MigrationTransferInvalidVM(
 ) : ViewModel() {
     private val loadLce = mutableLce<Unit>()
     private val restartLce = mutableLce<Unit>()
+    private var awaitingTransport: MigrationWriteOwner? = null
 
     // Populated once at load from the SDK's actual MigrationState.RequiresAttention.reason — the
     // real distinction between spec §6.2 (InvalidTransfer) and §6.3 (TransferExpired), replacing
@@ -111,6 +113,8 @@ class MigrationTransferInvalidVM(
             val owner = info.owner ?: return@execute
             val reason = info.reason ?: return@execute
             if (info !== recoveryInfo.value) return@execute
+            // The SDK has already replaced the failed plan. Retry only its route lookup.
+            if (awaitingTransport == owner) return@execute openReplannedSchedule(owner)
             val outcome = writes.mutate(owner, prepare = { sdk ->
                 val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
                 Unit.takeIf { reason == currentReason }
@@ -118,6 +122,7 @@ class MigrationTransferInvalidVM(
                 val restarted = sdk.restartCurrentMigrationStep()
                 if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
                     restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
+                    awaitingTransport = owner
                 }
                 restarted
             } ?: return@execute
@@ -127,15 +132,19 @@ class MigrationTransferInvalidVM(
             // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
             // doc for why this is a separate slot from the Keystone sign/scan hand-off).
             when (outcome) {
-                is MigrationRestartOutcome.Replanned -> {
-                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
-                }
+                is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner)
 
                 is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
                     navigationRouter.replace(MigrationSetupArgs)
                 }
             }
         }
+
+    private suspend fun openReplannedSchedule(owner: MigrationWriteOwner) {
+        if (awaitingTransport != owner || writes.currentAccount(owner) == null) return
+        val next = chooseTransport(MigrationMode.AUTOMATIC, owner.accountKey)
+        if (writes.currentAccount(owner) != null) navigationRouter.replace(next)
+    }
 
     private fun onBack() = navigationRouter.back()
 }

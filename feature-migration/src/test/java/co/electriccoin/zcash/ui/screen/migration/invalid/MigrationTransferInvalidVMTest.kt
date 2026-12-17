@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
@@ -199,6 +200,42 @@ class MigrationTransferInvalidVMTest {
         }
 
     @Test
+    fun aFailedRouteLookupRetriesWithoutRestartingThePlan() = runTest {
+        val schedule = mockk<MigrationSchedule>()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { restartCurrentMigrationStep() } returns MigrationRestartOutcome.Replanned(schedule)
+        }
+        val repo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
+        val router = FakeNavigationRouter()
+        val transport = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>()
+        coEvery { transport(any(), any()) } throws IllegalStateException("Cannot read Tor preference")
+        val vm = vm(
+            snapshot = snapshot(emptyList()),
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            restartMigrationScheduleRepository = repo,
+            router = router,
+            transport = transport,
+        )
+        val observer = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        invokeOnContinue(vm)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repo.set(any(), schedule) }
+        assertEquals(0, router.replacedRoutes.size)
+        coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+        val next = Any()
+        coEvery { transport(any(), any()) } returns next
+        invokeOnContinue(vm)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        coVerify(exactly = 1) { repo.set(any(), schedule) }
+        assertEquals(listOf(next), router.replacedRoutes)
+        observer.cancel()
+    }
+
+    @Test
     fun continuingBeforeNu7CancelsTheRunAndOpensTheSetupScreenWithoutAPlan() =
         runTest {
             val sdk =
@@ -275,6 +312,7 @@ class MigrationTransferInvalidVMTest {
         restartMigrationScheduleRepository: RestartMigrationScheduleRepository = mockk(relaxed = true),
         router: NavigationRouter = FakeNavigationRouter(),
         walletWrites: WalletWriteAccess = WalletWriteAccess(),
+        transport: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(relaxed = true),
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -301,6 +339,7 @@ class MigrationTransferInvalidVMTest {
             }
         }
         return MigrationTransferInvalidVM(
+            chooseTransport = transport,
             getOrchardMigrationSdk = sdkLookup,
             writes = MigrationWalletWrites(accountDataSource, sdkLookup, walletWrites, drive),
             getMigrationSnapshot =

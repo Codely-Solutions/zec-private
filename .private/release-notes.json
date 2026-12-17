@@ -200,5 +200,10 @@
     "Cancel QR image sharing if the wallet resets before the share sheet opens.",
     "Include confirmed shielding fees in tax exports.",
     "Announce the state of the Tor switches during Restore and migration."
+  ],
+  "v3.19.0-private.52": [
+    "New scheduled migrations use the Tor choice you review for that account. An older choice to connect directly can no longer override it.",
+    "If you choose Tor and a scheduled migration needs a preparation transaction that can only be sent directly, the wallet stops and explains your options.",
+    "Immediate migration follows your wallet Tor setting. The app now explains when it will connect directly."
   ]
 }

@@ -35,6 +35,7 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -240,6 +241,7 @@ class MigrationReviewVMTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
                     coEvery { getMigrationState() } returns MigrationState.NotStarted
+                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
                     coEvery { isNoteSplitNeeded() } returns true
                     coEvery { prepareNoteSplit() } returns splitProposal
                     coEvery { proposeMigrationTransfersFromSplit(splitProposal) } returns scheduleFromSplit
@@ -340,6 +342,113 @@ class MigrationReviewVMTest {
         )
     }
 
+    @Test
+    fun torSelectionBlocksDirectNoteSplit() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { isNoteSplitNeeded() } returns true
+        }
+        val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
+            coEvery { this@mockk.get("reviewed-account") } returns true
+        }
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            mode = MigrationMode.AUTOMATIC,
+            useTor = true,
+            tor = tor,
+        )
+        advanceUntilIdle()
+        invokeOnConfirmAutomatic(vm, mockk(relaxed = true))
+        advanceUntilIdle()
+        coVerifyOrder {
+            tor.store("reviewed-account", true)
+            tor.get("reviewed-account")
+            sdk.isNoteSplitNeeded()
+        }
+        coVerify(exactly = 0) { sdk.prepareNoteSplit() }
+        coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
+    }
+
+    @Test
+    fun retryAfterCommitOnlyFinishesTheOriginalPlan() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+            coEvery { isNoteSplitNeeded() } returns false
+        }
+        val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
+            coEvery { this@mockk.get("reviewed-account") } returns false
+        }
+        val finish = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        var attempts = 0
+        coEvery {
+            finish.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            attempts++
+            check(attempts > 1) { "Engine restarted" }
+        }
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            mode = MigrationMode.AUTOMATIC,
+            tor = tor,
+            finalizeMigrationSchedule = finish,
+        )
+        val schedule = mockk<MigrationSchedule>(relaxed = true)
+        advanceUntilIdle()
+        invokeOnConfirmAutomatic(vm, schedule)
+        advanceUntilIdle()
+        assertEquals(1, attempts)
+        coEvery { sdk.getMigrationStateUnreconciled() } returns mockk<MigrationState.InProgress>()
+        invokeOnConfirmAutomatic(vm, schedule)
+        advanceUntilIdle()
+        assertEquals(2, attempts)
+        coVerify(exactly = 1) { tor.store("reviewed-account", false) }
+        coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(schedule, any()) }
+    }
+
+    @Test
+    fun delayedTorWriteMustSucceedBeforePreparingTheSchedule() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
+            coEvery { store("reviewed-account", true) } coAnswers { gate.await() }
+            coEvery { this@mockk.get("reviewed-account") } returns false
+        }
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            mode = MigrationMode.AUTOMATIC,
+            useTor = true,
+            tor = tor,
+        )
+        advanceUntilIdle()
+        invokeOnConfirmAutomatic(vm, mockk(relaxed = true))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { tor.store("reviewed-account", true) }
+        coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
+        gate.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { tor.get("reviewed-account") }
+        coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+    }
+
+    @Test
+    fun changedAccountCannotInheritDirectConsent() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            mode = MigrationMode.AUTOMATIC,
+            reviewOwner = "other-account",
+        )
+        advanceUntilIdle()
+        invokeOnConfirmAutomatic(vm, mockk(relaxed = true))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.proposeMigrationTransfers() }
+        coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
+    }
+
     private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
         val method =
             MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
@@ -370,10 +479,16 @@ class MigrationReviewVMTest {
         submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
         finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
         mode: MigrationMode = MigrationMode.IMMEDIATE,
+        useTor: Boolean = false,
+        reviewOwner: String = "reviewed-account",
+        tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
+            coEvery { this@mockk.get("reviewed-account") } returns useTor
+        },
         restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
             mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
     ) = MigrationReviewVM(
-        args = MigrationReviewArgs(mode = mode),
+        args = MigrationReviewArgs(mode, reviewOwner, useTor),
+        migrationTor = tor,
         getOrchardMigrationSdk = getOrchardMigrationSdk,
         pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
         restartMigrationScheduleRepository = restartMigrationScheduleRepository,

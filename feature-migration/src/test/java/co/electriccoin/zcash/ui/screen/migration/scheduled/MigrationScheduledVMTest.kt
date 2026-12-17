@@ -207,7 +207,7 @@ class MigrationScheduledVMTest {
                     // Relaxed mockk can't safely default a generic suspend fun's return type
                     // (throws ClassCastException on unstubbed call) — stub explicitly.
                     isMigrationTorEnabledStorageProvider = mockk {
-                        coEvery { get() } answers {
+                        coEvery { this@mockk.get(testAccountKeyId) } answers {
                             if (disconnectWhenReadingTor) engineRunning = false
                             false
                         }

@@ -64,6 +64,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewTransactionDetailAfterSuccessfulProposalUseCase
+import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryVM
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteVM
@@ -76,6 +77,7 @@ import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneS
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignVM
 import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExplainerVM
+import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationArgs
 import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationVM
 import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
 import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyVM
@@ -186,10 +188,10 @@ class MigrationKoinGraphSmokeTest {
 
                 // Args data-classes (carried as constructor params for VMs that accept navigation args).
                 // Providing a canonical instance is the simplest way to satisfy the Koin type lookup.
-                factory { MigrationCustomServerTorArgs(mode = MigrationMode.AUTOMATIC) }
+                factory { MigrationCustomServerTorArgs(MigrationMode.AUTOMATIC, "owner") }
                 factory { MigrationKeystoneScanArgs(mode = MigrationMode.AUTOMATIC) }
                 factory { MigrationKeystoneSignArgs(mode = MigrationMode.AUTOMATIC) }
-                factory { MigrationPrivacyArgs(mode = MigrationMode.AUTOMATIC) }
+                factory { MigrationPrivacyArgs(MigrationMode.AUTOMATIC, "owner") }
                 factory { MigrationReviewArgs(mode = MigrationMode.AUTOMATIC) }
                 factory { MigrationSuccessArgs(txId = null) }
                 factory { MigrationCompleteArgs() }
@@ -272,12 +274,12 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationBatteryVM_resolvesFromKoin() {
-        koin.koin.get<MigrationBatteryVM>()
+        koin.koin.get<MigrationBatteryVM> { parametersOf(MigrationBatteryArgs("owner", true)) }
     }
 
     @Test
     fun migrationNotificationVM_resolvesFromKoin() {
-        koin.koin.get<MigrationNotificationVM>()
+        koin.koin.get<MigrationNotificationVM> { parametersOf(MigrationNotificationArgs("owner", true)) }
     }
 
     @Test

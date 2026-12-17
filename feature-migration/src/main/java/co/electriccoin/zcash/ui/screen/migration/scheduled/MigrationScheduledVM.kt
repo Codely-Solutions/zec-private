@@ -131,7 +131,7 @@ class MigrationScheduledVM(
         check(sameBatch()) { "Migration signing round changed" }
         finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
         if (remaining.isNotEmpty()) sdk.storeSignedSchedulePczts(remaining)
-        val split = storeSplitIfUnsigned(sdk, pending, states, engine, sameBatch)
+        val split = storeSplitIfUnsigned(sdk, pending, states, engine, accountKeyId, sameBatch)
         if (split != null && split !is TransferResult.Success) return BatchResult(split)
         check(sameBatch()) { "Migration signing round changed" }
         finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, false, sameBatch)
@@ -148,6 +148,7 @@ class MigrationScheduledVM(
         pending: PendingKeystoneMigrationPczts,
         states: List<MigrationTransferState>,
         engine: Synchronizer,
+        accountKeyId: String,
         sameBatch: () -> Boolean,
     ): TransferResult? {
         val signed = pending.splitUnsignedPczt?.let {
@@ -157,7 +158,7 @@ class MigrationScheduledVM(
             "Reviewed note split unavailable"
         }
         return if (split.needsSignature()) {
-            val useTor = isMigrationTorEnabledStorageProvider.get()
+            val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
             check(sameBatch()) { "Migration signing round changed" }
             finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
             sdk.storeSignedNoteSplitPczt(Pczt(signed), NetworkPrivacyOptions(useTor = useTor))

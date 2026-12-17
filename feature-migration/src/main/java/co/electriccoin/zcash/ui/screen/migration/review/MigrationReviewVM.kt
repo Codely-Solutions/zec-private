@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.review
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
@@ -37,6 +38,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
+import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -85,6 +87,7 @@ class MigrationReviewVM(
     private val biometricRepository: BiometricRepository,
     private val submitProposal: SubmitProposalUseCase,
     private val migrationWrites: MigrationWalletWrites,
+    private val migrationTor: IsMigrationTorEnabledStorageProvider,
     private val entryId: String = "",
 ) : ViewModel() {
     // proposeImmediateMigration() now returns an ordinary send-max Proposal (bypassing the
@@ -146,6 +149,7 @@ class MigrationReviewVM(
             // operation) or the Rust computation itself simply taking that long.
             getSelectedWalletAccount().requireSpendable()
             val originalOwner = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
+            check(args.accountKeyId == originalOwner.accountKey) { "Migration wallet changed" }
             if (args.mode == MigrationMode.AUTOMATIC) ownerOfAutomaticReview = originalOwner
             val initStartMs = SystemClock.elapsedRealtime()
             migrationLog("MIGRATION_DIAG ReviewVM: propose start (mode=${args.mode})")
@@ -239,7 +243,12 @@ class MigrationReviewVM(
             confirmLce.state
         ) { lce, rate, isKeystone, f, confirmState ->
             lce.success?.let { proposal -> createState(proposal, confirmState.loading, rate, isKeystone, f) }
-        }.withLce(groupLce(proposeLce, confirmLce), errorStateMapper::mapToState)
+        }.withLce(groupLce(proposeLce, confirmLce)) { error ->
+            val message = if (error.cause is PrivateNoteSplitUnavailable) {
+                stringRes(DesignR.string.migrationReview_privateSplitUnavailable)
+            } else null
+            errorStateMapper.mapToState(error, message = message)
+        }
             .stateIn(this)
 
     private fun createState(
@@ -403,6 +412,7 @@ class MigrationReviewVM(
         if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
         val anchorEngine = if (account is KeystoneAccount) null else finalizeMigrationSchedule.awaitAnchorEngine()
         val finished = migrationWrites.mutate(owner) { sdk ->
+            if (!verifyPlanRoute(sdk, owner)) return@mutate false
             if (account is KeystoneAccount) {
                 pendingMigrationScheduleRepository.set(owner.accountKey, schedule)
                 true
@@ -414,6 +424,20 @@ class MigrationReviewVM(
             if (account is KeystoneAccount) navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
             else navigationRouter.forward(MigrationScheduledArgs)
         }
+    }
+
+    private suspend fun verifyPlanRoute(sdk: OrchardMigrationSdk, owner: MigrationWriteOwner): Boolean {
+        val useTor = checkNotNull(args.useTor) { "Review migration privacy again" }
+        // Retrying finalization must neither change the stored route nor replace a committed plan.
+        if (committedSchedule == null) {
+            check(useTor || sdk.getMigrationStateUnreconciled() !is MigrationState.InProgress) {
+                "An existing migration must keep its reviewed route"
+            }
+            if (migrationWrites.currentAccount(owner) == null) return false
+            migrationTor.store(owner.accountKey, useTor)
+        }
+        check(migrationTor.get(owner.accountKey) == useTor) { "Migration privacy does not match the reviewed route" }
+        return migrationWrites.currentAccount(owner) != null
     }
 
     private suspend fun confirmSoftwarePlan(
@@ -432,6 +456,8 @@ class MigrationReviewVM(
         return canFinish
     }
 
+    private class PrivateNoteSplitUnavailable : IllegalStateException("The SDK cannot submit this preparation over Tor")
+
     private suspend fun commitSoftwarePlan(
         sdk: OrchardMigrationSdk,
         reviewed: MigrationSchedule,
@@ -442,6 +468,8 @@ class MigrationReviewVM(
         val requiresSplit = sdk.isNoteSplitNeeded()
         finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
         val schedule = if (requiresSplit) {
+            // The pinned SDK submits this preparation transaction directly.
+            if (args.useTor != false) throw PrivateNoteSplitUnavailable()
             val split = sdk.prepareNoteSplit()
             // The split consumes its proposal handle, so derive this schedule first.
             val fromSplit = sdk.proposeMigrationTransfersFromSplit(split)
