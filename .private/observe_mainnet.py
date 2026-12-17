@@ -31,10 +31,16 @@ def decoder_result(output):
     results = re.findall(rb'^INSTRUMENTATION_STATUS: observation=decode_([567])_(ok|error_[A-Za-z0-9]{1,80})\r?$',
                          output, re.M)
     markers = re.findall(rb'^INSTRUMENTATION_STATUS: observation=(foreground|wallet|engine|scanned_[0-9]+|rotated|unfunded|backend|method|(?:asset|invoke|identity)_[567]|failure_[A-Za-z0-9]{1,80})\r?$', output, re.M)
-    print('restart stages', markers, flush=True)
+    print('decode stages', markers, flush=True)
     print('public formats', results, flush=True)
     if results != [(str(n).encode(), b'ok') for n in (5, 6, 7)]:
         raise RuntimeError('Full decoding incomplete')
+
+
+def verify_restarted_history(output):
+    versions = re.findall(rb'^INSTRUMENTATION_STATUS: observation=absent_([567])\r?$', output, re.M)
+    if versions != [b'5', b'6', b'7']:
+        raise RuntimeError('Incomplete post-restart wallet history check')
 
 
 def main():
@@ -62,14 +68,24 @@ def main():
                     guest.adb('shell', 'am', 'force-stop', PACKAGE)
                 result = guest.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS,
                                    '-e', 'stage', stage, '-e', 'decode', decode, RUNNER, timeout=645, check=False)
-                if stage == 'restart' and decode == 'true':
-                    decoder_result(result.stdout)
+                if decode == 'true':
+                    if stage == 'cross':
+                        try:
+                            decoder_result(result.stdout)
+                            decoded = True
+                        except RuntimeError:
+                            # Even a partial decode can write wallet state. Check it after restart.
+                            decoded = False
+                    else:
+                        verify_restarted_history(result.stdout)
                 height = verify(result.stdout, stage)
                 result.check_returncode()
                 if stage == 'cross':
                     original = height
                 elif height < original:
                     raise RuntimeError('Scan regressed on restart')
+            if decode == 'true' and not decoded:
+                raise RuntimeError('Full decoding incomplete')
 
 
 if __name__ == '__main__':

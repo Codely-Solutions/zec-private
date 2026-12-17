@@ -57,7 +57,6 @@ class MainnetObservation {
         checkpoint("backend")
         val backend = sync.javaClass.getDeclaredField("backend").apply { isAccessible = true }.get(sync) as Backend
         checkpoint("method")
-        val history = dependency<TransactionRepository>()
         val assets = instrumentation.context.assets
         for (version in FIRST_FORMAT..LAST_FORMAT) {
             checkpoint("asset_" + version)
@@ -68,7 +67,13 @@ class MainnetObservation {
                 backend.decryptAndStoreTransaction(raw, ACTIVATION)
             }.getOrElse { error ->
                 if (error is CancellationException || error !is Exception) throw error
-                checkpoint("decode_" + version + "_error_" + error.javaClass.simpleName)
+                // Match only known JNI boundaries. Never emit exception text.
+                val reason = when {
+                    error.message?.contains("Error while decrypting transaction:") == true -> "DecryptOrStore"
+                    error.message?.contains("Unknown transaction format") == true -> "UnknownFormat"
+                    else -> "Unclassified"
+                }
+                checkpoint("decode_" + version + "_error_" + reason)
                 null
             } ?: continue
             val expected = txid.chunked(2).map { it.toInt(HEX_RADIX).toByte() }.reversed().toByteArray()
@@ -76,11 +81,19 @@ class MainnetObservation {
                 checkpoint("decode_" + version + "_error_IdMismatch")
             } else {
                 checkpoint("identity_" + version)
-                // These unrelated public transactions must never appear as wallet details.
-                check(history.transactions.filterNotNull().first().isEmpty())
-                check(history.observeTransaction(txid).first() == null)
                 checkpoint("decode_" + version + "_ok")
             }
+        }
+    }
+
+    // Read from a new process after all backend writes, independent of the pre-write flow cache.
+    private suspend fun verifyRestartedHistory() {
+        val history = dependency<TransactionRepository>()
+        check(history.transactions.filterNotNull().first().isEmpty())
+        for (version in FIRST_FORMAT..LAST_FORMAT) {
+            val txid = instrumentation.context.assets.open("nu8-$version.id").bufferedReader().use { it.readText() }
+            check(history.observeTransaction(txid).first() == null)
+            checkpoint("absent_" + version)
         }
     }
 
@@ -155,8 +168,10 @@ class MainnetObservation {
                     check(provider.synchronizer.value === sync && tor.get() == true)
                     checkpoint("unfunded")
                 }
-                if (stage == "restart" && InstrumentationRegistry.getArguments().getString("decode") == "true") {
-                    runCatching { decodePublicFixtures(sync) }
+                if (InstrumentationRegistry.getArguments().getString("decode") == "true") {
+                    runCatching {
+                        if (stage == "cross") decodePublicFixtures(sync) else verifyRestartedHistory()
+                    }
                         .onFailure { checkpoint("failure_" + it.javaClass.simpleName) }
                         .getOrThrow()
                 }

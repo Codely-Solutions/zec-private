@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from observe_mainnet import verify, decoder_result
+from observe_mainnet import verify, decoder_result, verify_restarted_history
 
 
 class ObservationTest(unittest.TestCase):
@@ -24,6 +24,14 @@ class ObservationTest(unittest.TestCase):
             decoder_result(b'INSTRUMENTATION_STATUS: observation=method\nprivate data\n')
         self.assertIn('method', captured.getvalue())
         self.assertNotIn('private data', captured.getvalue())
+
+    def test_pre_restart_success_cannot_substitute_for_fresh_absence(self):
+        before = b''.join(b'INSTRUMENTATION_STATUS: observation=decode_%d_ok\n' % v for v in (5, 6, 7))
+        after = b''.join(b'INSTRUMENTATION_STATUS: observation=absent_%d\r\n' % v for v in (5, 6, 7))
+        verify_restarted_history(after)
+        for output in (before, after.replace(b'absent_7', b'present_7'), after + after):
+            with self.assertRaises(RuntimeError):
+                verify_restarted_history(output)
 
     def test_complete(self):
         with contextlib.redirect_stdout(io.StringIO()):

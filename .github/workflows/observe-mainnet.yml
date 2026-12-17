@@ -4,7 +4,7 @@ on:
     inputs:
       decode:
         type: boolean
-        description: Check pinned public transaction formats on restart
+        description: Decode public fixtures and check wallet history after restart
         default: false
 permissions:
   contents: read
