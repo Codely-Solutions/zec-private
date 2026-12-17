@@ -74,6 +74,22 @@ STATUS_DECODE_TRACE = (
     b'    value=json.loads(raw)',
     b'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)',
 )
+# Primary status GET failed in claim_valar before ledger creation and the only POST.
+VALAR_STATUS_INCIDENT = (
+    'bdea2d678fc1c62c2035b691bf426868601201c8',
+    '50060217241', '50060217241', 154344369119,
+    'f95fc5ec0ab31a402551caf60b4f4b2987c7d592',
+)
+VALAR_STATUS_LOG_SHA256 = '776fdfdd6ed76383b0ab6c517d57f9a909131b38fc9eef99f4bcecdf2fe65dc1'
+VALAR_STATUS_TRACE = STATUS_DECODE_TRACE[:6] + (
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 391, in claim_valar',
+    b'    _, fund = select_faucet(port, allow_fallback=True)',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 219, in select_faucet',
+    b'    primary = status_readiness(client)',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 168, in status_readiness',
+    b'    value=json.loads(raw)',
+    b'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)',
+)
 # This exact publisher stopped in the bounded work solver before creating the claim ledger.
 FAUCET_WORK_INCIDENT = (
     '9d6c02da12652aacc89ef22ca4c2dcfb51e659ff',
@@ -518,6 +534,13 @@ def proved_no_post(log, *, incident=None):
     sender = b'CORE_STAGE sender passed'
     if b'CORE_STAGE fund passed' in lines or len(failures) != 1:
         return False
+    if incident == VALAR_STATUS_INCIDENT:
+        if hashlib.sha256(log).hexdigest() != VALAR_STATUS_LOG_SHA256:
+            return False
+        if not all(lines.count(marker) == 1 for marker in VALAR_STATUS_TRACE):
+            return False
+        positions = [lines.index(marker) for marker in VALAR_STATUS_TRACE]
+        return positions == sorted(positions)
     stage = failures[0]
     if stage == b'funding_time_budget, claim state no-POST':
         return (lines.count(recipient) == lines.count(sender) == 1 and

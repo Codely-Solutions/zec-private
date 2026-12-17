@@ -12,6 +12,7 @@ import hosted_release
 from hosted_core import network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
+    VALAR_STATUS_INCIDENT, VALAR_STATUS_TRACE,
     ARTIFACTS, DAILY_CAP_REFUSAL, FAUCET_WORK_INCIDENT, FAUCET_WORK_TRACE, OPERATOR_ID,
     REPOSITORY, RERUN_PRODUCERS, STATUS_DECODE_INCIDENT,
     STATUS_DECODE_TRACE, WORKFLOW, proved_no_post, require_transient_quote_failure, resolve, resolve_quotes,
@@ -93,6 +94,24 @@ class QuoteRecoveryTests(unittest.TestCase):
                       tuple(line.replace(b'in status_readiness', b'in post_claim') for line in STATUS_DECODE_TRACE)):
             with self.subTest(trace=trace):
                 self.assertFalse(proved_no_post(log(trace), incident=incident))
+
+    def test_valar_status_requires_exact_log_and_preclaim_trace(self):
+        trace = VALAR_STATUS_TRACE
+        incident = VALAR_STATUS_INCIDENT
+        log = b'\n'.join(trace)
+        self.assertFalse(proved_no_post(log, incident=incident))
+        with patch('quote_recovery.VALAR_STATUS_LOG_SHA256', hashlib.sha256(log).hexdigest()):
+            self.assertTrue(proved_no_post(log, incident=incident))
+            self.assertFalse(proved_no_post(log + b'\nextra', incident=incident))
+            self.assertFalse(proved_no_post(log))
+            for index, value in enumerate(('wrong-source', '9', '9', 1, 'wrong-controller')):
+                self.assertFalse(proved_no_post(log, incident=incident[:index] + (value,) + incident[index + 1:]))
+        for altered in (trace[:-1], trace[::-1], trace + (trace[-1],), trace + (b'CORE_STAGE fund passed',),
+                        trace + (b'Hosted lifecycle failed at fund, claim state uncertain',),
+                        tuple(line.replace(b'in status_readiness', b'in post_claim') for line in trace)):
+            data = b'\n'.join(altered)
+            with patch('quote_recovery.VALAR_STATUS_LOG_SHA256', hashlib.sha256(data).hexdigest()):
+                self.assertFalse(proved_no_post(data, incident=incident))
 
     def test_faucet_work_failure_requires_the_exact_unused_claim_incident(self):
         def log(trace):
