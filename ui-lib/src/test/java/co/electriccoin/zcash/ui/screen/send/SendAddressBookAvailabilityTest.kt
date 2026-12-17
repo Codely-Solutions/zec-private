@@ -56,7 +56,7 @@ class SendAddressBookAvailabilityTest {
         compose.runOnIdle { mode = SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK }
         addressBook.assertContentDescriptionEquals(context.getString(R.string.addressBook_addNewContact)).performClick()
         compose.runOnIdle {
-            assertEquals(SendAddressBookState.Mode.entries, actions)
+            assertEquals(SendAddressBookState.Mode.entries.toList(), actions.toList())
             hasCamera = true
         }
         scanner.assertIsDisplayed()

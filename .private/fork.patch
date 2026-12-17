@@ -73984,7 +73984,7 @@ index 000000000..f33c4899c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
 new file mode 100644
-index 000000000..ee1224786
+index 000000000..698a050af
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
 @@ -0,0 +1,65 @@
@@ -74046,7 +74046,7 @@ index 000000000..ee1224786
 +        compose.runOnIdle { mode = SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK }
 +        addressBook.assertContentDescriptionEquals(context.getString(R.string.addressBook_addNewContact)).performClick()
 +        compose.runOnIdle {
-+            assertEquals(SendAddressBookState.Mode.entries, actions)
++            assertEquals(SendAddressBookState.Mode.entries.toList(), actions.toList())
 +            hasCamera = true
 +        }
 +        scanner.assertIsDisplayed()
