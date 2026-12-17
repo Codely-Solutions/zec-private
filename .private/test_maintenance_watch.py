@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -6,11 +7,23 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, pending_recovery, trusted_proposal,
+from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, pending_recovery, schedule_age, trusted_proposal,
                                verified_wrapper, wrapper_patch)
 
 
 class MaintenanceWatchTest(unittest.TestCase):
+    def test_age_excludes_only_the_current_run(self):
+        now = dt.datetime.fromisoformat('2026-12-17T12:00:00+00:00')
+        current = {'id': 11, 'created_at': '2026-12-17T11:45:00Z'}
+        prior = {'id': 10, 'created_at': '2026-12-17T02:00:00Z'}
+        with patch('maintenance_watch.api', return_value={'workflow_runs': [current, prior]}) as api:
+            self.assertEqual(schedule_age('repos/test', '11', now), 10)
+            api.assert_called_once_with('repos/test/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=2')
+            self.assertEqual(schedule_age('repos/test', '12', now), 0.25)
+            self.assertEqual(schedule_age('repos/test', '10', now), 0.25)
+            api.return_value = {'workflow_runs': [current]}
+            self.assertIsNone(schedule_age('repos/test', '11', now))
+
     def test_delayed_timer_is_quiet_without_blocking_live_discovery(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
