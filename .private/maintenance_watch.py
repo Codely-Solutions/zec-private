@@ -165,7 +165,8 @@ def main():
     prefix = f'repos/{REPOSITORY}'
     repository = api(prefix)
     upstream = api(f'{prefix}/actions/workflows/sync-upstream.yml')
-    age = schedule_age(prefix, os.environ.get('GITHUB_RUN_ID'), dt.datetime.now(dt.timezone.utc))
+    now = dt.datetime.now(dt.timezone.utc)
+    age = schedule_age(prefix, os.environ.get('GITHUB_RUN_ID'), now)
     status = ('missing' if age is None else f'{age:.1f}h ago')
     messages = ['## Maintenance watch', '', f'Upstream discovery is {upstream["state"]}. Latest other scheduled run {status}.']
     ready = repository['has_pull_requests'] and repository['pull_request_creation_policy'] == 'collaborators_only'
