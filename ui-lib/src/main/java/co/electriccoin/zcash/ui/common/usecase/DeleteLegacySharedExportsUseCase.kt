@@ -1,20 +1,30 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.nio.file.DirectoryNotEmptyException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 class DeleteLegacySharedExportsUseCase(private val context: Context) {
     suspend operator fun invoke() = withContext(Dispatchers.IO) {
         val cache = context.cacheDir.toPath()
-        val taxDirectory = cache.resolve("tax_exports")
+        val taxDirectory = cache.resolve(DeleteDiagnosticExportWorker.TAX_DIRECTORY)
+        if (Files.isDirectory(taxDirectory, NOFOLLOW_LINKS)) {
+            Files.newDirectoryStream(taxDirectory) { path ->
+                DeleteDiagnosticExportWorker.TAX_PATTERN.matches(path.fileName.toString()) &&
+                    Files.isDirectory(path, NOFOLLOW_LINKS)
+            }.use { folders ->
+                folders.forEach(::removeStagedTaxReport)
+            }
+        }
         for (directory in listOf(cache, taxDirectory)) {
             if (Files.isDirectory(directory, NOFOLLOW_LINKS)) {
-                Files.newDirectoryStream(directory) { path ->
-                    LEGACY_CSV.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
-                }.use { paths -> paths.forEach { Files.deleteIfExists(it) } }
+                deleteCsvFiles(directory)
             }
         }
         val pcztDirectory = cache.resolve("pczt_exports")
@@ -28,6 +38,23 @@ class DeleteLegacySharedExportsUseCase(private val context: Context) {
                     WALLET_QR.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
             }.use { paths -> paths.forEach { Files.deleteIfExists(it) } }
         }
+    }
+
+    internal fun removeStagedTaxReport(folder: Path) {
+        try {
+            deleteCsvFiles(folder)
+            Files.deleteIfExists(folder)
+        } catch (_: NoSuchFileException) {
+            // Scheduled cleanup may have removed the directory since enumeration.
+        } catch (_: DirectoryNotEmptyException) {
+            // Preserve unrelated files.
+        }
+    }
+
+    private fun deleteCsvFiles(directory: Path) {
+        Files.newDirectoryStream(directory) { path ->
+            LEGACY_CSV.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
+        }.use { paths -> paths.forEach { Files.deleteIfExists(it) } }
     }
 
     private companion object {
