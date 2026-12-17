@@ -79,7 +79,7 @@ internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
 
     val exchangeRateRepository = koinInject<ExchangeRateRepository>()
 
-    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+    val hasCameraFeature = activity.packageManager.hasSendScanCamera()
 
     val selectedAccount = accountDataSource.selectedAccount.collectAsStateWithLifecycle(null).value
 
@@ -339,3 +339,5 @@ internal fun WrapSend(
         )
     }
 }
+
+internal fun PackageManager.hasSendScanCamera() = hasSystemFeature(PackageManager.FEATURE_CAMERA)

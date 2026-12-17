@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,7 +21,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.Shadows.shadowOf
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h720dp")
@@ -28,6 +32,19 @@ import kotlin.test.assertEquals
 class SendAddressBookAvailabilityTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun sendScannerRequiresABackCamera() {
+        val packageManager = RuntimeEnvironment.getApplication().packageManager
+        val features = shadowOf(packageManager)
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA, false)
+        assertFalse(packageManager.hasSendScanCamera())
+
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA, true)
+        assertTrue(packageManager.hasSendScanCamera())
+    }
 
     @Test
     fun addressBookRemainsUsableWithoutACameraAndAnnouncesItsCurrentAction() {

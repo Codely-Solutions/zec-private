@@ -50302,7 +50302,7 @@ index 02557c26e..e9a36c83c 100644
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..6bd1b0755 100644
+index ab537808f..581e7d2fe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -15,0 +16 @@ import androidx.compose.ui.platform.LocalContext
@@ -50318,6 +50318,9 @@ index ab537808f..6bd1b0755 100644
 +    val visit = rememberScreenVisit(entry)
 +    val access = koinInject<AppAccessSession>()
 +
+@@ -75 +82 @@ internal fun WrapSend(args: Send) {
+-    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
++    val hasCameraFeature = activity.packageManager.hasSendScanCamera()
 @@ -99 +106,6 @@ internal fun WrapSend(args: Send) {
 -        selectedAccount = selectedAccount
 +        selectedAccount = selectedAccount,
@@ -50337,6 +50340,9 @@ index ab537808f..6bd1b0755 100644
 +                capturePaymentOrigin(selectedAccount)?.let { origin ->
 +                    viewModel.onCreateZecSendClick(newZecSend, amountState, origin, setSendStage)
 +                }
+@@ -330,0 +342,2 @@ internal fun WrapSend(
++
++internal fun PackageManager.hasSendScanCamera() = hasSystemFeature(PackageManager.FEATURE_CAMERA)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendTag.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendTag.kt
 index fd16f97b7..4177cec48 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendTag.kt
@@ -73984,12 +73990,13 @@ index 000000000..f33c4899c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
 new file mode 100644
-index 000000000..698a050af
+index 000000000..749d15400
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
++import android.content.pm.PackageManager
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
@@ -74010,7 +74017,10 @@ index 000000000..698a050af
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
++import org.robolectric.Shadows.shadowOf
 +import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "w360dp-h720dp")
@@ -74018,6 +74028,19 @@ index 000000000..698a050af
 +class SendAddressBookAvailabilityTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun sendScannerRequiresABackCamera() {
++        val packageManager = RuntimeEnvironment.getApplication().packageManager
++        val features = shadowOf(packageManager)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA, false)
++        assertFalse(packageManager.hasSendScanCamera())
++
++        features.setSystemFeature(PackageManager.FEATURE_CAMERA, true)
++        assertTrue(packageManager.hasSendScanCamera())
++    }
 +
 +    @Test
 +    fun addressBookRemainsUsableWithoutACameraAndAnnouncesItsCurrentAction() {
