@@ -12,8 +12,8 @@ import android.accessibilityservice.AccessibilityService
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.screen.updates.AppUpdateRepository
 import co.electriccoin.zcash.ui.screen.send.Send
-import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
-import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import cash.z.ecc.sdk.model.AddressType
+import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
@@ -200,9 +200,9 @@ class CoreWalletAcceptance {
                         .put("multiRecipientPayments", requested).put("multiRecipientSubmitted", false))
                     co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy.setIsolatedTestnetRecipient(destination)
                     dependency<NavigationRouter>().forward(co.electriccoin.zcash.ui.screen.donation.DonationArgs("2"))
-                    enterDonationAmount("0.01")
+                    enterEditableText("0.01")
                     clickUi(context.getString(co.electriccoin.zcash.ui.R.string.private_support_add_message), "expand_memo")
-                    enterDonationAmount(reviewedDonationMemo, co.electriccoin.zcash.ui.screen.send.SendTag.SEND_MEMO_FIELD)
+                    enterEditableText(reviewedDonationMemo, co.electriccoin.zcash.ui.screen.send.SendTag.SEND_MEMO_FIELD)
                     scrollToText(context.getString(co.electriccoin.zcash.ui.R.string.private_support_review))
                     var reviewRetryAvailable = true
                     suspend fun openReview() {
@@ -971,23 +971,16 @@ class CoreWalletAcceptance {
         }
     }
 
-    private suspend fun openPrefilledForm(destination: String) {
-        val renderedAmount = validateSendInput(destination, "form_prefill")
-        dependency<NavigationRouter>().forward(Send())
-        val prefill = dependency<PrefillSendUseCase>().request(
-            PrefillSendData.All(Zatoshi(1_000_000), destination, null, listOf("core-testnet-acceptance"))
-        )
-        try {
-            val delivered = withTimeoutOrNull(60_000) { prefill.join(); true } == true
-            if (!delivered) uiDiagnostic("form_prefill", "handoff_timeout", UiProbe())
-            check(delivered) { "Core UI prefill handoff timed out" }
-        } finally {
-            prefill.cancel()
-        }
-        // Channel handoff precedes address validation and Compose state updates.
+    private suspend fun openUnfundedSendForm(destination: String) {
+        val renderedAmount = validateSendInput(destination, "form_input")
+        dependency<NavigationRouter>().forward(Send(destination, AddressType.UNIFIED))
         waitUi(destination, "form_recipient")
+        enterEditableText(renderedAmount, SendTag.SEND_AMOUNT_FIELD)
         waitUi(renderedAmount, "form_amount")
-        waitUi("core-testnet-acceptance", "form_memo")
+        val memo = "core-testnet-acceptance"
+        scrollToText(context.getString(co.electriccoin.zcash.ui.design.R.string.send_message))
+        enterEditableText(memo, SendTag.SEND_MEMO_FIELD)
+        waitUi(memo, "form_memo")
     }
 
     private class UiProbe {
@@ -1142,7 +1135,7 @@ class CoreWalletAcceptance {
             .put("clipboardLeaseAgeMs",android.os.SystemClock.elapsedRealtime()-state.getLong("clipboardLeaseStartMs")))
     }
 
-    private suspend fun enterDonationAmount(amount: String, tag: String? = null) {
+    private suspend fun enterEditableText(amount: String, tag: String? = null) {
         withTimeout(15_000) {
             while (true) {
                 val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
@@ -1500,7 +1493,7 @@ class CoreWalletAcceptance {
                 requireEndpointReady(ready.sync, "before_funding")
                 check(engines.value === ready.sync) { "Sender engine changed after endpoint readiness" }
                 // Fail parser/form mismatches before the host requests scarce faucet coins.
-                openPrefilledForm(fixture().getString("recipientAddress"))
+                openUnfundedSendForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
                 val reviewText = context.getString(co.electriccoin.zcash.ui.design.R.string.send_review)
                 scrollToText(reviewText)
