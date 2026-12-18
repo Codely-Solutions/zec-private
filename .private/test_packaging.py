@@ -137,6 +137,14 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('stage_bridge(target,', probe)
         self.assertNotIn('assembleDebug', probe)
 
+    def test_installed_pair_can_read_the_released_fixture_source(self):
+        root = Path(__file__).resolve().parents[1]
+        probe = (root/'.github/workflows/hosted-acceptance-probe.yml').read_text()
+        job = probe.split('  installed-pair:\n', 1)[1].split('  standalone-bridge:', 1)[0]
+        checkout = job.split('uses: actions/checkout@', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn('fetch-depth: 0', [line.strip() for line in checkout.splitlines()])
+        self.assertIn('persist-credentials: false', checkout)
+
     def test_signing_policy_rejects_tags_and_wider_branch_access(self):
         metadata = Mock()
         metadata.api.return_value = {'id': 5, 'protection_rules': [], 'deployment_branch_policy': {
