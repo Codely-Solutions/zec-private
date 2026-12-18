@@ -24,7 +24,8 @@ fetch() {
       return 0
     fi
     case "$result:$status" in
-      *:429|*:500|*:502|*:503|*:504|5:000|6:000|7:000|18:200|28:*|56:*) ;;
+      # A Central redirect may trigger the fixed mirror, never the Location URL.
+      0:302|*:429|*:500|*:502|*:503|*:504|5:000|6:000|7:000|18:200|28:*|56:*) ;;
       *) break ;;
     esac
   done <<< "$central"$'\n'"$mirror"

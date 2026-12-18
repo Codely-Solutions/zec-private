@@ -2,6 +2,8 @@
 from pathlib import Path
 import unittest
 import hashlib
+import os
+import subprocess
 import tempfile
 from unittest.mock import Mock, call, patch
 
@@ -25,6 +27,42 @@ class ToolchainPolicyTests(unittest.TestCase):
         self.assertIn('repositories.exclusiveContent', resolver)
         self.assertIn("includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.19')", resolver)
         self.assertIn("systemProperty 'robolectric.offline', 'true'", resolver)
+
+    def test_redirect_uses_only_the_pinned_mirror_and_verifies_the_bytes(self):
+        stage = (ROOT/'.private/stage_robolectric_release.sh').read_text()
+        self.assertNotIn('--location', stage)
+        fetch, marker, _ = stage.partition('for version in ')
+        self.assertTrue(marker)
+        shell = 'bash' if os.name != 'nt' else r'C:\Program Files\Git\bin\bash.exe'
+        digest = hashlib.sha256(b'reviewed').hexdigest()
+        fixture = """
+curl() {
+  local url=${!#}
+  echo "$url" >> requests
+  while [[ $# -gt 0 && $1 != --output ]]; do shift; done
+  printf '%s' "$bytes" > "$2"
+  case "$url" in
+    "$central"/*) printf '%s' "$first" ;;
+    "$mirror"/*) printf 200 ;;
+    *) exit 1 ;;
+  esac
+}
+fetch test.jar ./out.jar "$expected" 64
+"""
+        for status, payload, success, count in [
+            ('302', 'reviewed', True, 2), ('302', 'wrong', False, 2),
+            ('200', 'wrong', False, 1), ('404', 'reviewed', False, 1),
+        ]:
+            with self.subTest(status=status, payload=payload), tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run([shell, '--noprofile', '--norc', '-s', '--', '.'],
+                                        input=(fetch + fixture).encode(), cwd=directory,
+                                        env=dict(os.environ, first=status, bytes=payload, expected=digest),
+                                        capture_output=True, timeout=15)
+                requests = (Path(directory)/'requests').read_text().splitlines()
+                self.assertEqual(requests, ['https://repo.maven.apache.org/maven2/test.jar',
+                                            'https://maven-central.storage-download.googleapis.com/maven2/test.jar'][:count])
+                self.assertEqual(result.returncode == 0, success)
+                self.assertEqual((Path(directory)/'out.jar').exists(), success)
 
     def test_hosted_release_producers_retry_only_the_strict_gradle_configuration_rate_limit(self):
         wrappers = (
