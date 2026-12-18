@@ -3,6 +3,10 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import androidx.navigation.NavBackStackEntry
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -17,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import java.time.Instant
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SendTransactionAgainUseCaseTest {
@@ -31,6 +36,8 @@ class SendTransactionAgainUseCaseTest {
             payment, emptyList(), null, TransactionMetadata(false, true, null, null), null,
             mockk(), mockk { every { address } returns "u" }
         )
+        assertFalse(detail.copy(memos = null).canSendAgain)
+        assertTrue(detail.copy(memos = listOf("reference")).canSendAgain)
         assertTrue(detail.canSendAgain)
         val selected = MutableStateFlow<List<WalletAccount>?>(listOf(owner))
         val rows = MutableStateFlow<List<Transaction>?>(null)
@@ -40,21 +47,36 @@ class SendTransactionAgainUseCaseTest {
             coEvery { getSelectedAccount() } answers { checkNotNull(selected.value).single() }
         }
         val repository = mockk<TransactionRepository> { every { transactions } returns rows }
+        every { repository.stillContains(payment) } answers { rows.value?.contains(payment) == true }
         val prefill = mockk<PrefillSendUseCase>(relaxed = true)
         val router = mockk<NavigationRouter>(relaxed = true)
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(commands)) } returns Unit
         val again = SendTransactionAgainUseCase(
             prefill, router, RejectIfSelectedAccountCannotSpendUseCase(accounts, mockk()), accounts, repository
         )
-        again(detail)
+        again(detail, "detail") { true }
         rows.value = listOf(payment)
         selected.value = listOf(EditAccountFixtures.keystone(isSelected = true))
-        again(detail)
+        again(detail, "detail") { true }
         selected.value = listOf(owner)
-        again(detail) { false }
+        again(detail, "detail") { false }
         verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
-        verify(exactly = 0) { router.forward(*anyVararg()) }
-        again(detail)
+        assertTrue(commands.isEmpty())
+        again(detail, "detail") { true }
+        val active = mockk<NavBackStackEntry> { every { id } returns "detail" }
+        val removed = assertIs<NavigationCommand.FromEntry>(commands.single()(active))
+        rows.value = emptyList()
+        assertNull(removed.resolve(active))
+        commands.clear()
+        rows.value = listOf(payment)
+        repeat(2) { again(detail, "detail") { true } }
+        val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
+        val first = assertIs<NavigationCommand.FromEntry>(commands.first()(entry))
+        val second = assertIs<NavigationCommand.FromEntry>(commands.last()(entry))
+        verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
+        assertIs<NavigationCommand.Forward>(first.resolve(entry))
+        assertNull(second.resolve(mockk { every { id } returns "send" }))
         verify(exactly = 1) { prefill.requestFromTransactionDetail(detail) }
-        verify(exactly = 1) { router.forward(*anyVararg()) }
     }
 }

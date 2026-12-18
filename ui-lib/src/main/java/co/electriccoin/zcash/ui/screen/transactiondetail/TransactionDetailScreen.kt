@@ -2,6 +2,12 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.rememberScreenVisit
+import org.koin.compose.koinInject
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.di.koinActivityViewModel
@@ -11,8 +17,19 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs) {
+fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs, entry: NavBackStackEntry) {
     val vm: TransactionDetailVM = koinViewModel { parametersOf(transactionDetailArgs) }
+    val visit = rememberScreenVisit(entry)
+    val access = koinInject<AppAccessSession>()
+    val wallet = koinInject<WalletWriteAccess>()
+    DisposableEffect(vm, visit, entry) {
+        vm.captureRepeat = {
+            val grant = access.capture()
+            val token = wallet.token()
+            entry.id to { visit?.isCurrent() == true && grant?.invoke() == true && wallet.permits(token) }
+        }
+        onDispose { vm.captureRepeat = null }
+    }
     val mainTopAppBarVM = koinActivityViewModel<ZashiTopAppBarVM>()
     val mainAppBarState by mainTopAppBarVM.state.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()

@@ -1,20 +1,20 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
-import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
+import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,25 +31,59 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 class SendViewModel(
     exchangeRateRepository: ExchangeRateRepository,
     private val observeContactByAddress: ObserveContactByAddressUseCase,
-    private val observeContactPicked: ObserveABContactPickedUseCase,
     private val createProposal: CreateProposalUseCase,
     private val observeWalletAccounts: GetWalletAccountsUseCase,
     private val navigateToSelectRecipient: NavigateToSelectRecipientUseCase,
-    private val navigationRouter: NavigationRouter,
+    private val validateAddress: ValidateAddressUseCase,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
-    val recipientAddressState = MutableStateFlow(RecipientAddressState.new("", null))
+    internal data class AddressBookAction(
+        val recipient: RecipientAddressState,
+        val mode: SendAddressBookState.Mode,
+        val isHintVisible: Boolean,
+    )
+
+    private companion object {
+        const val RECIPIENT = "send_recipient"
+        const val MAX_SAVED_RECIPIENT_CHARS = 4096
+    }
+    private var validation: Job? = null
+    private var revision = Any()
+
+    private var formRevision = Any()
+
+    internal fun onAmountOrMemoEdited() {
+        formRevision = Any()
+    }
+
+    internal suspend fun acceptPrefill(
+        address: String,
+        permits: () -> Boolean = { true },
+        wholeDraft: Boolean = false,
+    ): AddressType? {
+        val form = formRevision
+        val expected = revision
+        val type = validateAddress(address)
+        val draftEdited = wholeDraft && form !== formRevision
+        if (revision !== expected || draftEdited || !permits()) return null
+        onRecipientAddressChanged(RecipientAddressState.new(address, type))
+        return type
+    }
+
+    private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
+    val recipientAddressState = recipient.asStateFlow()
 
     private var onCreateZecSendClickJob: Job? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val sendAddressBookState =
+    internal val sendAddressBookState =
         recipientAddressState
             .flatMapLatest { recipientAddressState ->
                 combine(
@@ -73,74 +108,89 @@ class SendViewModel(
                                 }
                             val isHintVisible = !exists && isValid
 
-                            emit(
-                                SendAddressBookState(
-                                    mode = mode,
-                                    isHintVisible = isHintVisible,
-                                    onButtonClick = { onAddressBookButtonClicked(mode, recipientAddressState) }
-                                )
-                            )
-
+                            val action = AddressBookAction(recipientAddressState, mode, isHintVisible)
+                            emit(action)
                             if (isHintVisible) {
                                 delay(3.seconds)
-                                emit(
-                                    SendAddressBookState(
-                                        mode = mode,
-                                        isHintVisible = false,
-                                        onButtonClick = { onAddressBookButtonClicked(mode, recipientAddressState) }
-                                    )
-                                )
+                                emit(action.copy(isHintVisible = false))
                             }
                         }
                     }
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                SendAddressBookState(
-                    mode = SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK,
-                    isHintVisible = false,
-                    onButtonClick = {
-                        onAddressBookButtonClicked(
-                            mode = SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK,
-                            recipient = recipientAddressState.value
-                        )
-                    }
-                )
+                AddressBookAction(recipientAddressState.value, SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false)
             )
 
     init {
-        viewModelScope.launch {
-            observeContactPicked().collect {
-                onRecipientAddressChanged(it)
-            }
-        }
+        savedStateHandle.get<String>(RECIPIENT)?.let(::editRecipient)
         exchangeRateRepository.refreshExchangeRateUsd()
     }
 
-    private fun onAddressBookButtonClicked(mode: SendAddressBookState.Mode, recipient: RecipientAddressState) {
-        when (mode) {
-            SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK -> {
-                viewModelScope.launch { navigateToSelectRecipient() }
+    internal fun bindAddressBook(action: AddressBookAction, capture: () -> PaymentReviewOrigin?) =
+        SendAddressBookState(action.mode, action.isHintVisible) {
+            capture()?.let { origin ->
+                val current = {
+                    origin.isCurrent() && recipientAddressState.value == action.recipient &&
+                        sendAddressBookState.value.mode == action.mode
+                }
+                if (current()) {
+                    val add = action.recipient.address.takeIf {
+                        action.mode == SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK
+                    }
+                    navigateToSelectRecipient(origin.entryId, current, add)
+                }
             }
+        }
 
-            SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
-                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
-            }
+    internal fun initializeRecipient(sendArguments: Send) {
+        if (savedStateHandle.contains(RECIPIENT)) return
+        if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
+            onRecipientAddressChanged(
+                RecipientAddressState.new(
+                    sendArguments.recipientAddress,
+                    when (sendArguments.recipientAddressType) {
+                        cash.z.ecc.sdk.model.AddressType.UNIFIED -> AddressType.Unified
+                        cash.z.ecc.sdk.model.AddressType.TRANSPARENT -> AddressType.Transparent
+                        cash.z.ecc.sdk.model.AddressType.SAPLING -> AddressType.Shielded
+                        cash.z.ecc.sdk.model.AddressType.TEX -> AddressType.Tex
+                    }
+                )
+            )
+        }
+    }
+
+    internal fun editRecipient(address: String) {
+        onRecipientAddressChanged(RecipientAddressState.new(address))
+        if (address.isEmpty()) return
+        validation = viewModelScope.launch {
+            val type = validateAddress(address)
+            ensureActive()
+            recipient.value = RecipientAddressState.new(address, type)
         }
     }
 
     fun onRecipientAddressChanged(state: RecipientAddressState) {
-        recipientAddressState.update { state }
+        revision = Any()
+        // Bound the saved draft, never truncate a destination or revive an older route address.
+        savedStateHandle[RECIPIENT] = state.address.takeIf { it.length <= MAX_SAVED_RECIPIENT_CHARS }.orEmpty()
+        onCreateZecSendClickJob?.cancel()
+        validation?.cancel()
+        recipient.value = state
     }
 
     @Suppress("TooGenericExceptionCaught")
     internal fun onCreateZecSendClick(
         newZecSend: ZecSend,
         amountState: AmountState,
+        renderedRecipient: RecipientAddressState,
         origin: PaymentReviewOrigin,
         setSendStage: (SendStage) -> Unit
     ) {
-        if (onCreateZecSendClickJob?.isActive == true) return
+        if (onCreateZecSendClickJob?.isActive == true || !origin.isCurrent()) return
+        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value ||
+            newZecSend.destination.address != renderedRecipient.address
+        ) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
                 try {

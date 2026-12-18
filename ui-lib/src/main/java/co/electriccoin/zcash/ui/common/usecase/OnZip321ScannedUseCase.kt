@@ -39,7 +39,9 @@ class OnZip321ScannedUseCase(
         scanArgs: ScanArgs,
         origin: PaymentReviewOrigin?,
     ): Delivery {
-        if (origin?.isCurrent?.invoke() == false) return Delivery.REFUSED
+        if (origin?.isCurrent?.invoke() == false || (scanArgs.flow == SEND && scanArgs.sendEntryId == null)) {
+            return Delivery.REFUSED
+        }
         return if (zip321.payment.payments.size != 1) {
             showUnsupportedCount(origin)
         } else {
@@ -57,13 +59,16 @@ class OnZip321ScannedUseCase(
             Delivery.SCANNER_CLOSED
         }
         SEND -> if (scanArgs.isScanZip321Enabled) {
-            origin?.let { openReview(zip321, it, fromHome = false) } ?: Delivery.REFUSED
+            origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
         } else {
-            prefillSend.request(PrefillSendData.FromAddressScan(address = zip321.recipient()))
-            navigationRouter.back()
-            Delivery.SCANNER_CLOSED
+            origin?.let { owner ->
+                navigationRouter.deliverFromVisit(owner.entryId, owner.isCurrent) {
+                    prefillSend.request(scanArgs.sendEntryId, null, PrefillSendData.FromAddressScan(zip321.recipient()))
+                    NavigationCommand.Back
+                }.delivery()
+            } ?: Delivery.REFUSED
         }
-        HOMEPAGE -> origin?.let { openReview(zip321, it, fromHome = true) } ?: Delivery.REFUSED
+        HOMEPAGE -> origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
     }
 
     private suspend fun showUnsupportedCount(origin: PaymentReviewOrigin?): Delivery {
@@ -85,13 +90,16 @@ class OnZip321ScannedUseCase(
     private suspend fun openReview(
         request: Zip321ParseUriValidation.Valid,
         origin: PaymentReviewOrigin,
-        fromHome: Boolean,
+        scanArgs: ScanArgs,
     ): Delivery {
+        val fromHome = scanArgs.flow == HOMEPAGE
+        val token = if (fromHome) java.util.UUID.randomUUID().toString() else null
         val entry = origin.entryId
         val permits = origin.isCurrent
         return try {
             review.open(origin, PaymentDraft.Zip321(request.zip321Uri)) { route, proposal ->
                 val prefill = prefillSend.request(
+                    scanArgs.sendEntryId, token,
                     PrefillSendData.All(
                         amount = proposal.amount,
                         address = proposal.destination.address,
@@ -100,7 +108,7 @@ class OnZip321ScannedUseCase(
                     )
                 )
                 review.attachPrefill(route, prefill)
-                NavigationCommand.Replace(if (fromHome) listOf(Send(), route) else listOf(route))
+                NavigationCommand.Replace(if (fromHome) listOf(Send(prefillToken = token), route) else listOf(route))
             }.delivery()
         } catch (_: TexUnsupportedOnKSException) {
             navigationRouter.deliverFromVisit(entry, permits) {
@@ -112,8 +120,8 @@ class OnZip321ScannedUseCase(
             }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
             navigationRouter.deliverFromVisit(entry, permits) {
-                prefillSend.requestFromZip321(request.payment)
-                if (fromHome) NavigationCommand.Replace(listOf(Send())) else NavigationCommand.Back
+                prefillSend.request(scanArgs.sendEntryId, token, request.payment.editableDraft())
+                if (fromHome) NavigationCommand.Replace(listOf(Send(prefillToken = token))) else NavigationCommand.Back
             }.delivery()
         } catch (error: CancellationException) {
             throw error

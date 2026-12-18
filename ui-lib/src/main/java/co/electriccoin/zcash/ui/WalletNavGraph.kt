@@ -301,7 +301,7 @@ fun NavGraphBuilder.walletNavGraph(
             )
         }
         composable<AddressBookArgs> { AddressBookScreen() }
-        composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
+        composable<SelectABRecipientArgs> { SelectABRecipientScreen(navController, it) }
         composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it) }
         composable(
             route = "${NavigationTargets.QR_CODE}/{${NavigationArgs.ADDRESS_TYPE}}",
@@ -336,7 +336,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<BoundTransactionProgressArgs> { TransactionProgressScreen(it.toRoute()) }
         composable<ActivityHistoryArgs> { ActivityHistoryScreen() }
         dialogComposable<TransactionFiltersArgs> { TransactionFiltersScreen() }
-        composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute()) }
+        composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute(), it) }
         dialogComposable<TransactionNote> { entry ->
             AndroidTransactionNote(entry.toRoute(), entry, navController)
         }

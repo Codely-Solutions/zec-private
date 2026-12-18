@@ -60,6 +60,8 @@ interface TransactionRepository {
 
     fun observeTransactionsByMemo(memo: String): Flow<List<TransactionId>?>
 
+    fun stillContains(payment: Transaction): Boolean
+
     suspend fun getTransactions(): List<Transaction>
 
     suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction>
@@ -87,7 +89,7 @@ class TransactionRepositoryImpl(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Suppress("TooGenericExceptionCaught")
-    override val transactions: Flow<List<Transaction>?> =
+    override val transactions: kotlinx.coroutines.flow.StateFlow<List<Transaction>?> =
         accountDataSource
             .selectedAccount
             .map { it?.sdkAccount?.accountUuid }
@@ -408,6 +410,8 @@ class TransactionRepositoryImpl(
                 synchronizer?.getTransactionsByMemoSubstring(memo)?.onEmpty { emit(listOf()) } ?: flowOf(null)
             }.distinctUntilChanged()
 
+    override fun stillContains(payment: Transaction): Boolean = transactions.value?.contains(payment) == true
+
     override suspend fun getTransactions(): List<Transaction> = transactions.filterNotNull().first()
 
     // The selected history is replayed and can still belong to a previously selected account.
@@ -424,16 +428,6 @@ class TransactionRepositoryImpl(
         check(synchronizerProvider.syncedTip(engine) == tip)
         return rows
     }
-
-    private fun normalize(tx: TransactionOverview, syncing: Boolean): TransactionOverview =
-        if (tx.isSentTransaction) {
-            tx.copy(
-                transactionState = createTransactionState(tx.minedHeight, tx.transactionState, syncing)
-                    ?: tx.transactionState
-            )
-        } else {
-            tx
-        }
 
     override suspend fun resolveWalletAddress(address: String): WalletAddress? =
         when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
@@ -658,6 +652,16 @@ internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner
     recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
         it.accountUuid == null && !it.addressValue.isNullOrBlank()
     } == true
+
+private fun TransactionRepositoryImpl.normalize(tx: TransactionOverview, syncing: Boolean): TransactionOverview =
+    if (tx.isSentTransaction) {
+        tx.copy(
+            transactionState = createTransactionState(tx.minedHeight, tx.transactionState, syncing)
+                ?: tx.transactionState
+        )
+    } else {
+        tx
+    }
 
 private suspend fun SynchronizerProvider.syncedTip(engine: Synchronizer): BlockHeight {
     check(engine.status.first() == Synchronizer.Status.SYNCED)

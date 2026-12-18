@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -34,6 +35,7 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,13 +48,13 @@ internal fun AddressBookPopup(
     ZashiTooltipBox(
         modifier = modifier,
         state = tooltipState,
-        tooltip = { Tooltip(state = state, onDismissRequest = { tooltipState.dismiss() }) },
+        tooltip = { AddressBookActions(state = state, onDismissRequest = { tooltipState.dismiss() }) },
         anchor = anchor
     )
 }
 
 @Composable
-private fun Tooltip(
+internal fun AddressBookActions(
     state: AddressBookState,
     onDismissRequest: () -> Unit
 ) {
@@ -80,18 +82,20 @@ private fun Tooltip(
                 res = R.drawable.ic_add_contact_manual,
                 onDismissRequest = onDismissRequest
             )
-            TextButton(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            testTagsAsResourceId = true
-                            testTag = AddressBookTag.SCAN_ENTRY
-                        },
-                state = state.scanButton,
-                res = R.drawable.ic_add_contact_qr,
-                onDismissRequest = onDismissRequest
-            )
+            if (LocalContext.current.packageManager.hasScanCamera()) {
+                TextButton(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                testTagsAsResourceId = true
+                                testTag = AddressBookTag.SCAN_ENTRY
+                            },
+                    state = state.scanButton,
+                    res = R.drawable.ic_add_contact_qr,
+                    onDismissRequest = onDismissRequest
+                )
+            }
         }
     }
 }
@@ -131,7 +135,7 @@ private fun TextButton(
 @Composable
 private fun PopupContentPreview() =
     ZcashTheme {
-        Tooltip(
+        AddressBookActions(
             state =
                 AddressBookState(
                     onBack = {},

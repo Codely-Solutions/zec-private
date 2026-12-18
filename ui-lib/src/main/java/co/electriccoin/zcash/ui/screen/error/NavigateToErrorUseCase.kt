@@ -83,6 +83,12 @@ class NavigateToErrorUseCase(
         }
     }
 
+    internal suspend fun replaceFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
+        navigationRouter.deliverFromVisit(entryId, permits) {
+            args = failure
+            NavigationCommand.Replace(listOf(ErrorDialog))
+        }
+
     internal suspend fun deliverFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
         navigationRouter.deliverFromVisit(entryId, permits) {
             args = failure

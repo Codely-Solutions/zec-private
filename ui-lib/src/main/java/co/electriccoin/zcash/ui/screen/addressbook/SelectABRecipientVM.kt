@@ -5,13 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
@@ -19,40 +17,34 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
-import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
-import co.electriccoin.zcash.ui.screen.scan.ScanArgs
-import co.electriccoin.zcash.ui.screen.scan.ScanFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class SelectABRecipientVM(
     getAddressBookContacts: GetABContactsUseCase,
     getWalletAccountsUseCase: GetWalletAccountsUseCase,
-    private val observeContactPicked: ObserveABContactPickedUseCase,
-    private val navigationRouter: NavigationRouter,
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
-    val state =
+    internal val state =
         combine(
             getAddressBookContacts.observe(zcashContactsOnly = true),
             getWalletAccountsUseCase.observe(),
             observeAccountIcon.observeAll()
         ) { contacts, accounts, colors ->
             if (accounts != null && accounts.size > 1) {
-                createStateWithAccounts(contacts, accounts, colors)
+                { actions: PickerActions -> createStateWithAccounts(contacts, accounts, colors, actions) }
             } else {
-                createStateWithoutAccounts(contacts)
+                { actions: PickerActions -> createStateWithoutAccounts(contacts, actions) }
             }
         }.flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createStateWithoutAccounts(contacts = null)
+                initialValue = { actions: PickerActions -> createStateWithoutAccounts(null, actions) }
             )
 
     @Suppress("SpreadOperator")
@@ -60,6 +52,7 @@ class SelectABRecipientVM(
         contacts: List<EnhancedABContact>?,
         accounts: List<WalletAccount>,
         colors: Map<AccountUuid, Color>,
+        actions: PickerActions,
     ): AddressBookState {
         val accountItems =
             listOf(
@@ -77,7 +70,7 @@ class SelectABRecipientVM(
                                     stringResByAddress(
                                         "${account.unifiedAddress.take(ADDRESS_MAX_LENGTH)}..."
                                     ),
-                                onClick = { onWalletAccountClick(account) }
+                                onClick = { actions.pick(account.unifiedAddress) }
                             )
                         )
                     }.toTypedArray()
@@ -98,7 +91,7 @@ class SelectABRecipientVM(
                                     isShielded = false,
                                     name = stringRes(contact.name),
                                     address = stringResByAddress(contact.address),
-                                    onClick = { onContactClick(contact) }
+                                    onClick = { actions.pick(contact.address) }
                                 )
                             )
                         }.toTypedArray()
@@ -108,15 +101,15 @@ class SelectABRecipientVM(
         return AddressBookState(
             isLoading = contacts == null,
             items = accountItems + addressBookItems,
-            onBack = ::onBack,
+            onBack = actions.back,
             manualButton =
                 ButtonState(
-                    onClick = ::onAddContactManuallyClick,
+                    onClick = actions.add,
                     text = stringRes(R.string.addressBook_manualEntry)
                 ),
             scanButton =
                 ButtonState(
-                    onClick = ::onScanContactClick,
+                    onClick = actions.scan,
                     text = stringRes(R.string.addressBook_scanAddress)
                 ),
             title = stringRes(R.string.addressBook_selectRecipient),
@@ -124,7 +117,10 @@ class SelectABRecipientVM(
         )
     }
 
-    private fun createStateWithoutAccounts(contacts: List<EnhancedABContact>?): AddressBookState =
+    private fun createStateWithoutAccounts(
+        contacts: List<EnhancedABContact>?,
+        actions: PickerActions,
+    ): AddressBookState =
         AddressBookState(
             isLoading = contacts == null,
             items =
@@ -137,30 +133,24 @@ class SelectABRecipientVM(
                                 isShielded = false,
                                 name = stringRes(contact.name),
                                 address = stringResByAddress(contact.address),
-                                onClick = { onContactClick(contact) },
+                                onClick = { actions.pick(contact.address) },
                             )
                         )
                     }.orEmpty(),
-            onBack = ::onBack,
+            onBack = actions.back,
             manualButton =
                 ButtonState(
-                    onClick = ::onAddContactManuallyClick,
+                    onClick = actions.add,
                     text = stringRes(R.string.addressBook_manualEntry)
                 ),
             scanButton =
                 ButtonState(
-                    onClick = ::onScanContactClick,
+                    onClick = actions.scan,
                     text = stringRes(R.string.addressBook_scanAddress)
                 ),
             title = stringRes(R.string.addressBook_selectRecipient),
             info = null
         )
-
-    private fun onWalletAccountClick(account: WalletAccount) =
-        viewModelScope.launch {
-            observeContactPicked.onWalletAccountPicked(account)
-            navigationRouter.back()
-        }
 
     private fun getContactInitials(contact: EnhancedABContact): ImageResource =
         imageRes(
@@ -171,16 +161,4 @@ class SelectABRecipientVM(
                 }.take(2)
                 .joinToString(separator = "")
         )
-
-    private fun onBack() = navigationRouter.back()
-
-    private fun onContactClick(contact: EnhancedABContact) =
-        viewModelScope.launch {
-            observeContactPicked.onContactPicked(contact)
-            navigationRouter.back()
-        }
-
-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddZashiABContactArgs(null))
-
-    private fun onScanContactClick() = navigationRouter.forward(ScanArgs(ScanFlow.ADDRESS_BOOK))
 }

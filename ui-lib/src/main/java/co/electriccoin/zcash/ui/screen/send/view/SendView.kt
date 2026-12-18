@@ -92,6 +92,9 @@ import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
+import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
+import co.electriccoin.zcash.ui.screen.send.model.memoForReview
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import kotlinx.coroutines.launch
@@ -283,24 +286,17 @@ private fun SendForm(
         val isMemoFieldAvailable =
             recipientAddressState.address.isEmpty() ||
                 recipientAddressState.type is AddressType.Invalid ||
-                (
-                    recipientAddressState.type is AddressType.Valid &&
-                        recipientAddressState.type !is AddressType.Transparent &&
-                        recipientAddressState.type !is AddressType.Tex
-                )
+                (recipientAddressState.type is AddressType.Valid && !recipientAddressState.type.isPublicRecipient)
 
         SendFormAmountTextField(
             amountState = amountState,
             imeAction =
-                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
+                if (!isMemoFieldAvailable) {
                     ImeAction.Done
                 } else {
                     ImeAction.Next
                 },
-            isTransparentOrTextRecipient =
-                recipientAddressState.type?.let {
-                    it == AddressType.Transparent || it == AddressType.Tex
-                } ?: false,
+            isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
             exchangeRateState = exchangeRateState,
             setAmountState = setAmountState,
             spendableShieldedBalance = selectedAccount.spendableShieldedBalance
@@ -343,15 +339,15 @@ fun SendButton(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Common conditions continuously checked for validity
+    val reviewMemo =
+        recipientAddressState.type.memoForReview((amountState as? AmountState.Valid)?.zatoshi, memoState)
     val sendButtonEnabled =
-        recipientAddressState.type !is AddressType.Invalid &&
+        recipientAddressState.type is AddressType.Valid &&
             recipientAddressState.address.isNotEmpty() &&
             amountState is AmountState.Valid &&
             amountState.value.getValue().isNotBlank() &&
             selectedAccount.canSpend(amountState.zatoshi) == true &&
-            // A valid memo is necessary only for non-transparent recipient
-            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
+            reviewMemo != null
 
     ZashiButton(
         onClick = {
@@ -362,13 +358,7 @@ fun SendButton(
                         locale = NUMBER_FORMAT_LOCALE,
                         destinationString = recipientAddressState.address,
                         zecString = amountState.value.getString(context),
-                        // Take memo for a valid non-transparent receiver only
-                        memoString =
-                            if (recipientAddressState.type == AddressType.Transparent) {
-                                ""
-                            } else {
-                                memoState.text
-                            },
+                        memoString = reviewMemo ?: return@launch,
                     )
 
                 when (zecSendValidation) {
@@ -489,51 +479,40 @@ fun SendFormAddressTextField(
                     color = ZashiColors.Inputs.Default.text
                 )
             },
-            suffix =
-                if (hasCameraFeature) {
-                    {
-                        val addressBookInteractionSource = remember { MutableInteractionSource() }
+            suffix = {
+                val addressBookInteractionSource = remember { MutableInteractionSource() }
+                Row(verticalAlignment = Alignment.Top) {
+                    Image(
+                        modifier = Modifier
+                            .pressMorph(addressBookInteractionSource)
+                            .clickable(
+                                onClick = sendAddressBookState.onButtonClick,
+                                role = Role.Button,
+                                indication = ripple(radius = 4.dp),
+                                interactionSource = addressBookInteractionSource
+                            ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
+                        painter = painterResource(sendAddressBookState.mode.icon),
+                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
+                    )
+
+                    if (hasCameraFeature) {
                         val scannerInteractionSource = remember { MutableInteractionSource() }
-
-                        Row(
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Image(
-                                modifier =
-                                    Modifier
-                                        .pressMorph(addressBookInteractionSource)
-                                        .clickable(
-                                            onClick = sendAddressBookState.onButtonClick,
-                                            role = Role.Button,
-                                            indication = ripple(radius = 4.dp),
-                                            interactionSource = addressBookInteractionSource
-                                        ).testTag(SendTag.SEND_ADDRESS_BOOK_BUTTON),
-                                painter = painterResource(sendAddressBookState.mode.icon),
-                                contentDescription = stringResource(R.string.send_address_book_content_description),
-                            )
-
-                            Spacer(modifier = Modifier.width(4.dp))
-
-                            Image(
-                                modifier =
-                                    Modifier
-                                        .pressMorph(scannerInteractionSource)
-                                        .clickable(
-                                            onClick = onQrScannerOpen,
-                                            role = Role.Button,
-                                            indication = ripple(radius = 4.dp),
-                                            interactionSource = scannerInteractionSource
-                                        ).testTag(SendTag.SEND_SCAN_BUTTON),
-                                painter = painterResource(R.drawable.qr_code_icon),
-                                contentDescription = stringResource(R.string.send_scan_content_description),
-                            )
-
-                            // Spacer(modifier = Modifier.width(6.dp))
-                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Image(
+                            modifier = Modifier
+                                .pressMorph(scannerInteractionSource)
+                                .clickable(
+                                    onClick = onQrScannerOpen,
+                                    role = Role.Button,
+                                    indication = ripple(radius = 4.dp),
+                                    interactionSource = scannerInteractionSource
+                                ).testTag(SendTag.SEND_SCAN_BUTTON),
+                            painter = painterResource(R.drawable.qr_code_icon),
+                            contentDescription = stringResource(R.string.send_scan_content_description),
+                        )
                     }
-                } else {
-                    null
-                },
+                }
+            },
             keyboardOptions =
                 KeyboardOptions(
                     keyboardType = KeyboardType.Text,
@@ -676,10 +655,15 @@ fun SendFormAmountTextField(
                     maxLines = 1,
                     isEnabled = enabled && !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
                     value = amountState.fiatValue.getString(context),
+                    error =
+                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
+                            stringResource(id = R.string.send_error_invalidAmount)
+                        } else {
+                            null
+                        },
                     onValueChange = { newValue ->
                         setAmountState(
                             AmountState.newFromFiat(
-                                value = amountState.value.getString(context),
                                 fiatValue = newValue,
                                 isTransparentOrTextRecipient = isTransparentOrTextRecipient,
                                 exchangeRateState = exchangeRateState,

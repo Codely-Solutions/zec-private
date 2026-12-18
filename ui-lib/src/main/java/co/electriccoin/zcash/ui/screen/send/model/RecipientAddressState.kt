@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.send.model
 
 import androidx.compose.runtime.saveable.mapSaver
+import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.type.AddressType
 
 data class RecipientAddressState(
@@ -102,3 +103,13 @@ data class RecipientAddressState(
         }
     }
 }
+
+internal val AddressType?.isPublicRecipient: Boolean
+    get() = this == AddressType.Transparent || this == AddressType.Tex
+
+internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): String? =
+    when {
+        this !is AddressType.Valid || amount == null -> null
+        isPublicRecipient -> if (amount.value > 0L) "" else null
+        else -> (memo as? MemoState.Correct)?.text
+    }

@@ -17,6 +17,8 @@ import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.rememberScreenVisitState
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -31,19 +33,33 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
+internal fun AccountDataSource.scanOwner(account: WalletAccount, wallet: WalletWriteAccess): () -> Boolean {
+    val revision = selectionRevision
+    val token = wallet.token()
+    val id = account.sdkAccount.accountUuid
+    return {
+        revision == selectionRevision && wallet.permits(token) &&
+            allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
+    }
+}
+
 @Composable
 internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val visit = rememberScreenVisitState(entry)
     val access = koinInject<AppAccessSession>()
     val accounts = koinInject<AccountDataSource>()
+    val wallet = koinInject<WalletWriteAccess>()
     val displayed = accounts.selectedAccount.collectAsStateWithLifecycle(null)
     val cameraVisit = visit.value
     var galleryPending by remember { mutableStateOf(false) }
     val canReadCamera = { !galleryPending }
     val captureOrigin = { requestVisit: ScreenVisit, canDeliver: () -> Boolean ->
         val grant = access.capture()
-        val permits = { requestVisit.isCurrent() && canDeliver() && grant?.invoke() == true }
-        displayed.value?.takeIf { permits() }?.let { PaymentReviewOrigin(entry.id, it, permits) }
+        displayed.value?.let { account ->
+            val ownsAccount = accounts.scanOwner(account, wallet)
+            val permits = { requestVisit.isCurrent() && canDeliver() && grant?.invoke() == true && ownsAccount() }
+            PaymentReviewOrigin(entry.id, account, permits)
+        }
     }
 
     val context = LocalContext.current
@@ -123,7 +139,8 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
 @Serializable
 data class ScanArgs(
     val flow: ScanFlow,
-    val isScanZip321Enabled: Boolean = true
+    val isScanZip321Enabled: Boolean = true,
+    val sendEntryId: String? = null
 )
 
 enum class ScanFlow {

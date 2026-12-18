@@ -74,6 +74,7 @@ class ViewOnlySpendGuardTest {
 
     private val accountDataSource =
         mockk<AccountDataSource> {
+            every { selectionRevision } returns 0L
             coEvery { getSelectedAccount() } returns viewOnly
             every { allAccounts } returns MutableStateFlow(listOf(viewOnly))
             coEvery { requestNextShieldedAddress(requireFresh = true) } returns "u"
@@ -146,7 +147,7 @@ class ViewOnlySpendGuardTest {
 
             useCase(Zip321ParseUriValidation.Valid(
                 "zcash:t1", mockk { every { payments } returns listOf(mockk()) }
-            ), ScanArgs(ScanFlow.SEND), origin())
+            ), ScanArgs(ScanFlow.SEND, sendEntryId = "send"), origin())
 
             coVerify(exactly = 1) {
                 navigateToError.deliverFromScan("review", any(), match { it.isViewOnlyError() })
@@ -345,8 +346,9 @@ class ViewOnlySpendGuardTest {
             OnAddressScannedUseCase(
                 navigationRouter,
                 prefillSend,
-                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
+                navigateToError
             )(
+                origin = origin(),
                 address = "t1address",
                 addressType = AddressType.Transparent,
                 scanArgs = ScanArgs(ScanFlow.HOMEPAGE),
@@ -357,9 +359,10 @@ class ViewOnlySpendGuardTest {
                 RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
                 accountDataSource,
                 mockk()
-            )(mockk { every { canSendAgain } returns true })
+            )(mockk { every { canSendAgain } returns true }, "detail") { true }
 
-            verify(exactly = 2) { navigateToError(match { it.isViewOnlyError() }, any()) }
+            coVerify(exactly = 1) { navigateToError.replaceFromScan("review", any(), match { it.isViewOnlyError() }) }
+            verify(exactly = 1) { navigateToError(match { it.isViewOnlyError() }, any()) }
             verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
             verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
             verify(exactly = 0) { prefillSend.requestFromTransactionDetail(any()) }

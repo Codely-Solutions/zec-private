@@ -148,8 +148,9 @@ data class DetailedTransactionData(
         get() {
             val sent = transaction as? SendTransaction.Success ?: return false
             val fee = sent.fee ?: return false
-            return sent.canRepeatPayment && recipient != null && recipient.address == sent.recipient &&
-                sent.amount > fee && metadata.swapMetadata == null && swap == null
+            return sent.canRepeatPayment && memos != null && recipient != null &&
+                recipient.address == sent.recipient && sent.amount > fee &&
+                metadata.swapMetadata == null && swap == null
         }
 }
 

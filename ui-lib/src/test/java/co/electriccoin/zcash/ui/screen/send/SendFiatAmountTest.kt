@@ -1,0 +1,56 @@
+package co.electriccoin.zcash.ui.screen.send
+
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.send.model.AmountField
+import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
+import co.electriccoin.zcash.ui.screen.send.model.invalidZecValue
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.time.Clock
+
+class SendFiatAmountTest {
+    private val rate = ExchangeRateState.Data(
+        isLoading = false,
+        currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
+        onRefresh = {}
+    )
+
+    @Test
+    fun publicZeroClearsTheZecFieldEvenAfterRecalculation() {
+        val positive = assertIs<AmountState.Valid>(AmountState.newFromFiat("100", true, rate))
+        assertEquals(Zatoshi(100_000_000), positive.zatoshi)
+        val invalid = assertIs<AmountState.Invalid>(AmountState.newFromFiat("0", true, rate))
+        assertEquals(stringRes(""), invalid.value)
+        assertEquals(stringRes("0"), invalid.fiatValue)
+        assertEquals(AmountField.FIAT, invalid.lastFieldChangedByUser)
+        assertTrue(invalid.hasInvalidFiatInput(rate))
+        assertFalse(invalid.hasInvalidFiatInput(rate.copy(isStale = true)))
+        assertFalse(positive.hasInvalidFiatInput(rate))
+        assertFalse(AmountState.newFromFiat("", true, rate).hasInvalidFiatInput(rate))
+        assertEquals(invalid, AmountState.newFromFiat("0", true, rate.copy()))
+    }
+
+    @Test
+    fun restoreDropsLegacyZecOnlyForAnInvalidFiatEdit() {
+        assertEquals(stringRes(""), AmountField.FIAT.invalidZecValue("2"))
+        assertEquals(stringRes("0"), AmountField.ZEC.invalidZecValue("0"))
+    }
+
+    @Test
+    fun missingConversionRetainsOnlyTheFiatInputUntilRecovery() {
+        val invalid = assertIs<AmountState.Invalid>(AmountState.newFromFiat("50", false, ExchangeRateState.OptedOut))
+        assertEquals(stringRes(""), invalid.value)
+        assertEquals(stringRes("50"), invalid.fiatValue)
+        assertFalse(invalid.hasInvalidFiatInput(rate.copy(currencyConversion = null)))
+        val recovered = assertIs<AmountState.Valid>(AmountState.newFromFiat("50", false, rate))
+        assertEquals(Zatoshi(50_000_000), recovered.zatoshi)
+    }
+}

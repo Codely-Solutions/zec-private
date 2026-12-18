@@ -1,12 +1,16 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import androidx.lifecycle.SavedStateHandle
 import cash.z.ecc.android.sdk.model.ZecSend
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+import io.mockk.every
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,11 +53,32 @@ class SendViewModelLedgerTest {
                 )
 
             val origin = PaymentReviewOrigin("send", mockk()) { true }
-            vm.onCreateZecSendClick(mockk<ZecSend>(relaxed = true), amountState(), origin) { stages += it }
+            val recipient = RecipientAddressState.new("recipient", AddressType.Unified)
+            vm.onRecipientAddressChanged(recipient)
+            val draft = mockk<ZecSend> { every { destination.address } returns recipient.address }
+            vm.onCreateZecSendClick(draft, amountState(), recipient, origin) { stages += it }
             runCurrent()
 
             assertEquals(listOf<SendStage>(SendStage.SendFailure("boom")), stages)
         }
+
+    @Test
+    fun pendingOrReplacedRecipientCannotStartReview() = runTest {
+        val proposal = mockk<CreateProposalUseCase>(relaxed = true)
+        val vm = vm(proposal)
+        val origin = PaymentReviewOrigin("send", mockk()) { true }
+        val original = RecipientAddressState.new("original", AddressType.Unified)
+        val pending = RecipientAddressState.new("pending")
+        val draft = mockk<ZecSend> { every { destination.address } returns "original" }
+        vm.onRecipientAddressChanged(pending)
+        vm.onCreateZecSendClick(draft, amountState(), original, origin) {}
+        every { draft.destination.address } returns "pending"
+        vm.onCreateZecSendClick(draft, amountState(), pending, origin) {}
+        vm.onRecipientAddressChanged(original)
+        vm.onCreateZecSendClick(draft, amountState(), original, origin) {}
+        runCurrent()
+        coVerify(exactly = 0) { proposal(any(), any(), any()) }
+    }
 
     private fun amountState() = mockk<AmountState>(relaxed = true)
 
@@ -61,10 +86,10 @@ class SendViewModelLedgerTest {
         SendViewModel(
             exchangeRateRepository = mockk(relaxed = true),
             observeContactByAddress = mockk(relaxed = true),
-            observeContactPicked = mockk(relaxed = true),
             createProposal = createProposal,
             observeWalletAccounts = mockk(relaxed = true),
             navigateToSelectRecipient = mockk(relaxed = true),
-            navigationRouter = mockk<NavigationRouter>(relaxed = true),
+            validateAddress = mockk(relaxed = true),
+            savedStateHandle = SavedStateHandle(),
         )
 }

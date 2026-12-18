@@ -101,51 +101,30 @@ sealed interface AmountState {
             }
         }
 
-        @Suppress("LongParameterList")
         fun newFromFiat(
-            value: String,
             fiatValue: String,
             isTransparentOrTextRecipient: Boolean,
             exchangeRateState: ExchangeRateState,
         ): AmountState {
             val normalized = ZashiNumberTextFieldParser.normalizeInput(fiatValue)
+            val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
+            val conversion = (exchangeRateState as? ExchangeRateState.Data)?.currencyConversion
+            val zatoshi = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
 
-            val fiatAmount =
-                ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
-                    ?: return Invalid(
-                        value = stringRes(if (normalized.isBlank()) "" else value),
-                        fiatValue = stringRes(normalized),
-                        lastFieldChangedByUser = AmountField.FIAT
-                    )
-
-            val zatoshi =
-                (exchangeRateState as? ExchangeRateState.Data)?.currencyConversion?.toZatoshi(amount = fiatAmount)
-
-            return when {
-                zatoshi == null -> {
-                    Invalid(
-                        value = stringRes(if (fiatValue.isBlank()) "" else value),
-                        fiatValue = stringRes(fiatValue),
-                        lastFieldChangedByUser = AmountField.FIAT
-                    )
-                }
-
-                (zatoshi.value == 0L && isTransparentOrTextRecipient) -> {
-                    Invalid(
-                        value = stringRes(if (fiatValue.isBlank()) "" else value),
-                        fiatValue = stringRes(fiatValue),
-                        lastFieldChangedByUser = AmountField.FIAT
-                    )
-                }
-
-                else -> {
-                    Valid(
-                        value = stringRes(zatoshi, TickerLocation.HIDDEN),
-                        zatoshi = zatoshi,
-                        fiatValue = stringRes(normalized),
-                        lastFieldChangedByUser = AmountField.FIAT
-                    )
-                }
+            // A later recipient or rate change must not revive a previous ZEC amount.
+            return if (zatoshi == null || (zatoshi.value == 0L && isTransparentOrTextRecipient)) {
+                Invalid(
+                    value = stringRes(""),
+                    fiatValue = stringRes(normalized),
+                    lastFieldChangedByUser = AmountField.FIAT
+                )
+            } else {
+                Valid(
+                    value = stringRes(zatoshi, TickerLocation.HIDDEN),
+                    zatoshi = zatoshi,
+                    fiatValue = stringRes(normalized),
+                    lastFieldChangedByUser = AmountField.FIAT
+                )
             }
         }
 
@@ -182,7 +161,7 @@ sealed interface AmountState {
 
                                 TYPE_INVALID -> {
                                     Invalid(
-                                        value = stringRes(amountString),
+                                        value = lastFieldChangedByUser.invalidZecValue(amountString),
                                         fiatValue = stringRes(fiatAmountString),
                                         lastFieldChangedByUser = lastFieldChangedByUser
                                     )
@@ -219,3 +198,11 @@ sealed interface AmountState {
 }
 
 enum class AmountField { ZEC, FIAT }
+
+internal fun AmountState.hasInvalidFiatInput(rate: ExchangeRateState.Data): Boolean {
+    val editable = !rate.isStale && rate.currencyConversion != null
+    val fiatEdit = lastFieldChangedByUser == AmountField.FIAT && !fiatValue.isEmpty()
+    return editable && this is AmountState.Invalid && fiatEdit
+}
+
+internal fun AmountField.invalidZecValue(saved: String) = stringRes(if (this == AmountField.FIAT) "" else saved)

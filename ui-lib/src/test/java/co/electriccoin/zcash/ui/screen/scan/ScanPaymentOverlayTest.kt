@@ -30,6 +30,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.async
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -129,6 +135,66 @@ class ScanPaymentOverlayTest {
         scanner.onImageScanned(ImageToQrCodeResult.MultipleCodes, origin(original), original)
         advanceUntilIdle()
         assertEquals(ScanValidationState.SEVERAL_CODES_FOUND, scanner.state.value)
+    }
+
+    @Test
+    fun recipientOnlyZipRetriesAfterRefusedBack() = runTest(dispatcher) {
+        val drafts = mockk<co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase>(relaxed = true)
+        val handler = OnZip321ScannedUseCase(mockk(), navigation, drafts, NavigateToErrorUseCase(navigation))
+        val args = ScanArgs(ScanFlow.SEND, isScanZip321Enabled = false, sendEntryId = "send")
+        val payment = Zip321ParseUriValidation.Valid(
+            PAYMENT,
+            mockk { every { payments } returns listOf(mockk { every { recipientAddress.value } returns "sample" }) }
+        )
+        val refused = backgroundScope.async { handler(payment, args, origin(original)) }
+        runCurrent()
+        val late = pendingDelivery()
+        assertNull(late.resolve(null))
+        assertEquals(OnZip321ScannedUseCase.Delivery.REFUSED, refused.await())
+        assertNull(late.resolve(scannerEntry))
+        io.mockk.verify(exactly = 0) { drafts.request(any(), any(), any()) }
+        val retry = backgroundScope.async { handler(payment, args, origin(original)) }
+        runCurrent()
+        assertEquals(NavigationCommand.Back, pendingDelivery().resolve(scannerEntry))
+        assertEquals(OnZip321ScannedUseCase.Delivery.SCANNER_CLOSED, retry.await())
+        io.mockk.verify(exactly = 1) { drafts.request("send", null, any()) }
+    }
+
+    @Test
+    fun plainAddressNeedsTheOriginalVisitAtDelivery() = runTest(dispatcher) {
+        val scan = co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase(
+            navigation, mockk(), NavigateToErrorUseCase(navigation)
+        )
+        val from = PaymentReviewOrigin(SCANNER, EditAccountFixtures.zodl()) { original.isCurrent() }
+        val type = cash.z.ecc.android.sdk.type.AddressType.Transparent
+        assertEquals(false, scan("sample", type, ScanArgs(ScanFlow.SEND), from))
+        val delivered = backgroundScope.async {
+            scan("sample", cash.z.ecc.android.sdk.type.AddressType.Transparent, ScanArgs(ScanFlow.HOMEPAGE), from)
+        }
+        runCurrent()
+        val pending = pendingDelivery()
+        original.end()
+        assertNull(pending.resolve(scannerEntry))
+        assertEquals(false, delivered.await())
+    }
+
+    @Test
+    fun accountChangeRejectsQueuedEditableFallback() = runTest(dispatcher) {
+        val owner = EditAccountFixtures.zodl()
+        var revision = 1L
+        val accounts = mockk<AccountDataSource> {
+            every { selectionRevision } answers { revision }
+            every { allAccounts } returns MutableStateFlow(listOf(owner))
+        }
+        val current = accounts.scanOwner(owner, WalletWriteAccess())
+        val scanner = scannerShowingWrongImage(TransactionProposalNotCreatedException(Exception()))
+        scanner.onScanned(PAYMENT, PaymentReviewOrigin(SCANNER, owner, current), original)
+        runCurrent()
+        val pending = pendingDelivery()
+        revision++
+        assertNull(pending.resolve(scannerEntry))
+        advanceUntilIdle()
+        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
     }
 
     private fun TestScope.scannerShowingWrongImage(failure: Exception): ScanZashiAddressVM {

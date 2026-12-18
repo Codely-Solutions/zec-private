@@ -522,10 +522,16 @@ class TransactionDetailVM(
         }
     }
 
-    private fun onSendAgainClick(transaction: DetailedTransactionData) =
+    internal var captureRepeat: (() -> Pair<String, () -> Boolean>)? = null
+
+    private fun onSendAgainClick(transaction: DetailedTransactionData) {
+        val (entry, current) = captureRepeat?.invoke() ?: return
         viewModelScope.launch {
-            sendTransactionAgain(transaction) { this@TransactionDetailVM.transaction.value === transaction }
+            sendTransactionAgain(transaction, entry) {
+                current() && this@TransactionDetailVM.transaction.value === transaction
+            }
         }
+    }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun createTransactionHeaderState(

@@ -60,7 +60,7 @@ fun DonationScreen(entry: NavBackStackEntry) {
         if (!busy) {
             amountState = if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
                 AmountState.newFromFiat(
-                    amountState.value.getString(context), amountState.fiatValue.getString(context), false, exchangeRate
+                    amountState.fiatValue.getString(context), false, exchangeRate
                 )
             } else {
                 AmountState.newFromZec(

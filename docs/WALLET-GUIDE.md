@@ -22,7 +22,9 @@ The wallet also checks for updates while open, at most once a day. Use **About â
 
 ## Payments and Tor protection
 
-Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again requires a confirmed single-recipient payment and a matching account. Review the recipient and amount before approving. This wallet SDK cannot sign Ledger transactions on NU8.
+You can choose a recipient from the Address Book or enter an address by hand even without a rear camera. If you leave a payment request, reopen it to start again. Check the address, amount and memo before approving.
+
+Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. This wallet SDK cannot sign Ledger transactions on NU8.
 
 After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 

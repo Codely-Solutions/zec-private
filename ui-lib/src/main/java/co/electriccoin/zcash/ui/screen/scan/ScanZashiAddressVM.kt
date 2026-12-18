@@ -82,12 +82,13 @@ internal class ScanZashiAddressVM(
             return
         }
         runCatchingRecoverable {
+            if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingRecoverable
             val validation = zip321ParseUriValidationUseCase(result)
             if (!isCurrent()) return@runCatchingRecoverable
             when (validation) {
                 is Zip321ParseUriValidation.Valid -> onZip321Scanned(validation, origin, visit)
-                is Zip321ParseUriValidation.SingleAddress -> validateAddress(validation.address, isCurrent)
-                else -> validateAddress(result, isCurrent)
+                is Zip321ParseUriValidation.SingleAddress -> validateAddress(validation.address, origin, isCurrent)
+                else -> validateAddress(result, origin, isCurrent)
             }
         }
     }
@@ -98,20 +99,14 @@ internal class ScanZashiAddressVM(
         navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
     }
 
-    private suspend fun onAddressScanned(
-        result: String,
-        addressValidationResult: AddressType
-    ) {
-        state.update { ScanValidationState.VALID }
-        onAddressScanned(result, addressValidationResult, args)
-        hasBeenScannedSuccessfully = true
-    }
-
-    private suspend fun validateAddress(address: String, isCurrent: () -> Boolean) {
+    private suspend fun validateAddress(address: String, origin: PaymentReviewOrigin?, isCurrent: () -> Boolean) {
         val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
         if (!isCurrent()) return
         if (validation is AddressType.Valid) {
-            onAddressScanned(address, validation)
+            if (onAddressScanned(address, validation, args, origin)) {
+                state.value = ScanValidationState.VALID
+                hasBeenScannedSuccessfully = true
+            }
         } else {
             state.value = ScanValidationState.INVALID
         }

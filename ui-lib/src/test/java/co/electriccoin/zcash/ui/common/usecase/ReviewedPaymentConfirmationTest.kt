@@ -32,16 +32,19 @@ class ReviewedPaymentConfirmationTest {
     @Test
     fun approvedReviewQueuesOnlyTheDisplayedAccountAndProposal() = runTest {
         val fixture = Fixture()
-        val originalDraft = fixture.prefill.request(PrefillSendData.FromAddressScan("original"))
+        val originalDraft = fixture.prefill.request("original", null, PrefillSendData.FromAddressScan("original"))
         val later = PrefillSendData.FromAddressScan("later")
-        val laterDraft = fixture.prefill.request(later)
+        val laterDraft = fixture.prefill.request("later", null, later)
         fixture.attachPrefill(originalDraft)
         fixture.approve()
         val navigation = assertIs<NavigationCommand.Replace>(fixture.deliver())
         assertEquals(listOf(BoundTransactionProgressArgs("original-payment")), navigation.routes)
         assertTrue(originalDraft.isCancelled)
         try {
-            assertEquals(later, withContext(Dispatchers.Default) { withTimeout(5_000) { fixture.prefill().first() } })
+            val delivered = withContext(Dispatchers.Default) {
+                withTimeout(5_000) { fixture.prefill.observe("later", null).first().data }
+            }
+            assertEquals(later, delivered)
         } finally {
             laterDraft.cancel()
         }
@@ -88,7 +91,14 @@ class ReviewedPaymentConfirmationTest {
         var sameOwner = true
         val visit = ScreenVisit()
         val biometrics = mockk<BiometricRepository>(relaxed = true)
-        val prefill = PrefillSendUseCase()
+        val prefill = PrefillSendUseCase(
+            mockk {
+                every { allAccounts } returns kotlinx.coroutines.flow.MutableStateFlow(listOf(account))
+                every { selectionRevision } returns 1L
+            },
+            AppAccessSession().apply { unlock() },
+            WalletWriteAccess()
+        )
         val payments = mockk<QueueReviewedPaymentUseCase> {
             every { queue(any(), any(), any(), any(), any()) } returns BoundTransactionProgressArgs("original-payment")
         }
