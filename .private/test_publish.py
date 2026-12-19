@@ -78,6 +78,22 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'existing release evidence'):
                 state_commit(commit, proof, Path(scratch), root)
 
+    def test_product_version_transition_and_maintenance(self):
+        from release_metadata import next_product, verify_product
+        old = b'ZCASH_VERSION_NAME=3.19.0\nZCASH_VERSION_CODE=3234060\n'
+        first = old.replace(b'3.19.0', b'1.0.0')
+        patch = first.replace(b'1.0.0', b'1.0.1')
+        minor = first.replace(b'1.0.0', b'1.1.0')
+        self.assertEqual(next_product(old, 54), first)
+        self.assertEqual(next_product(old, 55, first), patch)
+        verify_product(old, first, 54, custom=True)
+        verify_product(first, minor, 55, custom=True)
+        for prior, source, number, custom in (
+                (old, minor, 54, True), (first, first, 55, True), (first, minor, 55, False),
+                (first, patch + patch, 55, True), (first, patch.replace(b'1.0.1', b'1.0.01'), 55, True)):
+            with self.assertRaises(ValueError):
+                verify_product(prior, source, number, custom=custom)
+
     def test_artifact_release_identity_is_bound_to_the_source(self):
         source = 'a' * 40
         metadata = '.private/candidate.json'
@@ -93,6 +109,14 @@ class PublishMetadataTest(unittest.TestCase):
         }
         with patch.object(publish, 'run', side_effect=lambda *args: objects[args]):
             publish.verify_release_identity(proof, source)
+            with patch.dict(objects, {
+                ('git', 'show', f'{source}:gradle.properties'): 'ZCASH_VERSION_CODE=3235021\nZCASH_VERSION_NAME=1.0.0',
+                ('git', 'show', f'{source}:.private/release-revision.json'): '{"private_revision": 55}',
+            }):
+                product = dict(proof, versionName='1.0.0', release_tag='v1.0.0-private.55')
+                publish.verify_release_identity(product, source)
+                with self.assertRaises(RuntimeError):
+                    publish.verify_release_identity(proof, source)
             for field, value in (('versionCode', 3235022), ('versionName', '3.20.0'),
                                  ('release_tag', 'v3.19.1-private.22'),
                                  ('upstream', dict(upstream, sha='c' * 40))):
@@ -118,9 +142,10 @@ class PublishMetadataTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         publish.require_current_controller(controller)
 
-    def test_title_uses_private_revision(self):
+    def test_title_preserves_history_and_shows_product_version(self):
+        self.assertEqual('ZEC Private 1.0.0',publish.release_title('v1.0.0-private.55'))
         self.assertEqual('ZEC Private — Release 18',publish.release_title('v2.3.4-private.18'))
-        self.assertEqual('ZEC Private — Release 120',publish.release_title('v9.10.11-private.120'))
+        self.assertEqual('ZEC Private 9.10.11',publish.release_title('v9.10.11-private.120'))
 
     def test_recovery_only_accepts_the_matching_main_publisher(self):
         from reconcile_release import publisher_job

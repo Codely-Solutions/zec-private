@@ -40,11 +40,11 @@ def verify_release_identity(proof, source):
     upstream = json.loads(run('git', 'show', f'{source}:{metadata}'))
     version = re.fullmatch(r'([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+', upstream['tag'])
     if (len(codes) != 1 or len(names) != 1 or type(revision) is not int or not 1 <= revision <= 999
-            or not version or version[1] != names[0]):
+            or not version or (revision <= 54 and version[1] != names[0])):
         raise RuntimeError('Invalid source release identity')
     expected = {
         'versionCode': int(codes[0]), 'versionName': names[0],
-        'release_tag': f'v{version[1]}-private.{revision}',
+        'release_tag': f'v{names[0]}-private.{revision}',
         'upstream': dict(upstream, versionCode=int(codes[0])),
     }
     if any(proof.get(field) != value for field, value in expected.items()):
@@ -54,7 +54,9 @@ def verify_release_identity(proof, source):
 def release_title(tag):
     match=re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-private\.([0-9]+)',tag) if isinstance(tag,str) else None
     if match is None: raise RuntimeError('Invalid private release tag')
-    return f'ZEC Private — Release {int(match[1])}'
+    if int(match[1]) <= 54:
+        return f'ZEC Private — Release {int(match[1])}'
+    return 'ZEC Private ' + tag[1:].split('-')[0]
 
 def release_notes(proof, changes=None):
     tag=proof['release_tag']

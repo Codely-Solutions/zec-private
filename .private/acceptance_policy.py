@@ -472,6 +472,8 @@ def verify_derived_upstream_records(candidate, controller, root):
     old = json.loads(git('show', f'{controller}:.private/release-revision.json', root=root))['private_revision']
     if set(recorded_revision) != {'private_revision'} or type(revision) is not int or not old < revision <= 999:
         raise ValueError('Upstream release revision must advance')
+    from release_metadata import verify_product
+    verify_product(git('show', f'{controller}:gradle.properties', root=root), read('gradle.properties'), old)
     verify_canonical_patch(candidate, controller, upstream, root)
     if 'wrapper' in record:
         from maintenance_watch import WRAPPER_PROPERTIES, official_checksum, wrapper_patch
@@ -514,8 +516,10 @@ def verify_maintenance_child(candidate, controller, root):
     expected, replacements = re.subn(rb'^ZCASH_VERSION_CODE=[0-9]+$',
                                      f'ZCASH_VERSION_CODE={identity["version_code"]}'.encode(),
                                      read(controller, 'gradle.properties'), flags=re.M)
+    from release_metadata import next_product
+    expected = next_product(expected, json.loads(read(controller, '.private/release-revision.json'))['private_revision'])
     if replacements != 1 or expected != read(candidate, 'gradle.properties'):
-        raise ValueError('Maintenance proposal changed Gradle settings other than versionCode')
+        raise ValueError('Maintenance proposal changed Gradle settings other than the release version')
     version = wrapper_patch(read(controller, WRAPPER_PROPERTIES).decode('ascii'),
                             read(candidate, WRAPPER_PROPERTIES).decode('ascii'), official_checksum)
     if identity['gradle'] != version:

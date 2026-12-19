@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from maintenance_watch import REPOSITORY, WRAPPER_PROPERTIES, api, verified_wrapper
-from release_metadata import Metadata, next_release_version, require, reserved_release_versions, wallet_release_versions
+from release_metadata import next_product, Metadata, next_release_version, require, reserved_release_versions, wallet_release_versions
 from refresh_source import main as refresh_source
 from sync import version
 
@@ -45,7 +45,7 @@ def prepare_security(review, controller, metadata):
     data, count = re.subn(rb'^ZCASH_VERSION_CODE=\d+(?=\r?$)', f'ZCASH_VERSION_CODE={code}'.encode(),
                           properties.read_bytes(), flags=re.M)
     require(count == 1, 'Expected one existing Android versionCode')
-    properties.write_bytes(data)
+    properties.write_bytes(next_product(data, json.loads(revision_path.read_bytes())['private_revision']))
     revision_path.write_text(json.dumps({'private_revision': revision}) + '\n')
     (ROOT / '.private/candidate.json').unlink(missing_ok=True)
     identity = dict(kind='security', advisory=review['advisory'], affected_release=review['affected_release'],
@@ -86,7 +86,7 @@ def prepare(number, head, controller):
     content, changed = re.subn(r'^ZCASH_VERSION_CODE=[0-9]+$', f'ZCASH_VERSION_CODE={code}',
                                app_properties.read_text(), flags=re.M)
     require(changed == 1, 'Expected one existing Android versionCode')
-    app_properties.write_text(content)
+    app_properties.write_bytes(next_product(content.encode(), json.loads(revision_path.read_bytes())['private_revision']))
     (ROOT / WRAPPER_PROPERTIES).write_text(properties)
     revision_path.write_text(json.dumps({'private_revision': revision}) + '\n')
     # A historical upstream candidate marker is not this dependency proposal.

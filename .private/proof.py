@@ -21,7 +21,10 @@ with zipfile.ZipFile(apk) as archive:
     if info.file_size>8192 or archive.read(info)!=(root/'LICENSE').read_bytes():
         raise SystemExit('Missing or altered upstream license notice')
 upstream=json.loads((root/'.private/candidate.json' if (root/'.private/candidate.json').exists() else root/'.private/upstream.json').read_text())
-version=upstream['tag'].rsplit('-',1)[0]
+from release_metadata import product_version
+version = '.'.join(map(str, product_version((root/'gradle.properties').read_bytes())))
+if package[3] != version:
+    raise SystemExit('APK version name differs from product version')
 revision=int(json.loads((root/'.private/release-revision.json').read_text())['private_revision'])
 if revision<1 or revision>999: raise SystemExit('Invalid private revision')
 upstream['versionCode']=int(package[2])

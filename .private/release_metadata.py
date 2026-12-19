@@ -6,6 +6,32 @@ def require(condition, message):
         raise ValueError(message)
 
 
+LAST_LEGACY_REVISION = 54
+PRODUCT_NAME = rb'^ZCASH_VERSION_NAME=([^\r\n]*)(?=\r?$)'
+
+
+def product_version(properties):
+    names = re.findall(PRODUCT_NAME, properties, re.M)
+    require(len(names) == 1 and re.fullmatch(rb'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', names[0]),
+            'Expected one semantic product version')
+    return tuple(map(int, names[0].split(b'.')))
+
+
+def next_product(properties, prior, base=None):
+    """Use the controller version even when importing a newer upstream wallet."""
+    major, minor, patch = product_version(properties if base is None else base)
+    name = '1.0.0' if prior <= LAST_LEGACY_REVISION else f'{major}.{minor}.{patch + 1}'
+    product_version(properties)
+    return re.sub(PRODUCT_NAME, b'ZCASH_VERSION_NAME=' + name.encode(), properties, flags=re.M)
+
+
+def verify_product(previous, candidate, prior, *, custom=False):
+    actual = product_version(candidate)
+    expected = product_version(next_product(previous, prior))
+    require(actual == expected or (custom and prior > LAST_LEGACY_REVISION and actual > expected),
+            'Invalid product version progression')
+
+
 def wallet_release_versions(pages):
     versions = []
     for release in (item for page in pages for item in page):

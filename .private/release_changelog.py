@@ -60,7 +60,9 @@ def hosted_changes(root, source, controller):
     candidate = changed_marker(root, source, controller, '.private/candidate.json')
     upstream = candidate.get('tag') or read(source, upstream_path)['tag']
     revision = read(source, '.private/release-revision.json')['private_revision']
-    tag = f'v{upstream.rsplit("-", 1)[0]}-private.{revision}'
+    from release_metadata import product_version
+    version = product_version(git(root, 'show', f'{source}:gradle.properties'))
+    tag = f'v{".".join(map(str, version))}-private.{revision}'
     curated = changes_for(read(controller, PATH), tag)
     wrapper = git(root, 'diff', '--name-only', controller, source, '--', 'gradle/wrapper/gradle-wrapper.properties')
     return curated or maintenance_changes(upstream, changed_marker(root, source, controller, MARKER),

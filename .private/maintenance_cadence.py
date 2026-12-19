@@ -168,6 +168,8 @@ def verify_security_child(source, controller, root):
                 'Security candidate must not include an upstream update')
         version = rb'^ZCASH_VERSION_CODE=\d+$'
         old, new = (read(revision, 'gradle.properties') for revision in (tree, source))
+        from release_metadata import next_product
+        old = next_product(old, json.loads(read(controller, '.private/release-revision.json'))['private_revision'])
         require(len(re.findall(version, old, re.M)) == len(re.findall(version, new, re.M)) == 1
                 and re.sub(version, b'', old, flags=re.M) == re.sub(version, b'', new, flags=re.M),
                 'Security candidate changes Gradle settings outside the reviewed patch')

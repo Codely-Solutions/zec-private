@@ -37,11 +37,11 @@ def verify_custom_child(source, controller, root):
     revised = json.loads(read(source, '.private/release-revision.json'))
     properties = read(source, 'gradle.properties')
     codes = re.findall(rb'^ZCASH_VERSION_CODE=(\d+)$', properties, re.M)
-    names = re.findall(rb'^ZCASH_VERSION_NAME=(.+)$', properties, re.M)
+    from release_metadata import verify_product
+    verify_product(read(controller, 'gradle.properties'), properties, previous, custom=True)
     require(set(revised) == {'private_revision'} and type(revised['private_revision']) is int
             and previous < revised['private_revision'] <= 999 and len(codes) == 1
-            and max(upstream['versionCode'], version_code(root, controller)) < int(codes[0]) <= 2_100_000_000
-            and names == [upstream['tag'].rsplit('-', 1)[0].encode()], 'Invalid custom release version')
+            and max(upstream['versionCode'], version_code(root, controller)) < int(codes[0]) <= 2_100_000_000, 'Invalid custom release version')
     verify_canonical_patch(source, controller, upstream['sha'], root)
 
 

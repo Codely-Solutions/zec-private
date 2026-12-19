@@ -177,7 +177,8 @@ def main(latest=None, wrapper=None, *, expected_commit=None):
         properties, count=re.subn(r'^ZCASH_VERSION_CODE=\d+$',f'ZCASH_VERSION_CODE={code}',props.read_text(),flags=re.M)
         if count!=1 or re.findall(r'^ZCASH_VERSION_NAME=(.+)$',properties,re.M)!=[tag.rsplit('-',1)[0]]:
             raise RuntimeError('Upstream Gradle release coordinates disagree with the stable tag')
-        props.write_text(properties)
+        from release_metadata import next_product
+        props.write_bytes(next_product(properties.encode(), current_revision, (ROOT/'gradle.properties').read_bytes()))
         (candidate/'.private/release-revision.json').write_text(json.dumps({'private_revision':revision})+'\n')
         record = dict(tag=tag, sha=commit, published_at=latest['published_at'], versionCode=code,
                       acceptance=requirements(changes))
