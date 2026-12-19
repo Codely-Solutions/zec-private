@@ -66,7 +66,8 @@ class AutomaticServerRepositoryImpl(
 
     private val isAppInTransactionState: Boolean
         get() =
-            zashiProposalRepository.transactionProposal.value != null ||
+            zashiProposalRepository.isShielding ||
+                zashiProposalRepository.transactionProposal.value != null ||
                 zashiProposalRepository.submitState.value != null ||
                 keystoneProposalRepository.transactionProposal.value != null ||
                 keystoneProposalRepository.submitState.value != null ||

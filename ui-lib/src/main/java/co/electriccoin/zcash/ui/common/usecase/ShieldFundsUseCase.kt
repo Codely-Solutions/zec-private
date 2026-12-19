@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -28,6 +29,8 @@ class ShieldFundsUseCase(
     private val ledgerProposalPipeline: LedgerProposalPipeline,
     private val ledgerNavigator: LedgerNavigator,
     private val zashiProposalRepository: ZashiProposalRepository,
+    // The standalone balance preview has no wallet. Koin supplies the shared session in the app.
+    private val access: AppAccessSession = AppAccessSession(),
     private val navigationRouter: NavigationRouter,
     private val accountDataSource: AccountDataSource,
     private val navigateToError: NavigateToErrorUseCase,
@@ -38,12 +41,20 @@ class ShieldFundsUseCase(
     private var job: Job? = null
 
     operator fun invoke(closeCurrentScreen: Boolean) {
-        if (job?.isActive == true) return
+        val unlocked = access.capture()
+        if (job?.isActive == true || unlocked == null) return
+        val account = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected } ?: return
+        val revision = accountDataSource.selectionRevision
+        val current = { unlocked() && revision == accountDataSource.selectionRevision }
+        // Only the initiating tap owns this dialog. Never send Back after waiting for the engine.
+        if (account is ZodlAccount && closeCurrentScreen) navigationRouter.back()
         job =
             scope.launch {
-                messageAvailabilityDataSource.onShieldingInitiated()
+                if (!current()) return@launch
+                if (account !is ZodlAccount) messageAvailabilityDataSource.onShieldingInitiated()
+                if (!current()) return@launch
 
-                when (accountDataSource.getSelectedAccount()) {
+                when (account) {
                     is KeystoneAccount -> {
                         createKeystoneShieldProposal()
                     }
@@ -60,37 +71,55 @@ class ShieldFundsUseCase(
                         )
                     }
 
-                    is ZodlAccount -> {
-                        if (closeCurrentScreen) {
-                            navigationRouter.back()
-                        }
-                        shieldZashiFunds()
-                    }
+                    is ZodlAccount -> shieldZashiFunds(account, current)
                 }
             }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun shieldZashiFunds() {
+    private suspend fun shieldZashiFunds(account: ZodlAccount, current: () -> Boolean) {
+        val selection =
+            try {
+                accountDataSource.confirmSelection(account)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
+                return
+            }
+        val permitted = { current() && selection?.canOperate() == true }
+        if (!permitted()) {
+            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
+            if (current()) showShieldUnavailable()
+            return
+        }
+        messageAvailabilityDataSource.onShieldingInitiated()
         try {
-            zashiProposalRepository.createShieldProposal()
-            when (val result = zashiProposalRepository.submit()) {
+            when (val result = zashiProposalRepository.submitShield(account, permitted)) {
                 is SubmitResult.Failure,
                 is SubmitResult.GrpcFailure,
                 is SubmitResult.Error,
                 is SubmitResult.Partial -> {
-                    navigateToError(ErrorArgs.ShieldingError(result))
+                    if (current()) navigateToError(ErrorArgs.ShieldingError(result))
                 }
 
                 is SubmitResult.Success -> {
                     // do nothing
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            navigateToError(ErrorArgs.ShieldingGeneralError(e))
-        } finally {
-            zashiProposalRepository.clear()
+            if (permitted()) {
+                navigateToError(ErrorArgs.ShieldingGeneralError(e))
+            } else if (current()) {
+                showShieldUnavailable()
+            }
         }
+    }
+
+    private fun showShieldUnavailable() {
+        navigateToError(ErrorArgs.ShieldingError(SubmitResult.Error(IllegalStateException("Shielding unavailable"))))
     }
 
     @Suppress("TooGenericExceptionCaught")

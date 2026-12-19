@@ -15,6 +15,10 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
+import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
+import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -31,6 +35,52 @@ class ZashiProposalRepositoryTest {
     private val proposals = mockk<ProposalDataSource>()
     private val keys = mockk<ZashiSpendingKeyDataSource>()
     private val repository = ZashiProposalRepositoryImpl(mockk<AccountDataSource>(), proposals, keys)
+
+    @Test
+    fun shieldingIgnoresConcurrentSendAndRechecksOwnerThroughBroadcast() = runBlocking {
+        val account = mockk<ZodlAccount>()
+        val other = mockk<RegularTransactionProposal>()
+        val shield = ShieldTransactionProposal(mockk<Proposal>())
+        val key = mockk<UnifiedSpendingKey>()
+        var active = true
+        coEvery { proposals.createShieldProposal(account) } returns shield
+        coEvery { keys.getZashiSpendingKey() } answers {
+            repository.transactionProposal.value = other
+            key
+        }
+        coEvery { proposals.submitApprovedTransaction(any(), any()) } answers {
+            val payment = firstArg<ApprovedSdkPayment.Software>()
+            assertEquals(true, repository.isShielding)
+            assertSame(shield.proposal, payment.proposal)
+            assertSame(key, payment.spendingKey)
+            val admission = secondArg<PaymentSubmissionAdmission>()
+            admission.beforeCreation()
+            active = false
+            assertFailsWith<IllegalStateException> { admission.beforeCreation() }
+            assertFailsWith<IllegalStateException> { admission.beforeFirstSubmission() }
+            SubmitResult.Success(listOf("shield"))
+        }
+        repository.submitShield(account) { active }
+        assertEquals(false, repository.isShielding)
+        assertSame(other, repository.transactionProposal.value)
+        assertEquals(null, repository.submitState.value)
+        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
+    }
+
+    @Test
+    fun revokedShieldCannotReachKeyOrSubmit() = runBlocking {
+        val account = mockk<ZodlAccount>()
+        var active = true
+        coEvery { proposals.createShieldProposal(account) } answers {
+            assertEquals(true, repository.isShielding)
+            active = false
+            ShieldTransactionProposal(mockk<Proposal>())
+        }
+        assertFailsWith<IllegalStateException> { repository.submitShield(account) { active } }
+        assertEquals(false, repository.isShielding)
+        coVerify(exactly = 0) { keys.getZashiSpendingKey() }
+        coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
+    }
 
     @Test
     fun quoteExpiringDuringSpendingKeyAcquisitionCannotBroadcast() = runBlocking {

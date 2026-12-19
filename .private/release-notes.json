@@ -217,5 +217,10 @@
     "You can use the Address Book on devices without a rear camera. Screen readers distinguish opening the Address Book from adding a contact.",
     "Send again waits for the original memo to load. Switching to a transparent or TEX address leaves the memo out of the payment and requires a positive amount.",
     "An invalid fiat entry now clears the previous ZEC amount so it cannot return when the rate or recipient changes."
+  ],
+  "v1.0.0-private.55": [
+    "Software shielding previously shared a draft with Send. Starting another payment while shielding could replace the transaction selected for submission. Shielding now uses its own proposal and leaves your Send draft alone.",
+    "The wallet rechecks access and the selected account before creating and broadcasting a software shielding transaction. If you lock the wallet or switch accounts after creation but before broadcast, the transaction can stay pending until it expires. Check Activity before retrying.",
+    "ZEC Private now uses its own version numbers starting at 1.0.0. Install this update over your existing app. The GitHub tag keeps its suffix so older wallets can find the update."
   ]
 }

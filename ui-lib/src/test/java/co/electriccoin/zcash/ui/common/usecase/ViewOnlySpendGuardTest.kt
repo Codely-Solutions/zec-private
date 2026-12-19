@@ -75,6 +75,7 @@ class ViewOnlySpendGuardTest {
     private val accountDataSource =
         mockk<AccountDataSource> {
             every { selectionRevision } returns 0L
+            coEvery { confirmSelection(viewOnly) } returns ConfirmedAccountSelection { true }
             coEvery { getSelectedAccount() } returns viewOnly
             every { allAccounts } returns MutableStateFlow(listOf(viewOnly))
             coEvery { requestNextShieldedAddress(requireFresh = true) } returns "u"
@@ -192,6 +193,7 @@ class ViewOnlySpendGuardTest {
         runTest {
             val useCase =
                 ShieldFundsUseCase(
+                    access = AppAccessSession().apply { unlock() },
                     keystoneProposalRepository = keystoneProposalRepository,
                     ledgerProposalPipeline = ledgerProposalPipeline,
                     ledgerNavigator = mockk(relaxed = true),
@@ -205,7 +207,7 @@ class ViewOnlySpendGuardTest {
             useCase(closeCurrentScreen = true)
 
             verifyViewOnlyErrorShown()
-            coVerify(exactly = 0) { zashiProposalRepository.createShieldProposal() }
+            coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.createShieldProposal() }
             coVerify(exactly = 0) { ledgerProposalPipeline.createShieldProposal() }
             coVerify(exactly = 0) { zashiProposalRepository.submit() }

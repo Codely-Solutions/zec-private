@@ -376,7 +376,11 @@ class ProposalDataSourceImpl(
                     ).toSubmitResult()
                 }.getOrElse {
                     if (admission == null) throw it
-                    return@whileOperating transactions.uncertainSdkSubmission()
+                    // Created transactions can remain pending until expiry even when access was revoked
+                    // before broadcast. Refresh Activity and balances only on the owning engine.
+                    val uncertain = transactions.uncertainSdkSubmission()
+                    if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return@whileOperating uncertain
+                    uncertain
                 }
 
                 if (synchronizer is SdkSynchronizer) {

@@ -286,6 +286,31 @@ class AutomaticServerRepositoryTest {
         }
 
     @Test
+    fun shieldingPreventsBenchmarkAndDeclinesAnOutstandingDecision() =
+        runTest {
+            stubSwitchDecision(balances = emptyMap())
+            var shielding = true
+            every { zashiProposalRepository.isShielding } answers { shielding }
+            assertNull(repository.evaluateServerSwitch())
+            coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+
+            shielding = false
+            coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } coAnswers {
+                shielding = true
+                known.last()
+            }
+            val foregroundEdges = MutableSharedFlow<Unit>()
+            repository.observeSwitchCandidates(foregroundEdges).launchIn(backgroundScope)
+            runCurrent()
+            foregroundEdges.emit(Unit)
+            runCurrent()
+
+            coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
+            coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
+        }
+
+    @Test
     fun anAppliedSwitchIsConfirmedToTheSdk() =
         runTest {
             stubSwitchDecision(balances = emptyMap())

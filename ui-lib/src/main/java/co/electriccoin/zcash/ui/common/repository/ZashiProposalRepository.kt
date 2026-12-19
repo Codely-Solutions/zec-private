@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.preparePayment
 import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
@@ -36,9 +37,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 
 interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission {
     val transactionProposal: StateFlow<TransactionProposal?>
+
+    val isShielding: Boolean
 
     val submitState: StateFlow<SubmitProposalState?>
 
@@ -57,7 +61,7 @@ interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePayment
     suspend fun createExactOutputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactOutputSwapTransactionProposal
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
-    suspend fun createShieldProposal()
+    suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult
 
     /**
      * Adopt an already-built IMMEDIATE send-max migration [proposal] as the current transaction, so
@@ -95,6 +99,9 @@ class ZashiProposalRepositoryImpl(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override val transactionProposal = MutableStateFlow<TransactionProposal?>(null)
+
+    private val shielding = Mutex()
+    override val isShielding: Boolean get() = shielding.isLocked
 
     override val submitState = MutableStateFlow<SubmitProposalState?>(null)
 
@@ -146,11 +153,23 @@ class ZashiProposalRepositoryImpl(
             )
         }
 
-    override suspend fun createShieldProposal() {
-        createProposalInternal {
-            proposalDataSource.createShieldProposal(
-                account = accountDataSource.getSelectedAccount(),
+    // Shielding has no Send review screen. Never publish, consume or clear another flow's draft.
+    override suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult {
+        // Automatic endpoint changes rebuild the synchronizer. Keep Send state independent.
+        check(shielding.tryLock()) { "Shielding already in progress" }
+        try {
+            val validate = { check(permitted()) { "Shielding session changed" } }
+            validate()
+            val shield = proposalDataSource.createShieldProposal(account)
+            validate()
+            val key = zashiSpendingKeyDataSource.getZashiSpendingKey()
+            validate()
+            return proposalDataSource.submitApprovedTransaction(
+                ApprovedSdkPayment.Software(shield.proposal, key),
+                PaymentSubmissionAdmission(beforeCreation = validate, beforeFirstSubmission = validate)
             )
+        } finally {
+            shielding.unlock()
         }
     }
 

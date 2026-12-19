@@ -17,6 +17,20 @@ class UpdatePolicyTest {
     }
 
     @Test
+    fun productVersionPreservesTransportTagAndUpgradeOrder() {
+        for (tag in listOf("v1.0.0-private.55", "v1.0.0")) {
+            val json = metadata().replace("v2.5.0-private.16", tag)
+                .replace("Android versionCode: 42", "Android versionCode: 3234061")
+            val release = UpdatePolicy.parse(json)
+            assertEquals("1.0.0", release.displayVersion)
+            assertEquals("$REPOSITORY_URL/releases/download/$tag/$APK_NAME", release.downloadUrl)
+            assertEquals(release, UpdatePolicy.notice(release, 3234060, 0))
+            assertNull(UpdatePolicy.notice(release, 3234061, 0))
+            assertFailsWith<IllegalArgumentException> { UpdatePolicy.parse(json.replace(tag, "v1.0.0-rc1")) }
+        }
+    }
+
+    @Test
     fun rejectsUntrustedReleaseIdentityAndIncompleteAssets() {
         listOf(
             metadata().replace("\"draft\":false", "\"draft\":true"),

@@ -9313,7 +9313,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..32ae76ca2 100644
+index ec56161b5..cb16f19ad 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -32341,7 +32341,7 @@ index 000000000..eb097e99b
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..ba05e49d7 100644
+index bf147a8b5..ba8cc272e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -32502,7 +32502,7 @@ index bf147a8b5..ba05e49d7 100644
 +                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
 +                    )
 +                }
-@@ -291 +360,21 @@ class ProposalDataSourceImpl(
+@@ -291 +360,25 @@ class ProposalDataSourceImpl(
 -            Twig.debug { "Internal transaction submit results: $submitResults" }
 +                val result = runCatchingRecoverable {
 +                    val endpoints = getSubmissionEndpoints()
@@ -32523,9 +32523,13 @@ index bf147a8b5..ba05e49d7 100644
 +                    ).toSubmitResult()
 +                }.getOrElse {
 +                    if (admission == null) throw it
-+                    return@whileOperating transactions.uncertainSdkSubmission()
++                    // Created transactions can remain pending until expiry even when access was revoked
++                    // before broadcast. Refresh Activity and balances only on the owning engine.
++                    val uncertain = transactions.uncertainSdkSubmission()
++                    if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return@whileOperating uncertain
++                    uncertain
 +                }
-@@ -293 +382,9 @@ class ProposalDataSourceImpl(
+@@ -293 +386,9 @@ class ProposalDataSourceImpl(
 -            val result = submitResults.toSubmitResult()
 +                if (synchronizer is SdkSynchronizer) {
 +                    runCatchingRecoverable {
@@ -32536,40 +32540,40 @@ index bf147a8b5..ba05e49d7 100644
 +                        Twig.warn { "Could not refresh wallet after submission" }
 +                    }
 +                }
-@@ -295,3 +392 @@ class ProposalDataSourceImpl(
+@@ -295,3 +396 @@ class ProposalDataSourceImpl(
 -            if (synchronizer is SdkSynchronizer) {
 -                synchronizer.refreshTransactions()
 -                synchronizer.refreshAllBalances()
 +                result
-@@ -299,3 +393,0 @@ class ProposalDataSourceImpl(
+@@ -299,3 +397,0 @@ class ProposalDataSourceImpl(
 -
 -            Twig.debug { "Transaction submit result: $result" }
 -            result
-@@ -308 +400,4 @@ class ProposalDataSourceImpl(
+@@ -308 +404,4 @@ class ProposalDataSourceImpl(
 -        logTag: String
 +        logTag: String,
 +        beforeFirstSubmission: () -> Unit,
 +        lease: WalletTransportAccess.Lease,
 +        onBroadcastAttempt: (String) -> Unit,
-@@ -310,0 +406,2 @@ class ProposalDataSourceImpl(
+@@ -310,0 +410,2 @@ class ProposalDataSourceImpl(
 +            onDrained = lease.retainUntilDrain(),
 +            beforeFirstSubmission = beforeFirstSubmission,
-@@ -312 +409,4 @@ class ProposalDataSourceImpl(
+@@ -312 +413,4 @@ class ProposalDataSourceImpl(
 -                synchronizer.broadcaster.submit(transaction, endpoint)
 +                val broadcaster = synchronizer.broadcaster
 +                currentCoroutineContext().ensureActive()
 +                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
 +                broadcaster.submit(transaction, endpoint)
-@@ -347,0 +448,2 @@ class ProposalDataSourceImpl(
+@@ -347,0 +452,2 @@ class ProposalDataSourceImpl(
 +        } catch (e: UnsupportedZip321PaymentCountException) {
 +            throw e
-@@ -361,0 +464,5 @@ class ProposalDataSourceImpl(
+@@ -361,0 +468,5 @@ class ProposalDataSourceImpl(
 +private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
 +    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
 +    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
 +)
 +
-@@ -403,8 +509,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -403,8 +513,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
 -            SubmitResult.Failure(
 -                txIds = txIds,
@@ -32578,22 +32582,22 @@ index bf147a8b5..ba05e49d7 100644
 -            )
 -        }
 -
-@@ -412,3 +511,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -412,3 +515,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
 -            // This includes server rejections: reporting a terminal partial failure would invite a
 -            // manual retry while background resubmission can still broadcast the same transaction.
 +            // A single endpoint cannot decide the outcome. Progress and history observe the
 +            // SDK's aggregate rejection verdict, which can change after a late acceptance.
-@@ -416 +514 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -416 +518 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -481 +579,2 @@ data class RegularTransactionProposal(
+@@ -481 +583,2 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
-@@ -522,0 +622 @@ data class MigrationSweepTransactionProposal(
+@@ -522,0 +626 @@ data class MigrationSweepTransactionProposal(
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-@@ -529,0 +630,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+@@ -529,0 +634,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
 +
 +// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
 +private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
@@ -36366,6 +36370,14 @@ index c8f5b4cbd..128ccd276 100644
 +internal fun requireContactMutation(canWrite: () -> Boolean) {
 +    if (!canWrite()) throw ContactMutationExpired()
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
+index 322328a32..20d523f9e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
+@@ -69 +69,2 @@ class AutomaticServerRepositoryImpl(
+-            zashiProposalRepository.transactionProposal.value != null ||
++            zashiProposalRepository.isShielding ||
++                zashiProposalRepository.transactionProposal.value != null ||
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt
 index f2e4afbff..29485de8e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt
@@ -38597,7 +38609,7 @@ index fa652b038..e7be0ce73 100644
 +        hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
 +        onboardingState != OnboardingState.NONE -> SecretState.UNAVAILABLE
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt
-index 0a5bfe73c..e48643c74 100644
+index 0a5bfe73c..4dc7a6eaa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -38612,21 +38624,30 @@ index 0a5bfe73c..e48643c74 100644
 +import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 @@ -14,0 +21 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
-@@ -17,0 +25,2 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
+@@ -17,0 +25,3 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.preparePayment
 +import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
-@@ -19,0 +29 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -19,0 +30 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
 +import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
-@@ -30 +40 @@ import kotlinx.coroutines.flow.update
+@@ -28,0 +40 @@ import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.sync.Mutex
+@@ -30 +42 @@ import kotlinx.coroutines.flow.update
 -interface ZashiProposalRepository {
 +interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission {
-@@ -37,0 +48,2 @@ interface ZashiProposalRepository {
+@@ -32,0 +45,2 @@ interface ZashiProposalRepository {
++    val isShielding: Boolean
++
+@@ -37,0 +52,2 @@ interface ZashiProposalRepository {
 +    suspend fun createDonationProposal(zecSend: ZecSend): RegularTransactionProposal
 +
-@@ -57,2 +68,0 @@ interface ZashiProposalRepository {
+@@ -48 +64 @@ interface ZashiProposalRepository {
+-    suspend fun createShieldProposal()
++    suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult
+@@ -57,2 +72,0 @@ interface ZashiProposalRepository {
 -    suspend fun submit(): SubmitResult
 -
-@@ -63,0 +74,15 @@ interface ZashiProposalRepository {
+@@ -63,0 +78,15 @@ interface ZashiProposalRepository {
 +interface OwnedPaymentDraftRepository {
 +    suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal
 +
@@ -38642,7 +38663,11 @@ index 0a5bfe73c..e48643c74 100644
 +    ): SubmitResult
 +}
 +
-@@ -83,0 +109,8 @@ class ZashiProposalRepositoryImpl(
+@@ -73,0 +103,3 @@ class ZashiProposalRepositoryImpl(
++    private val shielding = Mutex()
++    override val isShielding: Boolean get() = shielding.isLocked
++
+@@ -83,0 +116,8 @@ class ZashiProposalRepositoryImpl(
 +    override suspend fun createDonationProposal(zecSend: ZecSend): RegularTransactionProposal =
 +        createProposalInternal {
 +            val account = accountDataSource.getSelectedAccount()
@@ -38651,7 +38676,29 @@ index 0a5bfe73c..e48643c74 100644
 +            proposalDataSource.createProposal(account, zecSend).copy(isDonation = true)
 +        }
 +
-@@ -127,0 +161,32 @@ class ZashiProposalRepositoryImpl(
+@@ -116,4 +156,14 @@ class ZashiProposalRepositoryImpl(
+-    override suspend fun createShieldProposal() {
+-        createProposalInternal {
+-            proposalDataSource.createShieldProposal(
+-                account = accountDataSource.getSelectedAccount(),
++    // Shielding has no Send review screen. Never publish, consume or clear another flow's draft.
++    override suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult {
++        // Automatic endpoint changes rebuild the synchronizer. Keep Send state independent.
++        check(shielding.tryLock()) { "Shielding already in progress" }
++        try {
++            val validate = { check(permitted()) { "Shielding session changed" } }
++            validate()
++            val shield = proposalDataSource.createShieldProposal(account)
++            validate()
++            val key = zashiSpendingKeyDataSource.getZashiSpendingKey()
++            validate()
++            return proposalDataSource.submitApprovedTransaction(
++                ApprovedSdkPayment.Software(shield.proposal, key),
++                PaymentSubmissionAdmission(beforeCreation = validate, beforeFirstSubmission = validate)
+@@ -120,0 +171,2 @@ class ZashiProposalRepositoryImpl(
++        } finally {
++            shielding.unlock()
+@@ -127,0 +180,32 @@ class ZashiProposalRepositoryImpl(
 +    override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
 +        val previous = transactionProposal.value
 +        val prepared = proposalDataSource.preparePayment(owner, draft)
@@ -38684,17 +38731,17 @@ index 0a5bfe73c..e48643c74 100644
 +        )
 +    }
 +
-@@ -129,2 +194,4 @@ class ZashiProposalRepositoryImpl(
+@@ -129,2 +213,4 @@ class ZashiProposalRepositoryImpl(
 -    override suspend fun submit(): SubmitResult =
 -        scope
 +    private suspend fun submitInternal(
 +        expected: TransactionProposal?,
 +        admission: PaymentSubmissionAdmission?,
 +    ): SubmitResult = scope
-@@ -132 +199 @@ class ZashiProposalRepositoryImpl(
+@@ -132 +218 @@ class ZashiProposalRepositoryImpl(
 -                val transactionProposal = transactionProposal.value
 +                val transactionProposal = expected ?: transactionProposal.value
-@@ -140,4 +207,12 @@ class ZashiProposalRepositoryImpl(
+@@ -140,4 +226,12 @@ class ZashiProposalRepositoryImpl(
 -                        val result =
 -                            proposalDataSource.submitTransaction(
 -                                proposal = transactionProposal.proposal,
@@ -38711,7 +38758,7 @@ index 0a5bfe73c..e48643c74 100644
 +                                    transactionProposal.memo,
 +                                    null
 +                                )
-@@ -144,0 +220,10 @@ class ZashiProposalRepositoryImpl(
+@@ -144,0 +239,10 @@ class ZashiProposalRepositoryImpl(
 +                        }
 +                        if (transactionProposal is SwapTransactionProposal) {
 +                            ZecSwapComposition.validate(transactionProposal.quote)
@@ -38722,7 +38769,7 @@ index 0a5bfe73c..e48643c74 100644
 +                            val payment = ApprovedSdkPayment.Software(transactionProposal.proposal, spendingKey)
 +                            proposalDataSource.submitApprovedTransaction(payment, admission)
 +                        }
-@@ -160,0 +246,4 @@ class ZashiProposalRepositoryImpl(
+@@ -160,0 +265,4 @@ class ZashiProposalRepositoryImpl(
 +    override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
 +        if (transactionProposal.value === expected) transactionProposal.value = null
 +    }
@@ -42147,6 +42194,83 @@ index a893e714e..7b577987a 100644
 +                walletToken = walletToken,
 +            )
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
+index c6e75900c..7dcb0cd84 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -30,0 +32,2 @@ class ShieldFundsUseCase(
++    // The standalone balance preview has no wallet. Koin supplies the shared session in the app.
++    private val access: AppAccessSession = AppAccessSession(),
+@@ -41 +44,7 @@ class ShieldFundsUseCase(
+-        if (job?.isActive == true) return
++        val unlocked = access.capture()
++        if (job?.isActive == true || unlocked == null) return
++        val account = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected } ?: return
++        val revision = accountDataSource.selectionRevision
++        val current = { unlocked() && revision == accountDataSource.selectionRevision }
++        // Only the initiating tap owns this dialog. Never send Back after waiting for the engine.
++        if (account is ZodlAccount && closeCurrentScreen) navigationRouter.back()
+@@ -44 +53,3 @@ class ShieldFundsUseCase(
+-                messageAvailabilityDataSource.onShieldingInitiated()
++                if (!current()) return@launch
++                if (account !is ZodlAccount) messageAvailabilityDataSource.onShieldingInitiated()
++                if (!current()) return@launch
+@@ -46 +57 @@ class ShieldFundsUseCase(
+-                when (accountDataSource.getSelectedAccount()) {
++                when (account) {
+@@ -63,6 +74 @@ class ShieldFundsUseCase(
+-                    is ZodlAccount -> {
+-                        if (closeCurrentScreen) {
+-                            navigationRouter.back()
+-                        }
+-                        shieldZashiFunds()
+-                    }
++                    is ZodlAccount -> shieldZashiFunds(account, current)
+@@ -74 +80,17 @@ class ShieldFundsUseCase(
+-    private suspend fun shieldZashiFunds() {
++    private suspend fun shieldZashiFunds(account: ZodlAccount, current: () -> Boolean) {
++        val selection =
++            try {
++                accountDataSource.confirmSelection(account)
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
++                return
++            }
++        val permitted = { current() && selection?.canOperate() == true }
++        if (!permitted()) {
++            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
++            if (current()) showShieldUnavailable()
++            return
++        }
++        messageAvailabilityDataSource.onShieldingInitiated()
+@@ -76,2 +98 @@ class ShieldFundsUseCase(
+-            zashiProposalRepository.createShieldProposal()
+-            when (val result = zashiProposalRepository.submit()) {
++            when (val result = zashiProposalRepository.submitShield(account, permitted)) {
+@@ -82 +103 @@ class ShieldFundsUseCase(
+-                    navigateToError(ErrorArgs.ShieldingError(result))
++                    if (current()) navigateToError(ErrorArgs.ShieldingError(result))
+@@ -88,0 +110,2 @@ class ShieldFundsUseCase(
++        } catch (e: CancellationException) {
++            throw e
+@@ -90,3 +113,5 @@ class ShieldFundsUseCase(
+-            navigateToError(ErrorArgs.ShieldingGeneralError(e))
+-        } finally {
+-            zashiProposalRepository.clear()
++            if (permitted()) {
++                navigateToError(ErrorArgs.ShieldingGeneralError(e))
++            } else if (current()) {
++                showShieldUnavailable()
++            }
+@@ -95,0 +121,4 @@ class ShieldFundsUseCase(
++    private fun showShieldUnavailable() {
++        navigateToError(ErrorArgs.ShieldingError(SubmitResult.Error(IllegalStateException("Shielding unavailable"))))
++    }
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644
 index 000000000..729032d8e
@@ -55010,7 +55134,7 @@ index 14718462c..65eb00d0d 100644
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 new file mode 100644
-index 000000000..ddf3cb10f
+index 000000000..7017cd978
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 @@ -0,0 +1,76 @@
@@ -55058,7 +55182,7 @@ index 000000000..ddf3cb10f
 +        checking = state is AppUpdateState.Checking,
 +        current = state is AppUpdateState.Current,
 +        failed = state is AppUpdateState.Failed,
-+        availableTag = available?.tag,
++        availableTag = available?.displayVersion,
 +        onCheck = { scope.launch { repository.check(manual = true) } },
 +        onOpenRelease = {
 +            available?.takeIf { it == repository.currentOffer() }?.let { router.forward(ExternalUrl(it.releasePage)) }
@@ -55082,7 +55206,7 @@ index 000000000..ddf3cb10f
 +    val router = koinInject<NavigationRouter>()
 +    val scope = rememberCoroutineScope()
 +    AppUpdateNotice(
-+        tag = release.tag,
++        tag = release.displayVersion,
 +        onOpen = { router.forward(AboutArgs) },
 +        onDismiss = { scope.launch { repository.dismiss(release.versionCode) } },
 +    )
@@ -55347,10 +55471,10 @@ index 000000000..912f9bb86
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicy.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicy.kt
 new file mode 100644
-index 000000000..70b932a08
+index 000000000..9eca79e4f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicy.kt
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,80 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import kotlinx.serialization.json.Json
@@ -55364,6 +55488,7 @@ index 000000000..70b932a08
 +
 +/** Advisory HTTPS release metadata; this does not verify an APK signature. */
 +data class AppUpdateRelease(val tag: String, val versionCode: Int, val size: Long, val digest: String?) {
++    val displayVersion: String get() = tag.removePrefix("v").substringBefore("-private.")
 +    val releasePage: String get() = "$REPOSITORY_URL/releases/tag/$tag"
 +    val downloadUrl: String get() = "$REPOSITORY_URL/releases/download/$tag/$APK_NAME"
 +}
@@ -55403,7 +55528,7 @@ index 000000000..70b932a08
 +            }
 +        )
 +        val tag = root.string("tag_name")
-+        require(Regex("v[0-9]+\\.[0-9]+\\.[0-9]+-private\\.[0-9]+").matches(tag))
++        require(Regex("v[0-9]+\\.[0-9]+\\.[0-9]+(?:-private\\.[0-9]+)?").matches(tag))
 +        val codes = root.string("body").lineSequence().filter { it.startsWith("Android versionCode:") }.toList()
 +        require(codes.size == 1 && Regex("Android versionCode: [0-9]+").matches(codes.single()))
 +        val code = codes.single().substringAfter(": ").toInt()
@@ -62873,27 +62998,29 @@ index 000000000..2e090752b
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..d94a91e53 100644
+index 4c13e2085..f2dd6de23 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-@@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
++import cash.z.ecc.android.sdk.SdkSynchronizer
+@@ -5,0 +7,2 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 +import cash.z.ecc.android.sdk.model.CreatedTransaction
 +import cash.z.ecc.android.sdk.model.FirstClassByteArray
-@@ -6,0 +9 @@ import cash.z.ecc.android.sdk.model.Memo
+@@ -6,0 +10 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.TransactionSubmitResult
-@@ -10,0 +14,5 @@ import cash.z.ecc.android.sdk.model.ZecSend
+@@ -10,0 +15,5 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
 +import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 +import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
-@@ -12,0 +21 @@ import io.mockk.coEvery
+@@ -12,0 +22 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -16,0 +26 @@ import org.junit.Test
+@@ -16,0 +27 @@ import org.junit.Test
 +import kotlin.test.assertEquals
-@@ -17,0 +28 @@ import kotlin.test.assertFailsWith
+@@ -17,0 +29 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +44,123 @@ class ProposalDataSourceTest {
+@@ -32,0 +45,155 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun saplingPaymentsAndChangeRejectMixedInputsBeforeReview() = runBlocking {
 +        val synchronizer = mockk<Synchronizer>()
@@ -62983,6 +63110,38 @@ index 4c13e2085..d94a91e53 100644
 +    }
 +
 +    @Test
++    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
++        val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
++        val proposal = mockk<Proposal>()
++        val payment = ApprovedSdkPayment.Software(proposal, mockk())
++        val id = FirstClassByteArray(byteArrayOf(1))
++        val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
++        val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
++        every { synchronizer.broadcaster } returns mockk {
++            coEvery { createProposedTransactions(proposal, payment.spendingKey) } returns listOf(transaction)
++        }
++        val dataSource = ProposalDataSourceImpl(
++            synchronizerProvider = mockk {
++                coEvery { getSynchronizer() } returns synchronizer
++                every { isCurrentSynchronizer(synchronizer) } returns true
++            },
++            lightWalletEndpointProvider = mockk { every { getEndpoints() } returns listOf(target) },
++            isServerSelectionAutomaticProvider = mockk { coEvery { get() } returns false },
++            persistableWalletProvider = mockk {
++                coEvery { requirePersistableWallet() } returns mockk { every { endpoint } returns target }
++            },
++        )
++
++        val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, { error("Locked") }))
++        val pending = assertIs<SubmitResult.GrpcFailure>(result)
++        assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
++        val broadcaster = synchronizer.broadcaster
++        coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
++        coVerify(exactly = 1) { synchronizer.refreshTransactions() }
++        coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
++    }
++
++    @Test
 +    fun multipleZip321PaymentsAreRejectedBeforeSdkProposal() =
 +        runBlocking {
 +            val synchronizer = mockk<Synchronizer>()
@@ -63017,7 +63176,7 @@ index 4c13e2085..d94a91e53 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -150,0 +285 @@ class ProposalDataSourceTest {
+@@ -150,0 +318 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
@@ -66110,6 +66269,36 @@ index dd9e18236..5d8637365 100644
 +            verify { addressBookDataSource wasNot Called }
 +            verify { addressBookKeyStorageProvider wasNot Called }
 +        }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
+index bd304eb7c..2a75d8b04 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
+@@ -287,0 +288,25 @@ class AutomaticServerRepositoryTest {
++    @Test
++    fun shieldingPreventsBenchmarkAndDeclinesAnOutstandingDecision() =
++        runTest {
++            stubSwitchDecision(balances = emptyMap())
++            var shielding = true
++            every { zashiProposalRepository.isShielding } answers { shielding }
++            assertNull(repository.evaluateServerSwitch())
++            coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
++
++            shielding = false
++            coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } coAnswers {
++                shielding = true
++                known.last()
++            }
++            val foregroundEdges = MutableSharedFlow<Unit>()
++            repository.observeSwitchCandidates(foregroundEdges).launchIn(backgroundScope)
++            runCurrent()
++            foregroundEdges.emit(Unit)
++            runCurrent()
++
++            coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
++            coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
++        }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt
 new file mode 100644
 index 000000000..21d86540f
@@ -67748,10 +67937,10 @@ index 0bc7a1124..6a0f14048 100644
 + * shape of a wallet record published while startup is reading. Startup must preserve the SDK.
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt
 new file mode 100644
-index 000000000..c88bca3b4
+index 000000000..54a5da724
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,132 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.model.Memo
@@ -67769,6 +67958,10 @@ index 000000000..c88bca3b4
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapQuote
++import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
++import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
++import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.mockk
@@ -67785,6 +67978,52 @@ index 000000000..c88bca3b4
 +    private val proposals = mockk<ProposalDataSource>()
 +    private val keys = mockk<ZashiSpendingKeyDataSource>()
 +    private val repository = ZashiProposalRepositoryImpl(mockk<AccountDataSource>(), proposals, keys)
++
++    @Test
++    fun shieldingIgnoresConcurrentSendAndRechecksOwnerThroughBroadcast() = runBlocking {
++        val account = mockk<ZodlAccount>()
++        val other = mockk<RegularTransactionProposal>()
++        val shield = ShieldTransactionProposal(mockk<Proposal>())
++        val key = mockk<UnifiedSpendingKey>()
++        var active = true
++        coEvery { proposals.createShieldProposal(account) } returns shield
++        coEvery { keys.getZashiSpendingKey() } answers {
++            repository.transactionProposal.value = other
++            key
++        }
++        coEvery { proposals.submitApprovedTransaction(any(), any()) } answers {
++            val payment = firstArg<ApprovedSdkPayment.Software>()
++            assertEquals(true, repository.isShielding)
++            assertSame(shield.proposal, payment.proposal)
++            assertSame(key, payment.spendingKey)
++            val admission = secondArg<PaymentSubmissionAdmission>()
++            admission.beforeCreation()
++            active = false
++            assertFailsWith<IllegalStateException> { admission.beforeCreation() }
++            assertFailsWith<IllegalStateException> { admission.beforeFirstSubmission() }
++            SubmitResult.Success(listOf("shield"))
++        }
++        repository.submitShield(account) { active }
++        assertEquals(false, repository.isShielding)
++        assertSame(other, repository.transactionProposal.value)
++        assertEquals(null, repository.submitState.value)
++        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
++    }
++
++    @Test
++    fun revokedShieldCannotReachKeyOrSubmit() = runBlocking {
++        val account = mockk<ZodlAccount>()
++        var active = true
++        coEvery { proposals.createShieldProposal(account) } answers {
++            assertEquals(true, repository.isShielding)
++            active = false
++            ShieldTransactionProposal(mockk<Proposal>())
++        }
++        assertFailsWith<IllegalStateException> { repository.submitShield(account) { active } }
++        assertEquals(false, repository.isShielding)
++        coVerify(exactly = 0) { keys.getZashiSpendingKey() }
++        coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
++    }
 +
 +    @Test
 +    fun quoteExpiringDuringSpendingKeyAcquisitionCannotBroadcast() = runBlocking {
@@ -70760,6 +70999,215 @@ index 000000000..8073be625
 +}
 +
 +private const val DEPOSIT_QR_FILENAME_PREFIX = "swap_deposit_address_"
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
+index 0efedffb4..384849ef1 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.di.useCaseModule
+@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+@@ -7,0 +10 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -16,0 +20 @@ import io.mockk.coVerify
++import io.mockk.every
+@@ -18,0 +23,3 @@ import io.mockk.verify
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
+@@ -21,0 +29 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -27,3 +35,2 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
+@@ -45,0 +53,54 @@ class ShieldFundsUseCaseTest {
++    @Test
++    fun previewWithoutWalletCannotStartShielding() = runTest(dispatcher) {
++        val router = mockk<NavigationRouter>()
++        val preview = ShieldFundsUseCase(
++            keystoneProposalRepository = mockk(),
++            ledgerProposalPipeline = mockk(),
++            ledgerNavigator = mockk(),
++            zashiProposalRepository = mockk(),
++            navigationRouter = router,
++            accountDataSource = mockk(),
++            navigateToError = mockk(),
++            messageAvailabilityDataSource = mockk()
++        )
++        preview(true)
++        advanceUntilIdle()
++        verify(exactly = 0) { router.back() }
++    }
++
++    @Test
++    fun applicationBindingUsesTheSharedGrant() = runTest(dispatcher) {
++        val session = AppAccessSession()
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val account = mockk<ZodlAccount> { every { isSelected } returns true }
++        val accounts = mockk<AccountDataSource> {
++            every { allAccounts } returns MutableStateFlow(listOf(account))
++            every { selectionRevision } returns 0L
++        }
++        val dependencies = module {
++            single { session }
++            single { accounts }
++            single { router }
++            single<KeystoneProposalRepository> { mockk() }
++            single<LedgerProposalPipeline> { mockk() }
++            single<LedgerNavigator> { mockk() }
++            single<ZashiProposalRepository> { mockk() }
++            single<NavigateToErrorUseCase> { mockk() }
++            single<MessageAvailabilityDataSource> { mockk() }
++        }
++        val graph = koinApplication { modules(useCaseModule, dependencies) }
++        try {
++            val shield = graph.koin.get<ShieldFundsUseCase>()
++            shield(true)
++            verify(exactly = 0) { router.back() }
++            session.unlock()
++            shield(true)
++            verify(exactly = 1) { router.back() }
++            session.lock()
++            advanceUntilIdle()
++            coVerify(exactly = 0) { accounts.confirmSelection(any()) }
++        } finally {
++            graph.close()
++        }
++    }
++
+@@ -139,0 +201,98 @@ class ShieldFundsUseCaseTest {
++    @Test
++    fun lockOrAccountChangeWhileConfirmingStopsShielding() = runTest(dispatcher) {
++        for (relock in listOf(true, false)) {
++            val access = AppAccessSession().apply { unlock() }
++            val account = mockk<ZodlAccount> { every { isSelected } returns true }
++            val software = mockk<ZashiProposalRepository>()
++            var revision = 0L
++            val accounts = mockk<AccountDataSource> {
++                every { allAccounts } returns MutableStateFlow(listOf(account))
++                every { selectionRevision } answers { revision }
++                coEvery { confirmSelection(account) } answers {
++                    if (relock) {
++                        access.lock()
++                        access.unlock()
++                    } else {
++                        revision++
++                    }
++                    ConfirmedAccountSelection { true }
++                }
++            }
++            val router = mockk<NavigationRouter>(relaxed = true)
++            val shield = ShieldFundsUseCase(
++                keystoneProposalRepository = mockk(),
++                ledgerProposalPipeline = mockk(),
++                ledgerNavigator = mockk(),
++                zashiProposalRepository = software,
++                access = access,
++                navigationRouter = router,
++                accountDataSource = accounts,
++                navigateToError = mockk(),
++                messageAvailabilityDataSource = mockk(relaxed = true)
++            )
++            shield(true)
++            verify(exactly = 1) { router.back() }
++            advanceUntilIdle()
++            verify(exactly = 1) { router.back() }
++            coVerify(exactly = 1) { accounts.confirmSelection(account) }
++            coVerify(exactly = 0) { software.submitShield(any(), any()) }
++        }
++    }
++
++    @Test
++    fun reconnectKeepsShieldingAvailableAndReportsTheOutcomeAfterEngineReplacement() = runTest(dispatcher) {
++        val account = mockk<ZodlAccount> { every { isSelected } returns true }
++        var available = false
++        val accounts = mockk<AccountDataSource> {
++            every { allAccounts } returns MutableStateFlow(listOf(account))
++            every { selectionRevision } returns 0L
++            coEvery { confirmSelection(account) } answers {
++                if (available) ConfirmedAccountSelection { available } else null
++            }
++        }
++        val failure = SubmitResult.Error(IllegalStateException("Interrupted"))
++        val software = mockk<ZashiProposalRepository> {
++            coEvery { submitShield(account, any()) } answers {
++                available = false
++                failure
++            }
++        }
++        val errors = mockk<NavigateToErrorUseCase>(relaxed = true)
++        val messages = mockk<MessageAvailabilityDataSource>(relaxed = true)
++        val shield = ShieldFundsUseCase(
++            keystoneProposalRepository = mockk(),
++            ledgerProposalPipeline = mockk(),
++            ledgerNavigator = mockk(),
++            zashiProposalRepository = software,
++            access = AppAccessSession().apply { unlock() },
++            navigationRouter = mockk(relaxed = true),
++            accountDataSource = accounts,
++            navigateToError = errors,
++            messageAvailabilityDataSource = messages
++        )
++        shield(true)
++        advanceUntilIdle()
++        verify(exactly = 0) { messages.onShieldingInitiated() }
++        coVerify(exactly = 0) { software.submitShield(any(), any()) }
++        verify(exactly = 1) { errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError }, any()) }
++
++        available = true
++        shield(false)
++        advanceUntilIdle()
++        verify(exactly = 1) { messages.onShieldingInitiated() }
++        verify(exactly = 1) { errors(ErrorArgs.ShieldingError(failure), any()) }
++    }
++
++    @Test
++    fun softwareShieldClosesDialogAtTapOnly() = runTest(dispatcher) {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
++        shield(true)
++        verify(exactly = 1) { router.back() }
++        advanceUntilIdle()
++        verify(exactly = 1) { router.back() }
++        shield(false)
++        advanceUntilIdle()
++        verify(exactly = 1) { router.back() }
++    }
++
+@@ -142 +301,2 @@ class ShieldFundsUseCaseTest {
+-        navigateToError: NavigateToErrorUseCase
++        navigateToError: NavigateToErrorUseCase,
++        router: NavigationRouter = mockk(relaxed = true),
+@@ -143,0 +304 @@ class ShieldFundsUseCaseTest {
++        access = AppAccessSession().apply { unlock() },
+@@ -148,2 +309,4 @@ class ShieldFundsUseCaseTest {
+-            mockk<ZashiProposalRepository>(relaxed = true) { coEvery { submit() } returns submitResult },
+-        navigationRouter = mockk<NavigationRouter>(relaxed = true),
++            mockk<ZashiProposalRepository>(relaxed = true) {
++                coEvery { submitShield(any(), any()) } returns submitResult
++            },
++        navigationRouter = router,
+@@ -151 +314,6 @@ class ShieldFundsUseCaseTest {
+-            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<ZodlAccount>() },
++            mockk<AccountDataSource> {
++                val selected = mockk<ZodlAccount> { every { isSelected } returns true }
++                every { selectionRevision } returns 0L
++                every { allAccounts } returns MutableStateFlow(listOf(selected))
++                coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
++            },
+@@ -160,0 +329 @@ class ShieldFundsUseCaseTest {
++        access = AppAccessSession().apply { unlock() },
+@@ -167 +336,6 @@ class ShieldFundsUseCaseTest {
+-            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<LedgerAccount>() },
++            mockk<AccountDataSource> {
++                val selected = mockk<LedgerAccount> { every { isSelected } returns true }
++                every { selectionRevision } returns 0L
++                every { allAccounts } returns MutableStateFlow(listOf(selected))
++                coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
++            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 index 2c3089d4f..673e0455a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
@@ -71230,7 +71678,7 @@ index 9e55e6f64..6356c54fd 100644
 +        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
-index 1d445dd11..6e82b74da 100644
+index 1d445dd11..e999bd582 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -71240,84 +71688,90 @@ index 1d445dd11..6e82b74da 100644
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 @@ -11,0 +15 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
-@@ -72,0 +77 @@ class ViewOnlySpendGuardTest {
+@@ -72,0 +77,2 @@ class ViewOnlySpendGuardTest {
 +            every { selectionRevision } returns 0L
-@@ -75 +80 @@ class ViewOnlySpendGuardTest {
++            coEvery { confirmSelection(viewOnly) } returns ConfirmedAccountSelection { true }
+@@ -75 +81 @@ class ViewOnlySpendGuardTest {
 -            coEvery { requestNextShieldedAddress() } returns "u"
 +            coEvery { requestNextShieldedAddress(requireFresh = true) } returns "u"
-@@ -100,4 +105 @@ class ViewOnlySpendGuardTest {
+@@ -100,4 +106 @@ class ViewOnlySpendGuardTest {
 -                    keystoneProposalRepository = keystoneProposalRepository,
 -                    ledgerProposalPipeline = ledgerProposalPipeline,
 -                    zashiProposalRepository = zashiProposalRepository,
 -                    accountDataSource = accountDataSource,
 +                    review = paymentReview(),
-@@ -107 +109,3 @@ class ViewOnlySpendGuardTest {
+@@ -107 +110,3 @@ class ViewOnlySpendGuardTest {
 -            assertViewOnly(assertFailsWith { useCase(zecSend = mockk(relaxed = true), floor = false) })
 +            assertViewOnly(assertFailsWith {
 +                useCase(zecSend = mockk(relaxed = true), floor = false, origin = origin())
 +            })
-@@ -117,4 +121 @@ class ViewOnlySpendGuardTest {
+@@ -117,4 +122 @@ class ViewOnlySpendGuardTest {
 -                    keystoneProposalRepository = keystoneProposalRepository,
 -                    ledgerProposalPipeline = ledgerProposalPipeline,
 -                    zashiProposalRepository = zashiProposalRepository,
 -                    accountDataSource = accountDataSource,
 +                    review = paymentReview(),
-@@ -123 +124 @@ class ViewOnlySpendGuardTest {
+@@ -123 +125 @@ class ViewOnlySpendGuardTest {
 -                    navigateToErrorUseCase = navigateToError,
 +                    navigateToError = navigateToError,
-@@ -126 +127,3 @@ class ViewOnlySpendGuardTest {
+@@ -126 +128,3 @@ class ViewOnlySpendGuardTest {
 -            useCase(Zip321ParseUriValidation.Valid("zcash:t1", mockk(relaxed = true)), ScanArgs(ScanFlow.HOMEPAGE))
 +            useCase(Zip321ParseUriValidation.Valid(
 +                "zcash:t1", mockk { every { payments } returns listOf(mockk()) }
 +            ), ScanArgs(ScanFlow.HOMEPAGE), origin())
-@@ -128 +131,3 @@ class ViewOnlySpendGuardTest {
+@@ -128 +132,3 @@ class ViewOnlySpendGuardTest {
 -            verifyViewOnlyErrorShown()
 +            coVerify(exactly = 1) {
 +                navigateToError.deliverFromScan("review", any(), match { it.isViewOnlyError() })
 +            }
-@@ -137,4 +142 @@ class ViewOnlySpendGuardTest {
+@@ -137,4 +143 @@ class ViewOnlySpendGuardTest {
 -                    keystoneProposalRepository = keystoneProposalRepository,
 -                    ledgerProposalPipeline = ledgerProposalPipeline,
 -                    zashiProposalRepository = zashiProposalRepository,
 -                    accountDataSource = accountDataSource,
 +                    review = paymentReview(),
-@@ -143 +145 @@ class ViewOnlySpendGuardTest {
+@@ -143 +146 @@ class ViewOnlySpendGuardTest {
 -                    navigateToErrorUseCase = navigateToError,
 +                    navigateToError = navigateToError,
-@@ -146 +148,3 @@ class ViewOnlySpendGuardTest {
+@@ -146 +149,3 @@ class ViewOnlySpendGuardTest {
 -            useCase(Zip321ParseUriValidation.Valid("zcash:t1", mockk(relaxed = true)), ScanArgs(ScanFlow.SEND))
 +            useCase(Zip321ParseUriValidation.Valid(
 +                "zcash:t1", mockk { every { payments } returns listOf(mockk()) }
 +            ), ScanArgs(ScanFlow.SEND, sendEntryId = "send"), origin())
-@@ -148 +152,3 @@ class ViewOnlySpendGuardTest {
+@@ -148 +153,3 @@ class ViewOnlySpendGuardTest {
 -            verify(exactly = 1) { navigateToError(match { it.isViewOnlyError() }, any()) }
 +            coVerify(exactly = 1) {
 +                navigateToError.deliverFromScan("review", any(), match { it.isViewOnlyError() })
 +            }
-@@ -168,0 +175 @@ class ViewOnlySpendGuardTest {
+@@ -168,0 +176 @@ class ViewOnlySpendGuardTest {
 +                    review = paymentReview(),
-@@ -173,2 +180,2 @@ class ViewOnlySpendGuardTest {
+@@ -173,2 +181,2 @@ class ViewOnlySpendGuardTest {
 -                address = "address",
 -                selectedAsset = mockk(relaxed = true),
 +                address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 +                selectedAsset = SwapAssetTestFixture.asset(),
-@@ -342 +349 @@ class ViewOnlySpendGuardTest {
+@@ -187,0 +196 @@ class ViewOnlySpendGuardTest {
++                    access = AppAccessSession().apply { unlock() },
+@@ -201 +210 @@ class ViewOnlySpendGuardTest {
+-            coVerify(exactly = 0) { zashiProposalRepository.createShieldProposal() }
++            coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
+@@ -342 +351 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 +                navigateToError
-@@ -343,0 +351 @@ class ViewOnlySpendGuardTest {
+@@ -343,0 +353 @@ class ViewOnlySpendGuardTest {
 +                origin = origin(),
-@@ -351,2 +359,4 @@ class ViewOnlySpendGuardTest {
+@@ -351,2 +361,4 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 -            )(mockk())
 +                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
 +                accountDataSource,
 +                mockk()
 +            )(mockk { every { canSendAgain } returns true }, "detail") { true }
-@@ -354 +364,2 @@ class ViewOnlySpendGuardTest {
+@@ -354 +366,2 @@ class ViewOnlySpendGuardTest {
 -            verify(exactly = 2) { navigateToError(match { it.isViewOnlyError() }, any()) }
 +            coVerify(exactly = 1) { navigateToError.replaceFromScan("review", any(), match { it.isViewOnlyError() }) }
 +            verify(exactly = 1) { navigateToError(match { it.isViewOnlyError() }, any()) }
-@@ -415,0 +427,11 @@ class ViewOnlySpendGuardTest {
+@@ -415,0 +429,11 @@ class ViewOnlySpendGuardTest {
 +    private fun paymentReview(): PreparePaymentReviewUseCase {
 +        coEvery { accountDataSource.confirmSelection(any()) } returns ConfirmedAccountSelection { true }
 +        val access = AppAccessSession().apply { unlock() }
@@ -80161,10 +80615,10 @@ index 000000000..a3e560648
 +private const val PRODUCTION_PACKAGE = "com.personal.zecprivate.foss"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicyTest.kt
 new file mode 100644
-index 000000000..bb9824800
+index 000000000..a5db419ea
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicyTest.kt
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,107 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import kotlin.test.Test
@@ -80181,6 +80635,20 @@ index 000000000..bb9824800
 +        assertEquals(42, release.versionCode)
 +        assertEquals("$REPOSITORY_URL/releases/tag/v2.5.0-private.16", release.releasePage)
 +        assertEquals("sha256:" + "a".repeat(64), release.digest)
++    }
++
++    @Test
++    fun productVersionPreservesTransportTagAndUpgradeOrder() {
++        for (tag in listOf("v1.0.0-private.55", "v1.0.0")) {
++            val json = metadata().replace("v2.5.0-private.16", tag)
++                .replace("Android versionCode: 42", "Android versionCode: 3234061")
++            val release = UpdatePolicy.parse(json)
++            assertEquals("1.0.0", release.displayVersion)
++            assertEquals("$REPOSITORY_URL/releases/download/$tag/$APK_NAME", release.downloadUrl)
++            assertEquals(release, UpdatePolicy.notice(release, 3234060, 0))
++            assertNull(UpdatePolicy.notice(release, 3234061, 0))
++            assertFailsWith<IllegalArgumentException> { UpdatePolicy.parse(json.replace(tag, "v1.0.0-rc1")) }
++        }
 +    }
 +
 +    @Test

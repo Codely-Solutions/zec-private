@@ -42,7 +42,7 @@ internal fun AndroidAppUpdates() {
         checking = state is AppUpdateState.Checking,
         current = state is AppUpdateState.Current,
         failed = state is AppUpdateState.Failed,
-        availableTag = available?.tag,
+        availableTag = available?.displayVersion,
         onCheck = { scope.launch { repository.check(manual = true) } },
         onOpenRelease = {
             available?.takeIf { it == repository.currentOffer() }?.let { router.forward(ExternalUrl(it.releasePage)) }
@@ -66,7 +66,7 @@ internal fun AndroidAppUpdateNotice(release: AppUpdateRelease) {
     val router = koinInject<NavigationRouter>()
     val scope = rememberCoroutineScope()
     AppUpdateNotice(
-        tag = release.tag,
+        tag = release.displayVersion,
         onOpen = { router.forward(AboutArgs) },
         onDismiss = { scope.launch { repository.dismiss(release.versionCode) } },
     )

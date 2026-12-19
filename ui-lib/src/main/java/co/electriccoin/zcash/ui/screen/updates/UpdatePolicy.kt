@@ -11,6 +11,7 @@ import kotlinx.serialization.json.long
 
 /** Advisory HTTPS release metadata; this does not verify an APK signature. */
 data class AppUpdateRelease(val tag: String, val versionCode: Int, val size: Long, val digest: String?) {
+    val displayVersion: String get() = tag.removePrefix("v").substringBefore("-private.")
     val releasePage: String get() = "$REPOSITORY_URL/releases/tag/$tag"
     val downloadUrl: String get() = "$REPOSITORY_URL/releases/download/$tag/$APK_NAME"
 }
@@ -50,7 +51,7 @@ internal object UpdatePolicy {
             }
         )
         val tag = root.string("tag_name")
-        require(Regex("v[0-9]+\\.[0-9]+\\.[0-9]+-private\\.[0-9]+").matches(tag))
+        require(Regex("v[0-9]+\\.[0-9]+\\.[0-9]+(?:-private\\.[0-9]+)?").matches(tag))
         val codes = root.string("body").lineSequence().filter { it.startsWith("Android versionCode:") }.toList()
         require(codes.size == 1 && Regex("Android versionCode: [0-9]+").matches(codes.single()))
         val code = codes.single().substringAfter(": ").toInt()

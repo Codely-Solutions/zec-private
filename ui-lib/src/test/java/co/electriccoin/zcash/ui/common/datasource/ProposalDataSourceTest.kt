@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.exception.PcztException
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
@@ -127,6 +128,38 @@ class ProposalDataSourceTest {
         assertEquals(null, pending.description)
         val broadcaster = synchronizer.broadcaster
         coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
+    }
+
+    @Test
+    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
+        val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
+        val proposal = mockk<Proposal>()
+        val payment = ApprovedSdkPayment.Software(proposal, mockk())
+        val id = FirstClassByteArray(byteArrayOf(1))
+        val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
+        val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
+        every { synchronizer.broadcaster } returns mockk {
+            coEvery { createProposedTransactions(proposal, payment.spendingKey) } returns listOf(transaction)
+        }
+        val dataSource = ProposalDataSourceImpl(
+            synchronizerProvider = mockk {
+                coEvery { getSynchronizer() } returns synchronizer
+                every { isCurrentSynchronizer(synchronizer) } returns true
+            },
+            lightWalletEndpointProvider = mockk { every { getEndpoints() } returns listOf(target) },
+            isServerSelectionAutomaticProvider = mockk { coEvery { get() } returns false },
+            persistableWalletProvider = mockk {
+                coEvery { requirePersistableWallet() } returns mockk { every { endpoint } returns target }
+            },
+        )
+
+        val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, { error("Locked") }))
+        val pending = assertIs<SubmitResult.GrpcFailure>(result)
+        assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
+        val broadcaster = synchronizer.broadcaster
+        coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
+        coVerify(exactly = 1) { synchronizer.refreshTransactions() }
+        coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
     }
 
     @Test
