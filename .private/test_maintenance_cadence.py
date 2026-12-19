@@ -255,10 +255,10 @@ class CadenceTest(unittest.TestCase):
                 return git('rev-parse', 'HEAD').decode().strip()
 
             git('init', '-q')
-            write('gradle.properties', b'ZCASH_VERSION_CODE=3234021\nSDK=affected\n')
+            write('gradle.properties', b'ZCASH_VERSION_CODE=3234021\nZCASH_VERSION_NAME=3.19.0\nSDK=affected\n')
             write('Wallet.kt', b'old\n')
             shipped = commit('Shipped wallet')
-            write('gradle.properties', b'ZCASH_VERSION_CODE=3234021\nSDK=fixed\n')
+            write('gradle.properties', b'ZCASH_VERSION_CODE=3234021\nZCASH_VERSION_NAME=3.19.0\nSDK=fixed\n')
             security_patch = git('diff', '--binary', '--', 'gradle.properties')
             git('checkout', '--', 'gradle.properties')
             marker = dict(kind='security', advisory=ADVISORY, affected_release=TAG,
@@ -287,6 +287,7 @@ class CadenceTest(unittest.TestCase):
                     patch('prepare_maintenance.api', return_value={'sha': controller}):
                 source = prepare_maintenance.prepare_security(marker, controller, metadata)
                 self.assertEqual(len(pushed), 1)
+                self.assertIn(b'ZCASH_VERSION_NAME=1.0.0', git('show', f'{source}:gradle.properties'))
                 self.assertIn(b'ZCASH_VERSION_CODE=3234023', git('show', f'{source}:gradle.properties'))
                 self.assertEqual(cadence.verify_security_child(source, controller, root), marker)
                 self.assertFalse(verify_promotion_revision(source, controller, root))
