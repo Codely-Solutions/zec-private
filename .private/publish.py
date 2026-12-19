@@ -298,7 +298,7 @@ def publish_release():
     require_current_controller(proof['controller_sha'])
     tag = proof['release_tag']
     run('gh', 'release', 'create', tag, str(dist / 'zec-private-latest.apk'), str(dist / 'SHA256SUMS'),
-        '--repo', REPO, '--target', proof['source_sha'], '--title', release_title(tag),
+        '--repo', REPO, '--target', proof['source_sha'], '--title', release_title(tag), '--latest',
         '--notes-file', str(dist / 'release-notes.md'))
     print('Published signed release ' + tag + ' SHA256 ' + proof['apk_sha256'])
 

@@ -78,6 +78,21 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'existing release evidence'):
                 state_commit(commit, proof, Path(scratch), root)
 
+    def test_semantic_transition_explicitly_selects_latest_release(self):
+        tag = 'v1.0.0-private.55'
+        proof = dict(controller_sha='a'*40, source_sha='b'*40, release_tag=tag, apk_sha256='c'*64)
+        with patch.dict(os.environ, {'ATTESTATION_DIGEST': 'd'*64}), \
+                patch.object(publish, 'read_attestation', return_value=proof), \
+                patch.object(publish, 'require_current_controller') as current, patch.object(publish, 'run') as run:
+            publish.publish_release()
+        current.assert_called_once_with(proof['controller_sha'])
+        run.assert_called_once()
+        args = run.call_args.args
+        self.assertEqual(args[:4], ('gh', 'release', 'create', tag))
+        self.assertEqual(args[args.index('--target')+1], proof['source_sha'])
+        self.assertEqual(args[args.index('--title')+1], 'ZEC Private 1.0.0')
+        self.assertIn('--latest', args)
+
     def test_product_version_transition_and_maintenance(self):
         from release_metadata import next_product, verify_product
         old = b'ZCASH_VERSION_NAME=3.19.0\nZCASH_VERSION_CODE=3234060\n'
