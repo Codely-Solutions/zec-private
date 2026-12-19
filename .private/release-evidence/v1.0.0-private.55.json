@@ -1,0 +1,505 @@
+{
+  "release_tag": "v1.0.0-private.55",
+  "versionCode": 3234062,
+  "versionName": "1.0.0",
+  "upstream": {
+    "tag": "3.19.0-3234",
+    "sha": "a57ea1455840a0d97eb0b2a3d2557480dfe5bda7",
+    "published_at": "2026-10-29T16:12:07Z",
+    "versionCode": 3234062
+  },
+  "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+  "controller_sha": "864a14361da3339323afe7eaa41b78067e291d7c",
+  "artifact_run_id": "50472463183",
+  "apk_sha256": "79405c22919f7b4aed63f687caffec919b9189bcbd8dc33f7d810d5079bc5e1e",
+  "core": {
+    "schema": 1,
+    "passed": true,
+    "evidence_class": "real-app-testnet",
+    "network": "zcash-testnet",
+    "tor_enabled": false,
+    "clearnet_fallback": false,
+    "direct_bulk_downloads": true,
+    "personal_wallet_access": false,
+    "real_funds_used": false,
+    "stages": {
+      "fund": {
+        "stage": "fund",
+        "passed": true,
+        "network": "zcash-testnet",
+        "tor_enabled": false,
+        "transport": "direct",
+        "seconds": 304.890168089,
+        "funding_txid": "9c8063be3477a2ca820c5a40b8655787a3f4617c7b9e6958265b203be66c554d",
+        "balance_zatoshi": 12500000,
+        "app_transaction_state": "Confirmed",
+        "database_input": {
+          "database_count": 1,
+          "accounts": [
+            1
+          ],
+          "ironwood_note_counts": [
+            1,
+            12500000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          "checkpoint_counts_and_maxima": [
+            57,
+            4762037,
+            57,
+            4762037,
+            57,
+            4762037
+          ],
+          "ironwood_shard_counts": [
+            1,
+            0,
+            0
+          ],
+          "note_height_ranges": [
+            4762028,
+            4762028,
+            4762028,
+            4762028,
+            null,
+            null
+          ],
+          "legacy_tip_and_anchor": [
+            4762038,
+            4762035,
+            4762035,
+            4762035,
+            0
+          ]
+        }
+      },
+      "upgrade": {
+        "stage": "upgrade",
+        "passed": true,
+        "network": "zcash-testnet",
+        "tor_enabled": false,
+        "transport": "direct",
+        "seconds": 3.439334385,
+        "database_input": {
+          "database_count": 1,
+          "accounts": [
+            1
+          ],
+          "ironwood_note_counts": [
+            1,
+            12500000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          "checkpoint_counts_and_maxima": [
+            58,
+            4762038,
+            58,
+            4762038,
+            58,
+            4762038
+          ],
+          "ironwood_shard_counts": [
+            1,
+            0,
+            0
+          ],
+          "note_height_ranges": [
+            4762028,
+            4762028,
+            4762028,
+            4762028,
+            null,
+            null
+          ],
+          "legacy_tip_and_anchor": [
+            4762039,
+            4762036,
+            4762036,
+            4762036,
+            0
+          ]
+        }
+      },
+      "send": {
+        "stage": "send",
+        "passed": true,
+        "network": "zcash-testnet",
+        "tor_enabled": false,
+        "transport": "direct",
+        "seconds": 60.729092344,
+        "txId": "0e76440c12204a5de7e2c58021580256617d491c1c7b00f35f1d09cbe8053c3b",
+        "fee_zatoshi": 10000,
+        "initial_submit_type": "Success",
+        "manual_resubmissions": 0,
+        "ui_review": true,
+        "ui_cancel_no_submission": true,
+        "ui_approval": true,
+        "ui_approval_actions": 1,
+        "ui_review_sync_checks": 3,
+        "ui_review_sync_wait_millis": 1423,
+        "setup": "production support screen; actual donation review/cancel and approval clicks",
+        "shielded_donation": true,
+        "automatic_identifying_memo": false,
+        "reviewed_memo_verified": true,
+        "clipboard_metadata_verified": true,
+        "newer_clipboard_preserved": true,
+        "clipboard_lease_age_ms": 57984,
+        "multi_recipient_sdk_accepted": true,
+        "multi_recipient_wallet_rejected": true,
+        "multi_recipient_submitted": false,
+        "biometric_prompt_executed": false
+      },
+      "restart": {
+        "stage": "restart",
+        "passed": true,
+        "network": "zcash-testnet",
+        "tor_enabled": false,
+        "transport": "direct",
+        "seconds": 2.056623914,
+        "txId": "0e76440c12204a5de7e2c58021580256617d491c1c7b00f35f1d09cbe8053c3b"
+      },
+      "restore": {
+        "stage": "restore",
+        "passed": true,
+        "network": "zcash-testnet",
+        "tor_enabled": false,
+        "transport": "direct",
+        "seconds": 9.703221179,
+        "txId": "0e76440c12204a5de7e2c58021580256617d491c1c7b00f35f1d09cbe8053c3b",
+        "mined_height": 4762040,
+        "amount_zatoshi": 1000000,
+        "app_transaction_state": "Pending",
+        "reviewed_memo_verified": true
+      }
+    },
+    "instrumentation_pairing": {
+      "stages": {
+        "recipient": {
+          "role": "baseline",
+          "original_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+          "app_version_code": 3234060,
+          "installed_hash_verified": true
+        },
+        "restoreProbe": {
+          "role": "baseline",
+          "original_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+          "app_version_code": 3234060,
+          "installed_hash_verified": true
+        },
+        "sender": {
+          "role": "baseline",
+          "original_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+          "app_version_code": 3234060,
+          "installed_hash_verified": true
+        },
+        "fund": {
+          "role": "baseline",
+          "original_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+          "app_version_code": 3234060,
+          "installed_hash_verified": true
+        },
+        "upgrade": {
+          "role": "candidate",
+          "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+          "app_version_code": 3234062,
+          "installed_hash_verified": true
+        },
+        "send": {
+          "role": "candidate",
+          "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+          "app_version_code": 3234062,
+          "installed_hash_verified": true
+        },
+        "restart": {
+          "role": "candidate",
+          "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+          "app_version_code": 3234062,
+          "installed_hash_verified": true
+        },
+        "restore": {
+          "role": "candidate",
+          "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+          "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+          "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+          "app_version_code": 3234062,
+          "installed_hash_verified": true
+        }
+      },
+      "baseline": {
+        "original_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+        "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+        "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+        "app_version_code": 3234060
+      },
+      "candidate": {
+        "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+        "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+        "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+        "app_version_code": 3234062
+      }
+    },
+    "input_fingerprint": "675dd0d210c8aa2216e9d6ca0fa8edf3c9b6ec303734eb7c4e920bc6107dd214",
+    "runtime_input_fingerprint": "671f8645887334480df198ba0e52035276ead08fa53642463f699e487e20f993",
+    "build_input_fingerprint": "79230b494ee57fc1df3e689eacea44173f708edcf0a80c708ce3695f8523ac58",
+    "build_source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+    "baseline_source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+    "baseline_version_code": 3234060,
+    "candidate_version_code": 3234062,
+    "candidate_apk_sha256": "b04bd99263ee32bc34695880667655f6d048905918213e071f7fcad7f9d5d9ab",
+    "baseline_apk_sha256": "6e67de8e264a247f2e9e7452920e7b396bb8f8f8b0cd9571520af9703b481586",
+    "instrumentation_apk_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+    "baseline_instrumentation_apk_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+    "harness_sha256": "33ea6487d0bb50499420d99268466c7c00a14ee5e77eec84a2c64afc233120d9",
+    "live_tor_probe": {
+      "role": "candidate",
+      "original_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+      "executed_sha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+      "source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+      "app_version_code": 3234062,
+      "installed_hash_verified": true,
+      "passed": true,
+      "tor_enabled": true
+    },
+    "faucet_readiness": {
+      "stage": "faucet_status",
+      "claim_requests": 0,
+      "passed": true,
+      "network": "testnet",
+      "provider": "valar-testnet",
+      "healthy": true,
+      "primary_rejection_run": 49811941832,
+      "funding_posture": "available",
+      "http_status": 200,
+      "bundle_sha256": "7039cb16060ab22e669852e55774d894b55f25ea8bd0ab7194d3478429a58725",
+      "setup_seconds": 0.005201857000002974,
+      "bootstrap_seconds": 8.003461363000014,
+      "tor_start_attempts": 1,
+      "tor_binary_sha256": "0769509fb10e5b916d91f824fdb7575ae142f5afe134b16e9ea174074a327ccf",
+      "tor_version": "Tor version 0.4.9.16 (git-c51547ca15ea6659).",
+      "elapsed_seconds": 11.020708259999992
+    },
+    "sync_preflight": {
+      "stage": "sender",
+      "passed": true,
+      "network": "zcash-testnet",
+      "tor_enabled": false,
+      "transport": "direct",
+      "seconds": 9.312766391,
+      "scanned_height": 4762027,
+      "network_height": 4762027,
+      "mode": "caught-up"
+    },
+    "preclaim_readiness": {
+      "passed": true,
+      "route": "direct",
+      "role": "baseline",
+      "restore_verified": true
+    },
+    "funding_setup": {
+      "provider": "valar-testnet",
+      "txid": "9c8063be3477a2ca820c5a40b8655787a3f4617c7b9e6958265b203be66c554d",
+      "claim_id": "f90ca955679d5d7c68f6675743f48ea2",
+      "claim_requests": 1,
+      "tor_transport_verified": true,
+      "proxy_unavailable_failed_closed": true,
+      "persistent_tor_connection": true,
+      "claim_poll_same_tls": true,
+      "primary_rejection_run": 49811941832,
+      "source_blob": "586cb5d98b10694dee1942a24f9ab52e591aaaa4",
+      "source_url": "https://github.com/valargroup/valar-testnet-faucet/blob/586cb5d98b10694dee1942a24f9ab52e591aaaa4/internal/web/server.go",
+      "seconds": 7.8648988540000175,
+      "bundle_sha256": "7039cb16060ab22e669852e55774d894b55f25ea8bd0ab7194d3478429a58725",
+      "setup_seconds": 0.005201857000002974,
+      "bootstrap_seconds": 8.003461363000014,
+      "tor_start_attempts": 1,
+      "tor_binary_sha256": "0769509fb10e5b916d91f824fdb7575ae142f5afe134b16e9ea174074a327ccf",
+      "tor_version": "Tor version 0.4.9.16 (git-c51547ca15ea6659)."
+    },
+    "seconds": 460.970030578,
+    "last_stage": "restore",
+    "transaction_evidence": {
+      "fundingTxId": "9c8063be3477a2ca820c5a40b8655787a3f4617c7b9e6958265b203be66c554d",
+      "fundingProvider": "valar-testnet",
+      "fundedBalance": 12500000,
+      "balanceBeforeSend": 12500000,
+      "feeZatoshi": 10000,
+      "senderConfirmedBalance": 11490000,
+      "restoreMinedHeight": 4762040,
+      "restoreTransactionState": "Pending",
+      "candidateTxIds": [
+        "0e76440c12204a5de7e2c58021580256617d491c1c7b00f35f1d09cbe8053c3b"
+      ],
+      "initialSubmitType": "Success"
+    },
+    "apk_preparation": {
+      "app-zcashtestnet-foss-debug-androidTest.apk": {
+        "originalSha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+        "testedSha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+        "preservedExecutionEntries": 8,
+        "executionEntriesDigest": "f0f2b075a860a3e970b20c1a7e410532b4dc71ae0248d282241a672a75dc580b",
+        "executionEntriesUnchanged": true,
+        "abi": "x86_64",
+        "signing": "ephemeral test key; not release key",
+        "testSignerSha256": "e6b7eea59782a9c9f6146877590bd514107c71613767ad45d5a2bd7418cb5d0d"
+      },
+      "app-zcashtestnet-foss-debug.apk": {
+        "originalSha256": "b04bd99263ee32bc34695880667655f6d048905918213e071f7fcad7f9d5d9ab",
+        "testedSha256": "15bcbe32120fd01ac77172525749540de773d2b3b36e643f410a06e6f3610f49",
+        "preservedExecutionEntries": 34,
+        "executionEntriesDigest": "b7c361c0333851af3b122edc53bbaaf78e46a8ef49d70576469124ee8f86ece5",
+        "executionEntriesUnchanged": true,
+        "abi": "x86_64",
+        "signing": "ephemeral test key; not release key",
+        "testSignerSha256": "e6b7eea59782a9c9f6146877590bd514107c71613767ad45d5a2bd7418cb5d0d"
+      },
+      "baseline-ui.apk": {
+        "originalSha256": "6e67de8e264a247f2e9e7452920e7b396bb8f8f8b0cd9571520af9703b481586",
+        "testedSha256": "5792e735b476d32e0aa16a2de65e6d48c404cae114a7b6adb2ab07a1bf268ff4",
+        "preservedExecutionEntries": 34,
+        "executionEntriesDigest": "125c6f99f020943fb82ddd08264179d6d423cd84faa2fad657c9a1d6b072f0cd",
+        "executionEntriesUnchanged": true,
+        "abi": "x86_64",
+        "signing": "ephemeral test key; not release key",
+        "testSignerSha256": "e6b7eea59782a9c9f6146877590bd514107c71613767ad45d5a2bd7418cb5d0d"
+      },
+      "baseline-androidTest.apk": {
+        "originalSha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8",
+        "testedSha256": "ab8624be5d5cdddd7bf34f8d7dde9735168637f034be0a771d3e46f5c795748b",
+        "preservedExecutionEntries": 8,
+        "executionEntriesDigest": "f0f2b075a860a3e970b20c1a7e410532b4dc71ae0248d282241a672a75dc580b",
+        "executionEntriesUnchanged": true,
+        "abi": "x86_64",
+        "signing": "ephemeral test key; not release key",
+        "testSignerSha256": "e6b7eea59782a9c9f6146877590bd514107c71613767ad45d5a2bd7418cb5d0d"
+      }
+    },
+    "hosted_fixture": {
+      "release": "v3.19.0-private.54",
+      "reference": "ghcr.io/codely-solutions/zec-private-upgrade-fixtures@sha256:66ef83ae4ccc435202dd1afc2998b73e5223016890fbfd4c09ce988ef38a38f4",
+      "digest": "sha256:b56876e0b3242255234814221d059f8b927a8ac6d5387a93e0da979ae6accb7d",
+      "size_in_bytes": 125279038,
+      "source_sha": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+      "version_code": 3234060,
+      "candidate_apk_sha256": "6e67de8e264a247f2e9e7452920e7b396bb8f8f8b0cd9571520af9703b481586",
+      "instrumentation_apk_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8"
+    },
+    "hosted_reservation": "182683370482e5cf22d7d8ec2c9f1a33b7a6aa77",
+    "rehearsal": false,
+    "workflow_run_id": 50472463183,
+    "producer": {
+      "id": 17304551191,
+      "digest": "sha256:d71a7437c63c89a1aebfcf86354593635023437a5814461c576c9b87ba4fbc00",
+      "size_in_bytes": 81606709
+    },
+    "production_artifact": {
+      "id": 17304023535,
+      "digest": "sha256:9870a8461c98eddfa8d20d87f1ec6a5c4b8eb93059841a876525156f09ce5482",
+      "size_in_bytes": 34849336
+    },
+    "artifact_run_id": 50472463183,
+    "direct_preparation": {
+      "source": "4edf9b43904748a277374e1bdcc5079895995191",
+      "harness_controller": "864a14361da3339323afe7eaa41b78067e291d7c",
+      "original_core": {
+        "id": 17304480971,
+        "digest": "sha256:3362e01881138915ff4f497e3251b791c9eb526811a54ada869a4a399c43a585",
+        "size_in_bytes": 77072996
+      },
+      "candidate_apk_sha256": "b04bd99263ee32bc34695880667655f6d048905918213e071f7fcad7f9d5d9ab",
+      "candidate_instrumentation_sha256": "544512206e892f9ae4d7604e651346e581dca48f4eb9d8e53c67c3332eb8f018",
+      "baseline_apk_sha256": "6e67de8e264a247f2e9e7452920e7b396bb8f8f8b0cd9571520af9703b481586",
+      "baseline_source": "efb0a68b4087919fbf0a628fc375268513fb5ece",
+      "baseline_instrumentation_sha256": "5664aea3ca523cabfd1d3444a199b55ee7e6212416af83faf33c93402a908af8"
+    },
+    "artifact_id": 17304551191,
+    "producer_controller_sha": "864a14361da3339323afe7eaa41b78067e291d7c"
+  },
+  "production_quotes": {
+    "schema": 1,
+    "evidence_class": "real-app-production-quotes",
+    "passed": true,
+    "build_source_sha": "4edf9b43904748a277374e1bdcc5079895995191",
+    "candidate_version_code": 3234062,
+    "input_fingerprint": "f5fb6afe2b4f78a5c6a0182982afd454f6433fd40d4c2361a625aa0b7e3e867d",
+    "executed_apk_sha256": "a7d9425ac594485751b61244bfd50e98253d2779a8e25bd6fc5bd121a817bbab",
+    "original_apk_sha256": "98013987751e26cecce0b0c70837019158be1349c4ec8e30ead7673ca003a481",
+    "quote_requests": 3,
+    "quote_reviews": 3,
+    "dismissals": 3,
+    "tor_enabled": false,
+    "funds_transferred": false,
+    "personal_wallet_access": false,
+    "recipient_network_mismatch_blocked": true,
+    "corrected_without_leaving_form": true,
+    "independent_comparisons": 3,
+    "reference_states": [
+      "compared",
+      "compared",
+      "compared"
+    ],
+    "production_artifact": {
+      "id": 17304023535,
+      "digest": "sha256:9870a8461c98eddfa8d20d87f1ec6a5c4b8eb93059841a876525156f09ce5482",
+      "size_in_bytes": 34849336
+    },
+    "producer": {
+      "id": 17303399662,
+      "digest": "sha256:43c8a4a88c3829b96978f09c09e6b2179d59f66064491c966117b9efd06dbfde",
+      "size_in_bytes": 72618561
+    },
+    "workflow_run_id": 50472463183,
+    "artifact_run_id": 50472463183,
+    "bridge": {
+      "producer": {
+        "id": 17303895628,
+        "digest": "sha256:e96723515efe2e278d0ce3aaaa5e5d264d0dd1b15fa0b8ba476a3f40a8182afe",
+        "size_in_bytes": 869916
+      },
+      "run_id": 50472463183,
+      "controller": "864a14361da3339323afe7eaa41b78067e291d7c",
+      "apk_sha256": "2cf843ea6fe8490ea773b773bb2bc387d919ccea0793a8eaef2f3c88b5ec9b68"
+    },
+    "quote_controller_sha": "864a14361da3339323afe7eaa41b78067e291d7c",
+    "producer_controller_sha": "864a14361da3339323afe7eaa41b78067e291d7c"
+  },
+  "production_arm_executed": false,
+  "real_funds_used": false,
+  "production_artifact": {
+    "id": 17304023535,
+    "digest": "sha256:9870a8461c98eddfa8d20d87f1ec6a5c4b8eb93059841a876525156f09ce5482",
+    "size_in_bytes": 34849336
+  },
+  "maintenance": {
+    "kind": "custom"
+  }
+}
