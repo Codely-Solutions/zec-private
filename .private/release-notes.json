@@ -222,5 +222,9 @@
     "Software shielding previously shared a draft with Send. Starting another payment while shielding could replace the transaction selected for submission. Shielding now uses its own proposal and leaves your Send draft alone.",
     "The wallet rechecks access and the selected account before creating and broadcasting a software shielding transaction. If you lock the wallet or switch accounts after creation but before broadcast, the transaction can stay pending until it expires. Check Activity before retrying.",
     "ZEC Private now uses its own version numbers starting at 1.0.0. Install this update over your existing app. The GitHub tag keeps its suffix so older wallets can find the update."
+  ],
+  "v1.0.1-private.56": [
+    "Redeem now checks that the wallet shown on the gift screen is still selected before sending funds there. If you switch wallets, check the destination and tap Redeem again.",
+    "Shielding now checks the wallet and transparent balance shown when you tap Shield. A button from a previous screen or unlock session can no longer start shielding for a different wallet."
   ]
 }

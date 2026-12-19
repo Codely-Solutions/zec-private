@@ -204,7 +204,7 @@ class ViewOnlySpendGuardTest {
                     messageAvailabilityDataSource = mockk(relaxed = true),
                 )
 
-            useCase(closeCurrentScreen = true)
+            useCase(closeCurrentScreen = true) { true }
 
             verifyViewOnlyErrorShown()
             coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }

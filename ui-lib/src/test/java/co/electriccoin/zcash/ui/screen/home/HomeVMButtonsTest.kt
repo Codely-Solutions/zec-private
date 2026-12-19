@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.home
 
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -147,11 +148,12 @@ class HomeVMButtonsTest {
         }
         val vm = vm(
             selectedAccount = MutableStateFlow(zodl()),
-            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000)),
+            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000), sdkAccount.accountUuid),
             shieldFundsInfo = preferences,
             navigation = navigation,
             shieldFundsFromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences),
         )
+        vm.shieldVisit.value = ShieldVisit { true }
         collect(vm)
         runCurrent()
 
@@ -160,12 +162,51 @@ class HomeVMButtonsTest {
         runCurrent()
         verify(exactly = 1) { navigation.forward(ShieldFundsInfo) }
         coVerify(exactly = 0) { preferences.get() }
-        verify(exactly = 0) { shield(any()) }
+        verify(exactly = 0) { shield(any(), any()) }
 
         banner.onButtonClick()
         runCurrent()
         coVerify(exactly = 1) { preferences.get() }
-        verify(exactly = 1) { shield(closeCurrentScreen = false) }
+        verify(exactly = 1) { shield(false, any()) }
+    }
+
+    @Test
+    fun shieldRequiresTheSameAccountBalanceAndActiveVisit() {
+        val amount = Zatoshi(200_000)
+        val original = zodl().copy(transparentBalance = amount)
+        val other = original.copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
+        val owner = sdkAccount.accountUuid
+        var current = true
+        val visit = ShieldVisit { current }
+
+        assertEquals(true, visit.matches(original, owner, amount))
+        assertEquals(false, visit.matches(other, owner, amount))
+        assertEquals(false, visit.matches(original, owner, Zatoshi(300_000)))
+        assertEquals(false, visit.matches(zodl(), owner, amount))
+        val dust = Zatoshi(10_000)
+        assertEquals(false, visit.matches(original.copy(transparentBalance = dust), owner, dust))
+        current = false
+        assertEquals(false, visit.matches(original, owner, amount))
+    }
+
+    @Test
+    fun leavingDuringPreferenceReadCannotStartShieldingOrOpenHelp() = runTest {
+        val shield = mockk<ShieldFundsUseCase>()
+        val navigation = mockk<NavigationRouter>()
+        for (enabled in listOf(false, true)) {
+            var active = true
+            val preferences = mockk<ShieldFundsInfoProvider> {
+                coEvery { get() } answers {
+                    active = false
+                    enabled
+                }
+            }
+            val fromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences)
+            fromMessage(HomeMessageData.ShieldFunds(Zatoshi(200_000), sdkAccount.accountUuid), ShieldVisit { active })
+            coVerify(exactly = 1) { preferences.get() }
+        }
+        verify(exactly = 0) { shield(any(), any()) }
+        verify(exactly = 0) { navigation.forward(ShieldFundsInfo) }
     }
 
     private fun HomeState.buttons(): List<BigIconButtonState> =

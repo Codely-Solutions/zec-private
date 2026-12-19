@@ -1,0 +1,32 @@
+package co.electriccoin.zcash.ui.screen.home.shieldfunds
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.usecase.isShieldFundsMessageEligible
+import co.electriccoin.zcash.ui.rememberScreenVisit
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koin.compose.koinInject
+
+internal class ShieldVisit(val permits: () -> Boolean) {
+    fun matches(account: WalletAccount, owner: AccountUuid, amount: Zatoshi): Boolean =
+        permits() && account.sdkAccount.accountUuid == owner && account.transparentBalance == amount &&
+            isShieldFundsMessageEligible(account)
+}
+
+@Composable
+internal fun BindShieldVisit(target: MutableStateFlow<ShieldVisit?>) {
+    val visit = rememberScreenVisit(LocalLifecycleOwner.current)
+    val access = koinInject<AppAccessSession>()
+    val grant = access.grant.collectAsStateWithLifecycle().value
+    val current = remember(visit, access, grant) {
+        ShieldVisit { visit?.isCurrent() == true && access.permits(grant) }
+    }
+    SideEffect { target.value = current }
+}

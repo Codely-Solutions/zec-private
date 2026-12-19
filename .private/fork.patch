@@ -9313,7 +9313,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..cb16f19ad 100644
+index ec56161b5..5a757eed6 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -31908,34 +31908,39 @@ index 107ae9fdd..db76542e2 100644
 +private fun getTimestampNow(): Instant =
 +    Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
-index cd30d81f4..70e716e10 100644
+index cd30d81f4..d06671b60 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
-@@ -23,0 +24 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -23,0 +25 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -29,0 +31 @@ import kotlinx.coroutines.currentCoroutineContext
+@@ -29,0 +32 @@ import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.delay
-@@ -30,0 +33 @@ import kotlinx.coroutines.ensureActive
+@@ -30,0 +34 @@ import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.joinAll
-@@ -31,0 +35 @@ import kotlinx.coroutines.launch
+@@ -31,0 +36 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -32,0 +37,2 @@ import java.util.UUID
+@@ -32,0 +38,2 @@ import java.util.UUID
 +import kotlin.time.Duration.Companion.milliseconds
 +import kotlin.time.Duration.Companion.seconds
-@@ -44,0 +51,2 @@ interface GiftCardDataSource {
+@@ -44,0 +52,2 @@ interface GiftCardDataSource {
 +    fun permitsModeChange(): Boolean = false
 +
-@@ -86,0 +95,2 @@ interface GiftCardDataSource {
+@@ -77 +86 @@ interface GiftCardDataSource {
+-        toAddress: String
++        toAddress: GiftDestination
+@@ -86,0 +96,2 @@ interface GiftCardDataSource {
 +    suspend fun awaitPendingCloses()
 +
-@@ -135,0 +146 @@ data class StoredCardWallet(
+@@ -135,0 +147 @@ data class StoredCardWallet(
 +@Suppress("TooManyFunctions") // Closure and admission share ownership of the SDK gift wallet.
-@@ -140,0 +152 @@ class GiftCardDataSourceImpl(
+@@ -140,0 +153 @@ class GiftCardDataSourceImpl(
 +    private val access: WalletTransportAccess = WalletTransportAccess(),
-@@ -150,0 +163,2 @@ class GiftCardDataSourceImpl(
+@@ -150,0 +164,2 @@ class GiftCardDataSourceImpl(
 +    private val closedWallets = mutableSetOf<StoredCardWallet>()
 +    private var closeFailed = false
-@@ -152 +166,6 @@ class GiftCardDataSourceImpl(
+@@ -152 +167,6 @@ class GiftCardDataSourceImpl(
 -    override suspend fun parse(link: String): ParsedGiftCard {
 +    override fun permitsModeChange(): Boolean = synchronized(lock) {
 +        if (closeFailed) throw GiftWalletRestartRequiredException()
@@ -31943,7 +31948,7 @@ index cd30d81f4..70e716e10 100644
 +    }
 +
 +    override suspend fun parse(link: String): ParsedGiftCard = access.whileOperating {
-@@ -160,2 +179,9 @@ class GiftCardDataSourceImpl(
+@@ -160,2 +180,9 @@ class GiftCardDataSourceImpl(
 -        if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
 -        val redeemer = newRedeemer(card, wallet.network, wallet.endpoint)
 +        var owned = false
@@ -31955,13 +31960,26 @@ index cd30d81f4..70e716e10 100644
 +            } finally {
 +                if (!owned) card.wipe()
 +            }
-@@ -169 +195 @@ class GiftCardDataSourceImpl(
+@@ -169 +196 @@ class GiftCardDataSourceImpl(
 -        return ParsedGiftCard(
 +        ParsedGiftCard(
-@@ -259 +285 @@ class GiftCardDataSourceImpl(
+@@ -219 +246 @@ class GiftCardDataSourceImpl(
+-        toAddress: String
++        toAddress: GiftDestination
+@@ -223 +250 @@ class GiftCardDataSourceImpl(
+-        val recipient = RecipientAddress.new(toAddress, held.network)
++        val recipient = RecipientAddress.new(toAddress.address, held.network)
+@@ -224,0 +252,3 @@ class GiftCardDataSourceImpl(
++        val engine = synchronizerProvider.synchronizer.value
++        // A refusal before SDK entry must not replace the redeemer or cancel an admitted transaction.
++        check(toAddress.permits())
+@@ -227 +257 @@ class GiftCardDataSourceImpl(
+-                held.redeemer.redeem(recipient, memo, synchronizerProvider.synchronizer.value)
++                held.redeemer.redeem(recipient, memo, engine)
+@@ -259 +289 @@ class GiftCardDataSourceImpl(
 -            cards.remove(handle)?.let { closeLocked(it.redeemer, wipe = it.card) }
 +            cards.remove(handle)?.let { closeLocked(it.redeemer, it.network, wipe = it.card) }
-@@ -262,0 +289,19 @@ class GiftCardDataSourceImpl(
+@@ -262,0 +293,19 @@ class GiftCardDataSourceImpl(
 +    override suspend fun awaitPendingCloses() {
 +        val erased = withTimeoutOrNull(30.seconds) {
 +            synchronized(lock) { closeJobs.values.toList() }.joinAll()
@@ -31981,10 +31999,10 @@ index cd30d81f4..70e716e10 100644
 +        if (erased != true) throw GiftWalletRestartRequiredException()
 +    }
 +
-@@ -279 +324 @@ class GiftCardDataSourceImpl(
+@@ -279 +328 @@ class GiftCardDataSourceImpl(
 -    private suspend fun newRedeemer(
 +    private fun newRedeemer(
-@@ -282,4 +327,4 @@ class GiftCardDataSourceImpl(
+@@ -282,4 +331,4 @@ class GiftCardDataSourceImpl(
 -        endpoint: LightWalletEndpoint
 -    ): GiftCardRedeemer {
 -        val isTorEnabled = isTorEnabledStorageProvider.get() == true
@@ -31993,9 +32011,9 @@ index cd30d81f4..70e716e10 100644
 +        isTorEnabled: Boolean
 +    ): GiftCardRedeemer =
 +        try {
-@@ -296 +340,0 @@ class GiftCardDataSourceImpl(
+@@ -296 +344,0 @@ class GiftCardDataSourceImpl(
 -    }
-@@ -309,8 +353,8 @@ class GiftCardDataSourceImpl(
+@@ -309,8 +357,8 @@ class GiftCardDataSourceImpl(
 -        val fresh =
 -            try {
 -                newRedeemer(held.card, held.network, held.endpoint)
@@ -32012,7 +32030,7 @@ index cd30d81f4..70e716e10 100644
 +                closeLocked(held.redeemer, held.network, wipe = null)
 +                held.priorClose = closeJobs[fresh.alias]
 +                held.redeemer = fresh
-@@ -318,5 +362,4 @@ class GiftCardDataSourceImpl(
+@@ -318,5 +366,4 @@ class GiftCardDataSourceImpl(
 -        synchronized(lock) {
 -            if (cards[handle] !== held) return
 -            closeLocked(held.redeemer, wipe = null)
@@ -32022,20 +32040,20 @@ index cd30d81f4..70e716e10 100644
 +            throw e
 +        } catch (e: Exception) {
 +            Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
-@@ -332,0 +376 @@ class GiftCardDataSourceImpl(
+@@ -332,0 +380 @@ class GiftCardDataSourceImpl(
 +        network: ZcashNetwork,
-@@ -335,0 +380 @@ class GiftCardDataSourceImpl(
+@@ -335,0 +384 @@ class GiftCardDataSourceImpl(
 +        closedWallets += StoredCardWallet(network, alias)
-@@ -341 +386,5 @@ class GiftCardDataSourceImpl(
+@@ -341 +390,5 @@ class GiftCardDataSourceImpl(
 -                    redeemer.close()
 +                    val closed = withTimeoutOrNull(28.seconds) {
 +                        redeemer.close()
 +                        true
 +                    }
 +                    if (closed != true) throw GiftWalletRestartRequiredException()
-@@ -342,0 +392 @@ class GiftCardDataSourceImpl(
+@@ -342,0 +396 @@ class GiftCardDataSourceImpl(
 +                    synchronized(lock) { closeFailed = true }
-@@ -365,0 +416,2 @@ class GiftCardDataSourceImpl(
+@@ -365,0 +420,2 @@ class GiftCardDataSourceImpl(
 +internal class GiftWalletRestartRequiredException : IllegalStateException("Gift card wallet close requires a restart")
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
@@ -32920,6 +32938,14 @@ index 556528102..f3dab5fa7 100644
 +) {
 +    val canRefresh get() = isAvailable && !isLoading
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
+index 1c4960ba2..236a56cac 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
+@@ -231,0 +232,3 @@ enum class GiftCardFailure(
++
++/** An Orchard receiver and the account and unlock checks required up to SDK admission. */
++class GiftDestination(val address: String, val permits: () -> Boolean)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/IndependentPriceCheck.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/IndependentPriceCheck.kt
 new file mode 100644
 index 000000000..dd46e4268
@@ -36627,39 +36653,47 @@ index a74efab27..000000000
 -
 -private const val DEFAULT_BALANCE = .0
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
-index f1a3fd737..ad6effd8d 100644
+index f1a3fd737..e1c1bfbfd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
-@@ -13,0 +14,2 @@ import kotlinx.coroutines.CoroutineScope
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -13,0 +15,2 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Deferred
-@@ -18,0 +21 @@ import kotlinx.coroutines.TimeoutCancellationException
+@@ -18,0 +22 @@ import kotlinx.coroutines.TimeoutCancellationException
 +import kotlinx.coroutines.async
-@@ -30,0 +34 @@ import kotlinx.coroutines.flow.update
+@@ -30,0 +35 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.joinAll
-@@ -100,0 +105,4 @@ interface GiftCardRepository {
+@@ -86 +91 @@ interface GiftCardRepository {
+-        toAddress: suspend () -> String
++        toAddress: suspend () -> GiftDestination
+@@ -100,0 +106,4 @@ interface GiftCardRepository {
 +    suspend fun quiesceForWalletReset()
 +
 +    fun resumeSessions()
 +
-@@ -179,0 +188,5 @@ class GiftCardRepositoryImpl(
+@@ -179,0 +189,5 @@ class GiftCardRepositoryImpl(
 +    private val sessionJobs = mutableSetOf<Job>()
 +    private var shutdownJob: Deferred<Unit>? = null
 +    private var isResetting = false
 +
 +    private val sessionsBlocked get() = isResetting || shutdownJob?.isCompleted == false
-@@ -202 +215 @@ class GiftCardRepositoryImpl(
+@@ -202 +216 @@ class GiftCardRepositoryImpl(
 -                    session.workJob = scope.launch { check(session, isQuiet = true) }
 +                    session.workJob = launchSessionJobLocked { check(session, isQuiet = true) }
-@@ -206 +219 @@ class GiftCardRepositoryImpl(
+@@ -206 +220 @@ class GiftCardRepositoryImpl(
 -                    session.workJob = scope.launch { start(session) }
 +                    session.workJob = launchSessionJobLocked { start(session) }
-@@ -221 +234 @@ class GiftCardRepositoryImpl(
+@@ -214 +228 @@ class GiftCardRepositoryImpl(
+-        toAddress: suspend () -> String
++        toAddress: suspend () -> GiftDestination
+@@ -221 +235 @@ class GiftCardRepositoryImpl(
 -            session.redeemJob = scope.launch { redeem(session, toAddress) }
 +            session.redeemJob = launchSessionJobLocked { redeem(session, toAddress) }
-@@ -244,0 +258 @@ class GiftCardRepositoryImpl(
+@@ -244,0 +259 @@ class GiftCardRepositoryImpl(
 +                if (sessionsBlocked) return
-@@ -249,0 +264,31 @@ class GiftCardRepositoryImpl(
+@@ -249,0 +265,31 @@ class GiftCardRepositoryImpl(
 +    override suspend fun quiesceForWalletReset() {
 +        val shutdown = synchronized(lock) {
 +            isResetting = true
@@ -36691,20 +36725,20 @@ index f1a3fd737..ad6effd8d 100644
 +        }
 +    }
 +
-@@ -254 +299 @@ class GiftCardRepositoryImpl(
+@@ -254 +300 @@ class GiftCardRepositoryImpl(
 -        links[linkId]?.value?.takeIf { !it.isClosed && !it.isBusyLocked() }
 +        links[linkId]?.value?.takeIf { !sessionsBlocked && !it.isClosed && !it.isBusyLocked() }
-@@ -257,0 +303,4 @@ class GiftCardRepositoryImpl(
+@@ -257,0 +304,4 @@ class GiftCardRepositoryImpl(
 +            if (sessionsBlocked) {
 +                giftCardLinkStore.take(linkId)
 +                return MutableStateFlow(Session(emptySet()).apply { update { it.copy(phase = LINK_UNAVAILABLE) } })
 +            }
-@@ -261,2 +310,2 @@ class GiftCardRepositoryImpl(
+@@ -261,2 +311,2 @@ class GiftCardRepositoryImpl(
 -                session.workJob = scope.launch { start(session) }
 -                session.idleJob = scope.launch { closeWhenIdle(session) }
 +                session.workJob = launchSessionJobLocked { start(session) }
 +                session.idleJob = launchSessionJobLocked { closeWhenIdle(session) }
-@@ -266,0 +316,7 @@ class GiftCardRepositoryImpl(
+@@ -266,0 +317,7 @@ class GiftCardRepositoryImpl(
 +    private fun launchSessionJobLocked(block: suspend () -> Unit): Job =
 +        scope.launch(start = CoroutineStart.LAZY) { block() }.also { job ->
 +            sessionJobs += job
@@ -36712,9 +36746,12 @@ index f1a3fd737..ad6effd8d 100644
 +            job.start()
 +        }
 +
-@@ -380 +436 @@ class GiftCardRepositoryImpl(
+@@ -380 +437 @@ class GiftCardRepositoryImpl(
 -                session.pollJob = scope.launch { pollWhilePending(session) }
 +                session.pollJob = launchSessionJobLocked { pollWhilePending(session) }
+@@ -457 +514 @@ class GiftCardRepositoryImpl(
+-        toAddress: suspend () -> String
++        toAddress: suspend () -> GiftDestination
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt
 new file mode 100644
 index 000000000..6d94b327c
@@ -36905,6 +36942,16 @@ index 000000000..6d94b327c
 +        admission: PaymentSubmissionAdmission,
 +    ): SubmitResult
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HomeMessageCacheRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HomeMessageCacheRepository.kt
+index 6c3044c28..3c9e83d63 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HomeMessageCacheRepository.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HomeMessageCacheRepository.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
++import cash.z.ecc.android.sdk.model.AccountUuid
+@@ -79 +80,2 @@ sealed interface HomeMessageData {
+-        val zatoshi: Zatoshi
++        val zatoshi: Zatoshi,
++        val owner: AccountUuid
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 index f9a562c53..dd52f5e4e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
@@ -39741,6 +39788,47 @@ index 84d9fd0c0..000000000
 -    ENABLED,
 -    DISABLED
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCase.kt
+index cb0d758f8..2d7851262 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCase.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -4,0 +6,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -12,0 +16 @@ class GetGiftCardDestinationAddressUseCase(
++    private val access: AppAccessSession,
+@@ -14,5 +18,17 @@ class GetGiftCardDestinationAddressUseCase(
+-    suspend operator fun invoke(): String {
+-        val account = accountDataSource.getSelectedAccount()
+-        return synchronizerProvider
+-            .getSynchronizer()
+-            .getCustomUnifiedAddress(account.sdkAccount, UnifiedAddressRequest.Orchard)
++    fun prepare(displayed: WalletAccount): (suspend () -> GiftDestination)? {
++        val grant = access.capture()
++        val revision = accountDataSource.selectionRevision
++        val selected = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }
++        if (grant == null || selected?.sdkAccount?.accountUuid != displayed.sdkAccount.accountUuid) return null
++        val current = { grant() && revision == accountDataSource.selectionRevision }
++        return {
++            check(current())
++            val owner = checkNotNull(accountDataSource.confirmSelection(displayed))
++            val permits = { current() && owner.canOperate() }
++            check(permits())
++            val engine = synchronizerProvider.getSynchronizer()
++            check(permits() && synchronizerProvider.isCurrentSynchronizer(engine))
++            val address = engine.getCustomUnifiedAddress(displayed.sdkAccount, UnifiedAddressRequest.Orchard)
++            check(permits())
++            GiftDestination(address, permits)
++        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
+index 4e62574ff..c45dcd27c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
+@@ -116 +116 @@ class GetHomeMessageUseCase(
+-                                else -> HomeMessageData.ShieldFunds(transparentBalance)
++                                else -> HomeMessageData.ShieldFunds(transparentBalance, account.sdkAccount.accountUuid)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCase.kt
 index 9174c2293..1c2415bd7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCase.kt
@@ -42194,33 +42282,58 @@ index a893e714e..7b577987a 100644
 +                walletToken = walletToken,
 +            )
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
+index 73da2bea1..1c79ce3cf 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
++import co.electriccoin.zcash.ui.common.repository.HomeMessageData
+@@ -12,2 +14,5 @@ class ShieldFundsFromMessageUseCase(
+-    suspend operator fun invoke() {
+-        if (shieldFundsInfoProvider.get()) {
++    internal suspend operator fun invoke(message: HomeMessageData.ShieldFunds, visit: ShieldVisit) {
++        if (!visit.permits()) return
++        val showInfo = shieldFundsInfoProvider.get()
++        if (!visit.permits()) return
++        if (showInfo) {
+@@ -16 +21 @@ class ShieldFundsFromMessageUseCase(
+-            shieldFunds(closeCurrentScreen = false)
++            shieldFunds(closeCurrentScreen = false) { visit.matches(it, message.owner, message.zatoshi) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..7dcb0cd84 100644
+index c6e75900c..f8d2289ea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -30,0 +32,2 @@ class ShieldFundsUseCase(
+@@ -30,0 +33,2 @@ class ShieldFundsUseCase(
 +    // The standalone balance preview has no wallet. Koin supplies the shared session in the app.
 +    private val access: AppAccessSession = AppAccessSession(),
-@@ -41 +44,7 @@ class ShieldFundsUseCase(
+@@ -40,2 +44,11 @@ class ShieldFundsUseCase(
+-    operator fun invoke(closeCurrentScreen: Boolean) {
 -        if (job?.isActive == true) return
++    private fun selectedAccount(matches: (WalletAccount) -> Boolean): WalletAccount? =
++        accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }?.takeIf(matches)
++
++    operator fun invoke(closeCurrentScreen: Boolean, matches: (WalletAccount) -> Boolean) {
 +        val unlocked = access.capture()
 +        if (job?.isActive == true || unlocked == null) return
-+        val account = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected } ?: return
++        val account = selectedAccount(matches) ?: return
 +        val revision = accountDataSource.selectionRevision
 +        val current = { unlocked() && revision == accountDataSource.selectionRevision }
 +        // Only the initiating tap owns this dialog. Never send Back after waiting for the engine.
 +        if (account is ZodlAccount && closeCurrentScreen) navigationRouter.back()
-@@ -44 +53,3 @@ class ShieldFundsUseCase(
+@@ -44 +57,3 @@ class ShieldFundsUseCase(
 -                messageAvailabilityDataSource.onShieldingInitiated()
 +                if (!current()) return@launch
 +                if (account !is ZodlAccount) messageAvailabilityDataSource.onShieldingInitiated()
 +                if (!current()) return@launch
-@@ -46 +57 @@ class ShieldFundsUseCase(
+@@ -46 +61 @@ class ShieldFundsUseCase(
 -                when (accountDataSource.getSelectedAccount()) {
 +                when (account) {
-@@ -63,6 +74 @@ class ShieldFundsUseCase(
+@@ -63,6 +78 @@ class ShieldFundsUseCase(
 -                    is ZodlAccount -> {
 -                        if (closeCurrentScreen) {
 -                            navigationRouter.back()
@@ -42228,7 +42341,7 @@ index c6e75900c..7dcb0cd84 100644
 -                        shieldZashiFunds()
 -                    }
 +                    is ZodlAccount -> shieldZashiFunds(account, current)
-@@ -74 +80,17 @@ class ShieldFundsUseCase(
+@@ -74 +84,17 @@ class ShieldFundsUseCase(
 -    private suspend fun shieldZashiFunds() {
 +    private suspend fun shieldZashiFunds(account: ZodlAccount, current: () -> Boolean) {
 +        val selection =
@@ -42247,17 +42360,17 @@ index c6e75900c..7dcb0cd84 100644
 +            return
 +        }
 +        messageAvailabilityDataSource.onShieldingInitiated()
-@@ -76,2 +98 @@ class ShieldFundsUseCase(
+@@ -76,2 +102 @@ class ShieldFundsUseCase(
 -            zashiProposalRepository.createShieldProposal()
 -            when (val result = zashiProposalRepository.submit()) {
 +            when (val result = zashiProposalRepository.submitShield(account, permitted)) {
-@@ -82 +103 @@ class ShieldFundsUseCase(
+@@ -82 +107 @@ class ShieldFundsUseCase(
 -                    navigateToError(ErrorArgs.ShieldingError(result))
 +                    if (current()) navigateToError(ErrorArgs.ShieldingError(result))
-@@ -88,0 +110,2 @@ class ShieldFundsUseCase(
+@@ -88,0 +114,2 @@ class ShieldFundsUseCase(
 +        } catch (e: CancellationException) {
 +            throw e
-@@ -90,3 +113,5 @@ class ShieldFundsUseCase(
+@@ -90,3 +117,5 @@ class ShieldFundsUseCase(
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 -        } finally {
 -            zashiProposalRepository.clear()
@@ -42266,7 +42379,7 @@ index c6e75900c..7dcb0cd84 100644
 +            } else if (current()) {
 +                showShieldUnavailable()
 +            }
-@@ -95,0 +121,4 @@ class ShieldFundsUseCase(
+@@ -95,0 +125,4 @@ class ShieldFundsUseCase(
 +    private fun showShieldUnavailable() {
 +        navigateToError(ErrorArgs.ShieldingError(SubmitResult.Error(IllegalStateException("Shielding unavailable"))))
 +    }
@@ -43066,10 +43179,19 @@ index 5144be535..000000000
 -    val VOTING_SERVER_URL = StringConfigurationEntry(ConfigKey("voting_server_url"), "")
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/fixture/FakeGiftCardDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/fixture/FakeGiftCardDataSource.kt
-index 6913f8336..289632c0c 100644
+index 6913f8336..e589ef0c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/fixture/FakeGiftCardDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/fixture/FakeGiftCardDataSource.kt
-@@ -77,0 +78,2 @@ class FakeGiftCardDataSource(
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.fixture
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -66 +67 @@ class FakeGiftCardDataSource(
+-        toAddress: String
++        toAddress: GiftDestination
+@@ -68 +69,2 @@ class FakeGiftCardDataSource(
+-        redeemedTo += toAddress
++        check(toAddress.permits())
++        redeemedTo += toAddress.address
+@@ -77,0 +80,2 @@ class FakeGiftCardDataSource(
 +    override suspend fun awaitPendingCloses() = Unit
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/preference/StandardPreferenceKeys.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/preference/StandardPreferenceKeys.kt
@@ -43974,6 +44096,14 @@ index 56175c546..19e25c993 100644
 @@ -220 +223 @@ private fun WrapAppAccessAuth(
 -            onFail()
 +            LaunchedEffect(authenticationResult) { onFail() }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
+index ac3108ba9..054120c40 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.balances.spendable
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.BindShieldVisit
+@@ -13,0 +15 @@ fun SpendableBalanceScreen() {
++    BindShieldVisit(vm.shieldVisit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt
 index 6cd19d8e3..3e71a62f9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt
@@ -43983,50 +44113,70 @@ index 6cd19d8e3..3e71a62f9 100644
 +    val value: StringResource,
 +    val info: StringResource? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-index 78177f057..c8580ee02 100644
+index 78177f057..92da6da2e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.model.LoadedAccountBalances
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.balances.spendable
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.combine
+@@ -11,0 +15 @@ import co.electriccoin.zcash.ui.common.model.LoadedAccountBalances
 +import co.electriccoin.zcash.ui.common.model.SHIELDING_THRESHOLD_ZATOSHI
-@@ -13,3 +13,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -13,3 +16,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 -import co.electriccoin.zcash.ui.common.repository.isPending
 -import co.electriccoin.zcash.ui.common.usecase.GetTransactionsUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ListTransactionData
-@@ -26 +23,0 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -26 +26,0 @@ import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.combine
-@@ -27,0 +25 @@ import kotlinx.coroutines.flow.filterNotNull
-+import kotlinx.coroutines.flow.map
-@@ -32 +29,0 @@ class SpendableBalanceVM(
+@@ -32 +31,0 @@ class SpendableBalanceVM(
 -    getTransactions: GetTransactionsUseCase,
-@@ -37,5 +34,2 @@ class SpendableBalanceVM(
+@@ -35,0 +35,2 @@ class SpendableBalanceVM(
++    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
++
+@@ -37,5 +38,2 @@ class SpendableBalanceVM(
 -        combine(
 -            accountDataSource.selectedAccount,
 -            getTransactions.observe()
 -        ) { account, transactions ->
 -            createState(account, transactions)
-+        accountDataSource.selectedAccount.map { account ->
-+            createState(account)
-@@ -51,2 +45 @@ class SpendableBalanceVM(
++        combine(accountDataSource.selectedAccount, shieldVisit) { account, visit ->
++            createState(account, visit)
+@@ -51,2 +49 @@ class SpendableBalanceVM(
 -                                .firstOrNull { it.isSelected },
 -                        transactions = null
 +                                .firstOrNull { it.isSelected }
-@@ -57 +50 @@ class SpendableBalanceVM(
+@@ -57 +54 @@ class SpendableBalanceVM(
 -    private fun createState(account: WalletAccount?, transactions: List<ListTransactionData>?): SpendableBalanceState? {
-+    private fun createState(account: WalletAccount?): SpendableBalanceState? {
-@@ -63 +56 @@ class SpendableBalanceVM(
++    private fun createState(account: WalletAccount?, visit: ShieldVisit? = null): SpendableBalanceState? {
+@@ -63 +60 @@ class SpendableBalanceVM(
 -            message = createMessage(balances, transactions, canShield),
 +            message = createMessage(balances, canShield),
-@@ -66 +59 @@ class SpendableBalanceVM(
+@@ -66,2 +63,15 @@ class SpendableBalanceVM(
 -            rows = createInfoRows(balances, transactions),
+-            shieldButton = createShieldButtonState(balances, canShield)
 +            rows = createInfoRows(balances),
-@@ -73 +65,0 @@ class SpendableBalanceVM(
++            shieldButton = if (canShield) {
++                SpendableBalanceShieldButtonState(
++                    amount = balances.transparentBalance,
++                    onShieldClick = {
++                        if (visit != null) {
++                            shieldFunds(closeCurrentScreen = true) {
++                                visit.matches(it, account.sdkAccount.accountUuid, balances.transparentBalance)
++                            }
++                        }
++                    }
++                )
++            } else {
++                null
++            }
+@@ -73 +82,0 @@ class SpendableBalanceVM(
 -        transactions: List<ListTransactionData>?,
-@@ -78,2 +70,2 @@ class SpendableBalanceVM(
+@@ -78,2 +87,2 @@ class SpendableBalanceVM(
 -                balances.isAllShielded -> {
 -                    stringRes(R.string.balances_everythingDone)
 +                balances.pendingShieldedBalance > Zatoshi(0) -> {
 +                    stringRes(R.string.private_balance_pending_confirmations)
-@@ -82,3 +74,6 @@ class SpendableBalanceVM(
+@@ -82,3 +91,6 @@ class SpendableBalanceVM(
 -                balances.totalBalance > balances.spendableShieldedBalance &&
 -                    transactions.orEmpty().any { it.transaction.isPending } -> {
 -                    stringRes(R.string.balances_infoPending)
@@ -44036,16 +44186,16 @@ index 78177f057..c8580ee02 100644
 +
 +                balances.isAllShielded -> {
 +                    stringRes(R.string.balances_everythingDone)
-@@ -88 +83 @@ class SpendableBalanceVM(
+@@ -88 +100 @@ class SpendableBalanceVM(
 -                    stringRes(R.string.balances_infoSyncing)
 +                    stringRes(R.string.private_balance_not_yet_spendable)
-@@ -123,2 +118 @@ class SpendableBalanceVM(
+@@ -123,2 +135 @@ class SpendableBalanceVM(
 -        balances: LoadedAccountBalances,
 -        transactions: List<ListTransactionData>?
 +        balances: LoadedAccountBalances
-@@ -126 +119,0 @@ class SpendableBalanceVM(
+@@ -126 +136,0 @@ class SpendableBalanceVM(
 -        val hasPendingTransaction = transactions.orEmpty().any { it.transaction.isPending }
-@@ -133,0 +127,9 @@ class SpendableBalanceVM(
+@@ -133,0 +144,9 @@ class SpendableBalanceVM(
 +            SpendableBalanceRowState(
 +                title = stringRes(R.string.private_balance_transparent_row),
 +                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
@@ -44055,17 +44205,30 @@ index 78177f057..c8580ee02 100644
 +                    stringRes(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI))
 +                ).takeUnless { balances.isShieldingAvailable }
 +            ).takeIf { balances.totalTransparentBalance > Zatoshi(0) },
-@@ -135,3 +137 @@ class SpendableBalanceVM(
+@@ -135,3 +154 @@ class SpendableBalanceVM(
 -                balances.totalShieldedBalance > balances.spendableShieldedBalance &&
 -                    balances.isShieldedPending &&
 -                    hasPendingTransaction -> {
 +                balances.pendingShieldedBalance > Zatoshi(0) -> {
-@@ -145 +145 @@ class SpendableBalanceVM(
+@@ -145 +162 @@ class SpendableBalanceVM(
 -                balances.totalShieldedBalance > balances.spendableShieldedBalance && hasPendingTransaction -> {
 +                balances.totalShieldedBalance > balances.spendableShieldedBalance -> {
-@@ -147 +147 @@ class SpendableBalanceVM(
+@@ -147 +164 @@ class SpendableBalanceVM(
 -                        title = stringRes(R.string.balances_pending),
 +                        title = stringRes(R.string.private_balance_unavailable_row),
+@@ -161,9 +177,0 @@ class SpendableBalanceVM(
+-    private fun createShieldButtonState(
+-        balances: LoadedAccountBalances,
+-        canShield: Boolean
+-    ): SpendableBalanceShieldButtonState? =
+-        SpendableBalanceShieldButtonState(
+-            amount = balances.transparentBalance,
+-            onShieldClick = ::onShieldClick
+-        ).takeIf { canShield }
+-
+@@ -171,2 +178,0 @@ class SpendableBalanceVM(
+-
+-    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt
 index aca66bfef..a29e2ec18 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt
@@ -47280,26 +47443,29 @@ index c7a9b6193..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
-index 627591300..9b435544c 100644
+index 627591300..838bdbceb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
-@@ -4,0 +5,6 @@ package co.electriccoin.zcash.ui.screen.home
+@@ -4,0 +5,7 @@ package co.electriccoin.zcash.ui.screen.home
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.BindShieldVisit
 +import co.electriccoin.zcash.ui.screen.donation.rememberHomeDonationSupport
 +import co.electriccoin.zcash.ui.screen.donation.DonationShortcut
 +import co.electriccoin.zcash.ui.screen.donation.HomeDonationInvitation
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.screen.donation.DonationArgs
 +import org.koin.compose.koinInject
-@@ -9,0 +16 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
+@@ -9,0 +17 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -15,0 +23,2 @@ import org.koin.core.parameter.parametersOf
+@@ -15,0 +24,2 @@ import org.koin.core.parameter.parametersOf
 +import co.electriccoin.zcash.ui.screen.updates.AndroidAppUpdateNotice
 +import co.electriccoin.zcash.ui.screen.updates.rememberAppUpdateNotice
-@@ -18,0 +28,3 @@ internal fun AndroidHome() {
+@@ -18,0 +29,3 @@ internal fun AndroidHome() {
 +    val donationRouter = koinInject<NavigationRouter>()
 +    val synchronizer = koinInject<SynchronizerProvider>()
 +    val seedMismatch by synchronizer.isSeedMismatch.collectAsStateWithLifecycle()
-@@ -39,7 +51,21 @@ internal fun AndroidHome() {
+@@ -31,0 +45 @@ internal fun AndroidHome() {
++    BindShieldVisit(homeVM.shieldVisit)
+@@ -39,7 +53,21 @@ internal fun AndroidHome() {
 -    state?.let {
 -        HomeView(
 -            appBarState = appBarState,
@@ -47328,7 +47494,7 @@ index 627591300..9b435544c 100644
 +                updateNotice = update?.let { release -> { AndroidAppUpdateNotice(release) } },
 +            )
 +        }
-@@ -49,0 +76 @@ internal fun AndroidHome() {
+@@ -49,0 +78 @@ internal fun AndroidHome() {
 +@Suppress("MatchingDeclarationName")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt
 index 965e55926..61e4d1950 100644
@@ -47480,14 +47646,39 @@ index 000000000..5decd9867
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..d73907b7c 100644
+index ad829ccb0..5a489bd38 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-@@ -42,0 +43 @@ import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingMessageStat
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.home
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -42,0 +45 @@ import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingMessageStat
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
-@@ -364 +365 @@ class HomeVM(
+@@ -103,0 +107,2 @@ class HomeVM(
++    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
++
+@@ -108,2 +113,3 @@ class HomeVM(
+-        ) { message, isShieldFundsInfoEnabled ->
+-            createMessageState(message, isShieldFundsInfoEnabled)
++            shieldVisit,
++        ) { message, info, visit ->
++            createMessageState(message, info, visit)
+@@ -232 +238 @@ class HomeVM(
+-    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean) =
++    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean, visit: ShieldVisit?) =
+@@ -299,2 +305,4 @@ class HomeVM(
+-                    onClick = ::onShieldFundsMessageClick,
+-                    onButtonClick = ::onShieldFundsMessageButtonClick,
++                    onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },
++                    onButtonClick = {
++                        if (visit != null) viewModelScope.launch { shieldFundsFromMessage(data, visit) }
++                    },
+@@ -364,5 +371,0 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
-+    private fun onShieldFundsMessageClick() = navigationRouter.forward(ShieldFundsInfo)
+-
+-    private fun onShieldFundsMessageButtonClick() =
+-        viewModelScope.launch { shieldFundsFromMessage() }
+-
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
 index 34fb7e33b..20e760331 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
@@ -47631,6 +47822,77 @@ index 16af7fd62..0d78fbd4c 100644
 @@ -47 +47 @@ fun WalletRestoringMessage(
 -                        stringResource(R.string.smartBanner_content_restore_infoSpendable)
 +                        stringResource(R.string.private_restore_funds_available)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt
+index ea8607953..b8d5e33b0 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt
+@@ -13,0 +14 @@ fun AndroidShieldFundsInfo() {
++    BindShieldVisit(vm.shieldVisit)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
+index 7a5c97497..3b67e93e2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.home.shieldfunds
++import kotlinx.coroutines.flow.MutableStateFlow
++import co.electriccoin.zcash.ui.common.usecase.isShieldFundsMessageEligible
+@@ -31,0 +34,2 @@ class ShieldFundsInfoVM(
++    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
++
+@@ -36 +40,2 @@ class ShieldFundsInfoVM(
+-        ) { account, infoEnabled ->
++            shieldVisit,
++        ) { account, infoEnabled, visit ->
+@@ -42 +47,8 @@ class ShieldFundsInfoVM(
+-                        onClick = ::onShieldClick,
++                        isEnabled = account != null && isShieldFundsMessageEligible(account),
++                        onClick = {
++                            if (account != null && visit != null) {
++                                shieldFunds(closeCurrentScreen = true) {
++                                    visit.matches(it, account.sdkAccount.accountUuid, transparentAmount)
++                                }
++                            }
++                        },
+@@ -75,2 +86,0 @@ class ShieldFundsInfoVM(
+-
+-    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt
+new file mode 100644
+index 000000000..219220650
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt
+@@ -0,0 +1,32 @@
++package co.electriccoin.zcash.ui.screen.home.shieldfunds
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.SideEffect
++import androidx.compose.runtime.remember
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.usecase.isShieldFundsMessageEligible
++import co.electriccoin.zcash.ui.rememberScreenVisit
++import kotlinx.coroutines.flow.MutableStateFlow
++import org.koin.compose.koinInject
++
++internal class ShieldVisit(val permits: () -> Boolean) {
++    fun matches(account: WalletAccount, owner: AccountUuid, amount: Zatoshi): Boolean =
++        permits() && account.sdkAccount.accountUuid == owner && account.transparentBalance == amount &&
++            isShieldFundsMessageEligible(account)
++}
++
++@Composable
++internal fun BindShieldVisit(target: MutableStateFlow<ShieldVisit?>) {
++    val visit = rememberScreenVisit(LocalLifecycleOwner.current)
++    val access = koinInject<AppAccessSession>()
++    val grant = access.grant.collectAsStateWithLifecycle().value
++    val current = remember(visit, access, grant) {
++        ShieldVisit { visit?.isCurrent() == true && access.permits(grant) }
++    }
++    SideEffect { target.value = current }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt
 index 035170813..726b03f85 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt
@@ -49225,14 +49487,16 @@ index 4ed3b6022..54e532bb6 100644
 +        RedeemGiftView(it)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
-index 3a2e4768c..ef94b82dc 100644
+index 3a2e4768c..f886be1f3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
-@@ -329 +329 @@ sealed interface RedeemGiftState {
+@@ -133,0 +134 @@ sealed interface RedeemGiftState {
++                    isEnabled = walletName != null,
+@@ -329 +330 @@ sealed interface RedeemGiftState {
 -                walletName = stringRes("Zodl"),
 +                walletName = stringRes("ZEC Private"),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
-index 9a4ecd6d8..0894f69e0 100644
+index 9a4ecd6d8..159947d15 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -49252,26 +49516,27 @@ index 9a4ecd6d8..0894f69e0 100644
 +            origin,
 +        ) { session, account, origin ->
 +            createState(session, account, Actions(origin))
-@@ -69 +78,6 @@ class RedeemGiftVM(
+@@ -69 +78,7 @@ class RedeemGiftVM(
 -    private fun onRedeemClick() = giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
 +    private inner class Actions(private val origin: GiftScreenOrigin?) {
-+        fun redeem() {
++        fun redeem(account: WalletAccount?) {
 +            if (origin?.permits?.invoke() == true) {
-+                giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
++                val destination = getDestinationAddress.prepare(account ?: return) ?: return
++                giftCardRepository.redeem(args.linkId, destination)
 +            }
 +        }
-@@ -71 +85,3 @@ class RedeemGiftVM(
+@@ -71 +86,3 @@ class RedeemGiftVM(
 -    private fun onRetryClick() = giftCardRepository.checkAgain(args.linkId)
 +        fun retry() {
 +            if (origin?.permits?.invoke() == true) giftCardRepository.checkAgain(args.linkId)
 +        }
-@@ -73,4 +89 @@ class RedeemGiftVM(
+@@ -73,4 +90 @@ class RedeemGiftVM(
 -    private fun onBack() {
 -        giftCardRepository.dismiss(args.linkId)
 -        navigationRouter.back()
 -    }
 +        fun back() = leave(NavigationCommand.Back)
-@@ -78,3 +91,12 @@ class RedeemGiftVM(
+@@ -78,3 +92,12 @@ class RedeemGiftVM(
 -    private fun onDoneClick() {
 -        giftCardRepository.dismiss(args.linkId)
 -        navigationRouter.backToRoot()
@@ -49287,95 +49552,95 @@ index 9a4ecd6d8..0894f69e0 100644
 +                destination
 +            }
 +        }
-@@ -85 +107,2 @@ class RedeemGiftVM(
+@@ -85 +108,2 @@ class RedeemGiftVM(
 -        account: WalletAccount?
 +        account: WalletAccount?,
 +        actions: Actions,
-@@ -89 +112 @@ class RedeemGiftVM(
+@@ -89 +113 @@ class RedeemGiftVM(
 -                RedeemGiftState.checking(onBack = ::onBack)
 +                RedeemGiftState.checking(onBack = actions::back)
-@@ -98,2 +121,2 @@ class RedeemGiftVM(
+@@ -98,2 +122,2 @@ class RedeemGiftVM(
 -                    onRedeem = ::onRedeemClick,
 -                    onBack = ::onBack
-+                    onRedeem = actions::redeem,
++                    onRedeem = { actions.redeem(account) },
 +                    onBack = actions::back
-@@ -107,2 +130,2 @@ class RedeemGiftVM(
+@@ -107,2 +131,2 @@ class RedeemGiftVM(
 -                    onCheckAgain = ::onRetryClick,
 -                    onClose = ::onBack
 +                    onCheckAgain = actions::retry,
 +                    onClose = actions::back
-@@ -116,2 +139,2 @@ class RedeemGiftVM(
+@@ -116,2 +140,2 @@ class RedeemGiftVM(
 -                    onCheckAgain = ::onRetryClick,
 -                    onClose = ::onBack
 +                    onCheckAgain = actions::retry,
 +                    onClose = actions::back
-@@ -126 +149 @@ class RedeemGiftVM(
+@@ -126 +150 @@ class RedeemGiftVM(
 -                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = ::onDoneClick)
 +                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = actions::done)
-@@ -130 +153 @@ class RedeemGiftVM(
+@@ -130 +154 @@ class RedeemGiftVM(
 -                failureStatus(phase.failure)
 +                failureStatus(phase.failure, actions)
-@@ -134 +157 @@ class RedeemGiftVM(
+@@ -134 +158 @@ class RedeemGiftVM(
 -    private fun failureStatus(failure: GiftCardFailure): RedeemGiftState =
 +    private fun failureStatus(failure: GiftCardFailure, actions: Actions): RedeemGiftState =
-@@ -137 +160 @@ class RedeemGiftVM(
+@@ -137 +161 @@ class RedeemGiftVM(
 -                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle)
 +                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle, actions)
-@@ -141 +164 @@ class RedeemGiftVM(
+@@ -141 +165 @@ class RedeemGiftVM(
 -                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle)
 +                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle, actions)
-@@ -145 +168,5 @@ class RedeemGiftVM(
+@@ -145 +169,5 @@ class RedeemGiftVM(
 -                errorStatus(R.string.redeemGift_linkUnavailable_title, R.string.redeemGift_linkUnavailable_subtitle)
 +                errorStatus(
 +                    R.string.redeemGift_linkUnavailable_title,
 +                    R.string.redeemGift_linkUnavailable_subtitle,
 +                    actions,
 +                )
-@@ -149 +176 @@ class RedeemGiftVM(
+@@ -149 +177 @@ class RedeemGiftVM(
 -                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle)
 +                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle, actions)
-@@ -153 +180,5 @@ class RedeemGiftVM(
+@@ -153 +181,5 @@ class RedeemGiftVM(
 -                retryableStatus(R.string.redeemGift_checkFailed_title, R.string.redeemGift_checkFailed_subtitle)
 +                retryableStatus(
 +                    R.string.redeemGift_checkFailed_title,
 +                    R.string.redeemGift_checkFailed_subtitle,
 +                    actions,
 +                )
-@@ -157 +188 @@ class RedeemGiftVM(
+@@ -157 +189 @@ class RedeemGiftVM(
 -                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle)
 +                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle, actions)
-@@ -163 +194,2 @@ class RedeemGiftVM(
+@@ -163 +195,2 @@ class RedeemGiftVM(
 -        subtitle: Int
 +        subtitle: Int,
 +        actions: Actions,
-@@ -169 +201 @@ class RedeemGiftVM(
+@@ -169 +202 @@ class RedeemGiftVM(
 -        primaryButton = closeButton(ButtonStyle.PRIMARY),
 +        primaryButton = closeButton(actions, ButtonStyle.PRIMARY),
-@@ -171 +203 @@ class RedeemGiftVM(
+@@ -171 +204 @@ class RedeemGiftVM(
 -        onBack = ::onBack,
 +        onBack = actions::back,
-@@ -176 +208,2 @@ class RedeemGiftVM(
+@@ -176 +209,2 @@ class RedeemGiftVM(
 -        subtitle: Int
 +        subtitle: Int,
 +        actions: Actions,
-@@ -182,3 +215,3 @@ class RedeemGiftVM(
+@@ -182,3 +216,3 @@ class RedeemGiftVM(
 -        primaryButton = retryButton(R.string.redeemGift_retry),
 -        secondaryButton = closeButton(),
 -        onBack = ::onBack,
 +        primaryButton = retryButton(R.string.redeemGift_retry, actions),
 +        secondaryButton = closeButton(actions),
 +        onBack = actions::back,
-@@ -189 +222,2 @@ class RedeemGiftVM(
+@@ -189 +223,2 @@ class RedeemGiftVM(
 -        style: ButtonStyle = ButtonStyle.PRIMARY
 +        actions: Actions,
 +        style: ButtonStyle = ButtonStyle.PRIMARY,
-@@ -193 +227 @@ class RedeemGiftVM(
+@@ -193 +228 @@ class RedeemGiftVM(
 -        onClick = ::onRetryClick
 +        onClick = actions::retry
-@@ -196 +230 @@ class RedeemGiftVM(
+@@ -196 +231 @@ class RedeemGiftVM(
 -    private fun closeButton(style: ButtonStyle = ButtonStyle.SECONDARY) =
 +    private fun closeButton(actions: Actions, style: ButtonStyle = ButtonStyle.SECONDARY) =
-@@ -200 +234 @@ class RedeemGiftVM(
+@@ -200 +235 @@ class RedeemGiftVM(
 -            onClick = ::onBack
 +            onClick = actions::back
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
@@ -61999,18 +62264,97 @@ index 000000000..c7ee4c7c9
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
-index e40bbf794..ee8fd4b20 100644
+index e40bbf794..49e66af30 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
-@@ -220 +220,2 @@ class GiftCardDataSourceImplTest {
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -179 +180 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -220 +221,2 @@ class GiftCardDataSourceImplTest {
 -            coEvery { GiftCard.parse(LINK) } returns card(ZcashNetwork.Testnet)
 +            val wrongNetwork = card(ZcashNetwork.Testnet)
 +            coEvery { GiftCard.parse(LINK) } returns wrongNetwork
-@@ -222,0 +224 @@ class GiftCardDataSourceImplTest {
+@@ -222,0 +225 @@ class GiftCardDataSourceImplTest {
 +            verify(exactly = 1) { wrongNetwork.wipe() }
-@@ -691,0 +694 @@ class GiftCardDataSourceImplTest {
+@@ -301 +304,3 @@ class GiftCardDataSourceImplTest {
+-            val failure = assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            val failure = assertFailsWith<GiftCardException.SubmitFailed> {
++                dataSource.redeem(handle, allowedDestination)
++            }
+@@ -319 +324 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -334 +339 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -350 +355 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<CancellationException> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<CancellationException> { dataSource.redeem(handle, allowedDestination) }
+@@ -382 +387 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, allowedDestination) }
+@@ -392 +397 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, allowedDestination) }
+@@ -402 +407 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, allowedDestination) }
+@@ -411 +416,3 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(GiftCardHandle("nope"), ADDRESS) }
++            assertFailsWith<GiftCardException.UnknownHandle> {
++                dataSource.redeem(GiftCardHandle("nope"), allowedDestination)
++            }
+@@ -413,0 +421,9 @@ class GiftCardDataSourceImplTest {
++    @Test
++    fun revokedDestinationStopsBeforeSdkEntryAndKeepsTheRedeemer() = runTest {
++        val dataSource = dataSource(this)
++        val handle = dataSource.parse(LINK).summary.handle
++        assertFailsWith<IllegalStateException> { dataSource.redeem(handle, GiftDestination(ADDRESS) { false }) }
++        coVerify(exactly = 0) { redeemer.redeem(any(), any(), any()) }
++        assertEquals(1, newRedeemerCalls)
++    }
++
+@@ -422 +438 @@ class GiftCardDataSourceImplTest {
+-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
++            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
+@@ -438 +454 @@ class GiftCardDataSourceImplTest {
+-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
++            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
+@@ -454 +470 @@ class GiftCardDataSourceImplTest {
+-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
++            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
+@@ -467 +483 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, allowedDestination) }
+@@ -508 +524 @@ class GiftCardDataSourceImplTest {
+-        dataSource.redeem(handle, ADDRESS)
++        dataSource.redeem(handle, allowedDestination)
+@@ -524 +540 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -560 +576 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -574 +590 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -594 +610 @@ class GiftCardDataSourceImplTest {
+-                dataSource.redeem(handle, ADDRESS)
++                dataSource.redeem(handle, allowedDestination)
+@@ -669 +685 @@ class GiftCardDataSourceImplTest {
+-            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, ADDRESS) }
++            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, allowedDestination) }
+@@ -687 +703 @@ class GiftCardDataSourceImplTest {
+-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
++            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -691,0 +708 @@ class GiftCardDataSourceImplTest {
 +            verify(exactly = 1) { GiftCardRedeemers.new(any(), any(), any(), any(), any(), any()) }
-@@ -737,0 +741,19 @@ class GiftCardDataSourceImplTest {
+@@ -712 +729 @@ class GiftCardDataSourceImplTest {
+-            dataSource.redeem(handle, ADDRESS)
++            dataSource.redeem(handle, allowedDestination)
+@@ -737,0 +755,19 @@ class GiftCardDataSourceImplTest {
 +    @Test
 +    fun parseWipesAnUnownedCardWhenTheTorPreferenceFails() = runTest {
 +        val source = dataSource(this)
@@ -62030,11 +62374,11 @@ index e40bbf794..ee8fd4b20 100644
 +        assertEquals(true, source.permitsModeChange())
 +    }
 +
-@@ -749,0 +772 @@ class GiftCardDataSourceImplTest {
+@@ -749,0 +786 @@ class GiftCardDataSourceImplTest {
 +            assertFailsWith<GiftWalletRestartRequiredException> { dataSource.permitsModeChange() }
-@@ -758,0 +782 @@ class GiftCardDataSourceImplTest {
+@@ -758,0 +796 @@ class GiftCardDataSourceImplTest {
 +}
-@@ -760,11 +784,2 @@ class GiftCardDataSourceImplTest {
+@@ -760,11 +798,2 @@ class GiftCardDataSourceImplTest {
 -    private fun wallet(network: ZcashNetwork) =
 -        mockk<PersistableWallet> {
 -            every { this@mockk.network } returns network
@@ -62048,14 +62392,14 @@ index e40bbf794..ee8fd4b20 100644
 -    ) = mockk<GiftCard>(relaxUnitFun = true) {
 +private fun wallet(network: ZcashNetwork) =
 +    mockk<PersistableWallet> {
-@@ -772,5 +787 @@ class GiftCardDataSourceImplTest {
+@@ -772,5 +801 @@ class GiftCardDataSourceImplTest {
 -        every { id } returns CARD_ID
 -        every { this@mockk.origin } returns origin
 -        every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
 -        every { statedAmount } returns Zatoshi(AMOUNT)
 -        every { description } returns message
 +        every { endpoint } returns ENDPOINT
-@@ -779,18 +790,11 @@ class GiftCardDataSourceImplTest {
+@@ -779,18 +804,11 @@ class GiftCardDataSourceImplTest {
 -    private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
 -
 -    private companion object {
@@ -62085,7 +62429,7 @@ index e40bbf794..ee8fd4b20 100644
 +    every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
 +    every { statedAmount } returns Zatoshi(AMOUNT)
 +    every { description } returns message
-@@ -797,0 +802,17 @@ class GiftCardDataSourceImplTest {
+@@ -797,0 +816,18 @@ class GiftCardDataSourceImplTest {
 +
 +private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
 +
@@ -62095,6 +62439,7 @@ index e40bbf794..ee8fd4b20 100644
 +private const val ALIAS = "giftcard_$CARD_ID"
 +private const val OTHER_ALIAS = "giftcard_fedcba9876543210fedcba9876543210"
 +private const val ADDRESS = "u1destination"
++private val allowedDestination = GiftDestination(ADDRESS) { true }
 +private const val BIRTHDAY = 3_100_000L
 +private const val AMOUNT = 10_000_000L
 +private const val FEE = 10_000L
@@ -66409,6 +66754,73 @@ index 000000000..21d86540f
 +        verify(exactly = 7) { toast.show() }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
+index 5333e1415..63272777a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -51 +52 @@ class GiftCardRepositoryIdlePolicyTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -78 +79 @@ class GiftCardRepositoryIdlePolicyTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -259 +260 @@ class GiftCardRepositoryIdlePolicyTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -281 +282 @@ class GiftCardRepositoryIdlePolicyTest {
+-            repository.redeem(redeemingId) { ADDRESS }
++            repository.redeem(redeemingId) { GiftDestination(ADDRESS) { true } }
+@@ -312 +313 @@ class GiftCardRepositoryIdlePolicyTest {
+-                    repository.redeem(linkId) { ADDRESS }
++                    repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -391 +392 @@ class GiftCardRepositoryIdlePolicyTest {
+-            repository.redeem(liveId) { ADDRESS }
++            repository.redeem(liveId) { GiftDestination(ADDRESS) { true } }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
+index 5eaa9d009..7711bf93c 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -254 +255 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -282,2 +283,2 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -301 +302 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -320 +321 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -343 +344 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -360 +361 @@ class GiftCardRepositoryImplTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
+index a03e6bda5..9cef938c6 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
++import co.electriccoin.zcash.ui.common.model.GiftDestination
+@@ -153 +154 @@ class GiftCardRepositorySessionLifecycleTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+@@ -198,2 +199,2 @@ class GiftCardRepositorySessionLifecycleTest {
+-            repository.redeem(linkId) { ADDRESS }
+-            repository.redeem("missing") { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem("missing") { GiftDestination(ADDRESS) { true } }
+@@ -468 +469 @@ class GiftCardRepositorySessionLifecycleTest {
+-            repository.redeem(linkId) { ADDRESS }
++            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
 new file mode 100644
 index 000000000..f6a3aca92
@@ -68804,6 +69216,117 @@ index 000000000..a21e89296
 +        ).observe().filterNotNull().first()
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCaseTest.kt
+index 1e55b67e9..71406d03a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCaseTest.kt
+@@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -12,0 +15 @@ import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -13,0 +17,3 @@ import kotlinx.coroutines.test.runTest
++import co.electriccoin.zcash.di.useCaseModule
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
+@@ -15,0 +22,3 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
+@@ -22,5 +31,20 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-    private val account = mockk<Account>()
+-
+-    private val walletAccount = mockk<WalletAccount> { every { sdkAccount } returns account }
+-
+-    private val accountDataSource = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns walletAccount }
++    private val account = mockk<Account>(relaxed = true)
++    private val walletAccount = mockk<WalletAccount> {
++        every { sdkAccount } returns account
++        every { isSelected } returns true
++    }
++    private val access = AppAccessSession().apply { unlock() }
++    private var revision = 0L
++    private var sameEngine = true
++    private val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(walletAccount))
++    private val accountDataSource = mockk<AccountDataSource> {
++        every { allAccounts } returns accounts
++        every { selectionRevision } answers { revision }
++        coEvery { confirmSelection(walletAccount) } answers { ConfirmedAccountSelection { sameEngine } }
++    }
++    private val engine = mockk<Synchronizer>()
++    private val provider = mockk<SynchronizerProvider> {
++        coEvery { getSynchronizer() } returns engine
++        every { isCurrentSynchronizer(engine) } answers { sameEngine }
++    }
++    private val destination = GetGiftCardDestinationAddressUseCase(accountDataSource, provider, access)
+@@ -28 +52,7 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-    private val mainSynchronizer = mockk<Synchronizer>()
++    @Test
++    fun staleAccountOrMissingSelectionCannotStartRedemption() {
++        accounts.value = null
++        assertNull(destination.prepare(walletAccount))
++        accounts.value = listOf(mockk<WalletAccount>(relaxed = true) { every { isSelected } returns true })
++        assertNull(destination.prepare(walletAccount))
++    }
+@@ -30,2 +60,7 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-    private val synchronizerProvider =
+-        mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns mainSynchronizer }
++    @Test
++    fun selectionChangeBeforeLookupRejectsEvenIfOriginalRowReturns() = runTest {
++        val resolve = checkNotNull(destination.prepare(walletAccount))
++        revision += 2
++        assertFailsWith<IllegalStateException> { resolve() }
++        coVerify(exactly = 0) { provider.getSynchronizer() }
++    }
+@@ -34,4 +69,9 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-    fun theDestinationIsTheSelectedAccountsOrchardOnlyAddress() =
+-        runTest {
+-            coEvery { mainSynchronizer.getCustomUnifiedAddress(account, UnifiedAddressRequest.Orchard) } returns
+-                ORCHARD_ADDRESS
++    fun relockDuringLookupRejectsEvenAfterUnlock() = runTest {
++        coEvery { engine.getCustomUnifiedAddress(account, UnifiedAddressRequest.Orchard) } answers {
++            access.lock()
++            access.unlock()
++            ORCHARD_ADDRESS
++        }
++        val resolve = checkNotNull(destination.prepare(walletAccount))
++        assertFailsWith<IllegalStateException> { resolve() }
++    }
+@@ -39 +79,10 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-            val address = GetGiftCardDestinationAddressUseCase(accountDataSource, synchronizerProvider)()
++    @Test
++    fun orchardDestinationExpiresWithItsEngine() = runTest {
++        coEvery { engine.getCustomUnifiedAddress(account, UnifiedAddressRequest.Orchard) } returns ORCHARD_ADDRESS
++        val resolve = checkNotNull(destination.prepare(walletAccount))
++        val bound = resolve()
++        assertEquals(ORCHARD_ADDRESS, bound.address)
++        assertEquals(true, bound.permits())
++        sameEngine = false
++        assertFalse(bound.permits())
++    }
+@@ -41,2 +90,6 @@ class GetGiftCardDestinationAddressUseCaseTest {
+-            assertEquals(ORCHARD_ADDRESS, address)
+-            coVerify(exactly = 1) { mainSynchronizer.getCustomUnifiedAddress(any(), any()) }
++    @Test
++    fun applicationFactoryUsesTheSharedGrantAndConfirmedSelection() = runTest {
++        val dependencies = module {
++            single { access }
++            single { accountDataSource }
++            single { provider }
+@@ -43,0 +97,13 @@ class GetGiftCardDestinationAddressUseCaseTest {
++        val graph = koinApplication { modules(useCaseModule, dependencies) }
++        try {
++            val bound = graph.koin.get<GetGiftCardDestinationAddressUseCase>()
++            coEvery { accountDataSource.confirmSelection(walletAccount) } returns null
++            val resolve = checkNotNull(bound.prepare(walletAccount))
++            assertFailsWith<IllegalStateException> { resolve() }
++            coVerify(exactly = 0) { provider.getSynchronizer() }
++            access.lock()
++            assertNull(bound.prepare(walletAccount))
++        } finally {
++            graph.close()
++        }
++    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 index 40bfe60a6..933c569c1 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
@@ -71000,7 +71523,7 @@ index 000000000..8073be625
 +
 +private const val DEPOSIT_QR_FILENAME_PREFIX = "swap_deposit_address_"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
-index 0efedffb4..384849ef1 100644
+index 0efedffb4..da89f8e52 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -71037,7 +71560,7 @@ index 0efedffb4..384849ef1 100644
 +            navigateToError = mockk(),
 +            messageAvailabilityDataSource = mockk()
 +        )
-+        preview(true)
++        preview(true) { true }
 +        advanceUntilIdle()
 +        verify(exactly = 0) { router.back() }
 +    }
@@ -71065,10 +71588,10 @@ index 0efedffb4..384849ef1 100644
 +        val graph = koinApplication { modules(useCaseModule, dependencies) }
 +        try {
 +            val shield = graph.koin.get<ShieldFundsUseCase>()
-+            shield(true)
++            shield(true) { true }
 +            verify(exactly = 0) { router.back() }
 +            session.unlock()
-+            shield(true)
++            shield(true) { true }
 +            verify(exactly = 1) { router.back() }
 +            session.lock()
 +            advanceUntilIdle()
@@ -71078,7 +71601,25 @@ index 0efedffb4..384849ef1 100644
 +        }
 +    }
 +
-@@ -139,0 +201,98 @@ class ShieldFundsUseCaseTest {
+@@ -52 +113 @@ class ShieldFundsUseCaseTest {
+-            useCase(submitResult = result, navigateToError = navigateToError)(false)
++            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
+@@ -64 +125 @@ class ShieldFundsUseCaseTest {
+-            useCase(submitResult = result, navigateToError = navigateToError)(false)
++            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
+@@ -75 +136 @@ class ShieldFundsUseCaseTest {
+-            useCase(submitResult = SubmitResult.Success(txIds = listOf("a")), navigateToError = navigateToError)(false)
++            useCase(SubmitResult.Success(listOf("a")), navigateToError)(false) { true }
+@@ -90 +151 @@ class ShieldFundsUseCaseTest {
+-            )(false)
++            )(false) { true }
+@@ -111 +172 @@ class ShieldFundsUseCaseTest {
+-            )(false)
++            )(false) { true }
+@@ -132 +193 @@ class ShieldFundsUseCaseTest {
+-            )(false)
++            )(false) { true }
+@@ -139,0 +201,107 @@ class ShieldFundsUseCaseTest {
 +    @Test
 +    fun lockOrAccountChangeWhileConfirmingStopsShielding() = runTest(dispatcher) {
 +        for (relock in listOf(true, false)) {
@@ -71111,7 +71652,7 @@ index 0efedffb4..384849ef1 100644
 +                navigateToError = mockk(),
 +                messageAvailabilityDataSource = mockk(relaxed = true)
 +            )
-+            shield(true)
++            shield(true) { true }
 +            verify(exactly = 1) { router.back() }
 +            advanceUntilIdle()
 +            verify(exactly = 1) { router.back() }
@@ -71151,46 +71692,55 @@ index 0efedffb4..384849ef1 100644
 +            navigateToError = errors,
 +            messageAvailabilityDataSource = messages
 +        )
-+        shield(true)
++        shield(true) { true }
 +        advanceUntilIdle()
 +        verify(exactly = 0) { messages.onShieldingInitiated() }
 +        coVerify(exactly = 0) { software.submitShield(any(), any()) }
 +        verify(exactly = 1) { errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError }, any()) }
 +
 +        available = true
-+        shield(false)
++        shield(false) { true }
 +        advanceUntilIdle()
 +        verify(exactly = 1) { messages.onShieldingInitiated() }
 +        verify(exactly = 1) { errors(ErrorArgs.ShieldingError(failure), any()) }
 +    }
 +
 +    @Test
++    fun staleDialogCannotCloseOrBeginConfirmation() = runTest(dispatcher) {
++        val router = mockk<NavigationRouter>()
++        val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
++        shield(true) { false }
++        advanceUntilIdle()
++        verify(exactly = 0) { router.back() }
++    }
++
++    @Test
 +    fun softwareShieldClosesDialogAtTapOnly() = runTest(dispatcher) {
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
-+        shield(true)
++        shield(true) { true }
 +        verify(exactly = 1) { router.back() }
 +        advanceUntilIdle()
 +        verify(exactly = 1) { router.back() }
-+        shield(false)
++        shield(false) { true }
 +        advanceUntilIdle()
 +        verify(exactly = 1) { router.back() }
 +    }
 +
-@@ -142 +301,2 @@ class ShieldFundsUseCaseTest {
+@@ -142 +310,2 @@ class ShieldFundsUseCaseTest {
 -        navigateToError: NavigateToErrorUseCase
 +        navigateToError: NavigateToErrorUseCase,
 +        router: NavigationRouter = mockk(relaxed = true),
-@@ -143,0 +304 @@ class ShieldFundsUseCaseTest {
+@@ -143,0 +313 @@ class ShieldFundsUseCaseTest {
 +        access = AppAccessSession().apply { unlock() },
-@@ -148,2 +309,4 @@ class ShieldFundsUseCaseTest {
+@@ -148,2 +318,4 @@ class ShieldFundsUseCaseTest {
 -            mockk<ZashiProposalRepository>(relaxed = true) { coEvery { submit() } returns submitResult },
 -        navigationRouter = mockk<NavigationRouter>(relaxed = true),
 +            mockk<ZashiProposalRepository>(relaxed = true) {
 +                coEvery { submitShield(any(), any()) } returns submitResult
 +            },
 +        navigationRouter = router,
-@@ -151 +314,6 @@ class ShieldFundsUseCaseTest {
+@@ -151 +323,6 @@ class ShieldFundsUseCaseTest {
 -            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<ZodlAccount>() },
 +            mockk<AccountDataSource> {
 +                val selected = mockk<ZodlAccount> { every { isSelected } returns true }
@@ -71198,9 +71748,9 @@ index 0efedffb4..384849ef1 100644
 +                every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
 +            },
-@@ -160,0 +329 @@ class ShieldFundsUseCaseTest {
+@@ -160,0 +338 @@ class ShieldFundsUseCaseTest {
 +        access = AppAccessSession().apply { unlock() },
-@@ -167 +336,6 @@ class ShieldFundsUseCaseTest {
+@@ -167 +345,6 @@ class ShieldFundsUseCaseTest {
 -            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<LedgerAccount>() },
 +            mockk<AccountDataSource> {
 +                val selected = mockk<LedgerAccount> { every { isSelected } returns true }
@@ -71678,7 +72228,7 @@ index 9e55e6f64..6356c54fd 100644
 +        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
-index 1d445dd11..e999bd582 100644
+index 1d445dd11..bcf9c4cb9 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -71752,6 +72302,9 @@ index 1d445dd11..e999bd582 100644
 +                selectedAsset = SwapAssetTestFixture.asset(),
 @@ -187,0 +196 @@ class ViewOnlySpendGuardTest {
 +                    access = AppAccessSession().apply { unlock() },
+@@ -198 +207 @@ class ViewOnlySpendGuardTest {
+-            useCase(closeCurrentScreen = true)
++            useCase(closeCurrentScreen = true) { true }
 @@ -201 +210 @@ class ViewOnlySpendGuardTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.createShieldProposal() }
 +            coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
@@ -73810,26 +74363,28 @@ index 000000000..7a287e9a2
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..431618032 100644
+index 60fb65a67..c431b4819 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.AccountUuid
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.home
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+@@ -4,0 +6 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -5,0 +7 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+@@ -5,0 +8 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -13,0 +16 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+@@ -13,0 +17 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.HomeMessageData
-@@ -18,0 +22,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
+@@ -18,0 +23,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
-@@ -21,0 +27,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -21,0 +28,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -39,0 +49 @@ import kotlin.test.assertEquals
+@@ -39,0 +50 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
-@@ -129,0 +140,31 @@ class HomeVMButtonsTest {
+@@ -129,0 +141,71 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun staleShieldBannerBodyOpensHelpAndOnlyTheButtonCanShield() = runTest {
 +        val navigation = mockk<NavigationRouter>(relaxed = true)
@@ -73840,11 +74395,12 @@ index 60fb65a67..431618032 100644
 +        }
 +        val vm = vm(
 +            selectedAccount = MutableStateFlow(zodl()),
-+            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000)),
++            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000), sdkAccount.accountUuid),
 +            shieldFundsInfo = preferences,
 +            navigation = navigation,
 +            shieldFundsFromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences),
 +        )
++        vm.shieldVisit.value = ShieldVisit { true }
 +        collect(vm)
 +        runCurrent()
 +
@@ -73853,34 +74409,73 @@ index 60fb65a67..431618032 100644
 +        runCurrent()
 +        verify(exactly = 1) { navigation.forward(ShieldFundsInfo) }
 +        coVerify(exactly = 0) { preferences.get() }
-+        verify(exactly = 0) { shield(any()) }
++        verify(exactly = 0) { shield(any(), any()) }
 +
 +        banner.onButtonClick()
 +        runCurrent()
 +        coVerify(exactly = 1) { preferences.get() }
-+        verify(exactly = 1) { shield(closeCurrentScreen = false) }
++        verify(exactly = 1) { shield(false, any()) }
 +    }
 +
-@@ -137,0 +179,4 @@ class HomeVMButtonsTest {
++    @Test
++    fun shieldRequiresTheSameAccountBalanceAndActiveVisit() {
++        val amount = Zatoshi(200_000)
++        val original = zodl().copy(transparentBalance = amount)
++        val other = original.copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
++        val owner = sdkAccount.accountUuid
++        var current = true
++        val visit = ShieldVisit { current }
++
++        assertEquals(true, visit.matches(original, owner, amount))
++        assertEquals(false, visit.matches(other, owner, amount))
++        assertEquals(false, visit.matches(original, owner, Zatoshi(300_000)))
++        assertEquals(false, visit.matches(zodl(), owner, amount))
++        val dust = Zatoshi(10_000)
++        assertEquals(false, visit.matches(original.copy(transparentBalance = dust), owner, dust))
++        current = false
++        assertEquals(false, visit.matches(original, owner, amount))
++    }
++
++    @Test
++    fun leavingDuringPreferenceReadCannotStartShieldingOrOpenHelp() = runTest {
++        val shield = mockk<ShieldFundsUseCase>()
++        val navigation = mockk<NavigationRouter>()
++        for (enabled in listOf(false, true)) {
++            var active = true
++            val preferences = mockk<ShieldFundsInfoProvider> {
++                coEvery { get() } answers {
++                    active = false
++                    enabled
++                }
++            }
++            val fromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences)
++            fromMessage(HomeMessageData.ShieldFunds(Zatoshi(200_000), sdkAccount.accountUuid), ShieldVisit { active })
++            coVerify(exactly = 1) { preferences.get() }
++        }
++        verify(exactly = 0) { shield(any(), any()) }
++        verify(exactly = 0) { navigation.forward(ShieldFundsInfo) }
++    }
++
+@@ -137,0 +220,4 @@ class HomeVMButtonsTest {
 +        homeMessage: HomeMessageData? = null,
 +        shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
 +        navigation: NavigationRouter = mockk(relaxed = true),
 +        shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
-@@ -141,5 +186 @@ class HomeVMButtonsTest {
+@@ -141,5 +227 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 -            },
 -        shieldFundsInfoProvider =
 -            mockk<ShieldFundsInfoProvider> {
 -                every { observe() } returns flowOf(false)
 +                every { observe() } returns flowOf(homeMessage)
-@@ -146,0 +188 @@ class HomeVMButtonsTest {
+@@ -146,0 +229 @@ class HomeVMButtonsTest {
 +        shieldFundsInfoProvider = shieldFundsInfo,
-@@ -148,2 +190,2 @@ class HomeVMButtonsTest {
+@@ -148,2 +231,2 @@ class HomeVMButtonsTest {
 -        navigationRouter = mockk(relaxed = true),
 -        shieldFundsFromMessage = mockk(relaxed = true),
 +        navigationRouter = navigation,
 +        shieldFundsFromMessage = shieldFundsFromMessage,
-@@ -158 +200 @@ class HomeVMButtonsTest {
+@@ -158 +241 @@ class HomeVMButtonsTest {
 -        homeMessageMapper = mockk(relaxed = true),
 +        homeMessageMapper = HomeMessageMapper(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt
@@ -74873,12 +75468,80 @@ index 76392f8c2..edc5acb39 100644
 +        if (deferDelivery) queued += block else consume(block)
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
-index 1dec990ab..dce3e99ce 100644
+index 1dec990ab..912966e95 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
-@@ -782 +782 @@ class RedeemGiftVMTest {
+@@ -5,0 +6 @@ import androidx.lifecycle.ViewModelStore
++import cash.z.ecc.android.sdk.Synchronizer
+@@ -6,0 +8,2 @@ import cash.z.ecc.android.sdk.model.Account
++import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
+@@ -9,0 +13,3 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -38 +43,0 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.flow.Flow
+@@ -120 +125,2 @@ class RedeemGiftVMTest {
+-            val vm = Env(this, account = null).startedVm()
++            val env = Env(this, account = null)
++            val vm = env.startedVm()
+@@ -123,0 +130,4 @@ class RedeemGiftVMTest {
++            assertFalse(state.redeemButton.isEnabled)
++            state.redeemButton.onClick()
++            runCurrent()
++            assertTrue(env.dataSource.redeemedTo.isEmpty())
+@@ -125,0 +136,16 @@ class RedeemGiftVMTest {
++    @Test
++    fun retainedRedeemButtonCannotTransferToALaterSelection() = runTest(dispatcher) {
++        val env = Env(this)
++        val vm = env.startedVm()
++        val previous = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
++        env.accounts.value = zashiAccount().copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
++        runCurrent()
++
++        previous.onClick()
++        runCurrent()
++        assertTrue(env.dataSource.redeemedTo.isEmpty())
++        assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
++        runCurrent()
++        assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
++    }
++
+@@ -743 +769 @@ class RedeemGiftVMTest {
+-        private val account: WalletAccount? = zashiAccount(),
++        account: WalletAccount? = zashiAccount(),
+@@ -744,0 +771 @@ class RedeemGiftVMTest {
++        val accounts = MutableStateFlow(account)
+@@ -767 +793,0 @@ class RedeemGiftVMTest {
+-            val accounts: Flow<WalletAccount?> = MutableStateFlow(account)
+@@ -772,4 +798,16 @@ class RedeemGiftVMTest {
+-            val getDestinationAddress =
+-                mockk<GetGiftCardDestinationAddressUseCase> {
+-                    coEvery { this@mockk.invoke() } returns ORCHARD_ADDRESS
+-                }
++            val engine = mockk<Synchronizer> {
++                coEvery { getCustomUnifiedAddress(any(), UnifiedAddressRequest.Orchard) } returns ORCHARD_ADDRESS
++            }
++            val source = mockk<AccountDataSource> {
++                every { selectionRevision } returns 0L
++                every { allAccounts } answers { MutableStateFlow(listOfNotNull(accounts.value)) }
++                coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection { true }
++            }
++            val getDestinationAddress = GetGiftCardDestinationAddressUseCase(
++                source,
++                mockk {
++                    coEvery { getSynchronizer() } returns engine
++                    every { isCurrentSynchronizer(engine) } returns true
++                },
++                AppAccessSession().apply { unlock() }
++            )
+@@ -782 +820 @@ class RedeemGiftVMTest {
 -            )
 +            ).also { it.display(GiftScreenOrigin(router.entryId) { true }) }
+@@ -788 +826 @@ class RedeemGiftVMTest {
+-            sdkAccount = mockk<Account>(relaxed = true),
++            sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
 index 4ff11b7a6..95346fc26 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt

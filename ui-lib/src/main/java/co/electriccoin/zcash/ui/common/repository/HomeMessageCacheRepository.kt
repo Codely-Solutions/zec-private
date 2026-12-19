@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
@@ -76,7 +77,8 @@ sealed interface HomeMessageData {
     data object Updating : RuntimeMessage()
 
     data class ShieldFunds(
-        val zatoshi: Zatoshi
+        val zatoshi: Zatoshi,
+        val owner: AccountUuid
     ) : RuntimeMessage()
 
     data object EnableTor : Prioritized {

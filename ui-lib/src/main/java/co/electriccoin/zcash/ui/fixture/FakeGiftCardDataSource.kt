@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.fixture
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
@@ -63,9 +64,10 @@ class FakeGiftCardDataSource(
 
     override suspend fun redeem(
         handle: GiftCardHandle,
-        toAddress: String
+        toAddress: GiftDestination
     ): GiftCardRedemption {
-        redeemedTo += toAddress
+        check(toAddress.permits())
+        redeemedTo += toAddress.address
         redeemGate?.await()
         redeemError?.let { throw it }
         return redemption

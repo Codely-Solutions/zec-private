@@ -131,6 +131,7 @@ sealed interface RedeemGiftState {
                     text = stringRes(R.string.redeemGift_redeem),
                     style = ButtonStyle.PRIMARY,
                     hapticFeedbackType = HapticFeedbackType.Confirm,
+                    isEnabled = walletName != null,
                     onClick = onRedeem
                 ),
             onBack = onBack

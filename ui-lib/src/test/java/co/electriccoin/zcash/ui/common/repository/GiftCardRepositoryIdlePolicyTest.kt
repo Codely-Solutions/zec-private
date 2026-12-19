@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.datasource.ParsedGiftCard
 import co.electriccoin.zcash.ui.common.datasource.StoredCardWallet
@@ -48,7 +49,7 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId) { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             observer.job.cancel()
@@ -75,7 +76,7 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId) { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             observer.job.cancel()
             advanceTimeBy(IDLE + 1.seconds)
@@ -256,7 +257,7 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId) { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             observer.job.cancel()
             runCurrent()
@@ -278,7 +279,7 @@ class GiftCardRepositoryIdlePolicyTest {
             val redeemingId = store.stash(LINK)
             val redeeming = observe(repository.observeSession(redeemingId))
             runCurrent()
-            repository.redeem(redeemingId) { ADDRESS }
+            repository.redeem(redeemingId) { GiftDestination(ADDRESS) { true } }
             dataSource.walletAlias = "giftcard_other"
             val otherId = store.stash(OTHER_LINK)
             val other = observe(repository.observeSession(otherId))
@@ -309,7 +310,7 @@ class GiftCardRepositoryIdlePolicyTest {
                 val observer = observe(repository.observeSession(linkId))
                 runCurrent()
                 if (redeems) {
-                    repository.redeem(linkId) { ADDRESS }
+                    repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
                     runCurrent()
                 }
 
@@ -388,7 +389,7 @@ class GiftCardRepositoryIdlePolicyTest {
 
             assertEquals(listOf(GiftCardHandle("fixture-2")), dataSource.closed)
             assertIs<GiftCardPhase.Ready>(live.latest().phase)
-            repository.redeem(liveId) { ADDRESS }
+            repository.redeem(liveId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             assertIs<GiftCardPhase.Redeemed>(live.latest().phase)
             live.job.cancel()

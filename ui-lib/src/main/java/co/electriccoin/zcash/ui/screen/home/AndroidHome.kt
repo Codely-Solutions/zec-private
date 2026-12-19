@@ -2,6 +2,7 @@
 
 package co.electriccoin.zcash.ui.screen.home
 
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.BindShieldVisit
 import co.electriccoin.zcash.ui.screen.donation.rememberHomeDonationSupport
 import co.electriccoin.zcash.ui.screen.donation.DonationShortcut
 import co.electriccoin.zcash.ui.screen.donation.HomeDonationInvitation
@@ -41,6 +42,7 @@ internal fun AndroidHome() {
             )
         }
     val homeVM = koinViewModel<HomeVM>()
+    BindShieldVisit(homeVM.shieldVisit)
     val activityWidgetVM = koinViewModel<ActivityWidgetVM>()
     val appBarState by topAppBarVM.state.collectAsStateWithLifecycle()
     val balanceState by balanceWidgetVM.state.collectAsStateWithLifecycle()

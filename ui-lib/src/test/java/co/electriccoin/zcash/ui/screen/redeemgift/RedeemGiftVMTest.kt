@@ -3,10 +3,16 @@ package co.electriccoin.zcash.ui.screen.redeemgift
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
+import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.GiftCardException
 import co.electriccoin.zcash.ui.common.model.GiftCardRedemption
 import co.electriccoin.zcash.ui.common.model.GiftCardStatus
@@ -35,7 +41,6 @@ import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -117,11 +122,32 @@ class RedeemGiftVMTest {
     @Test
     fun theDisclaimerNamesNoWalletUntilTheSelectedAccountIsKnown() =
         runTest(dispatcher) {
-            val vm = Env(this, account = null).startedVm()
+            val env = Env(this, account = null)
+            val vm = env.startedVm()
 
             val state = assertIs<RedeemGiftState.Ready>(vm.state.value)
             assertEquals(stringRes(R.string.redeemGift_ready_disclaimer_noWallet), state.disclaimer)
+            assertFalse(state.redeemButton.isEnabled)
+            state.redeemButton.onClick()
+            runCurrent()
+            assertTrue(env.dataSource.redeemedTo.isEmpty())
         }
+
+    @Test
+    fun retainedRedeemButtonCannotTransferToALaterSelection() = runTest(dispatcher) {
+        val env = Env(this)
+        val vm = env.startedVm()
+        val previous = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
+        env.accounts.value = zashiAccount().copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
+        runCurrent()
+
+        previous.onClick()
+        runCurrent()
+        assertTrue(env.dataSource.redeemedTo.isEmpty())
+        assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
+        runCurrent()
+        assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
+    }
 
     /** Reopening a ready card never shows the no-wallet disclaimer first when the wallet is already known. */
     @Test
@@ -740,8 +766,9 @@ class RedeemGiftVMTest {
      */
     private inner class Env(
         private val scope: TestScope,
-        private val account: WalletAccount? = zashiAccount(),
+        account: WalletAccount? = zashiAccount(),
     ) {
+        val accounts = MutableStateFlow(account)
         val dataSource = FakeGiftCardDataSource()
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter()
@@ -764,15 +791,26 @@ class RedeemGiftVMTest {
          * app's account flow is backed by an eagerly shared state flow.
          */
         fun newVm(linkId: String = this.linkId): RedeemGiftVM {
-            val accounts: Flow<WalletAccount?> = MutableStateFlow(account)
             val getSelectedWalletAccount =
                 mockk<GetSelectedWalletAccountUseCase> {
                     every { observe() } returns accounts
                 }
-            val getDestinationAddress =
-                mockk<GetGiftCardDestinationAddressUseCase> {
-                    coEvery { this@mockk.invoke() } returns ORCHARD_ADDRESS
-                }
+            val engine = mockk<Synchronizer> {
+                coEvery { getCustomUnifiedAddress(any(), UnifiedAddressRequest.Orchard) } returns ORCHARD_ADDRESS
+            }
+            val source = mockk<AccountDataSource> {
+                every { selectionRevision } returns 0L
+                every { allAccounts } answers { MutableStateFlow(listOfNotNull(accounts.value)) }
+                coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection { true }
+            }
+            val getDestinationAddress = GetGiftCardDestinationAddressUseCase(
+                source,
+                mockk {
+                    coEvery { getSynchronizer() } returns engine
+                    every { isCurrentSynchronizer(engine) } returns true
+                },
+                AppAccessSession().apply { unlock() }
+            )
             return RedeemGiftVM(
                 args = RedeemGiftArgs(linkId),
                 giftCardRepository = repository,
@@ -785,7 +823,7 @@ class RedeemGiftVMTest {
 
     private fun zashiAccount() =
         ZodlAccount(
-            sdkAccount = mockk<Account>(relaxed = true),
+            sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
             unifiedAddress = "unified",
             transparentAddress = "transparent",
             saplingAddress = "sapling",

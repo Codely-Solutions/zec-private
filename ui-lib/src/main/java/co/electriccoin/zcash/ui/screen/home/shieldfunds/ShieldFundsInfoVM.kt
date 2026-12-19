@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.home.shieldfunds
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import co.electriccoin.zcash.ui.common.usecase.isShieldFundsMessageEligible
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,17 +31,27 @@ class ShieldFundsInfoVM(
     private val navigationRouter: NavigationRouter,
     private val shieldFunds: ShieldFundsUseCase,
 ) : ViewModel() {
+    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
+
     val state: StateFlow<ShieldFundsInfoState?> =
         combine(
             getSelectedWalletAccount.observe(),
             shieldFundsInfoProvider.observe(),
-        ) { account, infoEnabled ->
+            shieldVisit,
+        ) { account, infoEnabled, visit ->
             val transparentAmount = account?.transparentBalance ?: Zatoshi(0)
             ShieldFundsInfoState(
                 onBack = ::onBack,
                 primaryButton =
                     ButtonState(
-                        onClick = ::onShieldClick,
+                        isEnabled = account != null && isShieldFundsMessageEligible(account),
+                        onClick = {
+                            if (account != null && visit != null) {
+                                shieldFunds(closeCurrentScreen = true) {
+                                    visit.matches(it, account.sdkAccount.accountUuid, transparentAmount)
+                                }
+                            }
+                        },
                         text = stringRes(R.string.smartBanner_content_shield_button),
                         hapticFeedbackType = HapticFeedbackType.Confirm
                     ),
@@ -72,6 +84,4 @@ class ShieldFundsInfoVM(
     private fun onNotNowClick() = navigationRouter.back()
 
     private fun onBack() = navigationRouter.back()
-
-    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
 }

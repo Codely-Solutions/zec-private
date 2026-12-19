@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
@@ -40,10 +41,13 @@ class ShieldFundsUseCase(
 
     private var job: Job? = null
 
-    operator fun invoke(closeCurrentScreen: Boolean) {
+    private fun selectedAccount(matches: (WalletAccount) -> Boolean): WalletAccount? =
+        accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }?.takeIf(matches)
+
+    operator fun invoke(closeCurrentScreen: Boolean, matches: (WalletAccount) -> Boolean) {
         val unlocked = access.capture()
         if (job?.isActive == true || unlocked == null) return
-        val account = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected } ?: return
+        val account = selectedAccount(matches) ?: return
         val revision = accountDataSource.selectionRevision
         val current = { unlocked() && revision == accountDataSource.selectionRevision }
         // Only the initiating tap owns this dialog. Never send Back after waiting for the engine.

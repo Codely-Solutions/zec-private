@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.datasource.ParsedGiftCard
 import co.electriccoin.zcash.ui.common.datasource.StoredCardWallet
@@ -150,7 +151,7 @@ class GiftCardRepositorySessionLifecycleTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId) { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             repository.checkAgain(linkId)
@@ -195,8 +196,8 @@ class GiftCardRepositorySessionLifecycleTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { ADDRESS }
-            repository.redeem("missing") { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem("missing") { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             assertTrue(dataSource.redeemedTo.isEmpty())
@@ -465,7 +466,7 @@ class GiftCardRepositorySessionLifecycleTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { ADDRESS }
+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             assertEquals(GiftCardPhase.Empty(isDust = true), observer.latest().phase)
 

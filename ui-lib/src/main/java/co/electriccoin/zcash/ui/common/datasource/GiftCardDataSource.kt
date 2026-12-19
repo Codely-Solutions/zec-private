@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import android.app.Application
 import cash.z.ecc.android.sdk.GiftCardRedeemer
 import cash.z.ecc.android.sdk.GiftCardRedeemers
@@ -82,7 +83,7 @@ interface GiftCardDataSource {
      */
     suspend fun redeem(
         handle: GiftCardHandle,
-        toAddress: String
+        toAddress: GiftDestination
     ): GiftCardRedemption
 
     /**
@@ -242,15 +243,18 @@ class GiftCardDataSourceImpl(
     @Suppress("TooGenericExceptionCaught")
     override suspend fun redeem(
         handle: GiftCardHandle,
-        toAddress: String
+        toAddress: GiftDestination
     ): GiftCardRedemption {
         val held = held(handle)
         held.priorClose?.join()
-        val recipient = RecipientAddress.new(toAddress, held.network)
+        val recipient = RecipientAddress.new(toAddress.address, held.network)
         val memo = redeemMemo(label = application.getString(R.string.redeemGift_memo), message = held.card.description)
+        val engine = synchronizerProvider.synchronizer.value
+        // A refusal before SDK entry must not replace the redeemer or cancel an admitted transaction.
+        check(toAddress.permits())
         val redemption =
             try {
-                held.redeemer.redeem(recipient, memo, synchronizerProvider.synchronizer.value)
+                held.redeemer.redeem(recipient, memo, engine)
             } catch (e: SdkGiftCardException.Closed) {
                 throw GiftCardException.UnknownHandle(e)
             } catch (e: SdkGiftCardException.NetworkMismatch) {

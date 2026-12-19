@@ -229,3 +229,6 @@ enum class GiftCardFailure(
     /** The redemption failed; it is retried through a fresh check. */
     REDEEM_FAILED(isRetryable = true)
 }
+
+/** An Orchard receiver and the account and unlock checks required up to SDK admission. */
+class GiftDestination(val address: String, val permits: () -> Boolean)

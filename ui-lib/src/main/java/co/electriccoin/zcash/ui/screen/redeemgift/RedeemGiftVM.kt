@@ -76,9 +76,10 @@ class RedeemGiftVM(
         )
 
     private inner class Actions(private val origin: GiftScreenOrigin?) {
-        fun redeem() {
+        fun redeem(account: WalletAccount?) {
             if (origin?.permits?.invoke() == true) {
-                giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
+                val destination = getDestinationAddress.prepare(account ?: return) ?: return
+                giftCardRepository.redeem(args.linkId, destination)
             }
         }
 
@@ -118,7 +119,7 @@ class RedeemGiftVM(
                     ticker = stringRes(CURRENCY_TICKER),
                     message = session.summary?.message?.takeIf { it.isNotBlank() },
                     walletName = account?.name,
-                    onRedeem = actions::redeem,
+                    onRedeem = { actions.redeem(account) },
                     onBack = actions::back
                 )
             }

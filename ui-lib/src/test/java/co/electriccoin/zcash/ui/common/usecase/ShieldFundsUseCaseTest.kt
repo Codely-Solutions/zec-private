@@ -63,7 +63,7 @@ class ShieldFundsUseCaseTest {
             navigateToError = mockk(),
             messageAvailabilityDataSource = mockk()
         )
-        preview(true)
+        preview(true) { true }
         advanceUntilIdle()
         verify(exactly = 0) { router.back() }
     }
@@ -91,10 +91,10 @@ class ShieldFundsUseCaseTest {
         val graph = koinApplication { modules(useCaseModule, dependencies) }
         try {
             val shield = graph.koin.get<ShieldFundsUseCase>()
-            shield(true)
+            shield(true) { true }
             verify(exactly = 0) { router.back() }
             session.unlock()
-            shield(true)
+            shield(true) { true }
             verify(exactly = 1) { router.back() }
             session.lock()
             advanceUntilIdle()
@@ -110,7 +110,7 @@ class ShieldFundsUseCaseTest {
             val result = SubmitResult.Partial(txIds = listOf("a", "b"), statuses = listOf("success", "notAttempted"))
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(submitResult = result, navigateToError = navigateToError)(false)
+            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
             advanceUntilIdle()
 
             verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
@@ -122,7 +122,7 @@ class ShieldFundsUseCaseTest {
             val result = SubmitResult.GrpcFailure(txIds = listOf("a"))
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(submitResult = result, navigateToError = navigateToError)(false)
+            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
             advanceUntilIdle()
 
             verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
@@ -133,7 +133,7 @@ class ShieldFundsUseCaseTest {
         runTest(dispatcher) {
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(submitResult = SubmitResult.Success(txIds = listOf("a")), navigateToError = navigateToError)(false)
+            useCase(SubmitResult.Success(listOf("a")), navigateToError)(false) { true }
             advanceUntilIdle()
 
             verify(exactly = 0) { navigateToError(any(), any()) }
@@ -148,7 +148,7 @@ class ShieldFundsUseCaseTest {
             ledgerUseCase(
                 ledgerProposalPipeline = ledgerProposalPipeline,
                 ledgerNavigator = ledgerNavigator
-            )(false)
+            )(false) { true }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { ledgerProposalPipeline.createShieldProposal() }
@@ -169,7 +169,7 @@ class ShieldFundsUseCaseTest {
             ledgerUseCase(
                 ledgerProposalPipeline = ledgerProposalPipeline,
                 navigateToError = navigateToError
-            )(false)
+            )(false) { true }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
@@ -190,7 +190,7 @@ class ShieldFundsUseCaseTest {
                 ledgerProposalPipeline = ledgerProposalPipeline,
                 ledgerNavigator = ledgerNavigator,
                 navigateToError = navigateToError
-            )(false)
+            )(false) { true }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
@@ -230,7 +230,7 @@ class ShieldFundsUseCaseTest {
                 navigateToError = mockk(),
                 messageAvailabilityDataSource = mockk(relaxed = true)
             )
-            shield(true)
+            shield(true) { true }
             verify(exactly = 1) { router.back() }
             advanceUntilIdle()
             verify(exactly = 1) { router.back() }
@@ -270,28 +270,37 @@ class ShieldFundsUseCaseTest {
             navigateToError = errors,
             messageAvailabilityDataSource = messages
         )
-        shield(true)
+        shield(true) { true }
         advanceUntilIdle()
         verify(exactly = 0) { messages.onShieldingInitiated() }
         coVerify(exactly = 0) { software.submitShield(any(), any()) }
         verify(exactly = 1) { errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError }, any()) }
 
         available = true
-        shield(false)
+        shield(false) { true }
         advanceUntilIdle()
         verify(exactly = 1) { messages.onShieldingInitiated() }
         verify(exactly = 1) { errors(ErrorArgs.ShieldingError(failure), any()) }
     }
 
     @Test
+    fun staleDialogCannotCloseOrBeginConfirmation() = runTest(dispatcher) {
+        val router = mockk<NavigationRouter>()
+        val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
+        shield(true) { false }
+        advanceUntilIdle()
+        verify(exactly = 0) { router.back() }
+    }
+
+    @Test
     fun softwareShieldClosesDialogAtTapOnly() = runTest(dispatcher) {
         val router = mockk<NavigationRouter>(relaxed = true)
         val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
-        shield(true)
+        shield(true) { true }
         verify(exactly = 1) { router.back() }
         advanceUntilIdle()
         verify(exactly = 1) { router.back() }
-        shield(false)
+        shield(false) { true }
         advanceUntilIdle()
         verify(exactly = 1) { router.back() }
     }

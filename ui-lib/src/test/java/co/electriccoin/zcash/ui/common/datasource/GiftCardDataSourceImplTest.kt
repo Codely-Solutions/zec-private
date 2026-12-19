@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import android.app.Application
 import cash.z.ecc.android.sdk.GiftCardRedeemer
 import cash.z.ecc.android.sdk.GiftCardRedeemers
@@ -176,7 +177,7 @@ class GiftCardDataSourceImplTest {
                     results = listOf(TransactionSubmitResult.NotAttempted(TX_ID))
                 )
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
 
             verify(exactly = 2) {
                 GiftCardRedeemers.new(any(), any(), any(), any(), isTorEnabled = true, alias = any())
@@ -300,7 +301,9 @@ class GiftCardDataSourceImplTest {
             val cause = IllegalStateException("no connection to the server")
             coEvery { redeemer.redeem(recipient, any(), any()) } throws cause
 
-            val failure = assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            val failure = assertFailsWith<GiftCardException.SubmitFailed> {
+                dataSource.redeem(handle, allowedDestination)
+            }
             assertSame(cause, failure.cause)
             advanceUntilIdle()
 
@@ -318,7 +321,7 @@ class GiftCardDataSourceImplTest {
             val handle = dataSource.parse(LINK).summary.handle
             coEvery { redeemer.redeem(recipient, any(), any()) } throws CancellationException("foreign")
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { redeemer.close() }
@@ -333,7 +336,7 @@ class GiftCardDataSourceImplTest {
             coEvery { redeemer.redeem(recipient, any(), any()) } throws IllegalStateException("submit")
             coEvery { isTorEnabledStorageProvider.get() } throws IllegalStateException("preferences")
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             coVerify(exactly = 0) { redeemer.close() }
@@ -349,7 +352,7 @@ class GiftCardDataSourceImplTest {
             coEvery { redeemer.redeem(recipient, any(), any()) } throws IllegalStateException("submit")
             coEvery { isTorEnabledStorageProvider.get() } throws CancellationException("cancelled")
 
-            assertFailsWith<CancellationException> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<CancellationException> { dataSource.redeem(handle, allowedDestination) }
             assertEquals(1, newRedeemerCalls)
         }
 
@@ -381,7 +384,7 @@ class GiftCardDataSourceImplTest {
             val handle = dataSource.parse(LINK).summary.handle
             coEvery { redeemer.redeem(recipient, any(), any()) } throws SdkGiftCardException.NotChecked()
 
-            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, allowedDestination) }
         }
 
     @Test
@@ -391,7 +394,7 @@ class GiftCardDataSourceImplTest {
             val handle = dataSource.parse(LINK).summary.handle
             coEvery { redeemer.redeem(recipient, any(), any()) } throws SdkGiftCardException.InUse()
 
-            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, allowedDestination) }
         }
 
     @Test
@@ -401,7 +404,7 @@ class GiftCardDataSourceImplTest {
             val handle = dataSource.parse(LINK).summary.handle
             coEvery { redeemer.redeem(recipient, any(), any()) } throws SdkGiftCardException.NothingToRedeem()
 
-            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, allowedDestination) }
         }
 
     @Test
@@ -410,8 +413,19 @@ class GiftCardDataSourceImplTest {
             val dataSource = dataSource()
 
             assertFailsWith<GiftCardException.UnknownHandle> { dataSource.check(GiftCardHandle("nope")) }
-            assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(GiftCardHandle("nope"), ADDRESS) }
+            assertFailsWith<GiftCardException.UnknownHandle> {
+                dataSource.redeem(GiftCardHandle("nope"), allowedDestination)
+            }
         }
+
+    @Test
+    fun revokedDestinationStopsBeforeSdkEntryAndKeepsTheRedeemer() = runTest {
+        val dataSource = dataSource(this)
+        val handle = dataSource.parse(LINK).summary.handle
+        assertFailsWith<IllegalStateException> { dataSource.redeem(handle, GiftDestination(ADDRESS) { false }) }
+        coVerify(exactly = 0) { redeemer.redeem(any(), any(), any()) }
+        assertEquals(1, newRedeemerCalls)
+    }
 
     @Test
     fun redeemSendsToTheValidatedAddressAndReturnsTheTxId() =
@@ -421,7 +435,7 @@ class GiftCardDataSourceImplTest {
             coEvery { redeemer.redeem(recipient, any(), any()) } returns
                 GiftCardRedeemer.Redemption(fee = Zatoshi(FEE), results = listOf(success(TX_ID)))
 
-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
+            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
             assertEquals(1, newRedeemerCalls)
         }
 
@@ -437,7 +451,7 @@ class GiftCardDataSourceImplTest {
                     recordedInDestination = true
                 )
 
-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
+            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
             coVerify(exactly = 1) { redeemer.redeem(recipient, any(), mainSynchronizer) }
         }
 
@@ -453,7 +467,7 @@ class GiftCardDataSourceImplTest {
                     recordedInDestination = false
                 )
 
-            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
+            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
             advanceUntilIdle()
             coVerify(exactly = 0) { redeemer.close() }
             assertEquals(1, newRedeemerCalls)
@@ -466,7 +480,7 @@ class GiftCardDataSourceImplTest {
             val handle = dataSource.parse(LINK).summary.handle
             coEvery { redeemer.redeem(recipient, any(), any()) } throws SdkGiftCardException.NetworkMismatch()
 
-            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, allowedDestination) }
         }
 
     @Test
@@ -507,7 +521,7 @@ class GiftCardDataSourceImplTest {
         coEvery { redeemer.redeem(recipient, captureNullable(memo), any()) } returns
             GiftCardRedeemer.Redemption(fee = Zatoshi(FEE), results = listOf(success(TX_ID)))
 
-        dataSource.redeem(handle, ADDRESS)
+        dataSource.redeem(handle, allowedDestination)
 
         return assertNotNull(memo.captured)
     }
@@ -523,7 +537,7 @@ class GiftCardDataSourceImplTest {
                     results = listOf(TransactionSubmitResult.NotAttempted(TX_ID))
                 )
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { redeemer.close() }
@@ -559,7 +573,7 @@ class GiftCardDataSourceImplTest {
                     results = listOf(TransactionSubmitResult.NotAttempted(TX_ID))
                 )
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             verify(exactly = 0) { parsedCard.wipe() }
@@ -573,7 +587,7 @@ class GiftCardDataSourceImplTest {
             coEvery { redeemer.redeem(recipient, any(), any()) } returns
                 GiftCardRedeemer.Redemption(fee = Zatoshi(FEE), results = emptyList())
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             assertEquals(2, newRedeemerCalls)
@@ -593,7 +607,7 @@ class GiftCardDataSourceImplTest {
 
             assertEquals(
                 GiftCardRedemption(txId = success(TX_ID).txIdString(), received = Zatoshi(AMOUNT - FEE)),
-                dataSource.redeem(handle, ADDRESS)
+                dataSource.redeem(handle, allowedDestination)
             )
         }
 
@@ -668,7 +682,7 @@ class GiftCardDataSourceImplTest {
             val cause = SdkGiftCardException.Closed()
             coEvery { redeemer.redeem(recipient, any(), any()) } throws cause
 
-            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, ADDRESS) }
+            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, allowedDestination) }
 
             assertSame(cause, e.cause)
         }
@@ -686,7 +700,7 @@ class GiftCardDataSourceImplTest {
                 )
             }
 
-            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
+            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
             advanceUntilIdle()
 
             coVerify(exactly = 1) { redeemer.close() }
@@ -712,7 +726,7 @@ class GiftCardDataSourceImplTest {
             dataSource.close(dataSource.parse(LINK).summary.handle)
             val handle = dataSource.parse(LINK).summary.handle
 
-            dataSource.redeem(handle, ADDRESS)
+            dataSource.redeem(handle, allowedDestination)
 
             assertEquals(listOf("closed", "redeemed"), events)
         }
@@ -808,6 +822,7 @@ private const val CARD_ID = "0123456789abcdef0123456789abcdef"
 private const val ALIAS = "giftcard_$CARD_ID"
 private const val OTHER_ALIAS = "giftcard_fedcba9876543210fedcba9876543210"
 private const val ADDRESS = "u1destination"
+private val allowedDestination = GiftDestination(ADDRESS) { true }
 private const val BIRTHDAY = 3_100_000L
 private const val AMOUNT = 10_000_000L
 private const val FEE = 10_000L

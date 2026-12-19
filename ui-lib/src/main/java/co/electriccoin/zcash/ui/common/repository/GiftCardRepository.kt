@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.GiftDestination
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.datasource.ParsedGiftCard
@@ -87,7 +88,7 @@ interface GiftCardRepository {
      */
     fun redeem(
         linkId: String,
-        toAddress: suspend () -> String
+        toAddress: suspend () -> GiftDestination
     )
 
     /**
@@ -224,7 +225,7 @@ class GiftCardRepositoryImpl(
 
     override fun redeem(
         linkId: String,
-        toAddress: suspend () -> String
+        toAddress: suspend () -> GiftDestination
     ) {
         synchronized(lock) {
             val session =
@@ -510,7 +511,7 @@ class GiftCardRepositoryImpl(
     @Suppress("TooGenericExceptionCaught")
     private suspend fun redeem(
         session: Session,
-        toAddress: suspend () -> String
+        toAddress: suspend () -> GiftDestination
     ) {
         val handle = session.handle ?: return
         val phase =

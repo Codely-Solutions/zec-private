@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.screen.balances.spendable
 
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -22,7 +25,6 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 class SpendableBalanceVM(
@@ -30,9 +32,11 @@ class SpendableBalanceVM(
     private val navigationRouter: NavigationRouter,
     private val shieldFunds: ShieldFundsUseCase,
 ) : ViewModel() {
+    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
+
     val state =
-        accountDataSource.selectedAccount.map { account ->
-            createState(account)
+        combine(accountDataSource.selectedAccount, shieldVisit) { account, visit ->
+            createState(account, visit)
         }.filterNotNull()
             .stateIn(
                 scope = viewModelScope,
@@ -47,7 +51,7 @@ class SpendableBalanceVM(
             )
 
     @Suppress("ReturnCount")
-    private fun createState(account: WalletAccount?): SpendableBalanceState? {
+    private fun createState(account: WalletAccount?, visit: ShieldVisit? = null): SpendableBalanceState? {
         if (account == null) return null
         val balances = account.loadedBalances ?: return null
         val canShield = account.isSpendable && balances.isShieldingAvailable
@@ -57,7 +61,20 @@ class SpendableBalanceVM(
             positive = createPositiveButton(canShield),
             onBack = ::onBack,
             rows = createInfoRows(balances),
-            shieldButton = createShieldButtonState(balances, canShield)
+            shieldButton = if (canShield) {
+                SpendableBalanceShieldButtonState(
+                    amount = balances.transparentBalance,
+                    onShieldClick = {
+                        if (visit != null) {
+                            shieldFunds(closeCurrentScreen = true) {
+                                visit.matches(it, account.sdkAccount.accountUuid, balances.transparentBalance)
+                            }
+                        }
+                    }
+                )
+            } else {
+                null
+            }
         )
     }
 
@@ -158,16 +175,5 @@ class SpendableBalanceVM(
         )
     }
 
-    private fun createShieldButtonState(
-        balances: LoadedAccountBalances,
-        canShield: Boolean
-    ): SpendableBalanceShieldButtonState? =
-        SpendableBalanceShieldButtonState(
-            amount = balances.transparentBalance,
-            onShieldClick = ::onShieldClick
-        ).takeIf { canShield }
-
     private fun onBack() = navigationRouter.back()
-
-    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
 }

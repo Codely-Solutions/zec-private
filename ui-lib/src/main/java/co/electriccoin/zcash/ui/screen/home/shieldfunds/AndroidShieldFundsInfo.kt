@@ -11,6 +11,7 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun AndroidShieldFundsInfo() {
     val vm = koinViewModel<ShieldFundsInfoVM>()
+    BindShieldVisit(vm.shieldVisit)
     val state by vm.state.collectAsStateWithLifecycle()
     ShieldFundsInfoView(state)
 }

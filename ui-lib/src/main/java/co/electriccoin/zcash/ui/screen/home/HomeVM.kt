@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.home
 
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
@@ -102,12 +104,15 @@ class HomeVM(
                 initialValue = null
             )
 
+    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
+
     private val messageState =
         combine(
             messageData,
             shieldFundsInfoProvider.observe(),
-        ) { message, isShieldFundsInfoEnabled ->
-            createMessageState(message, isShieldFundsInfoEnabled)
+            shieldVisit,
+        ) { message, info, visit ->
+            createMessageState(message, info, visit)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(0, 0),
@@ -230,7 +235,7 @@ class HomeVM(
     )
 
     @Suppress("CyclomaticComplexMethod")
-    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean) =
+    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean, visit: ShieldVisit?) =
         when (data) {
             is HomeMessageData.Backup -> {
                 WalletBackupMessageState(
@@ -297,8 +302,10 @@ class HomeVM(
                 homeMessageMapper.createState(
                     data = data,
                     isShieldFundsInfoEnabled = isShieldFundsInfoEnabled,
-                    onClick = ::onShieldFundsMessageClick,
-                    onButtonClick = ::onShieldFundsMessageButtonClick,
+                    onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },
+                    onButtonClick = {
+                        if (visit != null) viewModelScope.launch { shieldFundsFromMessage(data, visit) }
+                    },
                 )
             }
 
@@ -361,11 +368,6 @@ class HomeVM(
 
     private fun onWalletBackupMessageButtonClick() =
         navigationRouter.forward(WalletBackupDetail(false))
-
-    private fun onShieldFundsMessageClick() = navigationRouter.forward(ShieldFundsInfo)
-
-    private fun onShieldFundsMessageButtonClick() =
-        viewModelScope.launch { shieldFundsFromMessage() }
 
     private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
         navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
