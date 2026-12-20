@@ -34,6 +34,18 @@ def market_reference_state(labels):
     return None
 
 
+def settled_quote_review(state, action, *, clock=time.monotonic):
+    # SwapQuoteVM replaces the initial price notice within eight seconds. Let the sheet
+    # settle before expanding it, then require the current review again.
+    until = clock() + 8
+    while clock() < until:
+        labels = {n.get('text', '').casefold() for n in state.get('nodes', [])}
+        if market_reference_state(labels) is not None or 'get a quote' in labels:
+            break
+        state = action('snapshot')
+    return state
+
+
 def inspect_market_reference(state, action, *, clock=time.monotonic):
     deadline = clock() + 22
     expansion_seconds = None
@@ -43,10 +55,15 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
                    'market reference', 'reference difference', 'market comparison',
                    'price check unavailable', 'no market reference for this asset'}
     seen = set()
+    samples = []
     while True:
         nodes = state.get('nodes', [])
         current = {node['text'].casefold() for node in nodes if node.get('text')}
         seen.update(current & safe_labels)
+        flags = tuple(sum(bool(n.get(key)) for n in nodes) for key in ('text', 'clickable', 'editable', 'enabled'))
+        sample = (len(nodes), flags, state.get('quoteExpanded'))
+        if not samples or samples[-1] != sample:
+            samples.append(sample)
         expansion_observed |= state.get('quoteExpanded') is True
         on_review = 'review quote' in current or (
             'quote details' in current and bool(current & {'confirm', 'swap anyway'})
@@ -84,7 +101,7 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
             state = action('snapshot')
     raise RuntimeError(f'Quote market result unavailable to the UI test (expansion_seconds={expansion_seconds}, '
                        f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)}, '
-                       f'last_nodes={len(nodes)}, expanded={expansion_observed}, returned_to_form={on_form})')
+                       f'last_nodes={len(nodes)}, expanded={expansion_observed}, returned_to_form={on_form}, shapes={samples[-8:]})')
 
 
 def set_quote_tor_mode(use_tor, action, click, wait, back):
@@ -308,7 +325,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                 state=action('snapshot')
             if not (labels(state) & {'confirm', 'swap anyway'}):
                 raise RuntimeError('Quote review action did not become available')
-            reference = inspect_market_reference(state, action)
+            reference = inspect_market_reference(settled_quote_review(state, action), action)
             independent_comparisons += reference in ('compared', 'warning')
             reference_states.append(reference)
             action('back')

@@ -19,7 +19,7 @@ from quote_recovery import (
     same_controller_retry, unused_reservation, verify_delta,
 )
 from size_workflow_ui_scenario import (
-    inspect_market_reference, market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode,
+    settled_quote_review, inspect_market_reference, market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode,
     tor_http_failure,
 )
 from tor_resident_ui_driver import quote_stage_records
@@ -458,6 +458,18 @@ class QuoteRecoveryTests(unittest.TestCase):
         ), 'compared')
         self.assertEqual([call.args[0] for call in action.call_args_list],
                          ['click_text', 'snapshot', 'snapshot', 'snapshot', 'snapshot', 'scroll'])
+
+    def test_quote_expansion_uses_fresh_review_and_never_accepts_a_return_to_form(self):
+        start = {'nodes': [{'text': 'Review Quote'}, {'text': 'Quote details'}]}
+        settled = {'nodes': [{'text': 'Quote details'}, {'text': 'Confirm'}]}
+        action = Mock(side_effect=[start, settled])
+        self.assertIs(settled_quote_review(start, action, clock=iter((0, 1, 7, 8)).__next__), settled)
+        self.assertEqual([call.args for call in action.call_args_list], [('snapshot',), ('snapshot',)])
+        form = {'nodes': [{'text': 'Get a quote'}, {'text': 'private label'}]}
+        self.assertIs(settled_quote_review(form, action, clock=lambda: 0), form)
+        with self.assertRaisesRegex(RuntimeError, 'returned_to_form=True') as failure:
+            inspect_market_reference(form, action, clock=iter((0, 23)).__next__)
+        self.assertNotIn('private label', str(failure.exception))
 
     def test_single_unrelated_label_cannot_spend_quote_scroll_budget(self):
         review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
