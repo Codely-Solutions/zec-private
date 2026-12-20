@@ -453,7 +453,10 @@ def claim_hosted(address, root, port, negative, fauzec, post_by):
         raise RuntimeError('Claim already attempted; preserve ledger, no resubmission')
 
     # Recheck both providers. A positive status did not establish NU8 payout compatibility.
-    _, fund = select_faucet(port, allow_fallback=True)
+    try:
+        _, fund = select_faucet(port, allow_fallback=True)
+    except Exception:
+        raise RuntimeError('Hosted provider recheck failed; no claim') from None
     if fund is not (claim_fauzec if fauzec else claim_valar):
         raise RuntimeError('Hosted fallback requires the reviewed provider; no claim')
     alternate_negative = verify_unavailable_proxy(host)
@@ -538,6 +541,8 @@ def claim_hosted(address, root, port, negative, fauzec, post_by):
                 except OSError:
                     # Keep the last confirmed sidecar and the original funding failure.
                     pass
+            if fauzec:
+                raise RuntimeError('Fauzec claim incomplete; preserve reservation, no resubmission') from None
             raise
 
 
@@ -552,7 +557,8 @@ def submit_fauzec(client, pinned, address, state, save, began):
             or reply.get('network') != 'testnet' or reply.get('state') == 'failed'
             or reply.get('outcome') in ('refused', 'failed')):
         raise RuntimeError('Unexpected Fauzec claim; no resubmission')
-    state.update(status='pending', claim_id=identity)
+    # The lookup token reveals the address and memo. Never persist it.
+    state.update(status='pending')
     save()
     stop = time.monotonic() + 210
     while time.monotonic() < stop:
@@ -575,7 +581,7 @@ def submit_fauzec(client, pinned, address, state, save, began):
             raise RuntimeError('Unconfirmed NU8 payout; no resubmission')
         state.update(status='broadcast', txid=txid)
         save()
-        return dict(provider=FAUZEC_PROVIDER, txid=txid, claim_id=identity, claim_requests=1,
+        return dict(provider=FAUZEC_PROVIDER, txid=txid, claim_requests=1,
                     tor_transport_verified=True, proxy_unavailable_failed_closed=True,
                     persistent_tor_connection=True, claim_poll_same_tls=True, source_url=FAUZEC_API,
                     primary_rejection_run=PRIMARY_REJECTION_RUN, confirmed_height=height,

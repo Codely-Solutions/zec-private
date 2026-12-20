@@ -103,6 +103,9 @@ def verify_funded_provider(core, version):
                 and all(funding.get(key) is True for key in ('tor_transport_verified',
                         'proxy_unavailable_failed_closed', 'persistent_tor_connection'))
                 and isinstance(funding.get('txid'), str) and re.fullmatch('[a-f0-9]{64}', funding['txid'])
+                and not {'claim_id', 'request_id', 'address', 'memo'}.intersection(funding)
+                and type(core['stages']['fund'].get('balance_zatoshi')) is int
+                and core['stages']['fund']['balance_zatoshi'] == DRIP_ZAT
                 and core['stages']['fund']['funding_txid'] == funding.get('txid')
                 and core['stages']['fund']['app_transaction_state'] == 'Confirmed',
                 'Expected confirmed NU8 payment from Fauzec')

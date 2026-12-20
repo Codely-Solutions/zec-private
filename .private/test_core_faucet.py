@@ -221,10 +221,15 @@ class HostedValarTest(unittest.TestCase):
                         return core_faucet.claim_fauzec(address, root, 9050, True)
                     if case == 'success':
                         proof = send()
-                        fund = dict(funding_txid=self.txid, app_transaction_state='Confirmed')
+                        self.assertNotIn('test-1', json.dumps(proof))
+                        fund = dict(funding_txid=self.txid, app_transaction_state='Confirmed', balance_zatoshi=100000000)
                         report = dict(funding_setup=proof, stages=dict(fund=fund))
                         nu8_transition.verify_funded_provider(report, 3234065)
-                        for key, value in [('amount_zat', 1), ('confirmed_height', 1), ('claim_requests', 2),
+                        for balance in (50000000, 100000000.0, None):
+                            with self.assertRaises(ValueError):
+                                nu8_transition.verify_funded_provider(
+                                    dict(report, stages=dict(fund=dict(fund, balance_zatoshi=balance))), 3234065)
+                        for key, value in [('claim_id', 'test-1'), ('amount_zat', 1), ('confirmed_height', 1), ('claim_requests', 2),
                                            ('claim_poll_same_tls', False), ('txid', 'a' * 64)]:
                             with self.assertRaises((ValueError, RuntimeError)):
                                 nu8_transition.verify_funded_provider(
@@ -235,7 +240,9 @@ class HostedValarTest(unittest.TestCase):
                     submits = [c for c in calls.call_args_list if c.args[1] == 'POST']
                     self.assertEqual(len(submits), int(case in ('success', 'refused', 'other', 'old', 'amount')))
                     if submits:
-                        self.assertNotIn(address, (Path(root)/'diag').read_text())
+                        for item in Path(root).iterdir():
+                            self.assertNotIn(address, item.read_text())
+                            self.assertNotIn('test-1', item.read_text())
                         with self.assertRaisesRegex(RuntimeError, 'already attempted'):
                             send()
 
