@@ -14,6 +14,32 @@ import core_faucet
 from contextlib import contextmanager
 
 
+class PublicDiscoveryTest(unittest.TestCase):
+    def test_only_status(self):
+        from faucet_status import Discovery
+        for host, path in Discovery.routes:
+            with self.assertRaises(ValueError):
+                TorHTTPS(host, 9050)
+            client = Discovery(host, 9050)
+            for method, route, body in [('POST', path, None), ('GET', path, b'x'),
+                                        ('GET', '/api/v1/claim', None)]:
+                with self.assertRaises(ValueError):
+                    client.request(method, route, body)
+
+    def test_failures_are_independent_and_sanitized(self):
+        from faucet_status import observations
+        values = [RuntimeError('secret'), (200, b'{"network":"testnet","memo":"secret"}'),
+                  (502, b'secret'), (200, b'{"node":{"canBuildTx":true}}')]
+        with patch.object(core_faucet, 'request', side_effect=values) as calls:
+            result = list(observations(9050))
+        self.assertEqual('unavailable', result[0]['capacity'])
+        self.assertTrue(result[1]['testnet'])
+        self.assertEqual(502, result[2]['http'])
+        self.assertTrue(result[3]['can_build'])
+        self.assertNotIn('secret', str(result))
+        self.assertEqual(['GET'] * 4, [call.args[1] for call in calls.call_args_list])
+
+
 class ReadinessTest(unittest.TestCase):
     ready=dict(network='testnet',healthy=True,auth='pow',spendableTaz=1,dripTaz=.1)
 

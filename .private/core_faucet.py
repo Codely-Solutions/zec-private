@@ -45,8 +45,10 @@ def exact(sock,size):
 
 
 class TorHTTPS(http.client.HTTPSConnection):
+    hosts = (FAUCET, VALAR_HOST)
+
     def __init__(self,host,port):
-        if host not in (FAUCET, VALAR_HOST) or not 1<=port<=65535:
+        if host not in self.hosts or not 1<=port<=65535:
             raise ValueError('Only explicit test setup hosts and loopback Tor are allowed')
         super().__init__(host,timeout=90,context=ssl.create_default_context())
         self.socks_port=port
