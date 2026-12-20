@@ -471,6 +471,14 @@ class QuoteRecoveryTests(unittest.TestCase):
             inspect_market_reference(form, action, clock=iter((0, 23)).__next__)
         self.assertNotIn('private label', str(failure.exception))
 
+    def test_quote_header_alone_after_expansion_does_not_trigger_scroll(self):
+        review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
+        partial = {'nodes': [{'text': 'Review Quote'}, {'text': 'Confirm'}]}
+        result = {'nodes': [{'text': 'Market comparison'}, {'text': 'In line with market'}]}
+        action = Mock(side_effect=[partial, dict(review, quoteExpanded=True), result])
+        self.assertEqual(inspect_market_reference(review, action, clock=lambda: 0), 'compared')
+        self.assertEqual([call.args[0] for call in action.call_args_list], ['click_text', 'snapshot', 'scroll'])
+
     def test_single_unrelated_label_cannot_spend_quote_scroll_budget(self):
         review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
         partial = {'nodes': [{'text': 'transient container'}]}

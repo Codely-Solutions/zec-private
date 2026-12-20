@@ -1,5 +1,6 @@
 package zec.uibridge;
 import android.app.*;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.os.*;
 import android.graphics.Rect;
 import android.view.*;
@@ -12,6 +13,7 @@ import java.util.*;
 public final class Bridge extends Instrumentation {
  private static final String TARGET="com.personal.zecprivate.foss.debug";
  private boolean running=true;
+ private boolean readingDetails=false;
  @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
  @Override public void onStart() {
   try {
@@ -50,16 +52,34 @@ public final class Bridge extends Instrumentation {
   JSONArray data=state.getJSONArray("nodes");
   if(data.length()<=1) {
    // A partial Compose hierarchy can contain one unrelated label during a transition.
-   if(Build.VERSION.SDK_INT>=34) getUiAutomation().clearCache();
-   AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
-   if(root!=null && TARGET.contentEquals(root.getPackageName())) root.refresh();
-   return readSnapshot();
+   if(!readingDetails) {
+    if(Build.VERSION.SDK_INT>=34) getUiAutomation().clearCache();
+    return readSnapshot();
+   }
+   UiAutomation ui=getUiAutomation();
+   AccessibilityServiceInfo service=ui.getServiceInfo();
+   int original=service.flags;
+   try {
+    // Requery the active target window with intermediate layout nodes included.
+    service.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+    ui.setServiceInfo(service);
+    if(Build.VERSION.SDK_INT>=34) ui.clearCache();
+    AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+    if(root!=null && !TARGET.contentEquals(root.getPackageName())) throw new SecurityException();
+    if(root!=null) root.refresh();
+    return readSnapshot(true);
+   } finally {
+    service.flags=original;
+    ui.setServiceInfo(service);
+   }
   }
   return state;
  }
- private JSONObject readSnapshot() throws Exception {
+ private JSONObject readSnapshot() throws Exception { return readSnapshot(false); }
+ private JSONObject readSnapshot(boolean visibleOnly) throws Exception {
   JSONArray data=new JSONArray();
   for(AccessibilityNodeInfo n:nodes()) {
+   if(visibleOnly && !n.isVisibleToUser()) continue;
    Rect b=new Rect();n.getBoundsInScreen(b);
    if(!text(n).isEmpty() || n.isClickable() || n.isEditable()) data.put(new JSONObject().put("text",text(n)).put("id",n.getViewIdResourceName()).put("bounds",b.flattenToString()).put("clickable",n.isClickable()).put("enabled",n.isEnabled()).put("editable",n.isEditable()).put("checked",n.isChecked()).put("package",String.valueOf(n.getPackageName())));
   }
@@ -113,6 +133,7 @@ public final class Bridge extends Instrumentation {
  }
  private JSONObject execute(JSONObject c) throws Exception {
   String action=c.getString("action");
+  if(!action.equals("snapshot") && !action.equals("scroll")) readingDetails=false;
   if(!action.equals("finish") && !action.equals("snapshot") && nodes().isEmpty())throw new SecurityException();
   if(action.equals("finish")){running=false;return new JSONObject().put("finished",true);}
   if(action.equals("inspect_tor_save") || action.equals("select_tor_setting")) {
@@ -131,6 +152,7 @@ public final class Bridge extends Instrumentation {
      throw new IllegalStateException();
     boolean expanded=Build.VERSION.SDK_INT>=30 && "Expanded".contentEquals(String.valueOf(found.getStateDescription()));
     if(!expanded && !found.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new IllegalStateException();
+    readingDetails=true;
    } else {
     Rect b=new Rect();found.getBoundsInScreen(b);tap(b.centerX(),b.centerY());
    }
@@ -160,6 +182,10 @@ public final class Bridge extends Instrumentation {
    }
    if(!done)throw new IllegalStateException();
   } else if(!action.equals("snapshot"))throw new IllegalArgumentException("Unsupported action");
-  SystemClock.sleep(700);return snapshot();
+  SystemClock.sleep(700);
+  if(Build.VERSION.SDK_INT>=34 && (action.equals("scroll") ||
+      (action.equals("click_text") && c.optString("text").equalsIgnoreCase("Quote details"))))
+   getUiAutomation().clearCache();
+  return snapshot();
  }
 }

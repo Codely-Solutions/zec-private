@@ -61,7 +61,8 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         current = {node['text'].casefold() for node in nodes if node.get('text')}
         seen.update(current & safe_labels)
         flags = tuple(sum(bool(n.get(key)) for n in nodes) for key in ('text', 'clickable', 'editable', 'enabled'))
-        sample = (len(nodes), flags, state.get('quoteExpanded'))
+        dismissal = bool(current & {'close sheet', 'dismiss', 'close bottom sheet', 'dismiss sheet'})
+        sample = (len(nodes), flags, state.get('quoteExpanded'), dismissal)
         if not samples or samples[-1] != sample:
             samples.append(sample)
         expansion_observed |= state.get('quoteExpanded') is True
@@ -81,7 +82,9 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
             and (len(current) > 1 or bool(current & {'minimum deposit', 'quote details', 'market comparison'}))
             and not on_form
         )
-        if expansion_seconds is not None and state.get('quoteExpanded') is False:
+        if expansion_seconds is not None and (state.get('quoteExpanded') is False or (
+            not expansion_observed and on_review and 'quote details' not in current
+        )):
             state = action('snapshot')
         elif on_review and 'quote details' in current and expansion_seconds is None and not expansion_observed:
             started = clock()
