@@ -1,5 +1,17 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import cash.z.ecc.android.sdk.model.Pczt
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.prepareOwnedShield
+import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
 import co.electriccoin.zcash.di.useCaseModule
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -140,63 +152,71 @@ class ShieldFundsUseCaseTest {
         }
 
     @Test
-    fun ledgerAccountCreatesProposalAndPcztThenOpensTheSignSheet() =
-        runTest(dispatcher) {
-            val ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true)
-            val ledgerNavigator = mockk<LedgerNavigator>(relaxed = true)
-
-            ledgerUseCase(
-                ledgerProposalPipeline = ledgerProposalPipeline,
-                ledgerNavigator = ledgerNavigator
-            )(false) { true }
+    fun ledgerShieldRequiresTheSameVisitUntilTheBoundRouteIsDelivered() = runTest(dispatcher) {
+        for (leave in listOf(false, true)) {
+            val pipeline = mockk<LedgerProposalPipeline>(relaxed = true)
+            val navigator = mockk<LedgerNavigator>(relaxed = true)
+            val shield = mockk<ShieldTransactionProposal>()
+            val approval = mockk<HardwarePaymentApproval> { every { id } returns "shield" }
+            coEvery { pipeline.prepareShield(any()) } returns shield
+            every { pipeline.hardwarePayments.approve(shield, any(), null, any()) } returns approval
+            every { pipeline.hardwarePayments.find("shield") } returns approval
+            val router = mockk<NavigationRouter>()
+            var live = true
+            var command: NavigationCommand? = null
+            every { router.custom(any()) } answers {
+                val block = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+                val pending = block(null) as NavigationCommand.FromEntry
+                live = !leave
+                command = pending.resolve(null)
+            }
+            ledgerUseCase(pipeline, navigator, router = router)(false) { live }
             advanceUntilIdle()
-
-            coVerify(exactly = 1) { ledgerProposalPipeline.createShieldProposal() }
-            coVerify(exactly = 1) { ledgerProposalPipeline.createPCZTFromProposal() }
-            verify(exactly = 1) { ledgerNavigator.forwardToSign() }
-            coVerify(exactly = 0) { ledgerProposalPipeline.clear() }
+            verify { navigator.approvedSignRoute("shield") }
+            assertEquals(!leave, command is NavigationCommand.Forward)
+            verify(exactly = if (leave) 1 else 0) { pipeline.clear(shield) }
+            verify(exactly = 0) { pipeline.clear() }
         }
+    }
 
     @Test
-    fun aLedgerFailureClearsTheProposalAndShowsTheShieldingGeneralError() =
-        runTest(dispatcher) {
-            val ledgerProposalPipeline =
-                mockk<LedgerProposalPipeline>(relaxed = true) {
-                    coEvery { createShieldProposal() } throws RuntimeException("boom")
-                }
-            val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-
-            ledgerUseCase(
-                ledgerProposalPipeline = ledgerProposalPipeline,
-                navigateToError = navigateToError
-            )(false) { true }
+    fun failureAndCancellationLeaveOtherLedgerProposalsAlone() = runTest(dispatcher) {
+        for (cancel in listOf(false, true)) {
+            val pipeline = mockk<LedgerProposalPipeline>(relaxed = true)
+            val error = if (cancel) CancellationException("cancelled") else IllegalStateException("boom")
+            coEvery { pipeline.prepareShield(any()) } throws error
+            val navigate = mockk<NavigateToErrorUseCase>(relaxed = true)
+            ledgerUseCase(pipeline, navigateToError = navigate)(false) { true }
             advanceUntilIdle()
-
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
-            verify(exactly = 1) { navigateToError(match<ErrorArgs> { it is ErrorArgs.ShieldingGeneralError }, any()) }
+            verify(exactly = 0) { pipeline.clear() }
+            verify(exactly = if (cancel) 0 else 1) {
+                navigate(match<ErrorArgs> { it is ErrorArgs.ShieldingGeneralError }, any())
+            }
         }
+    }
 
     @Test
-    fun aCancelledLedgerShieldClearsTheProposalWithoutShowingAnError() =
-        runTest(dispatcher) {
-            val ledgerProposalPipeline =
-                mockk<LedgerProposalPipeline>(relaxed = true) {
-                    coEvery { createPCZTFromProposal() } throws CancellationException("cancelled")
-                }
-            val ledgerNavigator = mockk<LedgerNavigator>(relaxed = true)
-            val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-
-            ledgerUseCase(
-                ledgerProposalPipeline = ledgerProposalPipeline,
-                ledgerNavigator = ledgerNavigator,
-                navigateToError = navigateToError
-            )(false) { true }
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
-            verify(exactly = 0) { navigateToError(any(), any()) }
-            verify(exactly = 0) { ledgerNavigator.forwardToSign() }
+    fun shieldPreparationRejectsRevokedOwnersAndReplacedSlots() = runTest(dispatcher) {
+        for (replace in listOf(true, false)) {
+            val account = mockk<KeystoneAccount>()
+            val slot = MutableStateFlow<TransactionProposal?>(null)
+            val replacement = mockk<ShieldTransactionProposal>()
+            val source = mockk<ProposalDataSource>()
+            val shield = mockk<ShieldTransactionProposal>()
+            coEvery { source.createShieldProposal(account) } returns shield
+            var permitted = true
+            val owner = PaymentDraftOwner(account, null) { permitted }
+            assertFailsWith<CancellationException> {
+                slot.prepareOwnedShield(owner, source, { proposal, selected ->
+                    assertEquals(account, selected)
+                    assertEquals(shield, proposal)
+                    if (replace) slot.value = replacement else permitted = false
+                    mockk<Pczt>()
+                }, { _, _, _ -> error("stale installation") }, { slot.compareAndSet(it, null) })
+            }
+            assertEquals(if (replace) replacement else null, slot.value)
         }
+    }
 
     @Test
     fun lockOrAccountChangeWhileConfirmingStopsShielding() = runTest(dispatcher) {
@@ -334,13 +354,14 @@ class ShieldFundsUseCaseTest {
         ledgerProposalPipeline: LedgerProposalPipeline,
         ledgerNavigator: LedgerNavigator = mockk(relaxed = true),
         navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
+        router: NavigationRouter = mockk(relaxed = true),
     ) = ShieldFundsUseCase(
         access = AppAccessSession().apply { unlock() },
         keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
         ledgerProposalPipeline = ledgerProposalPipeline,
         ledgerNavigator = ledgerNavigator,
         zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
-        navigationRouter = mockk<NavigationRouter>(relaxed = true),
+        navigationRouter = router,
         accountDataSource =
             mockk<AccountDataSource> {
                 val selected = mockk<LedgerAccount> { every { isSelected } returns true }

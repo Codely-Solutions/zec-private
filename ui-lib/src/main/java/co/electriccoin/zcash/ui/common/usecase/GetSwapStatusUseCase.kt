@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import android.content.Context
 import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -26,7 +27,6 @@ class GetSwapStatusUseCase(
     private val donationPreferences = context?.let(::DonationPreferences)
     suspend operator fun invoke(depositAddress: String) = observe(depositAddress).first { !it.isLoading }
 
-    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
     fun observe(depositAddress: String): Flow<SwapQuoteStatusData> =
         channelFlow {
             val data = MutableStateFlow(SwapQuoteStatusData())
@@ -36,7 +36,8 @@ class GetSwapStatusUseCase(
             }
 
             launch {
-                val expectedMetadata = metadataRepository.getSwapMetadata(depositAddress)
+                val tracked = metadataRepository.trackedSwap(depositAddress)
+                val expectedMetadata = tracked?.saved
 
                 if (expectedMetadata == null) {
                     data.update {
@@ -50,41 +51,39 @@ class GetSwapStatusUseCase(
 
                 data.update { it.copy(savedMetadata = expectedMetadata) }
 
-                while (true) {
-                    try {
-                        val result = swapRepository.checkSwapStatus(expectedMetadata)
-                        metadataRepository.updateSwap(
-                            depositAddress = depositAddress,
-                            amountOutFormatted = result.amountOutFormatted,
-                            status = result.status,
-                            mode = result.mode,
-                            origin = result.originAsset,
-                            destination = result.destinationAsset
-                        )
-                        if (result.status == SwapStatus.SUCCESS) {
-                            donationPreferences?.recordSuccessfulTransaction()
-                        }
-                        data.update {
-                            it.copy(
-                                status = result,
-                                isLoading = false,
-                                error = null
-                            )
-                        }
-                        if (result.status.isTerminal) {
-                            break
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        data.update { it.copy(isLoading = false, error = e) }
-                    }
-                    delay(30.seconds)
-                }
+                poll(tracked, data)
             }
 
             awaitClose()
         }
+
+    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
+    private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
+        while (tracked.current()) {
+            try {
+                val result = swapRepository.checkSwapStatus(tracked.saved)
+                if (!tracked.current()) break
+                metadataRepository.updateSwap(tracked, result)
+                if (!tracked.current()) break
+                if (result.status == SwapStatus.SUCCESS) {
+                    donationPreferences?.recordSuccessfulTransaction()
+                }
+                data.update { it.withReport(result) }
+                if (result.status.isTerminal) {
+                    break
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!tracked.current()) break
+                data.update { it.copy(isLoading = false, error = e) }
+            }
+            delay(30.seconds)
+        }
+        if (!tracked.current()) {
+            data.value = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Wallet changed"))
+        }
+    }
 }
 
 data class SwapQuoteStatusData(
@@ -92,7 +91,18 @@ data class SwapQuoteStatusData(
     val isLoading: Boolean = true,
     val error: Exception? = null,
     val savedMetadata: TransactionSwapMetadata? = null,
+    private val lastReportedRefund: java.math.BigDecimal? = null,
 ) {
+    val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)
+        ?.takeIf { it.signum() > 0 }
+
+    internal fun withReport(result: SwapQuoteStatus) = copy(
+        status = result,
+        isLoading = false,
+        error = null,
+        lastReportedRefund = result.refundedFormatted ?: lastReportedRefund,
+    )
+
     val originAsset = status?.originAsset
     val destinationAsset = status?.destinationAsset
 }

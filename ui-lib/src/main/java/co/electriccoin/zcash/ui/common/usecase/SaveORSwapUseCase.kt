@@ -1,13 +1,11 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import cash.z.ecc.android.sdk.model.Zatoshi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.SwapStatus
-import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
-import java.math.BigDecimal
 
 class SaveORSwapUseCase(
     private val swapRepository: SwapRepository,
@@ -15,27 +13,21 @@ class SaveORSwapUseCase(
     private val navigationRouter: NavigationRouter,
     // private val ephemeralAddressRepository: EphemeralAddressRepository,
 ) {
-    suspend operator fun invoke() {
-        val quote = (swapRepository.quote.value as? SwapQuoteData.Success)?.quote
-        if (quote != null) {
-            persistBeforeFunding(quote)
-            swapRepository.clear()
-            navigationRouter.backToRoot()
-        }
+    // The confirmation screen only offers this action after tracking was saved.
+    internal operator fun invoke(expected: SwapQuoteData.Success) {
+        if (swapRepository.clearIfCurrent(expected)) navigationRouter.backToRoot()
     }
 
-    suspend fun persistBeforeFunding(quote: SwapQuote) {
-        if (metadataRepository.getSwapMetadata(quote.depositAddress.address) != null) return
-        check(metadataRepository.markTxAsSwap(
-                depositAddress = quote.depositAddress.address,
-                provider = quote.provider,
-                totalFees = Zatoshi(0),
-                totalFeesUsd = BigDecimal(0),
-                amountOutFormatted = quote.amountOutFormatted,
-                mode = quote.mode,
-                status = SwapStatus.PENDING,
-                origin = quote.originAsset,
-                destination = quote.destinationAsset
-            )) { "Unable to save swap tracking before funding" }
+    private val tracking = Mutex()
+    private var savedId: String? = null
+
+    suspend fun persistBeforeFunding(expected: SwapQuoteData.Success) = tracking.withLock {
+        val owner = checkNotNull(expected.incoming)
+        check(owner.permits() && swapRepository.quote.value === expected)
+        if (savedId != expected.publicationId) {
+            check(metadataRepository.trackIncoming(expected)) { "Unable to save swap tracking before funding" }
+            savedId = expected.publicationId
+        }
+        check(owner.permits() && swapRepository.quote.value === expected)
     }
 }

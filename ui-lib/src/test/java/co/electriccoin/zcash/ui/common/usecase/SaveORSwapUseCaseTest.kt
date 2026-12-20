@@ -1,13 +1,15 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.IncomingOwner
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
-import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
-import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import io.mockk.every
+import kotlinx.coroutines.flow.MutableStateFlow
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -30,37 +32,45 @@ class SaveORSwapUseCaseTest {
         refundAddress = "refund",
     )
 
+    private var current = true
+    private val expected = SwapQuoteData.Success(quote, IncomingOwner(mockk()) { current })
+    private val quotes = MutableStateFlow<SwapQuoteData?>(expected)
+    private val repository = mockk<SwapRepository> { every { quote } returns quotes }
+    private val metadata = mockk<MetadataRepository>()
+    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val save = SaveORSwapUseCase(repository, metadata, router)
+
     @Test
-    fun savesPendingReferenceWithoutLeavingDepositInstructions() = runTest {
-        val metadata = metadata()
-        val router = mockk<NavigationRouter>(relaxed = true)
-        SaveORSwapUseCase(mockk<SwapRepository>(), metadata, router).persistBeforeFunding(quote)
-        coVerify(exactly = 1) {
-            metadata.markTxAsSwap("deposit", "near", quote.originAsset, quote.destinationAsset, any(), any(),
-                BigDecimal.ONE, SwapMode.FLEX_INPUT, SwapStatus.PENDING)
-        }
+    fun savesOnceBeforeFundingAndOnlyFinishesTheDisplayedQuote() = runTest {
+        coEvery { metadata.trackIncoming(expected) } returns true
+        save.persistBeforeFunding(expected)
+        save.persistBeforeFunding(expected)
+        coVerify(exactly = 1) { metadata.trackIncoming(expected) }
         verify(exactly = 0) { router.backToRoot() }
+        every { repository.clearIfCurrent(expected) } returnsMany listOf(false, true)
+        save(expected)
+        verify(exactly = 0) { router.backToRoot() }
+        save(expected)
+        verify(exactly = 1) { router.backToRoot() }
     }
 
     @Test
-    fun trackingSaveFailureBlocksFundingInstructions() = runTest {
-        val metadata = metadata()
-        coEvery { metadata.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns false
-        assertFailsWith<IllegalStateException> {
-            SaveORSwapUseCase(mockk(), metadata, mockk()).persistBeforeFunding(quote)
+    fun trackingFailureAndRevocationDuringPersistenceBlockFunding() = runTest {
+        coEvery { metadata.trackIncoming(expected) } returns false
+        assertFailsWith<IllegalStateException> { save.persistBeforeFunding(expected) }
+        coEvery { metadata.trackIncoming(expected) } coAnswers {
+            current = false
+            true
         }
+        assertFailsWith<IllegalStateException> { save.persistBeforeFunding(expected) }
     }
 
     @Test
-    fun existingRecordKeepsItsSettlementState() = runTest {
-        val metadata = metadata()
-        coEvery { metadata.getSwapMetadata("deposit") } returns mockk<TransactionSwapMetadata>()
-        SaveORSwapUseCase(mockk(), metadata, mockk()).persistBeforeFunding(quote)
-        coVerify(exactly = 0) { metadata.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
-    }
-
-    private fun metadata(): MetadataRepository = mockk {
-        coEvery { getSwapMetadata(any()) } returns null
-        coEvery { markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns true
+    fun replacementDuringPersistenceBlocksFunding() = runTest {
+        coEvery { metadata.trackIncoming(expected) } coAnswers {
+            quotes.value = SwapQuoteData.Loading
+            true
+        }
+        assertFailsWith<IllegalStateException> { save.persistBeforeFunding(expected) }
     }
 }

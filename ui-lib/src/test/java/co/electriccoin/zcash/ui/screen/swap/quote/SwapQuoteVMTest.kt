@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.swap.quote
 
+import co.electriccoin.zcash.ui.common.repository.IncomingOwner
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Account
@@ -164,7 +165,9 @@ class SwapQuoteVMTest {
         val prices = mockk<IndependentPriceProvider> {
             coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
         }
-        val vm = vm(keystone(), proposals = proposals, quoteData = SwapQuoteData.Success(incoming), prices = prices)
+        val account = keystone()
+        val quote = SwapQuoteData.Success(incoming, IncomingOwner(account) { true })
+        val vm = vm(account, proposals = proposals, quoteData = quote, prices = prices)
         collect(vm)
 
         val withOldProposal = (vm.state.value as SwapQuoteState.Success).amount
@@ -251,6 +254,23 @@ class SwapQuoteVMTest {
         coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
         (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
         coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any()) }
+    }
+
+    @Test
+    fun revokedIncomingOwnerOffersBackInsteadOfAnotherDepositAttempt() = runTest {
+        val account = keystone()
+        var current = true
+        val incoming = FakeSwapQuote(destinationAsset = SwapAssetTestFixture.zecAsset(), mode = SwapMode.FLEX_INPUT)
+        val quote = SwapQuoteData.Success(incoming, IncomingOwner(account) { current })
+        val vm = vm(account, quoteData = quote)
+        collect(vm)
+        val original = vm.state.value as SwapQuoteState.Success
+        current = false
+        original.primaryButton.onClick()
+        testScheduler.advanceTimeBy(1_001)
+        testScheduler.runCurrent()
+        val unavailable = vm.state.value as SwapQuoteState.Error
+        assertEquals(R.string.private_review_unavailable_title, unavailable.title.resourceId())
     }
 
     @Test

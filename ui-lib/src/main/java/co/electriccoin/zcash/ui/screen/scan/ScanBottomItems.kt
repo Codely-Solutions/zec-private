@@ -126,7 +126,7 @@ private fun ScanInfoRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = messageText)
+        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = null)
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = messageText,

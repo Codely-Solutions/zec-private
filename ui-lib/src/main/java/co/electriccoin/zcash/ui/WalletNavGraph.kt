@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui
 
+import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -394,6 +395,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ExchangeRateOptInArgs> { ExchangeRateOptInScreen() }
         composable<PayArgs> { PayScreen() }
         dialogComposable<PayInfoArgs> { PayInfoScreen() }
+        composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
         composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
         composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }

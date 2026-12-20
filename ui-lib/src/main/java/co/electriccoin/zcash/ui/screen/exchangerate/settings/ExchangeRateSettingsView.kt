@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.screen.exchangerate.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,21 +59,23 @@ internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
                 color = ZashiColors.Text.textTertiary,
             )
             Spacer(modifier = Modifier.height(24.dp))
-            Option(
-                modifier = Modifier.fillMaxWidth(),
-                isChecked = state.isOptedIn.isChecked,
-                title = stringResource(R.string.torSetup_ccSheet_enable),
-                subtitle = stringResource(R.string.currencyConversion_learnMoreOptionEnableDesc),
-                onClick = state.isOptedIn.onClick
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Option(
-                modifier = Modifier.fillMaxWidth(),
-                isChecked = state.isOptedOut.isChecked,
-                title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
-                subtitle = stringResource(R.string.currencyConversion_learnMoreOptionDisableDesc),
-                onClick = state.isOptedOut.onClick
-            )
+            Column(Modifier.selectableGroup()) {
+                Option(
+                    modifier = Modifier.fillMaxWidth(),
+                    isChecked = state.isOptedIn.isChecked,
+                    title = stringResource(R.string.torSetup_ccSheet_enable),
+                    subtitle = stringResource(R.string.currencyConversion_learnMoreOptionEnableDesc),
+                    onClick = state.isOptedIn.onClick
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Option(
+                    modifier = Modifier.fillMaxWidth(),
+                    isChecked = state.isOptedOut.isChecked,
+                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
+                    subtitle = stringResource(R.string.currencyConversion_learnMoreOptionDisableDesc),
+                    onClick = state.isOptedOut.onClick
+                )
+            }
             state.currencyField?.let { field ->
                 Spacer(modifier = Modifier.height(24.dp))
                 CurrencyField(
@@ -124,7 +129,9 @@ fun Option(
                     } else {
                         Modifier
                     }
-                ).clickable(
+                ).selectable(
+                    selected = isChecked,
+                    role = Role.RadioButton,
                     onClick = clickAction,
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },

@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.swap.orconfirmation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,14 +23,29 @@ fun ORSwapConfirmationScreen(entry: NavBackStackEntry) {
     val grant = displayedGrant
     val visit = rememberScreenVisit(entry)
     val dialogState by vm.dialogState.collectAsStateWithLifecycle()
-    BackHandler { state?.onBack?.invoke() }
-    state?.let { rendered ->
-        ORSwapConfirmationView(
-            rendered.withFundingPermission(entry.id) { visit?.isCurrent() == true && access.permits(grant) }
+    val current by vm.publication.collectAsState()
+    if (!vm.owns(current)) {
+        LaunchedEffect(visit) { vm.leaveStale(entry.id) { visit?.isCurrent() == true } }
+        return
+    }
+    val allowed = { visit?.isCurrent() == true && access.permits(grant) && vm.owns(current) }
+    val rendered = state?.withFundingPermission(entry.id, allowed)
+    BackHandler(enabled = rendered != null) { rendered?.onBack?.invoke() }
+    rendered?.let { ORSwapConfirmationView(it) }
+    dialogState?.let { dialog ->
+        DialogView(
+            state = dialog.copy(
+                positive = dialog.positive.copy(onClick = { if (allowed()) dialog.positive.onClick() }),
+                negative = dialog.negative.copy(onClick = { if (allowed()) dialog.negative.onClick() }),
+                onBack = { if (allowed()) dialog.onBack() },
+            )
         )
     }
-    dialogState?.let { DialogView(state = it) }
 }
 
+// Keep the shipping destination ID for saved stacks. Without an ID the screen can only go back.
 @Serializable
 data object ORSwapConfirmationArgs
+
+@Serializable
+data class BoundDepositArgs(val publicationId: String)

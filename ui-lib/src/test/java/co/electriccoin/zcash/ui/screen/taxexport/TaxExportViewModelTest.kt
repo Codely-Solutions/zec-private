@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
 import androidx.lifecycle.SavedStateHandle
+import cash.z.ecc.android.sdk.model.AccountUuid
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
@@ -59,6 +61,30 @@ class TaxExportViewModelTest {
             } finally {
                 restored.viewModelScope.cancel()
             }
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun missingFeeExplanationStaysWithTheExportedAccount() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        fun account(id: Byte) = mockk<ZodlAccount> {
+            every { sdkAccount.accountUuid } returns AccountUuid.new(ByteArray(16) { id })
+        }
+        val selected = account(1)
+        val export = mockk<ExportTaxUseCase>()
+        coEvery { export(selected, any(), any()) } throws MissingExportFee()
+        val vm = TaxExportViewModel(
+            mockk { every { observe() } returns flowOf(selected) }, SavedStateHandle(), export, mockk()
+        )
+        try {
+            fun state(wallet: ZodlAccount) = vm.createState(wallet, vm.progress.value, "tax") { { true } }
+            state(selected).exportButton.onClick()
+            runCurrent()
+            assertEquals(true, state(selected).missingFee)
+            assertFalse(state(account(2)).missingFee)
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()

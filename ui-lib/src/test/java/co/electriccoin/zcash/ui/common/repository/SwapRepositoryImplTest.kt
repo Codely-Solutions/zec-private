@@ -180,7 +180,9 @@ class SwapRepositoryImplTest {
             val dataSource = dataSourceReturning(flexQuote())
             val repository = loadedRepository(dataSource)
 
+            val owner = IncomingOwner(mockk()) { true }
             repository.requestFlexInputIntoZec(
+                owner = owner,
                 amount = BigDecimal("2"),
                 refundAddress = "refund",
                 destinationAddress = "destination",
@@ -188,7 +190,7 @@ class SwapRepositoryImplTest {
                 slippage = BigDecimal("2")
             )
 
-            assertIs<SwapQuoteData.Success>(repository.quote.value)
+            assertEquals(owner, assertIs<SwapQuoteData.Success>(repository.quote.value).incoming)
             coVerify(exactly = 1) {
                 dataSource.requestQuote(
                     swapMode = SwapMode.FLEX_INPUT,

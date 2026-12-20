@@ -226,5 +226,14 @@
   "v1.0.1-private.56": [
     "Redeem now checks that the wallet shown on the gift screen is still selected before sending funds there. If you switch wallets, check the destination and tap Redeem again.",
     "Shielding now checks the wallet and transparent balance shown when you tap Shield. A button from a previous screen or unlock session can no longer start shielding for a different wallet."
+  ],
+  "v1.0.2-private.57": [
+    "When you swap into ZEC, the deposit QR code stays tied to the quote you reviewed. If that quote is replaced, review the new instructions before sending funds.",
+    "Incoming swaps save tracking in the wallet that supplied the receiving address. Switching wallets stops late status updates from being applied to another account. Swap details keep saved refund amounts available offline.",
+    "When shielding with Ledger or Keystone, the wallet checks the selected account through signing preparation. Leaving the screen cancels the handoff and preserves any newer proposal.",
+    "Send and swap details show when a fee is unavailable. History export stops and explains when a missing fee prevents an accurate payment amount.",
+    "CrossPay identifies an unconfirmed payment when the provider gives no further details. Check Activity before trying again.",
+    "Screen readers announce selected privacy and exchange-rate options, including the current currency. Scanner warnings are announced once.",
+    "MITNC-1.0 now covers eligible ZEC Private contributions. Upstream code retains its MIT license."
   ]
 }

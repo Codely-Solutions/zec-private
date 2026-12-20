@@ -32,7 +32,9 @@ After changing Tor protection, open Android Settings from the restart notice, fo
 
 ZEC Private holds Zcash (ZEC); cross-chain swaps use external wallets for other assets. For example, swap Bitcoin (BTC) into shielded ZEC, or use CrossPay to pay a Bitcoin address from ZEC. Available assets and quotes depend on the provider.
 
-For an incoming swap, choose the source asset/network, amount and refund address. Review the quote and minimum received. Dismissing the quote sends nothing. After accepting, follow its exact deposit instructions from your external wallet. Keep the swap record until settlement or refund completes.
+For an incoming swap, choose the source asset/network, amount and refund address. Review the quote and minimum received. Dismissing the quote sends nothing. After accepting, follow its exact deposit instructions from your external wallet. If the deposit screen closes before you send, review a fresh quote. Avoid using a saved QR code. If you already sent funds, check Activity in the original wallet before taking any further action.
+
+Keep the swap record until settlement or refund completes. Once the wallet saves a provider-reported refund, you can check the amount in swap details offline.
 
 For CrossPay, choose the recipient asset/network, destination and target amount. Confirm that the destination accepts the selected asset and network; separate destination memo/tag fields are not supported. Review the ZEC total before approving. Follow progress in Activity. If a response is delayed, check the existing transaction and swap status before sending again.
 
@@ -62,7 +64,9 @@ Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan 
 
 Select the account you want, wait for sync to finish, then open Data Export in Advanced Settings. Authenticate and tap Download to share a CSV for the previous calendar year in UTC. Check the destination in the Android share chooser. Anyone you share the file with can read its contents.
 
-If the account or sync state changes while the report is being prepared, check the selected account and retry after sync finishes. Each export uses a separate temporary file. The wallet schedules cleanup after one hour. Copies saved by other apps remain under their control.
+If the account or sync state changes while the report is being prepared, check the selected account and retry after sync finishes. If a payment fee is missing, the wallet cannot separate the payment amount from the fee and stops the export. Check that payment in Activity.
+
+Each export uses a separate temporary file. The wallet schedules cleanup after one hour. Copies saved by other apps remain under their control.
 
 ## Donations and diagnostics
 

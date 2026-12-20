@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.datasource.prepareOwnedShield
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import cash.z.ecc.android.sdk.exception.PcztException
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Proposal
@@ -51,7 +53,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 @Suppress("TooManyFunctions")
-interface KeystoneProposalRepository : OwnedPaymentDraftRepository, HardwarePaymentApprovalRepository {
+interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
     val transactionProposal: StateFlow<TransactionProposal?>
 
     val submitState: StateFlow<SubmitProposalState?>
@@ -67,9 +69,6 @@ interface KeystoneProposalRepository : OwnedPaymentDraftRepository, HardwarePaym
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createZip321Proposal(zip321Uri: String): Zip321TransactionProposal
-
-    @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
-    suspend fun createShieldProposal()
 
     /**
      * Adopts an already-built migration send-max [Proposal] (see
@@ -202,13 +201,12 @@ class KeystoneProposalRepositoryImpl(
             )
         }
 
-    override suspend fun createShieldProposal() {
-        createProposalInternal {
-            proposalDataSource.createShieldProposal(
-                account = accountDataSource.getSelectedAccount(),
+    override suspend fun prepareShield(owner: PaymentDraftOwner): ShieldTransactionProposal =
+        hardwarePayments.shielding.run {
+            transactionProposal.prepareOwnedShield(
+                owner, proposalDataSource, ::createReviewPczt, ::installPczt, ::clear
             )
         }
-    }
 
     override fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi) {
         replaceProposal(MigrationSweepTransactionProposal(amount, proposal))

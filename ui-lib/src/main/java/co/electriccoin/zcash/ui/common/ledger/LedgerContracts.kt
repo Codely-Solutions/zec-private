@@ -15,7 +15,6 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApprovalRepository
-import co.electriccoin.zcash.ui.common.repository.OwnedPaymentDraftRepository
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -34,7 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
  * fail-fast AccountOperationUnsupportedException arms of spend paths a Ledger cannot sign yet; the
  * device transport, pairing, signing session and the Ledger screens live behind these contracts.
  */
-interface LedgerProposalPipeline : OwnedPaymentDraftRepository, HardwarePaymentApprovalRepository {
+interface LedgerProposalPipeline : HardwarePaymentApprovalRepository {
     val transactionProposal: StateFlow<TransactionProposal?>
 
     val submitState: StateFlow<SubmitProposalState?>
@@ -50,9 +49,6 @@ interface LedgerProposalPipeline : OwnedPaymentDraftRepository, HardwarePaymentA
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createZip321Proposal(zip321Uri: String): Zip321TransactionProposal
-
-    @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
-    suspend fun createShieldProposal()
 
     /**
      * Creates the PCZT the device signs and starts adding proofs to it. A multi-step proposal is

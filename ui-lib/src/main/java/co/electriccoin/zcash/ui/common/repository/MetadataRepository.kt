@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -100,21 +101,15 @@ interface MetadataRepository {
         status: SwapStatus,
     ): Boolean
 
+    suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean
+
     suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean
 
     suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean
 
-    /**
-     * A background write from swap status polling: a failure is only logged.
-     */
-    fun updateSwap(
-        depositAddress: String,
-        amountOutFormatted: BigDecimal,
-        status: SwapStatus,
-        mode: SwapMode,
-        origin: SwapAsset,
-        destination: SwapAsset,
-    )
+    suspend fun trackedSwap(depositAddress: String): TrackedSwap?
+
+    suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus)
 
     // fun deleteSwap(depositAddress: String)
 
@@ -264,6 +259,28 @@ class MetadataRepositoryImpl(
         )
     }
 
+    override suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean {
+        val owner = result.incoming ?: return false
+        val version = walletWriteAccess.token()
+        val quote = result.quote
+        return owner.permits() && quote.mode == SwapMode.FLEX_INPUT && updateMetadataLocked(version, owner.account) {
+            owner.permits() && metadataDataSource.markTxAsSwap(
+                depositAddress = quote.depositAddress.address,
+                provider = quote.provider,
+                totalFees = Zatoshi(0),
+                totalFeesUsd = BigDecimal.ZERO,
+                amountOutFormatted = quote.amountOutFormatted,
+                key = it,
+                origin = simpleSwapAssetProvider.get(quote.originAsset.tokenTicker, quote.originAsset.chainTicker),
+                destination = simpleSwapAssetProvider.get(
+                    quote.destinationAsset.tokenTicker, quote.destinationAsset.chainTicker
+                ),
+                mode = quote.mode,
+                status = SwapStatus.PENDING,
+            )
+        }
+    }
+
     override suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean =
         updateMetadataLocked(approval.version, approval.account) { key ->
             val proposal = approval.proposal
@@ -290,33 +307,39 @@ class MetadataRepositoryImpl(
             metadataDataSource.markSwapFundingNotSubmitted(approval.proposal.destination.address, approval.id, key)
         }
 
-    override fun updateSwap(
-        depositAddress: String,
-        amountOutFormatted: BigDecimal,
-        status: SwapStatus,
-        mode: SwapMode,
-        origin: SwapAsset,
-        destination: SwapAsset,
-    ) = updateMetadata {
-        metadataDataSource.updateSwap(
-            depositAddress = depositAddress,
-            amountOutFormatted = amountOutFormatted,
-            status = status,
-            mode = mode,
-            origin =
-                simpleSwapAssetProvider
-                    .get(tokenTicker = origin.tokenTicker, chainTicker = origin.chainTicker),
-            destination =
-                simpleSwapAssetProvider
-                    .get(tokenTicker = destination.tokenTicker, chainTicker = destination.chainTicker),
-            key = it
-        )
+    override suspend fun trackedSwap(depositAddress: String): TrackedSwap? {
+        val account = accountDataSource.selectedAccount.filterNotNull().first()
+        val id = account.sdkAccount.accountUuid
+        val version = walletWriteAccess.token()
+        val revision = accountDataSource.selectionRevision
+        val current = {
+            walletWriteAccess.permits(version) && accountDataSource.selectionRevision == revision &&
+                accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
+        }
+        val snapshot = combine(metadata, accountDataSource.selectedAccount) { all, _ -> all[id] }
+            .first { it != null || !current() }
+        return snapshot?.accountMetadata?.swaps?.swapIds
+            ?.firstOrNull { it.depositAddress == depositAddress && current() }
+            ?.let { TrackedSwap(it.toBusinessObject(simpleSwapAssetProvider), account, version, current) }
     }
 
-    // override fun deleteSwap(depositAddress: String) =
-    //     updateMetadata {
-    //         metadataDataSource.deleteSwap(depositAddress = depositAddress, key = it)
-    //     }
+    override suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus) {
+        if (!tracked.current()) return
+        updateMetadataLocked(tracked.version, tracked.account) { key ->
+            tracked.current() && metadataDataSource.updateSwap(
+                depositAddress = tracked.saved.depositAddress,
+                amountOutFormatted = result.amountOutFormatted,
+                status = result.status,
+                mode = result.mode,
+                origin = simpleSwapAssetProvider.get(result.originAsset.tokenTicker, result.originAsset.chainTicker),
+                destination = simpleSwapAssetProvider.get(
+                    result.destinationAsset.tokenTicker, result.destinationAsset.chainTicker
+                ),
+                key = key,
+                refund = result.refundedFormatted,
+            )
+        }
+    }
 
     override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
         updateMetadata {
@@ -506,6 +529,13 @@ data class TransactionNoteOwner(val accountUuid: AccountUuid, val token: Long)
 
 internal class TransactionNoteSessionExpiredException : IllegalStateException()
 
+class TrackedSwap(
+    val saved: TransactionSwapMetadata,
+    val account: WalletAccount,
+    val version: Long,
+    val current: () -> Boolean,
+)
+
 data class TransactionSwapMetadata(
     val depositAddress: String,
     val provider: String,
@@ -519,6 +549,7 @@ data class TransactionSwapMetadata(
     val amountOutFormatted: BigDecimal,
     val fundingNotSubmitted: Boolean = false,
     val hasFundingReservation: Boolean = false,
+    val refund: BigDecimal? = null,
 ) {
     val status: SwapStatus
         get() = recordedStatus ?: SwapStatus.SUCCESS
@@ -564,5 +595,6 @@ internal fun SwapMetadataV3.toBusinessObject(
         totalFeesUsd = totalFeesUsd,
         fundingNotSubmitted = fundingNotSubmitted,
         hasFundingReservation = fundingReservation != null,
+        refund = refund?.takeIf { it.signum() > 0 },
     )
 }

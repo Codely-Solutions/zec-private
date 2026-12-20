@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import co.electriccoin.zcash.crash.android.GlobalCrashReporter
@@ -58,6 +59,8 @@ interface SwapQuotePublication {
     fun isReviewCurrent(result: SwapQuoteData): Boolean
 }
 
+class IncomingOwner(val account: WalletAccount, val permits: () -> Boolean)
+
 interface SwapRepository : SwapQuotePublication {
     val assets: StateFlow<SwapAssetsData>
 
@@ -88,7 +91,8 @@ interface SwapRepository : SwapQuotePublication {
         refundAddress: String,
         destinationAddress: String,
         originAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        owner: IncomingOwner? = null,
     )
 
     @Throws(ResponseException::class)
@@ -107,8 +111,10 @@ interface SwapRepository : SwapQuotePublication {
 
 sealed interface SwapQuoteData {
     data class Success(
-        val quote: SwapQuote
+        val quote: SwapQuote,
+        val incoming: IncomingOwner? = null,
     ) : SwapQuoteData {
+        val publicationId: String = java.util.UUID.randomUUID().toString()
         private val fundingWindow = TimeSource.Monotonic.markNow()
         private val publishedAt = Clock.System.now()
         private val duration by lazy { quote.deadline - publishedAt }
@@ -347,7 +353,8 @@ class SwapRepositoryImpl(
         refundAddress: String,
         destinationAddress: String,
         originAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        owner: IncomingOwner?,
     ) {
         launchQuoteRequest { generation ->
             val destinationAsset = assets.value.zecAsset
@@ -399,7 +406,7 @@ class SwapRepositoryImpl(
                     expected = destinationAddress,
                     actual = result.destinationAddress.address
                 )
-                publishQuote(generation, SwapQuoteData.Success(quote = result))
+                publishQuote(generation, SwapQuoteData.Success(quote = result, incoming = owner))
             } catch (e: SwapQuoteMismatchException) {
                 currentCoroutineContext().ensureActive()
                 GlobalCrashReporter.reportCaughtException(swapQuoteMismatchSignal(e))

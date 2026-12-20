@@ -108,6 +108,24 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun savedRefundRemainsVisibleWhenStatusCannotRefresh() = runTest {
+        for (status in listOf(SwapStatus.REFUNDED, SwapStatus.SUCCESS)) {
+            val saved = saved(status).copy(refund = BigDecimal("0.12345678"))
+            val details = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
+            assertNotNull(details.state().refundedAmount)
+        }
+    }
+
+    @Test
+    fun explicitlyZeroLiveRefundSupersedesAnOlderSavedAmount() = runTest {
+        val saved = saved(SwapStatus.SUCCESS).copy(refund = BigDecimal.ONE)
+        val live = status(SwapStatus.SUCCESS)
+        every { live.refundedFormatted } returns BigDecimal.ZERO
+        val details = harness(SwapQuoteStatusData(status = live, isLoading = false, savedMetadata = saved))
+        assertNull(details.state().refundedAmount)
+    }
+
+    @Test
     fun refreshingSavedDataKeepsItsAmountAndStatusVisible() = runTest {
         val saved = saved(SwapStatus.PROCESSING)
         val harness = harness(SwapQuoteStatusData(isLoading = true, savedMetadata = saved))

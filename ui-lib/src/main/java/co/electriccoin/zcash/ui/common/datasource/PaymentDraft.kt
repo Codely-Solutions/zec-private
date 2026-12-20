@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -77,7 +78,7 @@ fun MutableStateFlow<TransactionProposal?>.requireOwnedPaymentSlot(
 suspend fun MutableStateFlow<TransactionProposal?>.publishOwnedPayment(
     owner: PaymentDraftOwner,
     previous: TransactionProposal?,
-    proposal: SendTransactionProposal,
+    proposal: TransactionProposal,
     install: () -> Unit = {},
 ) {
     currentCoroutineContext().ensureActive()
@@ -88,4 +89,25 @@ suspend fun MutableStateFlow<TransactionProposal?>.publishOwnedPayment(
         }
         install()
     }
+}
+
+suspend fun MutableStateFlow<TransactionProposal?>.prepareOwnedShield(
+    owner: PaymentDraftOwner,
+    proposals: ProposalDataSource,
+    create: suspend (TransactionProposal, WalletAccount) -> Pczt,
+    install: (TransactionProposal, WalletAccount, Pczt) -> Unit,
+    clear: (TransactionProposal) -> Unit,
+): ShieldTransactionProposal {
+    val previous = value
+    owner.requireCurrent()
+    val shield = proposals.createShieldProposal(owner.account)
+    requireOwnedPaymentSlot(owner, previous)
+    val pczt = create(shield, owner.account)
+    try {
+        publishOwnedPayment(owner, previous, shield) { install(shield, owner.account, pczt) }
+    } catch (failure: IllegalStateException) {
+        clear(shield)
+        throw failure
+    }
+    return shield
 }

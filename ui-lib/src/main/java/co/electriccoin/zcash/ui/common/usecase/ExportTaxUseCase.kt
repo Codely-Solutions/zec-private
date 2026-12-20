@@ -34,6 +34,8 @@ import java.time.Year
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+internal class MissingExportFee : IllegalStateException("An external payment fee is unavailable")
+
 class ExportTaxUseCase(
     private val transactionRepository: TransactionRepository,
     private val accountDataSource: AccountDataSource,
@@ -170,7 +172,8 @@ class ExportTaxUseCase(
                         val overview = transaction.overview
                         val debit = overview.netValue
                         // The SDK reports a known wallet-internal pool crossing's net debit as its fee.
-                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee ?: Zatoshi(0)
+                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee
+                            ?: throw MissingExportFee()
                         val sentQuantity = debit.takeIf { it > fee }?.minus(fee)
 
                         CsvEntry(

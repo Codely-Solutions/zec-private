@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.screen.swap.orconfirmation
 
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.model.SwapMode
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModel
@@ -26,7 +29,8 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.screen.error.ErrorState
 import co.electriccoin.zcash.ui.screen.swap.info.DepositSwapInfoArgs
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
-import kotlinx.coroutines.Job
+import androidx.lifecycle.SavedStateHandle
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -37,7 +41,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,24 +53,41 @@ class ORSwapConfirmationVM(
     private val navigationRouter: NavigationRouter,
     private val saveORSwap: SaveORSwapUseCase,
     private val shareQR: ShareQRUseCase,
+    savedState: SavedStateHandle,
 ) : ViewModel() {
     private val _dialogState = MutableStateFlow<ErrorState?>(null)
     val dialogState = _dialogState.asStateFlow()
 
+    val publication = swapRepository.quote
+    private val requested = savedState.get<String>("publicationId")
+    private val expected = (publication.value as? SwapQuoteData.Success)?.takeIf {
+        it.publicationId == requested && it.quote.mode == SwapMode.FLEX_INPUT
+    }
+
+    fun owns(value: SwapQuoteData?) =
+        expected != null && expected === value && publication.value === expected && expected.incoming?.permits() == true
+
+    fun leaveStale(entryId: String, current: () -> Boolean) {
+        navigationRouter.navigateFromVisit(entryId, current) {
+            if (owns(publication.value)) null else NavigationCommand.Back
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val state: StateFlow<ORSwapConfirmationState?> =
-        swapRepository.quote
-            .filterIsInstance<SwapQuoteData.Success>()
-            .map { result ->
-                saveORSwap.persistBeforeFunding(result.quote)
-                result
-            }
+        publication.mapLatest { result ->
+            if (!owns(result)) return@mapLatest null
+            saveORSwap.persistBeforeFunding(checkNotNull(expected))
+            expected.takeIf { owns(result) }
+        }
             .combine(flow {
                 while (true) {
                     emit(Unit)
                     delay(FUNDING_CLOCK_INTERVAL_MILLIS)
                 }
             }) { result, _ -> result }
-            .map<SwapQuoteData.Success, ORSwapConfirmationState?> { result ->
+            .map { result ->
+                if (result == null || !owns(result)) return@map null
                 val quote = result.quote
                 val fundingEnabled = result.canFund()
                 ORSwapConfirmationState(
@@ -77,7 +98,7 @@ class ORSwapConfirmationVM(
                         onClick = {},
                     ),
                     onExpiredBack = { entryId, isCurrent ->
-                        if (onSentFundsClickJob?.isActive != true) {
+                        if (owns(result)) {
                             cancelSwapQuote.cancelExpiredFrom(entryId, isCurrent, result)
                         }
                     },
@@ -147,17 +168,17 @@ class ORSwapConfirmationVM(
                 initialValue = null
             )
 
-    private var onSentFundsClickJob: Job? = null
+
 
     private fun canFund(displayed: SwapQuoteData.Success): Boolean =
-        swapRepository.quote.value === displayed && displayed.canFund()
+        owns(displayed) && displayed.canFund()
 
     private fun copyFundingValue(displayed: SwapQuoteData.Success, value: String) {
         if (canFund(displayed)) copyToClipboard(value)
     }
 
     private fun onBack() {
-        if (onSentFundsClickJob?.isActive == true) return
+        if (!owns(publication.value)) return
         if (_dialogState.value != null) {
             _dialogState.value = null
         } else {
@@ -182,16 +203,18 @@ class ORSwapConfirmationVM(
 
     private fun onCancelSwapClick() {
         _dialogState.value = null
-        cancelSwapQuote()
+        expected?.let { cancelSwapQuote.cancelIncoming(it) }
     }
 
     private fun onSentFundsClick() {
-        if (onSentFundsClickJob?.isActive == true) return
+        if (!owns(publication.value)) return
         _dialogState.value = null
-        onSentFundsClickJob = viewModelScope.launch { saveORSwap() }
+        expected?.let { saveORSwap(it) }
     }
 
-    private fun onInfoClick() = navigationRouter.forward(DepositSwapInfoArgs)
+    private fun onInfoClick() {
+        if (owns(publication.value)) navigationRouter.forward(DepositSwapInfoArgs)
+    }
 
     private fun onShareClick(
         displayed: SwapQuoteData.Success,

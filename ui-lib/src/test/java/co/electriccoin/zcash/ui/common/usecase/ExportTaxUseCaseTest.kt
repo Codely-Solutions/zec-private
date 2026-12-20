@@ -52,6 +52,7 @@ import java.time.Instant
 import java.time.Year
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -92,6 +93,11 @@ class ExportTaxUseCaseTest {
             assertNotEquals(paths[0], paths[1])
             assertTrue(paths[0].isFile)
             assertFalse(export(selected) { false })
+            val external = transactions(year).filterIsInstance<SendTransaction.Success>()
+                .first { it.overview.poolCrossingValue == null && it.fee != null }
+            coEvery { history.getTaxTransactions(uuid) } returns listOf(external.copy(fee = null))
+            assertFailsWith<MissingExportFee> { export(selected) { true } }
+            assertEquals(2, paths.size)
             coEvery { history.getTaxTransactions(uuid) } coAnswers {
                 current = false
                 emptyList()
@@ -112,7 +118,7 @@ class ExportTaxUseCaseTest {
             current = true
             coEvery { accounts.confirmSelection(selected) } returns null
             assertFalse(export(selected) { true })
-            coVerify(exactly = 4) { history.getTaxTransactions(uuid) }
+            coVerify(exactly = 5) { history.getTaxTransactions(uuid) }
         } finally {
             unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)

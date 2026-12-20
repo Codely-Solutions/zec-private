@@ -92,7 +92,8 @@ interface MetadataDataSource {
         mode: SwapMode,
         origin: SimpleSwapAsset,
         destination: SimpleSwapAsset,
-        key: MetadataKey
+        key: MetadataKey,
+        refund: BigDecimal? = null,
     ): Boolean
 
     // suspend fun deleteSwap(depositAddress: String, key: MetadataKey)
@@ -247,7 +248,8 @@ class MetadataDataSourceImpl(
         updateMetadata(
             key = key,
             transform = { metadata ->
-                if (fundingReservation != null && metadata.swaps.swapIds.any { it.depositAddress == depositAddress }) {
+                val reserve = fundingReservation != null || mode == SwapMode.FLEX_INPUT
+                if (reserve && metadata.swaps.swapIds.any { it.depositAddress == depositAddress }) {
                     return@updateMetadata null
                 }
                 metadata.copy(
@@ -314,6 +316,7 @@ class MetadataDataSourceImpl(
         origin: SimpleSwapAsset,
         destination: SimpleSwapAsset,
         key: MetadataKey,
+        refund: BigDecimal?,
     ): Boolean =
         mutex.withLock {
             updateMetadata(
@@ -327,6 +330,7 @@ class MetadataDataSourceImpl(
                                         .update(predicate = { it.depositAddress == depositAddress }) {
                                             it.copy(
                                                 status = status,
+                                                refund = refund ?: it.refund,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = mode == EXACT_INPUT,
                                                 fromAsset =

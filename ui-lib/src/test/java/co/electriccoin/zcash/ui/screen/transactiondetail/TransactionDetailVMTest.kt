@@ -113,6 +113,12 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun missingSendFeeDoesNotClaimAnUpperBound() = runTest(dispatcher) {
+        val info = assertIs<SendShieldedState>(state(data(sent.copy(fee = null))).info)
+        assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.fee)
+    }
+
+    @Test
     fun ordinaryReceivedDetailUsesTheLocalReceiptWithoutSwapControls() = runTest(dispatcher) {
         val received = ReceiveTransaction.Success(
             TransactionId.new(ByteArray(32) { 2 }), Zatoshi(123_000_000), Instant.EPOCH,
@@ -150,6 +156,28 @@ class TransactionDetailVMTest {
         assertIs<SendShieldedState>(state.info)
         assertNull(state.errorFooter)
         assertEquals(stringRes(R.string.transactionHistory_saveAddress), state.primaryButton?.text)
+    }
+
+    @Test
+    fun completedSwapDoesNotWaitForAnUnavailableFee() = runTest(dispatcher) {
+        val destination = SwapCatalogTestFixture.externalAssets.first()
+        val zec = SwapCatalogTestFixture.nativeZec
+        val metadata = swapMetadata(
+            SwapStatus.SUCCESS, SwapCatalogTestFixture.simple(zec), SwapCatalogTestFixture.simple(destination)
+        )
+        val swap = SwapQuoteStatusData(status(SwapStatus.SUCCESS, zec, destination), isLoading = false)
+        val detail = state(data(sent.copy(fee = null), metadata, swap))
+        val info = assertIs<SendSwapState>(detail.info)
+        assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.totalFees)
+        assertNull(info.donationBasisZec)
+    }
+
+    @Test
+    fun linkedOutgoingSwapKeepsItsSavedRefundOffline() = runTest(dispatcher) {
+        val metadata = swapMetadata(SwapStatus.REFUNDED).copy(refund = BigDecimal("0.00123"))
+        val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = metadata)
+        val info = assertIs<SendSwapState>(state(data(sent, metadata, offline)).info)
+        assertNotNull(info.refundedAmount)
     }
 
     @Test

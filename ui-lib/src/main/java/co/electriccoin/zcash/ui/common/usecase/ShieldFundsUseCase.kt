@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApprovalRepository
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -17,7 +21,10 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
-import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
+import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,13 +66,7 @@ class ShieldFundsUseCase(
                 if (!current()) return@launch
 
                 when (account) {
-                    is KeystoneAccount -> {
-                        createKeystoneShieldProposal()
-                    }
-
-                    is LedgerAccount -> {
-                        createLedgerShieldProposal()
-                    }
+                    is KeystoneAccount, is LedgerAccount -> shieldHardware(account, current, matches)
 
                     is ViewOnlyAccount -> {
                         navigateToError(
@@ -127,33 +128,47 @@ class ShieldFundsUseCase(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun createKeystoneShieldProposal() {
+    private suspend fun shieldHardware(
+        account: WalletAccount,
+        current: () -> Boolean,
+        matches: (WalletAccount) -> Boolean,
+    ) {
+        val repository: HardwarePaymentApprovalRepository =
+            if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
+        val live = { current() && selectedAccount(matches) != null }
+        var prepared: ShieldTransactionProposal? = null
+        val delivered = CompletableDeferred<Boolean>()
         try {
-            keystoneProposalRepository.createShieldProposal()
-            keystoneProposalRepository.createPCZTFromProposal()
-            navigationRouter.forward(SignKeystoneTransactionArgs)
+            val selection = accountDataSource.confirmSelection(account)
+            val permitted = { current() && selection?.canOperate() == true }
+            val owner = PaymentDraftOwner(account, null, permitted) { permitted() && live() }
+            if (!permitted() && live()) showShieldUnavailable()
+            owner.requireCurrent()
+            val proposal = repository.prepareShield(owner).also { prepared = it }
+            owner.requireCurrent()
+            val payments = repository.hardwarePayments
+            val approval = payments.approve(proposal, account, null, permitted)
+            val route = if (account is LedgerAccount) {
+                ledgerNavigator.approvedSignRoute(approval.id)
+            } else {
+                BoundKeystoneSignArgs(approval.id)
+            }
+            deliverShield(route, delivered) { live() && payments.find(approval.id) === approval }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            keystoneProposalRepository.clear()
-            navigateToError(ErrorArgs.ShieldingGeneralError(e))
+            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
+        } finally {
+            if (delivered.complete(false)) prepared?.let(repository::clear)
         }
     }
 
-    /**
-     * A cancelled shield drops its half-made proposal, as nothing but the sign sheet would hold it,
-     * and propagates the cancellation instead of reporting it as a shielding error.
-     */
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun createLedgerShieldProposal() {
-        try {
-            ledgerProposalPipeline.createShieldProposal()
-            ledgerProposalPipeline.createPCZTFromProposal()
-            ledgerNavigator.forwardToSign()
-        } catch (e: CancellationException) {
-            ledgerProposalPipeline.clear()
-            throw e
-        } catch (e: Exception) {
-            ledgerProposalPipeline.clear()
-            navigateToError(ErrorArgs.ShieldingGeneralError(e))
+    private suspend fun deliverShield(route: Any, delivered: CompletableDeferred<Boolean>, current: () -> Boolean) {
+        navigationRouter.custom {
+            NavigationCommand.FromEntry {
+                if (current() && delivered.complete(true)) NavigationCommand.Forward(listOf(route)) else null
+            }
         }
+        withTimeoutOrNull(2.seconds) { delivered.await() }
     }
 }

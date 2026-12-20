@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.tor.settings
 
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -84,21 +85,23 @@ fun TorSettingsView(state: TorSettingsState) {
                 color = ZashiColors.Text.textTertiary,
             )
             Spacer(modifier = Modifier.height(24.dp))
-            Option(
-                modifier = Modifier.fillMaxWidth(),
-                isChecked = isOptInSelected,
-                title = stringResource(R.string.torSetup_ccSheet_enable),
-                subtitle = stringResource(R.string.torSetup_enableDesc),
-                onClick = { isOptInSelected = true }
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Option(
-                modifier = Modifier.fillMaxWidth(),
-                isChecked = !isOptInSelected,
-                title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
-                subtitle = stringResource(R.string.torSetup_disableDesc),
-                onClick = { isOptInSelected = false }
-            )
+            Column(Modifier.selectableGroup()) {
+                Option(
+                    modifier = Modifier.fillMaxWidth(),
+                    isChecked = isOptInSelected,
+                    title = stringResource(R.string.torSetup_ccSheet_enable),
+                    subtitle = stringResource(R.string.torSetup_enableDesc),
+                    onClick = { isOptInSelected = true }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Option(
+                    modifier = Modifier.fillMaxWidth(),
+                    isChecked = !isOptInSelected,
+                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
+                    subtitle = stringResource(R.string.torSetup_disableDesc),
+                    onClick = { isOptInSelected = false }
+                )
+            }
         },
         footer = {
             ZashiButton(

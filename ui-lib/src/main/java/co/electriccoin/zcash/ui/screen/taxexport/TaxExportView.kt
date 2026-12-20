@@ -103,10 +103,12 @@ private fun Content(
             color = ZashiColors.Text.textPrimary
         )
 
-        if (state.failed) {
+        if (state.failed || state.missingFee) {
             Spacer(Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.taxExport_failed),
+                text = stringResource(
+                    if (state.missingFee) R.string.taxExport_missingFee else R.string.taxExport_failed
+                ),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textPrimary
             )

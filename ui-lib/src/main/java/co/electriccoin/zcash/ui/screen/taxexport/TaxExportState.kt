@@ -8,4 +8,5 @@ data class TaxExportState(
     val exportButton: ButtonState,
     val onBack: () -> Unit,
     val failed: Boolean = false,
+    val missingFee: Boolean = false,
 )

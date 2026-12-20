@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui
 
+import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
+import co.electriccoin.zcash.ui.screen.swap.orconfirmation.ORSwapConfirmationArgs
 import android.os.Bundle
 import android.os.Parcel
 import androidx.navigation.NavHostController
@@ -68,6 +70,26 @@ class RestoreNavigationPrivacyTest {
     }
 
     @Test
+    fun legacyDepositStackRestoresWithoutGrantingItANewQuote() {
+        val original = newController()
+        original.graph = original.createGraph(startDestination = Onboarding) {
+            composable<Onboarding> { }
+            composable<ORSwapConfirmationArgs> { }
+        }
+        original.navigate(ORSwapConfirmationArgs)
+        val restored = newController()
+        restored.restoreState(assertNotNull(original.saveState()))
+        restored.graph = restored.createGraph(startDestination = Onboarding) {
+            composable<Onboarding> { }
+            composable<ORSwapConfirmationArgs> { }
+            composable<BoundDepositArgs> { }
+        }
+        assertEquals(ORSwapConfirmationArgs, restored.currentBackStackEntry?.toRoute<ORSwapConfirmationArgs>())
+        restored.navigate(BoundDepositArgs("new"))
+        assertEquals("new", restored.currentBackStackEntry?.savedStateHandle?.get<String>("publicationId"))
+    }
+
+    @Test
     fun activityOnlyRestoresSavedStateWithTheCurrentRouteFormat() {
         val previous = Bundle().apply { putString("older-restore-route", "synthetic") }
         assertNull(MainActivity.restorableNavigationState(previous))
@@ -79,6 +101,7 @@ class RestoreNavigationPrivacyTest {
     }
 
     private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
+        setViewModelStore(androidx.lifecycle.ViewModelStore())
         navigatorProvider.addNavigator(ComposeNavigator())
     }
 

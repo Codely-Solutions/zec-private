@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.crashreporting.view
 
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -204,21 +205,23 @@ fun CrashReportingOptInOptions(
 ) {
     Column {
         Spacer(modifier = Modifier.height(24.dp))
-        Option(
-            modifier = Modifier.fillMaxWidth(),
-            isChecked = isOptInSelected,
-            title = stringResource(R.string.torSetup_learn_btnIn),
-            subtitle = stringResource(R.string.crash_reporting_opt_in_positive_desc),
-            onClick = { setOptInSelected(true) }
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Option(
-            modifier = Modifier.fillMaxWidth(),
-            isChecked = !isOptInSelected,
-            title = stringResource(R.string.torSetup_learn_btnOut),
-            subtitle = stringResource(R.string.crash_reporting_opt_in_negative_desc),
-            onClick = { setOptInSelected(false) }
-        )
+        Column(Modifier.selectableGroup()) {
+            Option(
+                modifier = Modifier.fillMaxWidth(),
+                isChecked = isOptInSelected,
+                title = stringResource(R.string.torSetup_learn_btnIn),
+                subtitle = stringResource(R.string.crash_reporting_opt_in_positive_desc),
+                onClick = { setOptInSelected(true) }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Option(
+                modifier = Modifier.fillMaxWidth(),
+                isChecked = !isOptInSelected,
+                title = stringResource(R.string.torSetup_learn_btnOut),
+                subtitle = stringResource(R.string.crash_reporting_opt_in_negative_desc),
+                onClick = { setOptInSelected(false) }
+            )
+        }
     }
 }
 
