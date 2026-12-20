@@ -61,7 +61,8 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         # A blank clickable container during expansion is not evidence of readable details.
         can_scroll = on_review or (
             (expansion_observed or expansion_seconds is not None)
-            and any(label.strip() for label in current) and not on_form
+            and (len(current) > 1 or bool(current & {'minimum deposit', 'quote details', 'market comparison'}))
+            and not on_form
         )
         if expansion_seconds is not None and state.get('quoteExpanded') is False:
             state = action('snapshot')

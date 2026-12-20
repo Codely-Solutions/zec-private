@@ -459,6 +459,18 @@ class QuoteRecoveryTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in action.call_args_list],
                          ['click_text', 'snapshot', 'snapshot', 'snapshot', 'snapshot', 'scroll'])
 
+    def test_single_unrelated_label_cannot_spend_quote_scroll_budget(self):
+        review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
+        partial = {'nodes': [{'text': 'transient container'}]}
+        result = {'nodes': [{'text': 'Market comparison'}, {'text': 'In line with market'}]}
+        action = Mock(side_effect=[partial] * 4 + [dict(review, quoteExpanded=True), result])
+        self.assertEqual(inspect_market_reference(review, action, clock=lambda: 0), 'compared')
+        self.assertEqual([call.args[0] for call in action.call_args_list],
+                         ['click_text', 'snapshot', 'snapshot', 'snapshot', 'snapshot', 'scroll'])
+        action = Mock(return_value=partial)
+        with self.assertRaisesRegex(RuntimeError, 'scrolls=0, .*last_nodes=1'):
+            inspect_market_reference(review, action, clock=iter((0, 0, 0, 1, 2, 24)).__next__)
+
     def test_persistent_empty_review_fails_without_scrolling(self):
         action = Mock(return_value={'nodes': [{'text': ''}]})
         with self.assertRaisesRegex(RuntimeError, 'scrolls=0, .*last_nodes=1'):

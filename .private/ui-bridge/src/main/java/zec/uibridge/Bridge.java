@@ -48,10 +48,11 @@ public final class Bridge extends Instrumentation {
  private JSONObject snapshot() throws Exception {
   JSONObject state=readSnapshot();
   JSONArray data=state.getJSONArray("nodes");
-  if(Build.VERSION.SDK_INT>=34 && (data.length()==0 ||
-     (data.length()==1 && data.getJSONObject(0).getString("text").trim().isEmpty()))) {
-   // A Compose window transition can expose just an empty container. Re-read the target once.
-   getUiAutomation().clearCache();
+  if(data.length()<=1) {
+   // A partial Compose hierarchy can contain one unrelated label during a transition.
+   if(Build.VERSION.SDK_INT>=34) getUiAutomation().clearCache();
+   AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();
+   if(root!=null && TARGET.contentEquals(root.getPackageName())) root.refresh();
    return readSnapshot();
   }
   return state;
@@ -148,7 +149,15 @@ public final class Bridge extends Instrumentation {
    long t=SystemClock.uptimeMillis();
    for(int i=0;i<=25;i++){int mode=i==0?MotionEvent.ACTION_DOWN:(i==25?MotionEvent.ACTION_UP:MotionEvent.ACTION_MOVE);MotionEvent event=MotionEvent.obtain(t,SystemClock.uptimeMillis(),mode,x,y1+(y2-y1)*i/25,0);event.setSource(InputDevice.SOURCE_TOUCHSCREEN);if(!getUiAutomation().injectInputEvent(event,true))throw new IllegalStateException();event.recycle();SystemClock.sleep(20);}
   } else if(action.equals("scroll")) {
-   boolean done=false;for(AccessibilityNodeInfo n:nodes())if(n.isScrollable()){done=n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);if(done)break;}
+   boolean done=false;
+   AccessibilityNodeInfo details=visibleText("Quote details");
+   if(details!=null) {
+    // A scrollable sheet can contain the actual quote column. Prefer its nearest scroll parent.
+    while(details!=null && !details.isScrollable()) details=details.getParent();
+    if(details!=null) done=details.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+   } else {
+    for(AccessibilityNodeInfo n:nodes())if(n.isScrollable()){done=n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);if(done)break;}
+   }
    if(!done)throw new IllegalStateException();
   } else if(!action.equals("snapshot"))throw new IllegalArgumentException("Unsupported action");
   SystemClock.sleep(700);return snapshot();
