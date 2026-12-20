@@ -209,9 +209,13 @@ def valar_readiness(client):
     ):
         raise RuntimeError('Valar testnet wallet is unavailable or incompatible; no claim')
     remaining = value.get('capRemaining')
-    if (not isinstance(remaining, str) or not re.fullmatch(r'[0-9]{1,10}(?:\.[0-9]{1,8})?', remaining)
-            or Decimal(remaining) < Decimal(VALAR_PAYOUT)):
-        raise RuntimeError('Valar global payout capacity insufficient or unknown; no claim')
+    valid = isinstance(remaining, str) and re.fullmatch(r'[0-9]{1,10}(?:\.[0-9]{1,8})?', remaining)
+    if not valid or Decimal(remaining) < Decimal(VALAR_PAYOUT):
+        code = 'VALAR_GLOBAL_CAP' if valid else 'VALAR_CAP_UNKNOWN'
+        error = RuntimeError(f'Valar capacity unavailable ({code}); no claim')
+        error.server_code = code
+        error.http_status = status
+        raise error
     return dict(passed=True, network='testnet', provider=VALAR_PROVIDER, healthy=True,
                 primary_rejection_run=PRIMARY_REJECTION_RUN, funding_posture='available', http_status=status, claim_requests=0)
 

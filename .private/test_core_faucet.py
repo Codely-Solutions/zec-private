@@ -182,6 +182,23 @@ class HostedValarTest(unittest.TestCase):
                     core_faucet.valar_readiness(None)
                 request.assert_called_once_with(None, 'GET', '/api/status')
 
+    def test_ready_session_reports_only_bounded_capacity_reason(self):
+        for cap, code in [('0', 'VALAR_GLOBAL_CAP'), ('private data', 'VALAR_CAP_UNKNOWN')]:
+            with tempfile.TemporaryDirectory() as root, patch_environment(self.hosted, clear=True), patch(
+                'core_faucet.owned_tor'
+            ) as tor, patch('core_faucet.TorHTTPS'), patch('core_faucet.request', side_effect=[
+                (200, json.dumps(self.primary).encode()),
+                (200, json.dumps(dict(self.alternate, capRemaining=cap)).encode())
+            ]) as request:
+                tor.return_value.__enter__.return_value = (12345, True, {})
+                with self.assertRaisesRegex(RuntimeError, 'Faucet readiness failed'):
+                    with core_faucet.ready_session(root):
+                        self.fail('Capacity failure reached the wallet')
+                report = json.loads((Path(root) / 'faucet-readiness.json').read_text())
+                self.assertEqual((report['server_code'], report['claim_requests']), (code, 0))
+                self.assertNotIn('private data', json.dumps(report))
+                self.assertEqual([call.args[1] for call in request.call_args_list], ['GET', 'GET'])
+
     def test_rate_limit_diagnostic_never_authorizes_another_claim(self):
         for reason in ('global_cap', 'ip_limit', 'address_cooldown', 'queue_full', 'too_many_attempts'):
             body = dict(error=reason, retryAfterSeconds=91, message='private details')
