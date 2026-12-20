@@ -1,6 +1,6 @@
 # ZEC Private — Zcash wallet for Android
 
-ZEC Private is an open-source, self-custodial Zcash (ZEC) wallet for Android, with shielded payments, cross-chain swaps through NEAR Intents, and Tor support.
+ZEC Private is a source-available, self-custodial Zcash (ZEC) wallet for Android, with shielded payments, cross-chain swaps through NEAR Intents, and Tor support.
 
 ## Install
 
@@ -22,6 +22,6 @@ Read the [wallet guide](docs/WALLET-GUIDE.md) for payments, swaps and recovery, 
 
 ## Development
 
-[Build and maintain the fork](.private/MAINTENANCE.md) · [Last published validation](.private/STATUS.md) · [Report a vulnerability](.github/SECURITY.md)
+[Build and maintain the fork](.private/MAINTENANCE.md) · [Release verification](.private/STATUS.md) · [Report a vulnerability](.github/SECURITY.md)
 
-This fork tracks stable [Zodl Android](https://github.com/zodl-inc/zodl-android) releases. Upstream copyright and the [MIT license](LICENSE) are preserved. The [original README](docs/UPSTREAM-README.md) is retained for reference.
+This fork tracks stable [Zodl Android](https://github.com/zodl-inc/zodl-android) releases. The [license](LICENSE) applies MITNC-1.0 to original fork contributions where the project holds the necessary rights. It excludes Anthropic and related parties. Upstream code remains MIT-licensed. [Third-party notices](docs/Third%20party%20licenses.md) and prior grants remain in effect. The [original README](docs/UPSTREAM-README.md) is retained for reference.

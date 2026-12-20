@@ -186,3 +186,7 @@ SDK-native Tor TLS uses a separate trust path. OkHttp's blocklist test establish
 Read the latest [hourly report](https://github.com/Codely-Solutions/zec-private/actions/workflows/network-watch.yml) before upstream selection. The summary and seven-day JSON artifact record recent source topics, releases, tags and module availability. Compare with the previous successful observation and investigate missing data. Inspect all intervening commits by SHA when the 50-commit sample is insufficient. The report checks up to eight current snapshot lines and two recent Central previews. Verify provenance and run applicable integration tests before adopting a build.
 
 For NU8 require both tips past 3,685,000, the same activation hash and branch 42e13092 from the lightwallet server. Check further tip progress on the next run. Test the shipping wallet separately. This read-only workflow never promotes a dependency or signs a release. Run python3 -B .private/test_network_watch.py for offline checks.
+
+## License notices
+
+Preserve the scope and full text of [MITNC-1.0](https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE) for covered fork contributions, the upstream MIT grant and separate third-party terms. Compare the upstream notice with each proposed upstream revision. Keep the complete root LICENSE and the APK asset `app/src/main/assets/UPSTREAM-LICENSE.txt` identical. Review notice changes on the protected controller before selecting a release. Leave earlier grants and published binaries intact.

@@ -1,6 +1,6 @@
 # Using ZEC Private
 
-ZEC Private is an independent open-source wallet, not operated or supported by Zodl. It is provided under the [MIT license](../LICENSE), without warranty or a recovery service.
+ZEC Private is an independent, source-available wallet. Zodl does not operate or support it. [MITNC-1.0](../LICENSE) covers original fork contributions where the project controls licensing. Upstream code remains under MIT. The wallet comes without warranty or a recovery service.
 
 Keep your recovery phrase and wallet birthday secure before resetting or replacing a wallet. Never enter a hardware-wallet recovery phrase into this app.
 

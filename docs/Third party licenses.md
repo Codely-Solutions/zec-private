@@ -1,7 +1,6 @@
 # Third Party Licenses
 
-The majority of the contents of this Git repository are covered under the [LICENSE](../LICENSE).  However certain 
-items, as described below, are under different license.
+See [LICENSE](../LICENSE) for the scope of MITNC-1.0 and the original upstream MIT notice. Separate terms apply to the components below.
 
 ## Fonts
 We use these fonts from Google Fonts:

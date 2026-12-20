@@ -1,4 +1,4 @@
-import contextlib, importlib.util, json, os, tempfile, unittest
+import contextlib, hashlib, importlib.util, json, os, tempfile, unittest
 from pathlib import Path
 import shutil
 import re
@@ -52,6 +52,17 @@ class ControlsTest(unittest.TestCase):
                 prefix='obtainium://app/'
                 self.assertTrue(uri.startswith(prefix))
                 self.assertEqual(config,json.loads(unquote(uri[len(prefix):])))
+
+    def test_fork_and_upstream_grants_ship_together(self):
+        data=(checks.ROOT/'LICENSE').read_bytes().replace(b'\r\n',b'\n')
+        self.assertLessEqual(len(data),8192)
+        self.assertEqual(hashlib.sha256(data).hexdigest(),
+                         '3527e925cc4c53171a8f6b071c75ba9c551c86ddecc3962f438d5ba7c659b4c0')
+        upstream=data.split(b'Upstream Zodl Android notice\n\n',1)[1]
+        self.assertEqual(hashlib.sha256(upstream).hexdigest(),
+                         '6424401cbd59db0b23d10c29ffbc56d0061460178d3661cfb2ac55d6c9434fd3')
+        self.assertEqual(data,(checks.ROOT/'app/src/main/assets/UPSTREAM-LICENSE.txt').read_bytes().replace(
+            b'\r\n',b'\n'))
 
     def test_current_source(self):
         self.assertEqual([],checks.check())
