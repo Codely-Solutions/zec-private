@@ -30,8 +30,9 @@ class PublicDiscoveryTest(unittest.TestCase):
     def test_only_status(self):
         from faucet_status import Discovery
         for host, path in Discovery.routes:
-            with self.assertRaises(ValueError):
-                TorHTTPS(host, 9050)
+            if host != core_faucet.FAUZEC_HOST:
+                with self.assertRaises(ValueError):
+                    TorHTTPS(host, 9050)
             client = Discovery(host, 9050)
             for method, route, body in [('POST', path, None), ('GET', path, b'x'),
                                         ('GET', '/api/v1/claim', None)]:
@@ -188,6 +189,55 @@ class HostedValarTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         core_faucet.select_faucet(12345, enabled)
                     transport.assert_called_once_with(FAUCET, 12345)
+
+    def test_fauzec_alternative(self):
+        import nu8_transition
+        address = 'utest1' + 'a' * 50
+        config = dict(network='testnet', launch_phase='open', supported_address_kinds=['unified'],
+                      captcha_mode='turnstile', drip_zat=100000000)
+        wallet = dict(network='testnet', cause='ready', balance=dict(spendable_zat=100000000),
+                      view=dict(lag_blocks=0, parked=False, scanned_height=4726001, chain_tip_height=4726001))
+        post = dict(network='testnet', request_id='test-1', state='pending')
+        paid = dict(post, address=address, address_kind='unified', amount_zat=100000000,
+                    privacy_policy='full_privacy', txid=self.txid, confirmed_height=4726002)
+        paid['state'] = 'confirmed'
+        for case in ('success', 'unknown', 'capacity', 'bearer', 'lag', 'refused', 'other', 'old', 'amount'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as root, patch_environment(
+                dict(self.hosted, ZEC_CORE_VERSION='3234065', ZEC_CORE_FUNDING_FAILURE=str(Path(root)/'diag')),
+                clear=True
+            ):
+                cap = {'unknown': None, 'capacity': '1'}.get(case, '0')
+                replies = [self.primary, dict(self.alternate, capRemaining=cap),
+                           config if case != 'bearer' else dict(config, captcha_mode='bearer'),
+                           wallet if case != 'lag' else dict(wallet, view=dict(wallet['view'], lag_blocks=3)),
+                           post if case != 'refused' else dict(post, outcome='refused'),
+                           dict(paid, **{'other': dict(address='wrong'), 'old': dict(confirmed_height=1),
+                                'amount': dict(amount_zat=1)}.get(case, {}))]
+                responses = [(202 if i == 4 else 200, json.dumps(r).encode()) for i, r in enumerate(replies)]
+                with patch('core_faucet.TorHTTPS'), patch('core_faucet.request', side_effect=responses) as calls, patch(
+                    'core_faucet.verify_unavailable_proxy', return_value=True
+                ):
+                    def send():
+                        return core_faucet.claim_fauzec(address, root, 9050, True)
+                    if case == 'success':
+                        proof = send()
+                        fund = dict(funding_txid=self.txid, app_transaction_state='Confirmed')
+                        report = dict(funding_setup=proof, stages=dict(fund=fund))
+                        nu8_transition.verify_funded_provider(report, 3234065)
+                        for key, value in [('amount_zat', 1), ('confirmed_height', 1), ('claim_requests', 2),
+                                           ('claim_poll_same_tls', False), ('txid', 'a' * 64)]:
+                            with self.assertRaises((ValueError, RuntimeError)):
+                                nu8_transition.verify_funded_provider(
+                                    dict(report, funding_setup=dict(proof, **{key: value})), 3234065)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            send()
+                    submits = [c for c in calls.call_args_list if c.args[1] == 'POST']
+                    self.assertEqual(len(submits), int(case in ('success', 'refused', 'other', 'old', 'amount')))
+                    if submits:
+                        self.assertNotIn(address, (Path(root)/'diag').read_text())
+                        with self.assertRaisesRegex(RuntimeError, 'already attempted'):
+                            send()
 
     def test_positive_primary_status_does_not_override_the_reviewed_replacement(self):
         self.check_claim((202, dict(id=self.claim_id)), pending=False, primary=ReadinessTest.ready)

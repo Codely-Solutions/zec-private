@@ -36,15 +36,9 @@ def observations(port):
             if status == 200:
                 data = json.loads(raw)
                 if path.endswith('/network'):
-                    result.update(testnet=data.get('network') == 'testnet',
-                                  no_challenge=data.get('captcha_mode') in ('off', 'none', 'disabled'),
-                                  one_taz=data.get('drip_zat') == 100000000)
+                    result.update(core.fauzec_config(data))
                 elif path.endswith('/faucet-status'):
-                    view = data['view']
-                    amount = data['balance']['spendable_zat']
-                    result.update(caught_up=view.get('lag_blocks') == 0,
-                                  unblocked=view.get('parked') is False and not view.get('blocked_reason'),
-                                  funded=type(amount) is int and amount >= 100000000)
+                    result.update(core.fauzec_wallet(data))
                 else:
                     result.update(can_build=data['node'].get('canBuildTx') is True)
         except Exception:

@@ -1,5 +1,6 @@
 """Bind the exact shipping upgrade and the separate NU8-funded compatibility lifecycle."""
 import json
+import re
 import os
 import shutil
 from pathlib import Path
@@ -90,11 +91,24 @@ def verify_funded_provider(core, version):
         return
     from core_faucet import PRIMARY_REJECTION_RUN, VALAR_PROVIDER, VALAR_SOURCE
     funding = core.get('funding_setup')
-    require(isinstance(funding, dict) and funding.get('provider') == VALAR_PROVIDER and
-            funding.get('source_blob') == VALAR_SOURCE and funding.get('claim_poll_same_tls') is True and
+    require(isinstance(funding, dict) and funding.get('claim_poll_same_tls') is True and
             funding.get('primary_rejection_run') == PRIMARY_REJECTION_RUN and
             type(funding.get('claim_requests')) is int and funding['claim_requests'] == 1,
-            'Expected one reviewed Valar payout for this hosted release')
+            'Expected one reviewed Valar or eligible Fauzec payment')
+    from core_faucet import FAUZEC_PROVIDER, FAUZEC_API, FIRST_FAUZEC_VERSION, TESTNET_NU8, DRIP_ZAT
+    if version >= FIRST_FAUZEC_VERSION and funding.get('provider') == FAUZEC_PROVIDER:
+        require(funding.get('source_url') == FAUZEC_API and funding.get('valar_reason') == 'VALAR_GLOBAL_CAP'
+                and type(funding.get('confirmed_height')) is int and funding['confirmed_height'] >= TESTNET_NU8
+                and type(funding.get('amount_zat')) is int and funding['amount_zat'] == DRIP_ZAT
+                and all(funding.get(key) is True for key in ('tor_transport_verified',
+                        'proxy_unavailable_failed_closed', 'persistent_tor_connection'))
+                and isinstance(funding.get('txid'), str) and re.fullmatch('[a-f0-9]{64}', funding['txid'])
+                and core['stages']['fund']['funding_txid'] == funding.get('txid')
+                and core['stages']['fund']['app_transaction_state'] == 'Confirmed',
+                'Expected confirmed NU8 payment from Fauzec')
+    else:
+        require(funding.get('provider') == VALAR_PROVIDER and funding.get('source_blob') == VALAR_SOURCE,
+                'Expected one reviewed Valar payout for this hosted release')
 
 
 def verify_transition(core, fixture, *, source, version, production, producer, original_core, run, controller):

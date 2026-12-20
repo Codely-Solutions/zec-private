@@ -30,6 +30,12 @@ VALAR_HOST = 'faucet.testnet.valargroup.dev'
 VALAR_PROVIDER = 'valar-testnet'
 VALAR_SOURCE = '586cb5d98b10694dee1942a24f9ab52e591aaaa4'
 VALAR_PAYOUT = '0.125'
+FAUZEC_HOST = 'fauzec.com'
+FAUZEC_PROVIDER = 'fauzec-testnet'
+FAUZEC_API = 'https://fauzec.com/.well-known/openapi.json'
+FIRST_FAUZEC_VERSION = 3234065
+TESTNET_NU8 = 4_726_000
+DRIP_ZAT = 100_000_000
 FIRST_VALAR_VERSION = 3234056
 # The prior primary payout failed consensus even with a positive status response.
 PRIMARY_REJECTION_RUN = 49811941832
@@ -45,7 +51,7 @@ def exact(sock,size):
 
 
 class TorHTTPS(http.client.HTTPSConnection):
-    hosts = (FAUCET, VALAR_HOST)
+    hosts = (FAUCET, VALAR_HOST, FAUZEC_HOST)
 
     def __init__(self,host,port):
         if host not in self.hosts or not 1<=port<=65535:
@@ -222,6 +228,38 @@ def valar_readiness(client):
                 primary_rejection_run=PRIMARY_REJECTION_RUN, funding_posture='available', http_status=status, claim_requests=0)
 
 
+def fauzec_config(data):
+    kinds = data.get('supported_address_kinds')
+    return dict(testnet=data.get('network') == 'testnet',
+                open_for_claims=data.get('launch_phase') == 'open',
+                unified=isinstance(kinds, list) and 'unified' in kinds,
+                # The published CI policy permits direct API requests in website Turnstile mode.
+                website_turnstile=data.get('captcha_mode') == 'turnstile',
+                one_taz=type(data.get('drip_zat')) is int and data['drip_zat'] == DRIP_ZAT)
+
+
+def fauzec_wallet(data):
+    view = data['view']
+    amount = data['balance']['spendable_zat']
+    tip = view.get('chain_tip_height')
+    return dict(testnet=data.get('network') == 'testnet', ready=data.get('cause') == 'ready',
+                caught_up=type(tip) is int and tip >= TESTNET_NU8 and view.get('scanned_height') == tip
+                          and type(view.get('lag_blocks')) is int and view['lag_blocks'] == 0,
+                unblocked=view.get('parked') is False and not view.get('blocked_reason'),
+                funded=type(amount) is int and amount >= DRIP_ZAT)
+
+
+def fauzec_readiness(port):
+    for path, check in (('/api/v1/network', fauzec_config), ('/api/v1/faucet-status', fauzec_wallet)):
+        with closing(TorHTTPS(FAUZEC_HOST, port)) as client:
+            status, raw = request(client, 'GET', path)
+            if status != 200 or not all(check(json.loads(raw)).values()):
+                raise RuntimeError('Fauzec readiness unverified; no claim')
+    return dict(passed=True, network='testnet', provider=FAUZEC_PROVIDER, healthy=True,
+                primary_rejection_run=PRIMARY_REJECTION_RUN, funding_posture='available', http_status=200,
+                claim_requests=0)
+
+
 def select_faucet(port, allow_fallback):
     # Keep the primary out of funded acceptance until NU8 payouts are independently verified.
     replacement = allow_fallback and hosted_fallback_allowed()
@@ -234,7 +272,13 @@ def select_faucet(port, allow_fallback):
             if not replacement:
                 raise
     with closing(TorHTTPS(VALAR_HOST, port)) as client:
-        return valar_readiness(client), claim_valar
+        try:
+            return valar_readiness(client), claim_valar
+        except RuntimeError as error:
+            if (getattr(error, 'server_code', None) != 'VALAR_GLOBAL_CAP'
+                    or int(os.environ['ZEC_CORE_VERSION']) < FIRST_FAUZEC_VERSION):
+                raise
+    return fauzec_readiness(port), claim_fauzec
 
 
 @contextmanager
@@ -366,13 +410,13 @@ def claim(address,root,port,negative,*,post_by=None):
     finally:client.close()
 
 
-def retain_valar_state(state, destination):
+def retain_hosted_state(state, destination):
     """Keep only the validated testnet claim identity outside emulator scratch."""
     if not destination:
         return
     path = Path(destination)
     temporary = path.with_suffix('.tmp')
-    receipt = dict(provider=VALAR_PROVIDER, status=state['status'], claim_requests=1,
+    receipt = dict(provider=state["provider"], status=state['status'], claim_requests=1,
                    source_sha=os.environ['ZEC_CORE_SOURCE'], version_code=os.environ['ZEC_CORE_VERSION'],
                    reservation=os.environ['ZEC_CORE_RESERVATION'], run_id=os.environ['GITHUB_RUN_ID'],
                    controller=os.environ['GITHUB_SHA'])
@@ -388,6 +432,16 @@ def retain_valar_state(state, destination):
 
 
 def claim_valar(address, root, port, negative, *, post_by=None):
+    return claim_hosted(address, root, port, negative, False, post_by)
+
+
+def claim_fauzec(address, root, port, negative, *, post_by=None):
+    return claim_hosted(address, root, port, negative, True, post_by)
+
+
+def claim_hosted(address, root, port, negative, fauzec, post_by):
+    host = FAUZEC_HOST if fauzec else VALAR_HOST
+    provider = FAUZEC_PROVIDER if fauzec else VALAR_PROVIDER
     require_funding_window(post_by)
     if not hosted_fallback_allowed() or not negative:
         raise RuntimeError('Valar requires a reserved hosted release')
@@ -400,19 +454,21 @@ def claim_valar(address, root, port, negative, *, post_by=None):
 
     # Recheck both providers. A positive status did not establish NU8 payout compatibility.
     _, fund = select_faucet(port, allow_fallback=True)
-    if fund is not claim_valar:
+    if fund is not (claim_fauzec if fauzec else claim_valar):
         raise RuntimeError('Hosted fallback requires the reviewed provider; no claim')
-    alternate_negative = verify_unavailable_proxy(VALAR_HOST)
-    state = dict(provider=VALAR_PROVIDER, status='request-starting', created_at=time.time(), claim_requests=1,
+    alternate_negative = verify_unavailable_proxy(host)
+    if not alternate_negative:
+        raise RuntimeError('Missing proxy negative check')
+    state = dict(provider=provider, status='request-starting', created_at=time.time(), claim_requests=1,
                  address_sha256=hashlib.sha256(address.encode()).hexdigest())
 
     destination = os.environ.get('ZEC_CORE_FUNDING_FAILURE')
 
     def save():
-        retain_valar_state(state, destination)
+        retain_hosted_state(state, destination)
         ledger.write_text(json.dumps(state, indent=2) + '\n')
 
-    with closing(TorHTTPS(VALAR_HOST, port)) as client:
+    with closing(TorHTTPS(host, port)) as client:
         client.connect()
         pinned = client.sock
         if pinned is None:
@@ -422,9 +478,11 @@ def claim_valar(address, root, port, negative, *, post_by=None):
             json.dump(state, stream)
             stream.flush()
             os.fsync(stream.fileno())
-        retain_valar_state(state, destination)
+        retain_hosted_state(state, destination)
         try:
             require_funding_window(post_by, reserved=True)
+            if fauzec:
+                return submit_fauzec(client, pinned, address, state, save, began)
             status, raw = request(client, 'POST', '/api/claim', dict(address=address))
             if status == 429:
                 # Diagnostic only. The protected reservation and uncertain outcome still stand.
@@ -481,6 +539,48 @@ def claim_valar(address, root, port, negative, *, post_by=None):
                     # Keep the last confirmed sidecar and the original funding failure.
                     pass
             raise
+
+
+def submit_fauzec(client, pinned, address, state, save, began):
+    # A 202 may already have paid. Poll only this ID, never re-submit.
+    status, raw = request(client, 'POST', '/api/v1/claim', dict(network='testnet', address=address))
+    if status not in (200, 202):
+        raise RuntimeError(f'Fauzec sole claim HTTP {status}; no resubmission')
+    reply = json.loads(raw)
+    identity = reply.get('request_id')
+    if (not isinstance(identity, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', identity)
+            or reply.get('network') != 'testnet' or reply.get('state') == 'failed'
+            or reply.get('outcome') in ('refused', 'failed')):
+        raise RuntimeError('Unexpected Fauzec claim; no resubmission')
+    state.update(status='pending', claim_id=identity)
+    save()
+    stop = time.monotonic() + 210
+    while time.monotonic() < stop:
+        if client.sock is not pinned:
+            raise RuntimeError('Fauzec claim connection closed; no resubmission')
+        status, raw = request(client, 'GET', '/api/v1/status/testnet/' + identity)
+        receipt = json.loads(raw)
+        if (status != 200 or receipt.get('network') != 'testnet' or receipt.get('request_id') != identity
+                or receipt.get('address') != address or receipt.get('address_kind') != 'unified'
+                or receipt.get('privacy_policy') != 'full_privacy' or type(receipt.get('amount_zat')) is not int
+                or receipt['amount_zat'] != DRIP_ZAT or receipt.get('outcome') in ('refused', 'failed')):
+            raise RuntimeError('Unbound Fauzec status; no resubmission')
+        if receipt.get('state') in ('pending', 'broadcasting'):
+            time.sleep(3)
+            continue
+        txid = receipt.get('txid')
+        height = receipt.get('confirmed_height')
+        if (receipt.get('state') != 'confirmed' or not isinstance(txid, str)
+                or not re.fullmatch('[0-9a-f]{64}', txid) or type(height) is not int or height < TESTNET_NU8):
+            raise RuntimeError('Unconfirmed NU8 payout; no resubmission')
+        state.update(status='broadcast', txid=txid)
+        save()
+        return dict(provider=FAUZEC_PROVIDER, txid=txid, claim_id=identity, claim_requests=1,
+                    tor_transport_verified=True, proxy_unavailable_failed_closed=True,
+                    persistent_tor_connection=True, claim_poll_same_tls=True, source_url=FAUZEC_API,
+                    primary_rejection_run=PRIMARY_REJECTION_RUN, confirmed_height=height,
+                    amount_zat=DRIP_ZAT, valar_reason='VALAR_GLOBAL_CAP', seconds=time.monotonic() - began)
+    raise TimeoutError('Fauzec claim pending; preserve ledger, no resubmission')
 
 
 def tor_binary(root):
