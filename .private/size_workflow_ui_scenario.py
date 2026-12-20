@@ -83,7 +83,8 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
             and not on_form
         )
         if expansion_seconds is not None and (state.get('quoteExpanded') is False or (
-            not expansion_observed and on_review and 'quote details' not in current
+            not expansion_observed and on_review
+            and not current & {'quote details', 'minimum deposit', 'market comparison'}
         )):
             state = action('snapshot')
         elif on_review and 'quote details' in current and expansion_seconds is None and not expansion_observed:

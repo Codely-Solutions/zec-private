@@ -479,6 +479,15 @@ class QuoteRecoveryTests(unittest.TestCase):
         self.assertEqual(inspect_market_reference(review, action, clock=lambda: 0), 'compared')
         self.assertEqual([call.args[0] for call in action.call_args_list], ['click_text', 'snapshot', 'scroll'])
 
+    def test_fixed_header_with_expanded_row_allows_quote_scroll(self):
+        review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
+        result = {'nodes': [{'text': 'Market comparison'}, {'text': 'In line with market'}]}
+        for label in ('Minimum deposit', 'Market comparison'):
+            partial = {'nodes': [{'text': 'Review Quote'}, {'text': label}]}
+            action = Mock(side_effect=[partial, result])
+            self.assertEqual(inspect_market_reference(review, action, clock=lambda: 0), 'compared')
+            self.assertEqual([call.args[0] for call in action.call_args_list], ['click_text', 'scroll'])
+
     def test_single_unrelated_label_cannot_spend_quote_scroll_budget(self):
         review = {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]}
         partial = {'nodes': [{'text': 'transient container'}]}
