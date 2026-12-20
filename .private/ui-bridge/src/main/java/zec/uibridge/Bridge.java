@@ -99,6 +99,17 @@ public final class Bridge extends Instrumentation {
   while (node != null && !node.isClickable()) node = node.getParent();
   return node;
  }
+ private void selectTorOption(String option) {
+  if (!option.equals("Enable") && !option.equals("Disable")) throw new IllegalArgumentException();
+  AccessibilityNodeInfo target = visibleText(option);
+  // Compose removes ACTION_CLICK from a checked radio. Stop at that row, never a clickable ancestor.
+  while (target != null && !target.isClickable() && !target.isCheckable()) target = target.getParent();
+  if (target == null || !target.isVisibleToUser() || !target.isEnabled() || acceptance(target))
+   throw new IllegalStateException();
+  if (target.isCheckable() && target.isChecked()) return;
+  if (!target.isClickable() || !target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+   throw new IllegalStateException();
+ }
  private JSONObject execute(JSONObject c) throws Exception {
   String action=c.getString("action");
   if(!action.equals("finish") && !action.equals("snapshot") && nodes().isEmpty())throw new SecurityException();
@@ -108,11 +119,7 @@ public final class Bridge extends Instrumentation {
    AccessibilityNodeInfo save = clickTarget("Save changes");
    if (save == null || acceptance(save)) throw new IllegalStateException();
    if (action.equals("inspect_tor_save")) return snapshot().put("torSaveEnabled", save.isEnabled());
-   String option = c.getString("text");
-   if (!option.equals("Enable") && !option.equals("Disable")) throw new IllegalArgumentException();
-   AccessibilityNodeInfo target = clickTarget(option);
-   if (target == null || !target.isEnabled() || acceptance(target) ||
-       !target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new IllegalStateException();
+   selectTorOption(c.getString("text"));
   } else if(action.equals("click_text")) {
    String wanted=c.getString("text"); if(wanted.toLowerCase(java.util.Locale.ROOT).contains("confirm") || wanted.toLowerCase(java.util.Locale.ROOT).contains("accept"))throw new IllegalArgumentException("Accepting quotes forbidden");
    AccessibilityNodeInfo found=clickTarget(wanted);

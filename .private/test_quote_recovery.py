@@ -172,6 +172,26 @@ class QuoteRecoveryTests(unittest.TestCase):
                 self.assertIs(selection, requested)
                 self.assertEqual([call.args[0] for call in back.call_args_list], ['Advanced Settings', 'Address Book'])
 
+    def test_already_selected_tor_radio_still_requires_both_route_transitions(self):
+        for requested in (True, False):
+            desired, opposite = ('Enable', 'Disable') if requested else ('Disable', 'Enable')
+            for saves in ((False, True, False), (False, False), (False, True, True)):
+                states = iter(saves)
+                selected = []
+
+                def action(kind, *, text=None):
+                    if kind == 'inspect_tor_save':
+                        return {'torSaveEnabled': next(states)}
+                    if kind == 'select_tor_setting':
+                        selected.append(text)  # Selected radio is a no-op.
+
+                if len(saves) == 3 and not saves[-1]:
+                    self.assertIs(set_quote_tor_mode(requested, action, Mock(), Mock(), Mock()), requested)
+                    self.assertEqual(selected, [desired, opposite, desired])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'Tor settings did not'):
+                        set_quote_tor_mode(requested, action, Mock(), Mock(), Mock())
+
     def test_quote_route_requires_actual_option_state_changes(self):
         for state in ({}, {'torSaveEnabled': False}, {'torSaveEnabled': 'false'},
                       {'nodes': [dict(text='Save changes', enabled=True)]}):
