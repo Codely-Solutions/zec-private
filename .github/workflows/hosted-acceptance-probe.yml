@@ -155,13 +155,11 @@ jobs:
           core_faucet.node_executable()
           with TemporaryDirectory() as root:
               import faucet_status
-              from contextlib import closing
               with core_faucet.owned_tor(Path(root)) as (port, _, _):
                   for result in faucet_status.observations(port):
                       print('Public observation ' + json.dumps(result), flush=True)
                   core_faucet.request = describe_public_status
-                  with closing(core_faucet.TorHTTPS(core_faucet.FAUCET, port)) as client:
-                      receipt = core_faucet.status_readiness(client)
+                  receipt = faucet_status.primary_status(port)
               print(f"Testnet faucet healthy through Tor. Claims issued: {receipt['claim_requests']}.")
           PY
       - if: always()

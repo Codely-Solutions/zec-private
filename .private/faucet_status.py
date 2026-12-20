@@ -50,3 +50,11 @@ def observations(port):
         except Exception:
             result['unverified'] = True
         yield result
+
+
+def primary_status(port):
+    try:
+        with closing(core.TorHTTPS(core.FAUCET, port)) as client:
+            return core.status_readiness(client)
+    except Exception:
+        raise RuntimeError('Primary status unavailable or invalid') from None

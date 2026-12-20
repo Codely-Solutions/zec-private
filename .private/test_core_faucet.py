@@ -15,6 +15,18 @@ from contextlib import contextmanager
 
 
 class PublicDiscoveryTest(unittest.TestCase):
+    def test_primary_failure_does_not_log_response(self):
+        import traceback
+        from http.client import BadStatusLine
+        from faucet_status import primary_status
+        with patch.object(core_faucet, 'request', side_effect=BadStatusLine('private-response')):
+            try:
+                primary_status(9050)
+            except RuntimeError:
+                self.assertNotIn('private-response', traceback.format_exc())
+            else:
+                self.fail('Invalid status should fail the probe')
+
     def test_only_status(self):
         from faucet_status import Discovery
         for host, path in Discovery.routes:
