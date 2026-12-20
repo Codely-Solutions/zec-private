@@ -115,7 +115,7 @@ class HostedValarTest(unittest.TestCase):
                   GITHUB_REF='refs/heads/main', ZEC_CORE_REHEARSAL='false', ZEC_CORE_VERSION='3234057',
                   ZEC_CORE_RESERVATION='f'*40, ZEC_CORE_SOURCE='e'*40, GITHUB_SHA='d'*40, GITHUB_RUN_ID='101')
     primary = dict(ReadinessTest.ready, healthy=False)
-    alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125')
+    alternate = dict(network='testnet', ready=True, walletSynced=True, payout='0.125', capRemaining='0.125')
     claim_id = 'b' * 32
     txid = 'c' * 64
 
@@ -173,6 +173,27 @@ class HostedValarTest(unittest.TestCase):
     def test_ambiguous_post_records_uncertainty_without_retry(self):
         self.check_claim(ConnectionError('closed'), pending=True)
 
+    def test_capacity_must_cover_one_full_payout_before_post(self):
+        for cap in (None, '0', '0.12499999', '1e3', 1, True, 'NaN', '-1', '0.125000001'):
+            with self.subTest(cap=cap), patch('core_faucet.request', return_value=(
+                200, json.dumps(dict(self.alternate, capRemaining=cap)).encode()
+            )) as request:
+                with self.assertRaisesRegex(RuntimeError, 'capacity'):
+                    core_faucet.valar_readiness(None)
+                request.assert_called_once_with(None, 'GET', '/api/status')
+
+    def test_rate_limit_diagnostic_never_authorizes_another_claim(self):
+        for reason in ('global_cap', 'ip_limit', 'address_cooldown', 'queue_full', 'too_many_attempts'):
+            body = dict(error=reason, retryAfterSeconds=91, message='private details')
+            retained = self.check_claim((429, body), pending=True)
+            self.assertEqual(retained['limit_reason'], reason)
+            self.assertEqual(retained['retry_after_seconds'], 91)
+            self.assertNotIn('private details', json.dumps(retained))
+        for value in (True, -1, 0, 86401, '99', 1.5):
+            retained = self.check_claim((429, dict(error='private', retryAfterSeconds=value)), pending=True)
+            self.assertNotIn('limit_reason', retained)
+            self.assertNotIn('retry_after_seconds', retained)
+
     def check_claim(self, post, *, pending, primary=None):
         # Windows TLS initialization needs SystemRoot even when all network I/O is mocked.
         platform = {'SystemRoot': os.environ['SystemRoot']} if os.name == 'nt' else {}
@@ -204,7 +225,7 @@ class HostedValarTest(unittest.TestCase):
             ), patch('core_faucet.verify_unavailable_proxy', return_value=True), patch_environment(env):
                 address = 'utest1' + 'a' * 50
                 if pending:
-                    with self.assertRaises(ConnectionError):
+                    with self.assertRaises(ConnectionError if isinstance(post, Exception) else RuntimeError):
                         core_faucet.claim_valar(address, root, 12345, True)
                 else:
                     receipt = core_faucet.claim_valar(address, root, 12345, True)
@@ -229,6 +250,7 @@ class HostedValarTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'already attempted'):
                     core_faucet.claim_valar(address, root, 12345, True)
                 self.assertEqual(sum(method == 'POST' for method, _ in calls), 1)
+                return retained
 
 
 class ClaimTest(unittest.TestCase):

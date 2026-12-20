@@ -7,6 +7,7 @@ The official Windows expert bundle is the latest stable prebuilt distribution
 verified 2026-11-05; its tor 0.4.9.15 trails source-only stable 0.4.9.16.
 """
 from contextlib import closing, contextmanager
+from decimal import Decimal
 import hashlib
 import http.client
 import json
@@ -207,6 +208,10 @@ def valar_readiness(client):
         or value.get('payout') != VALAR_PAYOUT
     ):
         raise RuntimeError('Valar testnet wallet is unavailable or incompatible; no claim')
+    remaining = value.get('capRemaining')
+    if (not isinstance(remaining, str) or not re.fullmatch(r'[0-9]{1,10}(?:\.[0-9]{1,8})?', remaining)
+            or Decimal(remaining) < Decimal(VALAR_PAYOUT)):
+        raise RuntimeError('Valar global payout capacity insufficient or unknown; no claim')
     return dict(passed=True, network='testnet', provider=VALAR_PROVIDER, healthy=True,
                 primary_rejection_run=PRIMARY_REJECTION_RUN, funding_posture='available', http_status=status, claim_requests=0)
 
@@ -365,7 +370,7 @@ def retain_valar_state(state, destination):
                    source_sha=os.environ['ZEC_CORE_SOURCE'], version_code=os.environ['ZEC_CORE_VERSION'],
                    reservation=os.environ['ZEC_CORE_RESERVATION'], run_id=os.environ['GITHUB_RUN_ID'],
                    controller=os.environ['GITHUB_SHA'])
-    for key in ('claim_id', 'txid'):
+    for key in ('claim_id', 'txid', 'limit_reason', 'retry_after_seconds'):
         if key in state:
             receipt[key] = state[key]
     with temporary.open('w') as stream:
@@ -415,6 +420,19 @@ def claim_valar(address, root, port, negative, *, post_by=None):
         try:
             require_funding_window(post_by, reserved=True)
             status, raw = request(client, 'POST', '/api/claim', dict(address=address))
+            if status == 429:
+                # Diagnostic only. The protected reservation and uncertain outcome still stand.
+                try:
+                    refusal = json.loads(raw)
+                except (ValueError, RecursionError):
+                    refusal = None
+                if isinstance(refusal, dict):
+                    reason = refusal.get('error')
+                    if reason in ('global_cap', 'ip_limit', 'address_cooldown', 'queue_full', 'too_many_attempts'):
+                        state['limit_reason'] = reason
+                    delay = refusal.get('retryAfterSeconds')
+                    if type(delay) is int and 0 < delay <= 86400:
+                        state['retry_after_seconds'] = delay
             if status != 202:
                 raise RuntimeError(f'Valar sole claim HTTP {status}; no resubmission')
             reply = json.loads(raw)
