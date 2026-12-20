@@ -1,7 +1,9 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.SavedStateHandle
+import cash.z.ecc.android.sdk.model.AccountUuid
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -29,13 +31,14 @@ class TaxExportViewModel(
     private val exportTax: ExportTaxUseCase,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    internal enum class Progress { READY, BUSY, FAILED, SHARED }
+    internal enum class Progress { READY, BUSY, FAILED, MISSING_FEE, SHARED }
 
     val accounts = getSelectedWalletAccount.observe()
     private val status = MutableStateFlow(
         if (savedState.get<Boolean>(SHARED) == true) Progress.SHARED else Progress.READY
     )
     internal val progress = status.asStateFlow()
+    private var missingFeeOwner: AccountUuid? = null
     private var request: Job? = null
 
     internal fun createState(
@@ -55,6 +58,8 @@ class TaxExportViewModel(
                     onClick = { selectedAccount?.let { start(it, capture()) } }
                 ),
             failed = progress == Progress.FAILED,
+            missingFee = progress == Progress.MISSING_FEE && selectedAccount != null &&
+                selectedAccount.sdkAccount.accountUuid == missingFeeOwner,
             onBack = {
                 val current = capture()
                 if (current()) {
@@ -89,6 +94,11 @@ class TaxExportViewModel(
                 if (status.value != Progress.SHARED && current()) status.value = Progress.FAILED
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: MissingExportFee) {
+                if (current()) {
+                    missingFeeOwner = account.sdkAccount.accountUuid
+                    status.value = Progress.MISSING_FEE
+                }
             } catch (_: Exception) {
                 if (status.value != Progress.SHARED) status.value = Progress.FAILED
             } finally {

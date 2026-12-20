@@ -12,7 +12,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-import co.electriccoin.zcash.ui.common.model.positiveRefund
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -232,9 +231,7 @@ class TransactionDetailVM(
                                 stringResByAddress(
                                     value = transaction.recipient?.address.orEmpty()
                                 ),
-                            totalFees =
-                                transaction.transaction.fee
-                                    ?.let { stringRes(it) },
+                            totalFees = createFeeStringRes(transaction),
                             recipientAddress = recipient?.let { stringResByAddress(it) },
                             transactionId =
                                 stringResByTransactionId(
@@ -242,8 +239,7 @@ class TransactionDetailVM(
                                     abbreviated = true
                                 ),
                             refundedAmount =
-                                transaction.swap.status
-                                    ?.positiveRefund
+                                transaction.swap.refund
                                     ?.let {
                                         stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER)
                                     },
@@ -277,7 +273,7 @@ class TransactionDetailVM(
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
-                                    .subtract(transaction.swap.status?.refundedFormatted ?: java.math.BigDecimal.ZERO)
+                                    .subtract(transaction.swap.refund ?: java.math.BigDecimal.ZERO)
                                     .takeIf {
                                         transaction.transaction.timestamp != null && it.signum() > 0 &&
                                             transaction.swap.status?.status ==
@@ -404,13 +400,8 @@ class TransactionDetailVM(
         }
     }
 
-    private fun createFeeStringRes(data: DetailedTransactionData): StringResource {
-        val feePaid =
-            data.transaction.fee.takeIf { data.transaction !is ReceiveTransaction }
-                ?: return stringRes(R.string.transaction_detail_fee_minimal, CURRENCY_TICKER)
-
-        return stringRes(feePaid)
-    }
+    private fun createFeeStringRes(data: DetailedTransactionData): StringResource =
+        data.transaction.fee?.let { stringRes(it) } ?: stringRes(R.string.transaction_detail_fee_unavailable)
 
     private fun createTimestampStringRes(data: DetailedTransactionData) =
         mapper.createLocalTransactionTiming(data.transaction)

@@ -208,8 +208,8 @@ class ViewOnlySpendGuardTest {
 
             verifyViewOnlyErrorShown()
             coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
-            coVerify(exactly = 0) { keystoneProposalRepository.createShieldProposal() }
-            coVerify(exactly = 0) { ledgerProposalPipeline.createShieldProposal() }
+            coVerify(exactly = 0) { keystoneProposalRepository.prepareShield(any()) }
+            coVerify(exactly = 0) { ledgerProposalPipeline.prepareShield(any()) }
             coVerify(exactly = 0) { zashiProposalRepository.submit() }
         }
 

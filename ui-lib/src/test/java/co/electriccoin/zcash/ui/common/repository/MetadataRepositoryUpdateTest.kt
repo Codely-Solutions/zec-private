@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.model.SwapQuote
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -130,6 +132,48 @@ class MetadataRepositoryUpdateTest {
 
         accounts.value = listOf(owner)
         assertEquals("stored", repository.readTxNote("tx1", ownerUuid, token))
+    }
+
+    @Test
+    fun incomingFundingUsesTheOriginalKeyAndRejectsAnExpiredOwner() = runTest {
+        val quote = mockk<SwapQuote>(relaxed = true) {
+            every { mode } returns SwapMode.FLEX_INPUT
+            every { amountOutFormatted } returns BigDecimal.ONE
+        }
+        var current = true
+        val expected = SwapQuoteData.Success(quote, IncomingOwner(owner) { current })
+        selected.value = otherOwner
+        coEvery {
+            metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
+        } returns true
+        assertTrue(repository.trackIncoming(expected))
+        current = false
+        assertFalse(repository.trackIncoming(expected))
+        coVerify(exactly = 1) {
+            metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
+        }
+    }
+
+    @Test
+    fun statusWritesUseTheOriginalKeyAndStopAtWalletReset() = runTest {
+        val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
+        val tracked = TrackedSwap(saved, owner, access.token()) { true }
+        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { status } returns SwapStatus.REFUNDED
+            every { mode } returns SwapMode.FLEX_INPUT
+            every { amountOutFormatted } returns BigDecimal.ZERO
+            every { refundedFormatted } returns BigDecimal.TEN
+        }
+        selected.value = otherOwner
+        coEvery {
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN)
+        } returns true
+        repository.updateSwap(tracked, remote)
+        access.beginReset()
+        repository.updateSwap(tracked, remote)
+        coVerify(exactly = 1) {
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN)
+        }
     }
 
     private suspend fun markSwap() =

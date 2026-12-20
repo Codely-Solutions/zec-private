@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import cash.z.ecc.android.sdk.model.Pczt
 import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
 import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
@@ -9,6 +11,8 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -50,6 +54,15 @@ class HardwarePaymentApproval internal constructor(
     internal fun permits(current: TransactionProposal?): Boolean = current === proposal && permitsWallet()
 }
 
+/** Automatic server selection must wait even before a private proposal is published. */
+class ShieldPreparation {
+    private val gate = Mutex()
+    val isBusy get() = gate.isLocked
+
+    suspend fun run(block: suspend () -> ShieldTransactionProposal): ShieldTransactionProposal =
+        gate.withLock { block() }
+}
+
 /** Owns one preparation, its proof and the exact approval that accepted a signature. */
 class HardwarePaymentApprovals(
     private val scope: CoroutineScope,
@@ -58,6 +71,8 @@ class HardwarePaymentApprovals(
     private val walletWriteAccess: WalletWriteAccess? = null,
     private val current: () -> TransactionProposal?,
 ) {
+    val shielding = ShieldPreparation()
+
     private var prepared: PreparedHardwarePayment? = null
     private var approval: HardwarePaymentApproval? = null
 
@@ -174,7 +189,9 @@ class HardwarePaymentApprovals(
 
 }
 
-interface HardwarePaymentApprovalRepository {
+interface HardwarePaymentApprovalRepository : OwnedPaymentDraftRepository {
+    suspend fun prepareShield(owner: PaymentDraftOwner): ShieldTransactionProposal
+
     val hardwarePayments: HardwarePaymentApprovals
 
     suspend fun submitHardwarePayment(

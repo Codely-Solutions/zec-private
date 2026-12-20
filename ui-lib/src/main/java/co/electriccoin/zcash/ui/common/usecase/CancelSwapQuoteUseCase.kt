@@ -35,6 +35,10 @@ class CancelSwapQuoteUseCase(
         }
     }
 
+    internal fun cancelIncoming(expected: SwapQuoteData.Success) {
+        if (swapRepository.clearQuoteIfCurrent(expected)) navigationRouter.back()
+    }
+
     operator fun invoke() {
         zashiProposalRepository.clear()
         keystoneProposalRepository.clear()

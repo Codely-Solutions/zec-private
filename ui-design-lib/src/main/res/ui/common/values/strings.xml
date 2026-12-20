@@ -957,6 +957,8 @@
     <string name="tor_settings_share_feedback">Share feedback</string>
 
     <!-- ===== transaction_detail ===== -->
+    <string name="taxExport_missingFee">History could not be exported. A payment fee is missing, so the amount sent cannot be calculated.</string>
+    <string name="transaction_detail_fee_unavailable">Unavailable</string>
     <string name="transaction_detail_fee_minimal">&lt; 0.001 %s</string>
     <string name="transactionHistory_viewLess">View less</string>
     <string name="transactionHistory_viewMore">View more</string>

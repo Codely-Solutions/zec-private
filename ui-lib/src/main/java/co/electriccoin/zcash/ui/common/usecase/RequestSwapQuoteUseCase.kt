@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.IncomingOwner
 import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -129,21 +130,29 @@ class RequestSwapQuoteUseCase(
         val refund = validatedRecipient(
             refundAddress, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return
-        val newAddress = requestFreshAddress() ?: return
-        requestQuote(
-            requestQuote = {
-                swapRepository
-                    .requestFlexInputIntoZec(
-                        amount = amount,
-                        refundAddress = refund,
-                        destinationAddress = newAddress,
-                        originAsset = selectedAsset,
-                        slippage = slippage
-                    )
-            },
-            funding = ZecSwapComposition.funding(FLEX_INPUT),
-            canNavigateToSwapQuote = canNavigateToSwapQuote
-        )
+        val request = currentCoroutineContext()[Job]
+        val original = review.captureSwap(accountDataSource.getSelectedAccount()) { request?.isActive == true }
+        original?.let { owner ->
+            val newAddress = requestFreshAddress() ?: return
+            if (owner.permits()) {
+                requestQuote(
+                    requestQuote = {
+                        swapRepository
+                            .requestFlexInputIntoZec(
+                                amount = amount,
+                                refundAddress = refund,
+                                destinationAddress = newAddress,
+                                originAsset = selectedAsset,
+                                slippage = slippage,
+                                owner = IncomingOwner(owner.account, owner.permitsWallet)
+                            )
+                    },
+                    owner = owner,
+                    funding = ZecSwapComposition.funding(FLEX_INPUT),
+                    canNavigateToSwapQuote = canNavigateToSwapQuote
+                )
+            }
+        }
     }
 
     private suspend fun captureFundingOwner(canNavigate: () -> Boolean): PaymentDraftOwner? {

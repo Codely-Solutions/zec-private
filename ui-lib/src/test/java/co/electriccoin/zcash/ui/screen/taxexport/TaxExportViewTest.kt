@@ -38,4 +38,17 @@ class TaxExportViewTest {
         compose.onNodeWithText(app.getString(R.string.taxExport_download)).assertIsDisplayed().performClick()
         assertEquals(1, retries)
     }
+
+    @Test
+    fun unavailableFeeExplainsWhyHistoryCannotBeShared() {
+        val app = RuntimeEnvironment.getApplication()
+        val state = TaxExportState(
+            text = stringRes(R.string.taxExport_desc, app.getString(R.string.accounts_zashi)),
+            exportButton = ButtonState(text = stringRes(R.string.taxExport_download), onClick = {}),
+            onBack = {},
+            missingFee = true
+        )
+        compose.setContent { ZcashTheme { TaxExportView(state) } }
+        compose.onNodeWithText(app.getString(R.string.taxExport_missingFee)).assertIsDisplayed()
+    }
 }

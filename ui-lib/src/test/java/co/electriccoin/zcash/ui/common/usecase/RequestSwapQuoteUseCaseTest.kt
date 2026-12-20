@@ -469,6 +469,22 @@ class RequestSwapQuoteUseCaseTest {
 
     // endregion
     @Test
+    fun incomingQuoteReadyBehindCancelSheetIsConsumedOnceOnDismissal() = runBlocking {
+        val publication = SwapQuoteData.Success(flexQuote())
+        val request = useCase(publication)
+        var ready: SwapQuoteData? = null
+        every { swapRepository.markReviewReady(publication) } answers { ready = publication; true }
+        every { swapRepository.consumeReview() } answers { ready.also { ready = null } }
+        every { swapRepository.isReviewCurrent(publication) } returns true
+        request.flex(visible = false)
+        verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
+        val resume = NavigateToSwapQuoteIfAvailableUseCase(swapRepository, navigationRouter)
+        resume { }
+        resume { }
+        verify(exactly = 1) { navigationRouter.forward(SwapQuoteArgs) }
+    }
+
+    @Test
     fun incomingQuotesUseIndependentShieldedRecipients() =
         runBlocking {
             val instance = useCase(SwapQuoteData.Error(SwapMode.FLEX_INPUT, TestException()))
@@ -482,7 +498,8 @@ class RequestSwapQuoteUseCaseTest {
                     refundAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
                     destinationAddress = "shielded-first",
                     originAsset = btc,
-                    slippage = BigDecimal("2")
+                    slippage = BigDecimal("2"),
+                    owner = any()
                 )
             }
             coVerify(exactly = 1) {
@@ -491,7 +508,8 @@ class RequestSwapQuoteUseCaseTest {
                     refundAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
                     destinationAddress = "shielded-second",
                     originAsset = btc,
-                    slippage = BigDecimal("2")
+                    slippage = BigDecimal("2"),
+                    owner = any()
                 )
             }
         }
@@ -536,7 +554,7 @@ class RequestSwapQuoteUseCaseTest {
             verify(exactly = 0) {
                 swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
                 swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
-                swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any())
+                swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
             }
             verify(exactly = 3) { navigateToError(any(), any()) }
         }
@@ -574,7 +592,7 @@ class RequestSwapQuoteUseCaseTest {
         verify(exactly = 0) {
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
-            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any())
+            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
         }
         verify(exactly = 3) {
             navigateToError(
@@ -619,7 +637,7 @@ class RequestSwapQuoteUseCaseTest {
         verify(exactly = 0) {
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
-            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any())
+            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
         }
     }
 
@@ -729,13 +747,13 @@ class RequestSwapQuoteUseCaseTest {
             canNavigateToSwapQuote = { true }
         )
 
-    private suspend fun RequestSwapQuoteUseCase.flex(selectedAsset: SwapAsset = btc) =
+    private suspend fun RequestSwapQuoteUseCase.flex(selectedAsset: SwapAsset = btc, visible: Boolean = true) =
         requestFlexInputIntoZec(
             amount = BigDecimal("1"),
             refundAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
             selectedAsset = selectedAsset,
             slippage = BigDecimal("2"),
-            canNavigateToSwapQuote = { true }
+            canNavigateToSwapQuote = { visible }
         )
 
     private suspend fun useCase(

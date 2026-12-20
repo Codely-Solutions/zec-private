@@ -189,9 +189,11 @@ class MetadataDataSourceFileTest {
             )
             markSwap(dataSource, provider = "second", mode = SwapMode.EXACT_INPUT)
             val markedAt = storedSwaps().swapIds.single().lastUpdated
+            assertEquals(null, storedSwaps().swapIds.single().refund)
             dataSource.updateSwap(
                 depositAddress = "deposit",
                 amountOutFormatted = BigDecimal.TEN,
+                refund = BigDecimal("0.00012345"),
                 status = SwapStatus.SUCCESS,
                 mode = SwapMode.EXACT_OUTPUT,
                 origin = swapAsset("zec", "zec"),
@@ -210,6 +212,7 @@ class MetadataDataSourceFileTest {
 
             val swap = storedSwaps().swapIds.single()
             assertEquals(markedAt, swap.lastUpdated)
+            assertEquals(BigDecimal("0.00012345"), swap.refund)
             assertEquals("deposit", swap.depositAddress)
             assertEquals("second", swap.provider)
             assertEquals(SwapStatus.SUCCESS, swap.status)

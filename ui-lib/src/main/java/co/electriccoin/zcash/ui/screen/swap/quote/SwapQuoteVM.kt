@@ -38,7 +38,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-import co.electriccoin.zcash.ui.screen.swap.orconfirmation.ORSwapConfirmationArgs
+import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,7 +105,12 @@ internal class SwapQuoteVM(
                 is SwapQuoteData.Success -> {
                     val funding = proposal.forQuoteMode(quote.quote)
                     val bound = funding?.let { reviews?.findSwap(it, quote) }
-                    if (quote.quote.mode != FLEX_INPUT && reviews != null && bound == null) {
+                    val unavailable = if (quote.quote.mode == FLEX_INPUT) {
+                        quote.incoming?.permits() != true
+                    } else {
+                        reviews != null && bound == null
+                    }
+                    if (unavailable) {
                         unavailableReview
                     } else {
                         createState(funding, quote, bound?.owner?.account ?: account, check, now)
@@ -168,7 +173,7 @@ internal class SwapQuoteVM(
             state = SwapQuoteInternalState(proposal, quote.quote, account),
             onBack = ::onBack,
             onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick(proposal, quote) } },
-            onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap() } },
+            onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap(quote) } },
             priceCheck = assessment,
             expired = { !quote.canFund() },
             onExpiredBack = {
@@ -179,7 +184,11 @@ internal class SwapQuoteVM(
         )
     }
 
-    private fun onNavigateToOnRampSwap() = navigationRouter.forward(ORSwapConfirmationArgs)
+    private fun onNavigateToOnRampSwap(expected: SwapQuoteData.Success) {
+        if (swapRepository.quote.value === expected && expected.canFund() && expected.incoming?.permits() == true) {
+            navigationRouter.forward(BoundDepositArgs(expected.publicationId))
+        }
+    }
 
     private fun createErrorState(
         mode: SwapMode,

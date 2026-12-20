@@ -1,6 +1,12 @@
 package co.electriccoin.zcash.ui.screen.swap.orconfirmation
 
+import co.electriccoin.zcash.ui.common.repository.IncomingOwner
 import androidx.navigation.NavBackStackEntry
+import androidx.lifecycle.SavedStateHandle
+import co.electriccoin.zcash.di.viewModelModule
+import org.koin.core.parameter.parametersOf
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -149,12 +155,64 @@ class ORSwapConfirmationVMTest {
         verify(exactly = 0) { clipboard(any<String>()) }
 
         runCurrent()
-        val current = requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent)
-        current.onAmountClick()
-        verify(exactly = 1) { clipboard(newAmount.toPlainString()) }
+        assertEquals(null, vm.state.value)
         visit.end()
-        current.copyButton.onClick()
+        displayed.copyButton.onClick()
         verify(exactly = 0) { clipboard(DEPOSIT_ADDRESS) }
+    }
+
+    @Test
+    fun clearingLoadingAndReplacementRetireFundingAndSentActions() = runTest(dispatcher) {
+        val replacements = listOf(
+            null,
+            SwapQuoteData.Loading,
+            SwapQuoteData.Error(SwapMode.FLEX_INPUT, IllegalStateException("unavailable")),
+            SwapQuoteData.Success(fundingQuote(BigDecimal("0.7"))),
+        )
+        for (next in replacements) {
+            val quotes = MutableStateFlow<SwapQuoteData?>(null)
+            val save = mockk<SaveORSwapUseCase>(relaxed = true)
+            val vm = startedVm(saveORSwap = save, quotes = quotes)
+            val shown = requireNotNull(vm.state.value)
+            quotes.value = next
+            shown.primaryButton.onClick()
+            shown.onBack()
+            runCurrent()
+            assertEquals(null, vm.state.value)
+            assertEquals(null, vm.dialogState.value)
+            verify(exactly = 0) { save(any()) }
+            coVerify(exactly = 1) { save.persistBeforeFunding(any()) }
+        }
+    }
+
+    @Test
+    fun registeredConfirmationUsesTheNavigationHandle() = runTest(dispatcher) {
+        val expected = SwapQuoteData.Success(fundingQuote(AMOUNT_IN), IncomingOwner(mockk()) { true })
+        val quotes = MutableStateFlow<SwapQuoteData?>(expected)
+        val dependencies = module {
+            single<SwapRepository> { mockk { every { quote } returns quotes } }
+            single<CancelSwapQuoteUseCase> { mockk() }
+            single<CopyToClipboardUseCase> { mockk() }
+            single<NavigationRouter> { FakeNavigationRouter() }
+            single<SaveORSwapUseCase> { mockk() }
+            single<ShareQRUseCase> { mockk() }
+        }
+        val graph = koinApplication { modules(viewModelModule, dependencies) }
+        try {
+            val handle = SavedStateHandle(mapOf("publicationId" to expected.publicationId))
+            val vm = graph.koin.get<ORSwapConfirmationVM> { parametersOf(handle) }
+            assertEquals(true, vm.owns(expected))
+        } finally {
+            graph.close()
+        }
+    }
+
+    @Test
+    fun legacyRouteCannotAdoptANewPublication() = runTest(dispatcher) {
+        val save = mockk<SaveORSwapUseCase>(relaxed = true)
+        val vm = startedVm(saveORSwap = save, legacy = true)
+        assertEquals(null, vm.state.value)
+        coVerify(exactly = 0) { save.persistBeforeFunding(any()) }
     }
 
     @Test
@@ -192,12 +250,18 @@ class ORSwapConfirmationVMTest {
         saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
         deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
         quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
+        legacy: Boolean = false,
     ): ORSwapConfirmationVM {
-        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline))
+        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
         val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
         val vm =
             ORSwapConfirmationVM(
                 swapRepository = swapRepository,
+                savedState = SavedStateHandle(
+                    if (legacy) emptyMap() else mapOf(
+                        "publicationId" to (quotes.value as SwapQuoteData.Success).publicationId
+                    )
+                ),
                 cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
                 copyToClipboard = copyToClipboard,
                 navigationRouter = router,
@@ -213,7 +277,7 @@ class ORSwapConfirmationVMTest {
         FakeSwapQuote(
             originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
             destinationAsset = SwapAssetTestFixture.zecAsset(),
-            mode = SwapMode.EXACT_INPUT,
+            mode = SwapMode.FLEX_INPUT,
             amountIn = amount,
             amountInFormatted = amount,
             amountOutFormatted = BigDecimal.ONE,

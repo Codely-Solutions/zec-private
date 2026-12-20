@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.datasource.AssetNotFoundException
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -14,7 +15,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collect
@@ -47,7 +47,7 @@ class GetSwapStatusUseCaseTest {
         runTest {
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns mockk<TransactionSwapMetadata>()
+                    coEvery { trackedSwap("deposit") } returns tracked(mockk())
                 }
             val status = swapStatusResult()
             val swapRepository =
@@ -60,15 +60,8 @@ class GetSwapStatusUseCaseTest {
             assertFalse(result.isLoading)
             assertNull(result.error)
             assertEquals(status, result.status)
-            verify(exactly = 1) {
-                metadataRepository.updateSwap(
-                    depositAddress = "deposit",
-                    amountOutFormatted = BigDecimal("1.23"),
-                    status = SwapStatus.SUCCESS,
-                    mode = SwapMode.EXACT_INPUT,
-                    origin = btc,
-                    destination = zec
-                )
+            coVerify(exactly = 1) {
+                metadataRepository.updateSwap(any(), status)
             }
         }
 
@@ -77,7 +70,7 @@ class GetSwapStatusUseCaseTest {
         for (status in listOf(SwapStatus.PENDING, SwapStatus.SUCCESS)) {
             val saved = mockk<TransactionSwapMetadata> { every { this@mockk.status } returns status }
             val metadata = mockk<MetadataRepository>(relaxed = true) {
-                coEvery { getSwapMetadata("deposit") } returns saved
+                coEvery { trackedSwap("deposit") } returns tracked(saved)
             }
             val failure = AssetNotFoundException("nep141:btc.omft.near")
             val repository = mockk<SwapRepository> {
@@ -88,7 +81,7 @@ class GetSwapStatusUseCaseTest {
             assertEquals(status, result.savedMetadata?.status)
             assertSame(failure, result.error)
             assertNull(result.status)
-            verify(exactly = 0) { metadata.updateSwap(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadata.updateSwap(any(), any()) }
         }
     }
 
@@ -96,7 +89,7 @@ class GetSwapStatusUseCaseTest {
     @Test
     fun savedDetailsAreAvailableBeforeTheProviderFinishesAndCancellationStopsPolling() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
-        val metadata = mockk<MetadataRepository> { coEvery { getSwapMetadata("deposit") } returns saved }
+        val metadata = mockk<MetadataRepository> { coEvery { trackedSwap("deposit") } returns tracked(saved) }
         val delayed = CompletableDeferred<SwapQuoteStatus>()
         val repository = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } coAnswers { delayed.await() } }
         val states = mutableListOf<SwapQuoteStatusData>()
@@ -117,7 +110,7 @@ class GetSwapStatusUseCaseTest {
         runTest {
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns mockk<TransactionSwapMetadata>()
+                    coEvery { trackedSwap("deposit") } returns tracked(mockk())
                 }
             val failure = SwapAssetsUnavailableException()
             val swapRepository =
@@ -130,7 +123,7 @@ class GetSwapStatusUseCaseTest {
             assertFalse(result.isLoading)
             assertEquals(failure, result.error)
             assertNull(result.status)
-            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
         }
 
     @Test
@@ -138,7 +131,7 @@ class GetSwapStatusUseCaseTest {
         runTest {
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns null
+                    coEvery { trackedSwap("deposit") } returns null
                 }
             val swapRepository = mockk<SwapRepository>()
 
@@ -148,7 +141,7 @@ class GetSwapStatusUseCaseTest {
             assertIs<IllegalStateException>(result.error)
             assertNull(result.status)
             coVerify(exactly = 0) { swapRepository.checkSwapStatus(any()) }
-            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -158,7 +151,7 @@ class GetSwapStatusUseCaseTest {
             val saved = mockk<TransactionSwapMetadata>()
             val metadataRepository =
                 mockk<MetadataRepository>(relaxed = true) {
-                    coEvery { getSwapMetadata("deposit") } returns saved
+                    coEvery { trackedSwap("deposit") } returns tracked(saved)
                 }
             val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
             val processing = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
@@ -185,12 +178,10 @@ class GetSwapStatusUseCaseTest {
             runCurrent()
             assertEquals(SwapStatus.REFUNDED, resumed.last().status?.status)
             assertNull(resumed.last().error)
-            coVerify(exactly = 2) { metadataRepository.getSwapMetadata("deposit") }
+            coVerify(exactly = 2) { metadataRepository.trackedSwap("deposit") }
             coVerify(exactly = 3) { swapRepository.checkSwapStatus(saved) }
-            verify(exactly = 1) {
-                metadataRepository.updateSwap(
-                    "deposit", BigDecimal("1.23"), SwapStatus.REFUNDED, SwapMode.EXACT_INPUT, btc, zec
-                )
+            coVerify(exactly = 1) {
+                metadataRepository.updateSwap(any(), refunded)
             }
             advanceTimeBy(120_000)
             runCurrent()
@@ -202,7 +193,7 @@ class GetSwapStatusUseCaseTest {
     fun retriesTransientStatusFailureAndAcceptsLateSettlement() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository>(relaxed = true) {
-            coEvery { getSwapMetadata("deposit") } returns saved
+            coEvery { trackedSwap("deposit") } returns tracked(saved)
         }
         val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
         val success = swapStatusResult(swapStatus = SwapStatus.SUCCESS)
@@ -234,6 +225,58 @@ class GetSwapStatusUseCaseTest {
         assertEquals(3, attempts)
     }
 
+    private fun tracked(saved: TransactionSwapMetadata) = TrackedSwap(saved, mockk(), 0L) { true }
+
+    @Test
+    fun changedSelectionDropsTheLateProviderResponse() = runTest {
+        var current = true
+        val tracked = TrackedSwap(mockk(), mockk(), 0L) { current }
+        val metadata = mockk<MetadataRepository> {
+            coEvery { trackedSwap("deposit") } returns tracked
+        }
+        val remote = swapStatusResult()
+        val swaps = mockk<SwapRepository> {
+            coEvery { checkSwapStatus(tracked.saved) } answers {
+                current = false
+                remote
+            }
+        }
+        val result = GetSwapStatusUseCase(metadata, swaps)("deposit")
+        assertNull(result.status)
+        assertNull(result.savedMetadata)
+        assertIs<IllegalStateException>(result.error)
+        coVerify(exactly = 0) { metadata.updateSwap(any(), any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun laterOmissionKeepsTheLastReportedRefundIncludingZero() = runTest {
+        for (amount in listOf(BigDecimal.ZERO, BigDecimal.TEN)) {
+            val saved = mockk<TransactionSwapMetadata> { every { refund } returns BigDecimal.ONE }
+            val metadata = mockk<MetadataRepository>(relaxed = true) {
+                coEvery { trackedSwap("deposit") } returns tracked(saved)
+            }
+            val first = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
+            every { first.refundedFormatted } returns amount
+            val last = swapStatusResult()
+            val remote = mockk<SwapRepository> {
+                coEvery { checkSwapStatus(saved) } returnsMany listOf(first, last)
+            }
+            val states = mutableListOf<SwapQuoteStatusData>()
+            val observer = backgroundScope.launch {
+                GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+            }
+            runCurrent()
+            val expected = amount.takeIf { it.signum() > 0 }
+            assertEquals(expected, states.last().refund)
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertSame(last, states.last().status)
+            assertEquals(expected, states.last().refund)
+            observer.cancel()
+        }
+    }
+
     private fun swapStatusResult(
         origin: SwapAsset = btc,
         destination: SwapAsset = zec,
@@ -242,6 +285,7 @@ class GetSwapStatusUseCaseTest {
         mockk {
             every { originAsset } returns origin
             every { destinationAsset } returns destination
+            every { refundedFormatted } returns null
             every { status } returns swapStatus
             every { amountOutFormatted } returns BigDecimal("1.23")
             every { mode } returns SwapMode.EXACT_INPUT

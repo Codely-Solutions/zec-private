@@ -69,8 +69,10 @@ class AutomaticServerRepositoryImpl(
             zashiProposalRepository.isShielding ||
                 zashiProposalRepository.transactionProposal.value != null ||
                 zashiProposalRepository.submitState.value != null ||
+                keystoneProposalRepository.hardwarePayments.shielding.isBusy ||
                 keystoneProposalRepository.transactionProposal.value != null ||
                 keystoneProposalRepository.submitState.value != null ||
+                ledgerProposalPipeline.hardwarePayments.shielding.isBusy ||
                 ledgerProposalPipeline.transactionProposal.value != null ||
                 ledgerProposalPipeline.submitState.value != null
 
@@ -208,9 +210,13 @@ class AutomaticServerRepositoryImpl(
      * hysteresis state it updates is process-wide and outlives any single Synchronizer.
      */
     private suspend fun applyServerSwitch(candidate: LightWalletEndpoint) {
-        if (!isServerAutomatic() || isAppInTransactionState) return
-        if (candidate !in lightWalletEndpointProvider.getEndpoints()) return
+        if (!isServerAutomatic() || isAppInTransactionState ||
+            candidate !in lightWalletEndpointProvider.getEndpoints()
+        ) {
+            return
+        }
         val synchronizer: Synchronizer? = synchronizerProvider.getSynchronizerOrNull()
+        if (isAppInTransactionState) return
         Twig.info { "Automatic server: switching to ${candidate.host}:${candidate.port}" }
         walletRepository.updateWalletEndpoint(candidate)
         synchronizer?.confirmServerSwitch(candidate)

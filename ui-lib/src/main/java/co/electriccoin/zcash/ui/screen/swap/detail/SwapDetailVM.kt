@@ -6,7 +6,6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
-import co.electriccoin.zcash.ui.common.model.positiveRefund
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT
@@ -133,14 +132,7 @@ class SwapDetailVM(
                             router = navigationRouter
                         )
                     }.orEmpty(),
-                    refundedAmount = swapData.status?.positiveRefund?.let { refund ->
-                        TransactionDetailInfoRowState(
-                            title = stringRes(R.string.swapAndPay_refundedAmount),
-                            message = stringResByCurrencyNumber(
-                                amount = refund, ticker = swapData.status.originAsset.tokenTicker
-                            ).withStyle(),
-                        )
-                    },
+                    refundedAmount = swapData.refundRow(),
                     donationBasisZec = swapData.status?.takeIf {
                         it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
                     }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
@@ -291,3 +283,13 @@ private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation 
 
 private fun SwapData.fundingNotSentLabel() =
     if (savedMetadata?.fundingNotSubmitted == true) stringRes(R.string.private_swap_funding_not_sent) else null
+
+private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
+    val amount = data.refund
+    val ticker = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
+    if (amount == null || ticker == null) return null
+    return TransactionDetailInfoRowState(
+        title = stringRes(R.string.swapAndPay_refundedAmount),
+        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
+    )
+}

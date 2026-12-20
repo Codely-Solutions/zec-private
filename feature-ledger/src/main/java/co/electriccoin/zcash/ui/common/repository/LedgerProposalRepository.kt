@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.datasource.prepareOwnedShield
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import cash.z.ecc.android.sdk.exception.LedgerException
 import cash.z.ecc.android.sdk.exception.PcztException
 import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
@@ -229,13 +231,12 @@ class LedgerProposalRepositoryImpl(
             )
         }
 
-    override suspend fun createShieldProposal() {
-        createProposalInternal {
-            proposalDataSource.createShieldProposal(
-                account = accountDataSource.getSelectedAccount(),
+    override suspend fun prepareShield(owner: PaymentDraftOwner): ShieldTransactionProposal =
+        hardwarePayments.shielding.run {
+            transactionProposal.prepareOwnedShield(
+                owner, proposalDataSource, ::createReviewPczt, ::installPczt, ::clear
             )
         }
-    }
 
     override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
         val previous = transactionProposal.value

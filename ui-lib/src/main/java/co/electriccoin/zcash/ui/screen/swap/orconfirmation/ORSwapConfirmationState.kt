@@ -32,6 +32,9 @@ internal fun ORSwapConfirmationState.withFundingPermission(
     entryId: String,
     isCurrent: () -> Boolean,
 ): ORSwapConfirmationState = copy(
+    onBack = { if (isCurrent()) onBack() },
+    primaryButton = primaryButton.copy(onClick = { if (isCurrent()) primaryButton.onClick() }),
+    info = info.copy(onClick = { if (isCurrent()) info.onClick() }),
     onAmountClick = { if (isCurrent()) onAmountClick() },
     copyButton = copyButton.copy(onClick = { if (isCurrent()) copyButton.onClick() }),
     shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),

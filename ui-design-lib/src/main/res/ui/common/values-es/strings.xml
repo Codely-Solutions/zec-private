@@ -895,6 +895,8 @@
     <string name="tor_settings_share_feedback">Compartir comentarios</string>
 
     <!-- ===== transaction_detail ===== -->
+    <string name="taxExport_missingFee">No se pudo exportar el historial. Falta la comisión de un pago y no se puede calcular el importe enviado.</string>
+    <string name="transaction_detail_fee_unavailable">No disponible</string>
     <string name="transaction_detail_fee_minimal">&lt; 0.001 %s</string>
     <string name="transactionHistory_viewLess">Ver menos</string>
     <string name="transactionHistory_viewMore">Ver más</string>

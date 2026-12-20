@@ -17,6 +17,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -309,6 +311,40 @@ class AutomaticServerRepositoryTest {
             coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
+
+    @Test
+    fun ledgerPreparationDeclinesAnOutstandingSwitch() = checkHardwareShield(ledger = true)
+
+    @Test
+    fun keystonePreparationDeclinesAnOutstandingSwitch() = checkHardwareShield(ledger = false)
+
+    private fun checkHardwareShield(ledger: Boolean) = runTest {
+        stubSwitchDecision(balances = emptyMap())
+        val payments = HardwarePaymentApprovals(backgroundScope, mockk()) { null }
+        if (ledger) {
+            every { ledgerProposalPipeline.hardwarePayments } returns payments
+        } else {
+            every { keystoneProposalRepository.hardwarePayments } returns payments
+        }
+        val candidate = kotlinx.coroutines.CompletableDeferred<LightWalletEndpoint>()
+        coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } coAnswers { candidate.await() }
+        val edges = MutableSharedFlow<Unit>()
+        repository.observeSwitchCandidates(edges).launchIn(backgroundScope)
+        runCurrent()
+        edges.emit(Unit)
+        runCurrent()
+        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+        val preparing = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            payments.shielding.run { awaitCancellation() }
+        }
+        assertEquals(true, payments.shielding.isBusy)
+        candidate.complete(known.last())
+        runCurrent()
+        coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
+        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
+        preparing.cancelAndJoin()
+        assertEquals(false, payments.shielding.isBusy)
+    }
 
     @Test
     fun anAppliedSwitchIsConfirmedToTheSdk() =

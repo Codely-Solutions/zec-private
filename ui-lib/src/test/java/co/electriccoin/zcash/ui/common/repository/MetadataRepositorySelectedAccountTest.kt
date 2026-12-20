@@ -60,6 +60,7 @@ class MetadataRepositorySelectedAccountTest {
             accountDataSource =
                 mockk<AccountDataSource> {
                     every { selectedAccount } returns selection
+                    every { selectionRevision } returns 0L
                     every { allAccounts } returns MutableStateFlow(listOf(first, second))
                 },
             metadataDataSource =
@@ -104,6 +105,19 @@ class MetadataRepositorySelectedAccountTest {
             assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
             assertEquals(listOf(SECOND_SWAP), seen.receive()?.depositAddresses())
         }
+
+    @Test
+    fun statusPollingLosesAuthorityWhenSelectionChanges() = runTest {
+        every { first.isSelected } answers { selection.value === first }
+        every { second.isSelected } answers { selection.value === second }
+        val tracked = checkNotNull(repository.trackedSwap(FIRST_SWAP))
+        assertEquals(FIRST_SWAP, tracked.saved.depositAddress)
+        assertEquals(first, tracked.account)
+        assertEquals(true, tracked.current())
+        selection.value = second
+        assertEquals(false, tracked.current())
+        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
+    }
 
     @Test
     fun observeColorFollowsOnlyItsAccount() =

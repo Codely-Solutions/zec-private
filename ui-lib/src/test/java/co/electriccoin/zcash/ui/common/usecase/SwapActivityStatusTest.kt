@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -26,7 +27,7 @@ import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityState
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
+import io.mockk.coVerify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -67,6 +68,7 @@ class SwapActivityStatusTest {
         val origin = SwapAssetTestFixture.zecAsset()
         val destination = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
         val remote = mockk<SwapQuoteStatus> {
+            every { refundedFormatted } returns null
             every { status } returns SwapStatus.SUCCESS
             every { mode } returns SwapMode.EXACT_INPUT
             every { amountOutFormatted } returns BigDecimal("0.0001")
@@ -74,10 +76,10 @@ class SwapActivityStatusTest {
             every { destinationAsset } returns destination
         }
         val metadataRepository = mockk<MetadataRepository>(relaxed = true) {
-            coEvery { getSwapMetadata(deposit) } returns storedSwap
+            coEvery { trackedSwap(deposit) } returns TrackedSwap(storedSwap, mockk(), 0L) { true }
             every { observeTransactionMetadata(failed) } returns metadata
-            every { updateSwap(deposit, any(), any(), any(), any(), any()) } answers {
-                metadata.value = metadata.value.copy(swapMetadata = storedSwap.copy(recordedStatus = thirdArg()))
+            coEvery { updateSwap(any(), remote) } coAnswers {
+                metadata.value = metadata.value.copy(swapMetadata = storedSwap.copy(recordedStatus = remote.status))
             }
         }
         val transactions = mockk<TransactionRepository> {
@@ -98,11 +100,7 @@ class SwapActivityStatusTest {
 
         assertEquals(SwapStatus.SUCCESS, details.swap?.status?.status)
         assertEquals(SwapStatus.SUCCESS, storedSwap.outgoingStatus(failed, details.swap?.status?.status))
-        verify(exactly = 1) {
-            metadataRepository.updateSwap(
-                deposit, BigDecimal("0.0001"), SwapStatus.SUCCESS, SwapMode.EXACT_INPUT, origin, destination
-            )
-        }
+        coVerify(exactly = 1) { metadataRepository.updateSwap(any(), remote) }
         val settled = activity(details.transaction, metadata.value.swapMetadata)
         assertEquals(stringRes(R.string.swapStatus_swapped), settled.title)
         assertEquals(R.drawable.ic_transaction_sent, settled.bigIcon)
