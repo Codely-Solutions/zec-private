@@ -27,7 +27,6 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitLedgerProposalUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
-import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -606,7 +605,7 @@ class LedgerSignVMTest {
             primary.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { navigateToLedgerRepair.invoke() }
+            coVerify(exactly = 1) { navigateToLedgerRepair.invoke(any(), any(), any()) }
             verify(exactly = 0) { retryLedgerSigning.invoke() }
         }
 
@@ -620,6 +619,7 @@ class LedgerSignVMTest {
                     accountDataSource =
                         mockk<AccountDataSource> {
                             coEvery { getSelectedAccount() } coAnswers { selectedAccount.await() }
+                            coEvery { confirmSelection(any()) } returns mockk { every { canOperate() } returns true }
                         },
                     ledgerRepairTargetRepository = LedgerRepairTargetRepositoryImpl(),
                     cancelLedgerSigning = mockk(relaxed = true),
@@ -649,7 +649,31 @@ class LedgerSignVMTest {
             )
             runCurrent()
 
-            verify(exactly = 1) { navigationRouter.forward(LedgerConnectArgs) }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
+        }
+
+    @Test
+    fun retainedCancelAndPairActionsDoNotAffectANewVisit() =
+        runTest(dispatcher) {
+            val cancel = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val repair = mockk<NavigateToLedgerRepairUseCase>(relaxed = true)
+            val vm = vm(
+                signingState = MutableStateFlow(LedgerSigningState.Failed(LedgerIssue.unbound)),
+                cancelLedgerSigning = cancel,
+                navigateToLedgerRepair = repair,
+            )
+            collect(vm)
+            runCurrent()
+            val old = assertNotNull(vm.state.value)
+            vm.beginVisit()
+            old.cancelButton.onClick()
+            old.onBack()
+            assertNotNull((old.content as LedgerSignContent.Issue).primary).onClick()
+            runCurrent()
+            verify(exactly = 0) { cancel.invoke() }
+            coVerify(exactly = 0) { repair.invoke(any(), any(), any()) }
+            assertNotNull(vm.state.value).cancelButton.onClick()
+            verify(exactly = 1) { cancel.invoke() }
         }
 
     @Test
@@ -718,6 +742,7 @@ class LedgerSignVMTest {
     private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
 
     private fun TestScope.collect(vm: LedgerSignVM) {
+        vm.beginVisit()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
     }
 

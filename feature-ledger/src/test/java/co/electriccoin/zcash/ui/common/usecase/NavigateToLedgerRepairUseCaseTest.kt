@@ -1,92 +1,72 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
-import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verifyOrder
+import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
-/**
- * Pair Ledger on the sign sheet ends the session and opens the connect flow with the selected
- * account, and its stored index, as the target of pairing again.
- */
 class NavigateToLedgerRepairUseCaseTest {
     @Test
-    fun theSelectedAccountBecomesTheTargetBeforeTheConnectFlowOpens() =
-        runTest {
-            val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
-            val account =
-                mockk<LedgerAccount> {
-                    every { sdkAccount.accountUuid } returns accountUuid
-                    every { zip32AccountIndex } returns Zip32AccountIndex.new(4)
-                }
-            val repairTarget = LedgerRepairTargetRepositoryImpl()
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-
-            NavigateToLedgerRepairUseCase(
-                accountDataSource =
-                    mockk<AccountDataSource> {
-                        coEvery { getSelectedAccount() } returns account
-                    },
-                ledgerRepairTargetRepository = repairTarget,
-                cancelLedgerSigning = cancelLedgerSigning,
-                navigationRouter = navigationRouter,
-            ).invoke()
-
-            assertEquals(accountUuid, repairTarget.get())
-            assertEquals(Zip32AccountIndex.new(4), repairTarget.getZip32AccountIndex())
-            verifyOrder {
-                cancelLedgerSigning.invoke()
-                navigationRouter.forward(LedgerConnectArgs)
-            }
+    fun repairRequiresTheOriginalEntryVisitAndConfirmedAccountAtDelivery() = runTest {
+        val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
+        val account = mockk<LedgerAccount> {
+            every { sdkAccount.accountUuid } returns accountUuid
+            every { zip32AccountIndex } returns Zip32AccountIndex.new(4)
         }
-
-    /**
-     * An account whose binding holds no index, or one that is not a Ledger account at all, goes
-     * without one, so the scan screen starts from the first account.
-     */
-    @Test
-    fun anAccountWithoutAStoredIndexBecomesTheTargetWithNone() =
-        runTest {
-            val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
-            val unbound =
-                mockk<LedgerAccount> {
-                    every { sdkAccount.accountUuid } returns accountUuid
-                    every { zip32AccountIndex } returns null
-                }
-            val keystone =
-                mockk<KeystoneAccount> {
-                    every { sdkAccount.accountUuid } returns accountUuid
-                }
-            listOf<WalletAccount>(unbound, keystone).forEach { account ->
-                val repairTarget = LedgerRepairTargetRepositoryImpl()
-                repairTarget.set(AccountUuid.new(ByteArray(16)), Zip32AccountIndex.new(9))
-
-                NavigateToLedgerRepairUseCase(
-                    accountDataSource =
-                        mockk<AccountDataSource> {
-                            coEvery { getSelectedAccount() } returns account
-                        },
-                    ledgerRepairTargetRepository = repairTarget,
-                    cancelLedgerSigning = mockk(relaxed = true),
-                    navigationRouter = mockk(relaxed = true),
-                ).invoke()
-
-                assertEquals(accountUuid, repairTarget.get())
-                assertNull(repairTarget.getZip32AccountIndex(), account.javaClass.simpleName)
-            }
+        val targets = LedgerRepairTargetRepositoryImpl()
+        val cancel = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+        val router = mockk<NavigationRouter>()
+        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(command)) } returns Unit
+        var selected = true
+        val accounts = mockk<AccountDataSource> {
+            coEvery { confirmSelection(account) } returns mockk { every { canOperate() } answers { selected } }
         }
+        val repair = NavigateToLedgerRepairUseCase(accounts, targets, cancel, router)
+        val entry = mockk<NavBackStackEntry> { every { id } returns "sheet" }
+        val other = mockk<NavBackStackEntry> { every { id } returns "replacement" }
+        var active = true
+        repair("sheet", account) { active }
+        assertNull(command.captured(other))
+        val pending = assertIs<NavigationCommand.FromEntry>(command.captured(entry))
+        active = false
+        assertNull(pending.resolve(entry))
+        assertNull(targets.get())
+        verify(exactly = 0) { cancel.endSession() }
+
+        repair("sheet", account) { true }
+        val next = assertIs<NavigationCommand.FromEntry>(command.captured(entry))
+        selected = false
+        assertNull(next.resolve(entry))
+        assertNull(targets.get())
+        selected = true
+        repair("sheet", account) { true }
+        val fresh = assertIs<NavigationCommand.FromEntry>(command.captured(entry))
+        assertEquals(NavigationCommand.Replace(listOf(LedgerConnectArgs)), fresh.resolve(entry))
+        assertEquals(accountUuid, targets.get())
+        assertEquals(Zip32AccountIndex.new(4), targets.getZip32AccountIndex())
+        verify(exactly = 1) { cancel.endSession() }
+
+        every { account.zip32AccountIndex } returns null
+        coEvery { accounts.getSelectedAccount() } returns account
+        repair("sheet", null) { true }
+        assertIs<NavigationCommand.FromEntry>(command.captured(entry)).resolve(entry)
+        assertEquals(accountUuid, targets.get())
+        assertNull(targets.getZip32AccountIndex())
+    }
 }

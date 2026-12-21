@@ -360,12 +360,7 @@ class LedgerProposalRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (_: LedgerApprovalExpiredException) {
-            synchronized(lock) {
-                if (generation == session) {
-                    if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
-                    signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
-                }
-            }
+            rejectExpiredApproval(session)
         } catch (e: LedgerException.DeviceMismatch) {
             isPickerRequired = true
             publishLedgerFailure(session, e)
@@ -568,6 +563,13 @@ class LedgerProposalRepositoryImpl(
             isPickerRequired = false
         }
         return device
+    }
+
+    private fun rejectExpiredApproval(session: Int) = synchronized(lock) {
+        if (generation == session) {
+            if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
+            signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
+        }
     }
 
     private fun canSign(session: Int, approval: HardwarePaymentApproval?) = synchronized(lock) {
