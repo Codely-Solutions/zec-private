@@ -34,6 +34,7 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
@@ -135,6 +136,7 @@ class ProposalDataSourceImpl(
     private val isServerSelectionAutomaticProvider: IsServerSelectionAutomaticProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
     private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : ProposalDataSource {
     override suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal =
         withContext(Dispatchers.IO) {
@@ -428,12 +430,16 @@ class ProposalDataSourceImpl(
      * and faster confirmation. Manual mode honors the user's explicit choice and submits only through
      * the selected endpoint.
      */
-    private suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
+    internal suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
         val knownEndpoints = lightWalletEndpointProvider.getEndpoints()
-        val currentEndpoint = persistableWalletProvider.requirePersistableWallet().endpoint
+        // Read the pair under the same lock as manual selection. Release it before any network I/O.
+        val selection = walletWriteAccess.write(walletWriteAccess.token()) {
+            persistableWalletProvider.requirePersistableWallet().endpoint to isServerSelectionAutomaticProvider.get()
+        }
+        val (currentEndpoint, automatic) = checkNotNull(selection) { "Wallet unavailable during server selection" }
         val isAutomatic =
             resolveIsServerSelectionAutomatic(
-                isAutomaticPreference = isServerSelectionAutomaticProvider.get(),
+                isAutomaticPreference = automatic,
                 currentEndpoint = currentEndpoint,
                 knownEndpoints = knownEndpoints
             )
