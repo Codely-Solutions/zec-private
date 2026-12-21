@@ -167,6 +167,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
         receipt = dict(operation=index, source=operation.get('source'), config=operation.get('config'),
                        checkout=str(src), build_root=str(root/'builds'), project_cache=str(root/'project-cache'),
                        accepted=False)
+        report_tasks = ()
         began = clock()
         try:
             commit = pin(source, operation['source'])
@@ -199,6 +200,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                 result = runner(command, src, seconds, root, name, environment=env, monitor=check_log,
                                 memory_bytes=6*1024**3, process_limit=32)
                 receipt['process'] = result
+                report_tasks = config['tasks']
             finally:
                 if writing_verification:
                     receipt['verification_metadata'] = export_verification_metadata(src, evidence, name, original_metadata)
@@ -221,7 +223,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             # Keep other modules/variants' retained reports out of this operation's evidence.
             # Requested reports may be cached/up-to-date; task_outcomes records that distinction.
             receipt['reports'] = []
-            for task in dict.fromkeys(config.get('tasks', [])):
+            for task in dict.fromkeys(report_tasks):
                 if not is_jvm_test_task(task):
                     continue
                 parts = task.lstrip(':').split(':')
@@ -235,7 +237,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                     receipt['reports'].append(dict(task=task, file=str(target.relative_to(evidence)),
                         sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
             for report in [src/'artifact/task-timing.jsonl']:
-                if report.is_file():
+                if report_tasks and report.is_file():
                     target = evidence/(name+'-'+report.name)
                     shutil.copyfile(report, target)
             write_once(evidence/(name+'.json'), receipt)

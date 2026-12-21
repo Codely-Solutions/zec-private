@@ -47,6 +47,14 @@ class NetworkWatch(unittest.TestCase):
                 self.assertEqual(observed if status == 404 else observed['status_code'],
                                  'missing' if status == 404 else 429)
 
+    def test_snapshot_requires_slipstream(self):
+        key = 'snapshot 9.0.0'
+        modules = dict.fromkeys(watch.SDK_ARTIFACTS, '9.0.0-20261218.175159-1')
+        modules.pop('zcash-android-sdk-slipstream', None)
+        self.assertEqual(watch.evaluate({key: modules}, '6.0.0')[key], 'incomplete coverage')
+        modules['zcash-android-sdk-slipstream'] = 'missing'
+        self.assertIn('missing', watch.evaluate({key: modules}, '6.0.0')[key])
+
     def test_candidate_evidence(self):
         pin = '8.2.1-20261216.001043-1'
         key = 'snapshot 8.3.0'

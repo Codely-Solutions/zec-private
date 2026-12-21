@@ -190,6 +190,26 @@ class SessionTest(unittest.TestCase):
             session.execute(dict(source=str(self.source), inbox=str(self.base/'inbox'), idle_seconds=.3),
                             self.root, self.evidence, None, clock=lambda: now[0], sleep=sleep)
 
+    def test_initial_pin_failure_records_original_error(self):
+        with self.assertRaisesRegex(ValueError, 'full commit hash'):
+            self.run_session([self.operation('HEAD')], self.fail)
+        receipt = json.loads((self.evidence/'0001.json').read_text())
+        self.assertIn('full commit hash', receipt['error'])
+        self.assertEqual(receipt['reports'], [])
+
+    def test_rejected_pin_does_not_inherit_reports(self):
+        first = self.operation(self.first)
+        first['config']['tasks'] = [':ui-lib:testReleaseUnitTest']
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            report = root/'builds/ui-lib/test-results/testReleaseUnitTest/TEST-first.xml'
+            report.parent.mkdir(parents=True)
+            report.write_text('<testsuite/>')
+            return dict(exitCode=0)
+        with self.assertRaisesRegex(ValueError, 'full commit hash'):
+            self.run_session([first, self.operation('HEAD')], runner)
+        self.assertTrue(json.loads((self.evidence/'0001.json').read_text())['reports'])
+        self.assertEqual(json.loads((self.evidence/'0002.json').read_text())['reports'], [])
+
     def test_reject_unpinned_source_and_release(self):
         with self.assertRaises(ValueError): session.pin(self.source, 'HEAD')
         with self.assertRaises(ValueError):

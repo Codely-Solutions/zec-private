@@ -1,5 +1,6 @@
 """Packaging boundary regressions use tiny archives, never wallet state."""
 import json
+import re
 import tempfile
 import unittest
 import zipfile
@@ -11,6 +12,17 @@ from signing_wiring import environment_wiring
 
 
 class PackagingTests(unittest.TestCase):
+    def test_release_failures_include_all_gates(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/build-release.yml').read_text()
+        jobs = workflow.split('\njobs:\n', 1)[1]
+        gates = set(re.findall(r'^  (\w+):$', jobs, re.M)) - {'notify', 'failed'}
+        self.assertIn('reserve_quote_retry', gates)
+        failure = jobs.split('\n  failed:\n', 1)[1]
+        dependencies = re.search(r'^    needs: \[(.+)\]$', failure, re.M)[1].split(', ')
+        self.assertEqual(gates, set(dependencies))
+        for job in gates:
+            self.assertIn(f"needs.{job}.result == 'failure'", failure)
+
     def test_reviewed_runtime_upgrades_do_not_allow_rollback_or_unreviewed_drift(self):
         baseline = json.loads((Path(__file__).resolve().parent / 'phase1-runtime-baseline.json').read_text())
         components = list(baseline['components'])
