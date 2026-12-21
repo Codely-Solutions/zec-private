@@ -2802,7 +2802,7 @@ index 1e4432f09..dc8124cb7 100644
 +@Serializable
 +data class BoundLedgerSignArgs(val approvalId: String)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..4f0995f76 100644
+index af6a0fa1d..4e73f285a 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
@@ -2830,28 +2830,30 @@ index af6a0fa1d..4f0995f76 100644
 +            }
 +        }
 +    }
-@@ -85,2 +105,4 @@ class LedgerSignVM(
+@@ -85,2 +105,6 @@ class LedgerSignVM(
 -        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
 -            val content = createContent(signingState, denial)
 +            visit,
 +        ) { signingState, denial, permissionNonce, enableBluetoothNonce, token ->
 +            val current = { token != null && visit.value === token }
-+            val content = createContent(signingState, denial, current)
-@@ -93 +115 @@ class LedgerSignVM(
++            val content = createContent(signingState, denial) {
++                current() && observeLedgerSigningState().value === signingState && permissionDenial.value === denial
++            }
+@@ -93 +117 @@ class LedgerSignVM(
 -                        onClick = ::onCancelClick,
 +                        onClick = { if (current()) cancelSigning(current) },
-@@ -97 +119 @@ class LedgerSignVM(
+@@ -97 +121 @@ class LedgerSignVM(
 -                onBack = { onBack(content) },
 +                onBack = { if (current() && content is LedgerSignContent.Issue) cancelSigning(current) },
-@@ -107 +129,2 @@ class LedgerSignVM(
+@@ -107 +131,2 @@ class LedgerSignVM(
 -            val isPresent = observeProposal.observeNullable().first() != null
 +            val isPresent = if (approvalId.isEmpty()) observeProposal.observeNullable().first() != null
 +            else approval() != null
-@@ -110 +133,2 @@ class LedgerSignVM(
+@@ -110 +135,2 @@ class LedgerSignVM(
 -                navigationRouter.backToRoot()
 +                if (approvalId.isEmpty()) navigationRouter.backToRoot()
 +                else navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
-@@ -114,2 +138,9 @@ class LedgerSignVM(
+@@ -114,2 +140,9 @@ class LedgerSignVM(
 -            observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
 -            submitLedgerProposal()
 +            if (approvalId.isEmpty()) {
@@ -2863,18 +2865,18 @@ index af6a0fa1d..4f0995f76 100644
 +                    ledger?.ownsSigningSession(approved.id) == true }
 +                submitLedgerProposal.submitApproved(approved, entryId)
 +            }
-@@ -129 +160 @@ class LedgerSignVM(
+@@ -129 +162 @@ class LedgerSignVM(
 -                    startLedgerSigning()
 +                    startSigning()
-@@ -133 +164 @@ class LedgerSignVM(
+@@ -133 +166 @@ class LedgerSignVM(
 -                    if (signingState.issue.kind == LedgerIssueKind.PERMISSIONS) retryLedgerSigning()
 +                    if (signingState.issue.kind == LedgerIssueKind.PERMISSIONS) retrySigning()
-@@ -136,3 +167 @@ class LedgerSignVM(
+@@ -136,3 +169 @@ class LedgerSignVM(
 -                else -> {
 -                    Unit
 -                }
 +                else -> return@launch
-@@ -150 +179,22 @@ class LedgerSignVM(
+@@ -150 +181,22 @@ class LedgerSignVM(
 -    fun onBluetoothEnabled() = retryLedgerSigning()
 +    fun onBluetoothEnabled() = retrySigning()
 +
@@ -2898,28 +2900,54 @@ index af6a0fa1d..4f0995f76 100644
 +            }
 +        }
 +    }
-@@ -160,0 +211 @@ class LedgerSignVM(
+@@ -160,0 +213 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -163 +214 @@ class LedgerSignVM(
+@@ -163 +216 @@ class LedgerSignVM(
 -            return issueContent(LedgerIssue.permissions, denial.canRequestAgain)
 +            return issueContent(LedgerIssue.permissions, denial.canRequestAgain, current)
-@@ -202 +253 @@ class LedgerSignVM(
+@@ -173 +226 @@ class LedgerSignVM(
+-                devicesContent(body, signingState)
++                devicesContent(body, signingState, current)
+@@ -202 +255 @@ class LedgerSignVM(
 -                issueContent(signingState.issue, canRequestPermissionsAgain = false)
 +                issueContent(signingState.issue, false, current)
-@@ -256,0 +308 @@ class LedgerSignVM(
+@@ -238,0 +292 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -262 +314 @@ class LedgerSignVM(
+@@ -249 +303,3 @@ class LedgerSignVM(
+-                    onClick = { selectLedgerSigningDevice(device.identifier) },
++                    onClick = {
++                        if (current() && ownsDeviceSession()) selectLedgerSigningDevice(device.identifier)
++                    },
+@@ -253,0 +310,3 @@ class LedgerSignVM(
++    private fun ownsDeviceSession() = approvalId.isEmpty() ||
++        (approval() != null && ledger?.ownsSigningSession(approvalId) == true)
++
+@@ -256,0 +316 @@ class LedgerSignVM(
++        current: () -> Boolean,
+@@ -262 +322 @@ class LedgerSignVM(
 -        primary = issuePrimary(issue, canRequestPermissionsAgain),
 +        primary = issuePrimary(issue, canRequestPermissionsAgain, current),
-@@ -274,0 +327 @@ class LedgerSignVM(
+@@ -274,0 +335 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -295 +348 @@ class LedgerSignVM(
+@@ -279 +340 @@ class LedgerSignVM(
+-                    tryAgain(::onRequestPermissionsAgainClick)
++                    tryAgain { if (current()) onRequestPermissionsAgainClick() }
+@@ -283 +344 @@ class LedgerSignVM(
+-                        onClick = ::onOpenSettingsClick,
++                        onClick = { if (current()) onOpenSettingsClick() },
+@@ -289 +350 @@ class LedgerSignVM(
+-                tryAgain(::onEnableBluetoothClick)
++                tryAgain { if (current()) onEnableBluetoothClick() }
+@@ -295 +356 @@ class LedgerSignVM(
 -                    onClick = ::onPairLedgerClick,
 +                    onClick = { if (current()) onPairLedgerClick(current) },
-@@ -315 +368 @@ class LedgerSignVM(
+@@ -305 +366 @@ class LedgerSignVM(
+-                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain(::onTryAgainClick)
++                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain { if (current() && ownsDeviceSession()) retrySigning() }
+@@ -315,2 +375,0 @@ class LedgerSignVM(
 -    private fun onTryAgainClick() = retryLedgerSigning()
-+    private fun onTryAgainClick() = retrySigning()
-@@ -338,9 +390,0 @@ class LedgerSignVM(
+-
+@@ -338,9 +396,0 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 -
 -    /**
@@ -2929,15 +2957,15 @@ index af6a0fa1d..4f0995f76 100644
 -        if (content is LedgerSignContent.Issue) onCancelClick()
 -    }
 -
-@@ -348 +392,3 @@ class LedgerSignVM(
+@@ -348 +398,3 @@ class LedgerSignVM(
 -        cancelLedgerSigning.stopSession()
 +        visit.value = null
 +        if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
 +        else ledger?.stopApprovedSigning(approvalId)
-@@ -357 +403 @@ class LedgerSignVM(
+@@ -357 +409 @@ class LedgerSignVM(
 -    private fun onPairLedgerClick() {
 +    private fun onPairLedgerClick(current: () -> Boolean) {
-@@ -359 +405,7 @@ class LedgerSignVM(
+@@ -359 +411,7 @@ class LedgerSignVM(
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
 +        val expected = approval()
 +        if (approvalId.isNotEmpty() && expected == null) return
@@ -3413,17 +3441,23 @@ index cc5f1a0db..8865e7850 100644
 +        assertNull(targets.getZip32AccountIndex())
 +    }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..e2a7de468 100644
+index c8b49c833..3d732dc83 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -30 +29,0 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
 -import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
-@@ -609 +608 @@ class LedgerSignVMTest {
+@@ -193,0 +193,2 @@ class LedgerSignVMTest {
++            vm.beginVisit()
++            devices.devices[0].onClick()
+@@ -385,0 +387,2 @@ class LedgerSignVMTest {
++            vm.beginVisit()
++            content.primary?.onClick?.invoke()
+@@ -609 +612 @@ class LedgerSignVMTest {
 -            coVerify(exactly = 1) { navigateToLedgerRepair.invoke() }
 +            coVerify(exactly = 1) { navigateToLedgerRepair.invoke(any(), any(), any()) }
-@@ -622,0 +622 @@ class LedgerSignVMTest {
+@@ -622,0 +626 @@ class LedgerSignVMTest {
 +                            coEvery { confirmSelection(any()) } returns mockk { every { canOperate() } returns true }
-@@ -652 +652,25 @@ class LedgerSignVMTest {
+@@ -652 +656,25 @@ class LedgerSignVMTest {
 -            verify(exactly = 1) { navigationRouter.forward(LedgerConnectArgs) }
 +            verify(exactly = 1) { navigationRouter.custom(any()) }
 +        }
@@ -3450,9 +3484,9 @@ index c8b49c833..e2a7de468 100644
 +            coVerify(exactly = 0) { repair.invoke(any(), any(), any()) }
 +            assertNotNull(vm.state.value).cancelButton.onClick()
 +            verify(exactly = 1) { cancel.invoke() }
-@@ -720,0 +745 @@ class LedgerSignVMTest {
+@@ -720,0 +749 @@ class LedgerSignVMTest {
 +        vm.beginVisit()
-@@ -723,30 +747,0 @@ class LedgerSignVMTest {
+@@ -723,30 +751,0 @@ class LedgerSignVMTest {
 -
 -    private fun vm(
 -        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
@@ -3483,7 +3517,7 @@ index c8b49c833..e2a7de468 100644
 -        navigateToLedgerRepair = navigateToLedgerRepair,
 -        navigationRouter = navigationRouter,
 -    )
-@@ -753,0 +749,30 @@ class LedgerSignVMTest {
+@@ -753,0 +753,30 @@ class LedgerSignVMTest {
 +
 +private fun vm(
 +    signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
@@ -4945,7 +4979,7 @@ index 8d9ded4e7..53a829850 100644
 -                    onLockBalance = {},
 -                    onHelp = {},
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
-index ca5f70e55..02bc52ca0 100644
+index ca5f70e55..fb115e4d3 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -5133,12 +5167,15 @@ index ca5f70e55..02bc52ca0 100644
 +                        hasSeenMigrationCompleteStorageProvider.markSeen(owner.accountKey)
 +                        true
 +                    }
-@@ -273,3 +244 @@ class MigrationCompleteVM(
+@@ -271,0 +243,2 @@ class MigrationCompleteVM(
++            } catch (_: java.io.IOException) {
++                // The reminder may reappear. A failed preference write must not prevent leaving.
+@@ -273,3 +246 @@ class MigrationCompleteVM(
 -                // Guaranteed regardless of the above outcome (or an exception partway through it) —
 -                // navigation away from this screen must never be silently skipped.
 -                navigationRouter.backToRoot()
 +                navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
-@@ -280,13 +248,0 @@ class MigrationCompleteVM(
+@@ -280,13 +250,0 @@ class MigrationCompleteVM(
 -    // "Lock balance" locks the residual Orchard balance directly (real lock in Rust —
 -    // MigrationSdk.lockRemainingOrchardBalance → lockRemainingOrchardBalanceNative), then flips the
 -    // persisted flag that re-renders this screen into its "Orchard balance locked" state. No
@@ -5152,25 +5189,25 @@ index ca5f70e55..02bc52ca0 100644
 -    // The "?" in the top bar opens the lock explainer purely as information about what locking does.
 -    private fun onHelp() = navigationRouter.forward(MigrationLockExplainerArgs)
 -
-@@ -298,0 +255,6 @@ class MigrationCompleteVM(
+@@ -298,0 +257,6 @@ class MigrationCompleteVM(
 +            val grant = appAccess?.capture() ?: return@execute
 +            val writer = migrationWrites ?: return@execute
 +            val owner = origin ?: return@execute
 +            writer.currentAccount(owner)?.requireSpendable() ?: return@execute
 +            val permit = writer.capturePermit(owner) ?: return@execute
 +            val stillApproved = { grant() && permit() }
-@@ -315 +277,2 @@ class MigrationCompleteVM(
+@@ -315 +279,2 @@ class MigrationCompleteVM(
 -            val sdk = getOrchardMigrationSdk()
 +            if (!stillApproved()) return@execute
 +            val sdk = getOrchardMigrationSdk(owner.accountKey) ?: return@execute
-@@ -318,2 +281,4 @@ class MigrationCompleteVM(
+@@ -318,2 +283,4 @@ class MigrationCompleteVM(
 -            pendingMigrateAnywayProposal = MigrateAnywayProposal(proposal, amount)
 -            submitMigrateAnyway(proposal, amount)
 +            if (stillApproved()) {
 +                val pending = MigrateAnywayProposal(proposal, amount, owner, stillApproved)
 +                submitMigrateAnyway(pending)
 +            }
-@@ -322,3 +287,18 @@ class MigrationCompleteVM(
+@@ -322,3 +289,18 @@ class MigrationCompleteVM(
 -    private suspend fun retryMigrateAnyway() {
 -        val cached = pendingMigrateAnywayProposal ?: return
 -        submitMigrateAnyway(cached.proposal, cached.amountZatoshi)
@@ -5192,7 +5229,7 @@ index ca5f70e55..02bc52ca0 100644
 +        } else {
 +            submitSoftwareResidue(reviewed)
 +        }
-@@ -327,3 +307,8 @@ class MigrationCompleteVM(
+@@ -327,3 +309,8 @@ class MigrationCompleteVM(
 -    private suspend fun submitMigrateAnyway(proposal: Proposal, amountZatoshi: Zatoshi) {
 -        if (getSelectedWalletAccount() is LedgerAccount) {
 -            throw AccountOperationUnsupportedException.ledger()
@@ -5204,7 +5241,7 @@ index ca5f70e55..02bc52ca0 100644
 +                ApprovedSdkPayment.Software(reviewed.proposal, spendingKey),
 +                PaymentSubmissionAdmission(admit, admit),
 +            )
-@@ -331,19 +315,0 @@ class MigrationCompleteVM(
+@@ -331,19 +317,0 @@ class MigrationCompleteVM(
 -        getSelectedWalletAccount().requireSpendable()
 -        if (getSelectedWalletAccount() is KeystoneAccount) {
 -            // Keystone can't sign in-process — adopt the already-built send-max proposal into the
@@ -5224,7 +5261,7 @@ index ca5f70e55..02bc52ca0 100644
 -            withContext(NonCancellable) {
 -                proposalDataSource.submitTransaction(proposal, usk)
 -            }
-@@ -351 +317,3 @@ class MigrationCompleteVM(
+@@ -351 +319,3 @@ class MigrationCompleteVM(
 -            is SubmitResult.Success -> navigationRouter.forward(MigrationSuccessArgs(result.txIds.lastOrNull()))
 +            is SubmitResult.Success -> navigationRouter.navigateFromVisit(entryId, reviewed.permits) {
 +                NavigationCommand.Forward(listOf(MigrationSuccessArgs(result.txIds.lastOrNull())))
@@ -7241,7 +7278,7 @@ index adcdb7013..49b913d2b 100644
 -        )
 -        migrationNotifier.notifyMigrationStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
-index d7cac7de3..b99f7cec0 100644
+index d7cac7de3..3dc85b111 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 @@ -6,0 +7 @@ import androidx.work.WorkerParameters
@@ -7331,15 +7368,18 @@ index d7cac7de3..b99f7cec0 100644
 +    private suspend fun driveReady(sdk: OrchardMigrationSdk, accountKeyId: String, owner: MigrationWakeOwner) {
 +        val current = { MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {} }
 +        when (val result = migrationDriveOnce.run(sdk, accountKeyId, permitsWake = current)) {
-@@ -83,3 +113,4 @@ class MigrationWorker(
+@@ -83,3 +113,7 @@ class MigrationWorker(
 -                // No step ran, so nothing re-armed the chain — this call must, or a lost lock
 -                // race silently kills the durable background path.
 -                MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
 +                // Preserve the chain if this worker lost the drive lock before running a step.
 +                MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
-+                    MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
++                    // A worker can start after a live driver retired or replaced its wake.
++                    if (MigrationWorkerHeartbeat.wakeId(applicationContext, accountKeyId) == id.toString()) {
++                        MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
++                    }
 +                }
-@@ -93 +123,0 @@ class MigrationWorker(
+@@ -93 +126,0 @@ class MigrationWorker(
 -        return Result.success()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt
 index 5a7def039..9e22acff8 100644
@@ -8722,7 +8762,7 @@ index 000000000..258113587
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
-index 14369fe4c..37aaa95b8 100644
+index 14369fe4c..c6db9d037 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
 @@ -12,0 +13,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -8809,7 +8849,7 @@ index 14369fe4c..37aaa95b8 100644
 @@ -519 +539 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
 +            coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
-@@ -524,0 +545,55 @@ class MigrationCompleteVMTest {
+@@ -524,0 +545,73 @@ class MigrationCompleteVMTest {
 +    @Test
 +    fun remainingOrchardBalanceCanBeLeftInPlaceAndExistingLockStateIsRetained() = runTest {
 +        for (locked in listOf(false, true)) {
@@ -8840,6 +8880,24 @@ index 14369fe4c..37aaa95b8 100644
 +    }
 +
 +    @Test
++    fun failedReminderWriteStillReturnsHome() = runTest {
++        val seen = mockk<HasSeenMigrationCompleteStorageProvider>(relaxed = true)
++        coEvery { seen.markSeen("migration-account") } throws java.io.IOException()
++        val router = FakeNavigationRouter()
++        val vm = vm(
++            seen = seen,
++            account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
++            orchardBalanceZatoshi = 0L,
++            router = router,
++        )
++        advanceUntilIdle()
++        invokeOnDone(vm)
++        advanceUntilIdle()
++        coVerify(exactly = 1) { seen.markSeen("migration-account") }
++        assertEquals(1, router.backToRootCount)
++    }
++
++    @Test
 +    fun staleCompletionCannotCancelAReplacementAccountOrAuthorizeItsResidue() = runTest {
 +        val scheduler = mockk<MigrationScheduler>(relaxed = true)
 +        val seen = mockk<HasSeenMigrationCompleteStorageProvider>(relaxed = true)
@@ -8865,24 +8923,24 @@ index 14369fe4c..37aaa95b8 100644
 +        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
 +    }
 +
-@@ -544,0 +620 @@ class MigrationCompleteVMTest {
+@@ -544,0 +638 @@ class MigrationCompleteVMTest {
 +        dustLocked: Boolean = false,
-@@ -547 +623 @@ class MigrationCompleteVMTest {
+@@ -547 +641 @@ class MigrationCompleteVMTest {
 -                coEvery { this@mockk() } returns mockk(relaxed = true)
 +                coEvery { this@mockk("migration-account") } returns mockk(relaxed = true)
-@@ -556 +632 @@ class MigrationCompleteVMTest {
+@@ -556 +650 @@ class MigrationCompleteVMTest {
 -        args = args,
 +        args = args.copy(accountKey = args.accountKey ?: "migration-account"),
-@@ -571,5 +647 @@ class MigrationCompleteVMTest {
+@@ -571,5 +665 @@ class MigrationCompleteVMTest {
 -                every { observe() } returns flowOf(false)
 -            },
 -        getSelectedWalletAccount =
 -            mockk<GetSelectedWalletAccountUseCase> {
 -                coEvery { this@mockk() } returns account
 +                every { observe() } returns flowOf(dustLocked)
-@@ -580 +651,0 @@ class MigrationCompleteVMTest {
+@@ -580 +669,0 @@ class MigrationCompleteVMTest {
 -        lockOrchardBalance = mockk(relaxed = true),
-@@ -586,0 +658,10 @@ class MigrationCompleteVMTest {
+@@ -586,0 +676,10 @@ class MigrationCompleteVMTest {
 +        migrationWrites = mockk<MigrationWalletWrites> {
 +            val owner = MigrationWriteOwner("migration-account", 0, 0)
 +            every { captureSelected() } returns owner
@@ -8893,7 +8951,7 @@ index 14369fe4c..37aaa95b8 100644
 +        },
 +        appAccess = mockk<AppAccessSession> { every { capture() } returns { true } },
 +        entryId = "migration-complete",
-@@ -607 +688,9 @@ class MigrationCompleteVMTest {
+@@ -607 +706,9 @@ class MigrationCompleteVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            val current = mockk<NavBackStackEntry> { every { id } returns "migration-complete" }
@@ -10237,10 +10295,10 @@ index 000000000..afdf43f20
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
 new file mode 100644
-index 000000000..0dbcf5146
+index 000000000..1b76ee60f
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,200 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
@@ -10281,6 +10339,42 @@ index 000000000..0dbcf5146
 +class MigrationWorkerReadinessTest {
 +    @get:Rule
 +    val storage = TemporaryFolder()
++
++    @Test
++    fun workerStartingAfterLiveCompletionCannotRearmOnLockContention() = runTest {
++        val owner = "retired"
++        val prefs = mockk<SharedPreferences> { every { getString("wake_id_$owner", null) } returns null }
++        val context = mockk<Context>(relaxed = true) {
++            every { noBackupFilesDir } returns storage.root
++            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns prefs
++        }
++        val parameters = mockk<WorkerParameters>(relaxed = true) {
++            every { id } returns java.util.UUID.randomUUID()
++            every { inputData } returns Data.Builder().putString(MigrationScheduler.KEY_ACCOUNT_KEY_ID, owner).build()
++        }
++        val resolver = mockk<GetOrchardMigrationSdkUseCase>()
++        val ready = MigrationSdkLookup.Ready(mockk())
++        coEvery { resolver.lookup(owner) } returns ready
++        val drive = mockk<MigrationDriveOnce>()
++        coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } returns
++            DriveOnceResult.LockBusy(kotlin.time.Duration.ZERO)
++        val notifier = mockk<MigrationNotifier>(relaxed = true)
++        startKoin {
++            modules(module {
++                single { resolver }
++                single { drive }
++                single { notifier }
++            })
++        }
++        try {
++            MigrationScheduler.retireWake(owner)
++            assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
++            verify { prefs.getString("wake_id_$owner", null) }
++            verify(exactly = 0) { prefs.edit() }
++        } finally {
++            stopKoin()
++        }
++    }
 +
 +    @Test
 +    fun uncertainNativeOutcomeBacksOffWithoutReplayingOrRetargetingTheStep() = runTest {

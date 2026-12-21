@@ -572,6 +572,24 @@ class MigrationCompleteVMTest {
     }
 
     @Test
+    fun failedReminderWriteStillReturnsHome() = runTest {
+        val seen = mockk<HasSeenMigrationCompleteStorageProvider>(relaxed = true)
+        coEvery { seen.markSeen("migration-account") } throws java.io.IOException()
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            seen = seen,
+            account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
+            orchardBalanceZatoshi = 0L,
+            router = router,
+        )
+        advanceUntilIdle()
+        invokeOnDone(vm)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { seen.markSeen("migration-account") }
+        assertEquals(1, router.backToRootCount)
+    }
+
+    @Test
     fun staleCompletionCannotCancelAReplacementAccountOrAuthorizeItsResidue() = runTest {
         val scheduler = mockk<MigrationScheduler>(relaxed = true)
         val seen = mockk<HasSeenMigrationCompleteStorageProvider>(relaxed = true)

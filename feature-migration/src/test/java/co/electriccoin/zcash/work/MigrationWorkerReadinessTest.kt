@@ -40,6 +40,42 @@ class MigrationWorkerReadinessTest {
     val storage = TemporaryFolder()
 
     @Test
+    fun workerStartingAfterLiveCompletionCannotRearmOnLockContention() = runTest {
+        val owner = "retired"
+        val prefs = mockk<SharedPreferences> { every { getString("wake_id_$owner", null) } returns null }
+        val context = mockk<Context>(relaxed = true) {
+            every { noBackupFilesDir } returns storage.root
+            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns prefs
+        }
+        val parameters = mockk<WorkerParameters>(relaxed = true) {
+            every { id } returns java.util.UUID.randomUUID()
+            every { inputData } returns Data.Builder().putString(MigrationScheduler.KEY_ACCOUNT_KEY_ID, owner).build()
+        }
+        val resolver = mockk<GetOrchardMigrationSdkUseCase>()
+        val ready = MigrationSdkLookup.Ready(mockk())
+        coEvery { resolver.lookup(owner) } returns ready
+        val drive = mockk<MigrationDriveOnce>()
+        coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } returns
+            DriveOnceResult.LockBusy(kotlin.time.Duration.ZERO)
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        startKoin {
+            modules(module {
+                single { resolver }
+                single { drive }
+                single { notifier }
+            })
+        }
+        try {
+            MigrationScheduler.retireWake(owner)
+            assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
+            verify { prefs.getString("wake_id_$owner", null) }
+            verify(exactly = 0) { prefs.edit() }
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
     fun uncertainNativeOutcomeBacksOffWithoutReplayingOrRetargetingTheStep() = runTest {
         val owner = "scheduled-owner"
         val context = mockk<Context>(relaxed = true) { every { noBackupFilesDir } returns storage.root }

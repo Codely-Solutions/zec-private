@@ -240,6 +240,8 @@ class MigrationCompleteVM(
                         true
                     }
                 }
+            } catch (_: java.io.IOException) {
+                // The reminder may reappear. A failed preference write must not prevent leaving.
             } finally {
                 navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
             }

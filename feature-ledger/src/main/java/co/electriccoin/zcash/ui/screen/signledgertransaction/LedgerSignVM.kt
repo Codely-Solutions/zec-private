@@ -105,7 +105,9 @@ class LedgerSignVM(
             visit,
         ) { signingState, denial, permissionNonce, enableBluetoothNonce, token ->
             val current = { token != null && visit.value === token }
-            val content = createContent(signingState, denial, current)
+            val content = createContent(signingState, denial) {
+                current() && observeLedgerSigningState().value === signingState && permissionDenial.value === denial
+            }
             LedgerSignSheetState(
                 content = content,
                 cancelButton =
@@ -221,7 +223,7 @@ class LedgerSignVM(
             }
 
             is LedgerSigningState.Selecting -> {
-                devicesContent(body, signingState)
+                devicesContent(body, signingState, current)
             }
 
             LedgerSigningState.Connecting -> {
@@ -287,6 +289,7 @@ class LedgerSignVM(
     private fun devicesContent(
         body: StringResource,
         selecting: LedgerSigningState.Selecting,
+        current: () -> Boolean,
     ) = LedgerSignContent.Devices(
         body = body,
         title = stringRes(R.string.ledger_sign_select_title),
@@ -297,10 +300,15 @@ class LedgerSignVM(
                     isSelected = false,
                     isEnabled = true,
                     role = LedgerDeviceRowRole.BUTTON,
-                    onClick = { selectLedgerSigningDevice(device.identifier) },
+                    onClick = {
+                        if (current() && ownsDeviceSession()) selectLedgerSigningDevice(device.identifier)
+                    },
                 )
             },
     )
+
+    private fun ownsDeviceSession() = approvalId.isEmpty() ||
+        (approval() != null && ledger?.ownsSigningSession(approvalId) == true)
 
     private fun issueContent(
         issue: LedgerIssue,
@@ -329,17 +337,17 @@ class LedgerSignVM(
         when (issue.kind) {
             LedgerIssueKind.PERMISSIONS -> {
                 if (canRequestPermissionsAgain) {
-                    tryAgain(::onRequestPermissionsAgainClick)
+                    tryAgain { if (current()) onRequestPermissionsAgainClick() }
                 } else {
                     ButtonState(
                         text = stringRes(R.string.ledger_error_permissions_cta),
-                        onClick = ::onOpenSettingsClick,
+                        onClick = { if (current()) onOpenSettingsClick() },
                     )
                 }
             }
 
             LedgerIssueKind.BLUETOOTH_OFF -> {
-                tryAgain(::onEnableBluetoothClick)
+                tryAgain { if (current()) onEnableBluetoothClick() }
             }
 
             LedgerIssueKind.UNBOUND -> {
@@ -355,7 +363,7 @@ class LedgerSignVM(
             }
 
             else -> {
-                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain(::onTryAgainClick)
+                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain { if (current() && ownsDeviceSession()) retrySigning() }
             }
         }
 
@@ -364,8 +372,6 @@ class LedgerSignVM(
             text = stringRes(R.string.ledger_error_tryAgain),
             onClick = onClick,
         )
-
-    private fun onTryAgainClick() = retrySigning()
 
     /**
      * The denial stays on the sheet while the system asks again; the gate reports the answer.

@@ -112,7 +112,10 @@ class MigrationWorker(
             is DriveOnceResult.LockBusy -> {
                 // Preserve the chain if this worker lost the drive lock before running a step.
                 MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
-                    MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                    // A worker can start after a live driver retired or replaced its wake.
+                    if (MigrationWorkerHeartbeat.wakeId(applicationContext, accountKeyId) == id.toString()) {
+                        MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                    }
                 }
             }
 

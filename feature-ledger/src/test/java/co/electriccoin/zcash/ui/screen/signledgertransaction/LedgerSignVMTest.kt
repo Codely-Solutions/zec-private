@@ -190,6 +190,8 @@ class LedgerSignVMTest {
 
             val devices = vm.state.value?.content as LedgerSignContent.Devices
             devices.devices[1].onClick()
+            vm.beginVisit()
+            devices.devices[0].onClick()
             runCurrent()
 
             verify(exactly = 1) { selectLedgerSigningDevice.invoke("BB") }
@@ -382,6 +384,8 @@ class LedgerSignVMTest {
             content.primary?.onClick?.invoke()
             runCurrent()
 
+            vm.beginVisit()
+            content.primary?.onClick?.invoke()
             verify(exactly = 1) { retryLedgerSigning.invoke() }
         }
 
