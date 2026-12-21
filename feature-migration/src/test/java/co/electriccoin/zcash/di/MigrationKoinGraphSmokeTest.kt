@@ -92,8 +92,10 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureVM
 import co.electriccoin.zcash.work.MigrationScheduler
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -167,7 +169,9 @@ class MigrationKoinGraphSmokeTest {
                 single<BiometricRepository> { mockk(relaxed = true) }
 
                 // DataSources
-                single<AccountDataSource> { mockk(relaxed = true) }
+                single<AccountDataSource> {
+                    mockk(relaxed = true) { every { allAccounts } returns MutableStateFlow(null) }
+                }
                 single<ZashiSpendingKeyDataSource> { mockk(relaxed = true) }
                 single<ProposalDataSource> { mockk(relaxed = true) }
 

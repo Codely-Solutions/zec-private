@@ -5,11 +5,12 @@ import android.content.Intent
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.NEAR_SWAP_PROVIDER
 import co.electriccoin.zcash.ui.common.model.SubmitResult
-import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.ZEC_TICKER
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -186,18 +187,19 @@ class SendEmailUseCase(
      * Sends a support email for swap issues.
      */
     @Suppress("MagicNumber")
-    suspend operator fun invoke(swapData: SwapData) {
-        val status = swapData.status ?: return
-        sendSupportEmail(
+    internal suspend fun shareSwap(saved: TransactionSwapMetadata, isAllowed: () -> Boolean): Boolean {
+        if (!isAllowed()) return false
+        return sendSupportEmail(
+            isAllowed = isAllowed,
             subject = context.getString(R.string.transaction_detail_support_email_subject),
             messageBody =
                 EmailUtil.formatMessage(
                     body =
                         context.getString(
                             R.string.transaction_detail_support_email_body,
-                            status.depositAddress.address,
-                            status.originAsset.value(),
-                            status.destinationAsset.value(),
+                            saved.depositAddress,
+                            saved.origin.value(),
+                            saved.destination.value(),
                         ),
                     supportInfo =
                         getSupport().toSupportString(
@@ -246,17 +248,15 @@ class SendEmailUseCase(
         subject: String,
         messageBody: String,
         isAllowed: () -> Boolean = { true },
-    ) {
+    ): Boolean {
         val shareIntent = Intent.createChooser(
             EmailUtil.newTextShareIntent(subject = subject, messageBody = messageBody),
             null
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        if (isAllowed()) runCatching { context.startActivity(shareIntent) }
+        return isAllowed() && runCatching { context.startActivity(shareIntent) }.isSuccess
     }
 
-    private fun SwapAsset.value() =
-        "$tokenTicker - " +
-            blockchainProvider.getBlockchain(chainTicker).chainName.getString(context)
+    private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
 }
 
 private fun Throwable.stackTraceToLimitedString(limit: Int) =
