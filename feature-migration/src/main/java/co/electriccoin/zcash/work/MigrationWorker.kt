@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
+import kotlinx.coroutines.CancellationException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -36,8 +37,8 @@ class MigrationWorker(
     private val migrationNotifier: MigrationNotifier by inject()
     private val migrationDriveOnce: MigrationDriveOnce by inject()
 
-    override suspend fun doWork(): Result {
-        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return Result.success()
+    private suspend fun captureOwner(): MigrationWakeOwner? {
+        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return null
         val accountKeyId =
             inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID)
                 ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId().also {
@@ -47,11 +48,28 @@ class MigrationWorker(
                     )
                 }
 
-        val owner = MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
-            ?: return Result.success()
-        val canStart = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
-        if (!canStart) return Result.success()
-        return drive(accountKeyId, owner)
+        return MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
+    }
+
+    // The SDK and scheduler expose different exception types after a possibly accepted transaction.
+    @Suppress("TooGenericExceptionCaught")
+    override suspend fun doWork(): Result {
+        val owner = captureOwner() ?: return Result.success()
+        return try {
+            drive(owner.key, owner)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A native call may have succeeded before throwing. Resume from the same engine's
+            // persisted next step after backoff. Never retry a legacy unbound job on another account.
+            if (inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID) == null) throw failure
+            migrationLog("Migration worker interrupted. Rechecking the scheduled account after backoff.")
+            if (MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}) {
+                Result.retry()
+            } else {
+                Result.success()
+            }
+        }
     }
 
     private suspend fun drive(accountKeyId: String, owner: MigrationWakeOwner): Result {
@@ -94,7 +112,10 @@ class MigrationWorker(
             is DriveOnceResult.LockBusy -> {
                 // Preserve the chain if this worker lost the drive lock before running a step.
                 MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
-                    MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                    // A worker can start after a live driver retired or replaced its wake.
+                    if (MigrationWorkerHeartbeat.wakeId(applicationContext, accountKeyId) == id.toString()) {
+                        MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                    }
                 }
             }
 

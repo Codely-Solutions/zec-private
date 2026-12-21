@@ -49,7 +49,7 @@ class CheckMigrationRecoveryUseCase(
      * Extracted for testability — production default enqueues an immediate WorkManager run
      * (`Duration.ZERO`), replacing whatever delay the worker last armed for itself.
      */
-    private val scheduleNow: suspend (String) -> Unit = { MigrationScheduler(context).schedule(it, Duration.ZERO) },
+    private val scheduleNow: (suspend (String) -> Unit)? = null,
     private val isResetPending: () -> Boolean = { ResetProgressStore.hasPendingMarker(context) },
     private val resetPending: Flow<Boolean> = flowOf(false),
 ) {
@@ -130,6 +130,7 @@ class CheckMigrationRecoveryUseCase(
         for (account in accounts.filter { it.isSpendable }) {
             if (isResetPending()) return
             val key = account.sdkAccount.accountUuid.toStorageKeyId()
+            val recover = MigrationScheduler(context).recoveryFor(key)
             val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key)
             val inProgress = sdk?.getMigrationStateUnreconciled() is MigrationState.InProgress
             if (!inProgress || isResetPending()) continue
@@ -137,7 +138,7 @@ class CheckMigrationRecoveryUseCase(
             migrationLiveDriver.startIfNotRunning(key)
             if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && !isResetPending()) {
                 migrationLog("MigrationRecovery: reviving the absent migration worker.")
-                scheduleNow(key)
+                if (scheduleNow == null) recover() else scheduleNow.invoke(key)
             }
         }
     }

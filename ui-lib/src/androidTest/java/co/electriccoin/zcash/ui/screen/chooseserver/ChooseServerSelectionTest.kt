@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.reflect.KClass
@@ -64,7 +65,7 @@ class ChooseServerSelectionTest {
             val currentEndpoint = lightWalletEndpointProvider.getEndpoints().last()
             val persistableWalletProvider = FakePersistableWalletProvider(currentEndpoint)
             val isServerSelectionAutomaticProvider = FakeIsServerSelectionAutomaticProvider(initial = null)
-            val walletRepository = FakeWalletRepository(currentEndpoint)
+            val walletRepository = FakeWalletRepository(currentEndpoint, isServerSelectionAutomaticProvider)
             val viewModel =
                 createViewModel(
                     application,
@@ -113,7 +114,9 @@ class ChooseServerSelectionTest {
             val persistableWalletProvider = FakePersistableWalletProvider(currentEndpoint)
             val isServerSelectionAutomaticProvider = FakeIsServerSelectionAutomaticProvider(initial = null)
             val continueEndpointUpdate = CompletableDeferred<Unit>()
-            val walletRepository = FakeWalletRepository(currentEndpoint, continueEndpointUpdate)
+            val walletRepository = FakeWalletRepository(
+                currentEndpoint, isServerSelectionAutomaticProvider, continueEndpointUpdate,
+            )
             val viewModel =
                 createViewModel(
                     application,
@@ -220,9 +223,9 @@ private fun createViewModel(
         )
     val automaticServerRepository =
         object : AutomaticServerRepository {
-            override val isServerAutomatic = emptyFlow<Boolean>()
+            override val isServerAutomatic = isServerSelectionAutomaticProvider.observe().map { it != false }
 
-            override suspend fun isServerAutomatic() = false
+            override suspend fun isServerAutomatic() = isServerSelectionAutomaticProvider.get() != false
 
             override suspend fun isServerCustom() = false
 
@@ -240,7 +243,6 @@ private fun createViewModel(
                 application = application,
                 walletRepository = walletRepository,
                 synchronizerProvider = FakeSynchronizerProvider(),
-                isServerSelectionAutomaticProvider = isServerSelectionAutomaticProvider,
                 getAutomaticEndpoint = getAutomaticEndpoint,
             ),
         navigationRouter = FakeNavigationRouter,
@@ -297,6 +299,7 @@ private class FakeIsServerSelectionAutomaticProvider(
 
 private class FakeWalletRepository(
     fastestEndpoint: LightWalletEndpoint,
+    private val mode: IsServerSelectionAutomaticProvider,
     private val continueEndpointUpdate: CompletableDeferred<Unit>? = null,
 ) : WalletRepository {
     override val walletInitialization =
@@ -324,10 +327,25 @@ private class FakeWalletRepository(
         birthday: BlockHeight
     ) = Unit
 
-    override suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint) {
+    override val endpointVersion = 0L
+
+    override suspend fun switchWalletEndpoint(
+        expected: PersistableWallet,
+        version: Long,
+        endpoint: LightWalletEndpoint,
+        canCommit: () -> Boolean,
+    ): Boolean = error("Unexpected automatic switch")
+
+    override suspend fun updateWalletEndpoint(
+        endpoint: LightWalletEndpoint,
+        automatic: Boolean,
+        version: Long,
+    ): Boolean {
         updatedEndpoint = endpoint
         endpointUpdateStarted.complete(Unit)
         continueEndpointUpdate?.await()
+        mode.store(automatic)
+        return true
     }
 
     override fun refreshFastestServers() {

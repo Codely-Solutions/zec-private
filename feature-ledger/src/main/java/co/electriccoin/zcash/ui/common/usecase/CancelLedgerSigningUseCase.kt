@@ -14,12 +14,16 @@ class CancelLedgerSigningUseCase(
     private val navigationRouter: NavigationRouter,
 ) {
     operator fun invoke() {
+        endSession()
+        navigationRouter.back()
+    }
+
+    internal fun endSession() {
         if (ledgerProposalRepository.transactionProposal.value is ShieldTransactionProposal) {
             ledgerProposalRepository.clear()
         } else {
             ledgerProposalRepository.cancelSigning()
         }
-        navigationRouter.back()
     }
 
     /**

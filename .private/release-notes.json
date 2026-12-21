@@ -235,5 +235,12 @@
     "CrossPay identifies an unconfirmed payment when the provider gives no further details. Check Activity before trying again.",
     "Screen readers announce selected privacy and exchange-rate options, including the current currency. Scanner warnings are announced once.",
     "MITNC-1.0 now covers eligible ZEC Private contributions. Upstream code retains its MIT license."
+  ],
+  "v1.0.3-private.58": [
+    "Choosing a server manually keeps your choice even if automatic selection was already checking another server. The wallet reports a failed save and only confirms automatic switches it could store.",
+    "Migration completion alerts wait for settlement. If a background transfer is interrupted, the wallet checks progress on the original account before continuing. A failed account removal keeps its scheduled work.",
+    "Migration reminders and follow-up actions stay with the account that finished. You can return home even when the wallet cannot save the reminder setting.",
+    "Ledger checks the swap deadline again before signing and closes the connection if the quote has expired on retry. Returning to the signing screen retires controls from the previous visit.",
+    "Swap support uses the saved swap details and checks the selected account before opening the share menu. If sharing fails, you can retry from the same screen."
   ]
 }

@@ -34,8 +34,6 @@ class DisconnectUseCase(
                 BiometricRequest(message = stringRes(R.string.disconnect_hardware_wallet_biometric_message))
             )
 
-            migrationAppHooks.cancelMigrationWork(hwAccount.sdkAccount.accountUuid.toStorageKeyId())
-
             val wasSelected =
                 accountDataSource
                     .getAllAccounts()
@@ -43,8 +41,9 @@ class DisconnectUseCase(
                     ?.isSelected
                     ?: hwAccount.isSelected
 
-            logger("deleteAccount $hwAccount")
-            accountDataSource.deleteAccount(hwAccount)
+            migrationAppHooks.removeAccount(hwAccount.sdkAccount.accountUuid.toStorageKeyId()) {
+                accountDataSource.deleteAccount(hwAccount)
+            }
 
             logger("deleteAccount success")
 
