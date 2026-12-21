@@ -532,7 +532,7 @@
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt": "b5b5a80208b01eb0298e50ace7afc503a708583f32a41f3255d89547ab3b7ece",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/turnon/LedgerTurnOnVMTest.kt": "f7fe43a5f7e1df7cb4fdc40a723ba4e8f2adaeb049b17b1d1b7da3c5786811ad",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignStringsTest.kt": "5c9ac1ca4fb0a1a1cba75dccad3f79b4fe5c23a741f2a8007613e9bde5eb4602",
-  "feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt": "0cf983a1cbcbd332397d2afbedde18b12af5e7a1e8796acde122d2e9843da4d1",
+  "feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt": "eb3ee84ba87975ec95e42536258f8afcfc8e96718972b4b307b81b7b7319d737",
   "feature-migration/build.gradle.kts": "e63714f6802f45c971bb9163a404b4439a31670e37d63b23c4d2f48d42f11119",
   "feature-migration/src/main/AndroidManifest.xml": "74a6f1a6dd1dc12d2385cbb21859cf2d19d91ca9bcf43e1b6066864b88efd0ae",
   "feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt": "5902d9a2f893983023443edf107cff9e6276456bf91aba08b4e3ed410e986500",

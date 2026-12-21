@@ -745,34 +745,34 @@ class LedgerSignVMTest {
         vm.beginVisit()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
     }
-
-    private fun vm(
-        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
-        hasProposal: Boolean = true,
-        startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
-        selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
-        retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
-        cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
-        submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
-        navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
-        navigationRouter: NavigationRouter = mockk(relaxed = true),
-    ) = LedgerSignVM(
-        application = mockk<Application>(relaxed = true),
-        observeLedgerSigningState =
-            mockk {
-                every { this@mockk.invoke() } returns signingState
-            },
-        observeProposal =
-            mockk<ObserveProposalUseCase> {
-                every { observeNullable() } returns
-                    if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
-            },
-        startLedgerSigning = startLedgerSigning,
-        selectLedgerSigningDevice = selectLedgerSigningDevice,
-        retryLedgerSigning = retryLedgerSigning,
-        cancelLedgerSigning = cancelLedgerSigning,
-        submitLedgerProposal = submitLedgerProposal,
-        navigateToLedgerRepair = navigateToLedgerRepair,
-        navigationRouter = navigationRouter,
-    )
 }
+
+private fun vm(
+    signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
+    hasProposal: Boolean = true,
+    startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
+    selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
+    retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
+    cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
+    submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
+    navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
+    navigationRouter: NavigationRouter = mockk(relaxed = true),
+) = LedgerSignVM(
+    application = mockk<Application>(relaxed = true),
+    observeLedgerSigningState =
+        mockk {
+            every { this@mockk.invoke() } returns signingState
+        },
+    observeProposal =
+        mockk<ObserveProposalUseCase> {
+            every { observeNullable() } returns
+                if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
+        },
+    startLedgerSigning = startLedgerSigning,
+    selectLedgerSigningDevice = selectLedgerSigningDevice,
+    retryLedgerSigning = retryLedgerSigning,
+    cancelLedgerSigning = cancelLedgerSigning,
+    submitLedgerProposal = submitLedgerProposal,
+    navigateToLedgerRepair = navigateToLedgerRepair,
+    navigationRouter = navigationRouter,
+)

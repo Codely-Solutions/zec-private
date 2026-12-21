@@ -3386,7 +3386,7 @@ index cc5f1a0db..537766e51 100644
 +        assertNull(targets.getZip32AccountIndex())
 +    }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..5bd0fd4e0 100644
+index c8b49c833..e2a7de468 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -30 +29,0 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
@@ -3425,6 +3425,68 @@ index c8b49c833..5bd0fd4e0 100644
 +            verify(exactly = 1) { cancel.invoke() }
 @@ -720,0 +745 @@ class LedgerSignVMTest {
 +        vm.beginVisit()
+@@ -723,30 +747,0 @@ class LedgerSignVMTest {
+-
+-    private fun vm(
+-        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
+-        hasProposal: Boolean = true,
+-        startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
+-        selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
+-        retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
+-        cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
+-        submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
+-        navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
+-        navigationRouter: NavigationRouter = mockk(relaxed = true),
+-    ) = LedgerSignVM(
+-        application = mockk<Application>(relaxed = true),
+-        observeLedgerSigningState =
+-            mockk {
+-                every { this@mockk.invoke() } returns signingState
+-            },
+-        observeProposal =
+-            mockk<ObserveProposalUseCase> {
+-                every { observeNullable() } returns
+-                    if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
+-            },
+-        startLedgerSigning = startLedgerSigning,
+-        selectLedgerSigningDevice = selectLedgerSigningDevice,
+-        retryLedgerSigning = retryLedgerSigning,
+-        cancelLedgerSigning = cancelLedgerSigning,
+-        submitLedgerProposal = submitLedgerProposal,
+-        navigateToLedgerRepair = navigateToLedgerRepair,
+-        navigationRouter = navigationRouter,
+-    )
+@@ -753,0 +749,30 @@ class LedgerSignVMTest {
++
++private fun vm(
++    signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
++    hasProposal: Boolean = true,
++    startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
++    selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
++    retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
++    cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
++    submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
++    navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
++    navigationRouter: NavigationRouter = mockk(relaxed = true),
++) = LedgerSignVM(
++    application = mockk<Application>(relaxed = true),
++    observeLedgerSigningState =
++        mockk {
++            every { this@mockk.invoke() } returns signingState
++        },
++    observeProposal =
++        mockk<ObserveProposalUseCase> {
++            every { observeNullable() } returns
++                if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
++        },
++    startLedgerSigning = startLedgerSigning,
++    selectLedgerSigningDevice = selectLedgerSigningDevice,
++    retryLedgerSigning = retryLedgerSigning,
++    cancelLedgerSigning = cancelLedgerSigning,
++    submitLedgerProposal = submitLedgerProposal,
++    navigateToLedgerRepair = navigateToLedgerRepair,
++    navigationRouter = navigationRouter,
++)
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
 index 459ac8e4e..d6e9cae44 100644
 --- a/feature-migration/build.gradle.kts
