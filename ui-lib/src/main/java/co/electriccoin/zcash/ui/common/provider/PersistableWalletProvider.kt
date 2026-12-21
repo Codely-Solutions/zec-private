@@ -213,14 +213,15 @@ private class PersistableWalletStorageProviderImpl(
         val preferences = preferenceHolder()
         // All selection writes hold WalletWriteAccess. A same-endpoint manual pin changes only the mode.
         if (change == EndpointChange.SWITCH && preferences.getString(serverSelectionKey) == "false") return false
-        if (change != EndpointChange.AUTOMATIC && change != EndpointChange.MANUAL) {
-            return preferences.putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
+        return if (change == EndpointChange.AUTOMATIC || change == EndpointChange.MANUAL) {
+            val values = mapOf(
+                default.key to record.encode(),
+                serverSelectionKey to (change == EndpointChange.AUTOMATIC).toString(),
+            )
+            preferences.putStringsWithRollbackIfAllowed(values, canCommit)
+        } else {
+            preferences.putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
         }
-        val values = mapOf(
-            default.key to record.encode(),
-            serverSelectionKey to (change == EndpointChange.AUTOMATIC).toString(),
-        )
-        return preferences.putStringsWithRollbackIfAllowed(values, canCommit)
     }
 }
 

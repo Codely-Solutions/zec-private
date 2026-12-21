@@ -1532,7 +1532,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt": "d9adfd5d6ea239627d257491ebe8e2f799bfaca902ab7a035365bd13d31c0764",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/NearApiProvider.kt": "9d1a7fbb7f4e266c8dbbc14ecb6961c640cef5987ad0fe0aef89dc3affd360a2",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/OrcaMarket.kt": "6363999acbd686fd204aeb5e85a97dfeeec897331df43e4f12a60a1ba84428e9",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt": "fb9d3c95bf04f52df3335f86d8ed3ab33f690a2c7f376d0e7f5f8d73615f09b8",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt": "bdab36a1df29f032c1ce25da9f1572af4e2e706739be1ec0602169468ebf19f2",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt": "44138b68f52fb3ba1980864afff826ffe673c08be94a46ac27ee3041094c4653",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PublicMarketRpc.kt": "409b1a2b2128a0f2f2404d06c5e65922d596996458a3ef0023f08827950159d2",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/QuoteRequestDiagnostics.kt": "e4ac7287d5b4513a9a048cd2264120926107d5c4b4e87451b25b4b9e328a13fd",

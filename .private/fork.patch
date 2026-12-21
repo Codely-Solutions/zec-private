@@ -35671,7 +35671,7 @@ index 000000000..85f546267
 +        BigInteger(1, bytes.copyOfRange(start, end).reversedArray())
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
-index c85256529..ba8402111 100644
+index c85256529..f25d66871 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -35875,7 +35875,7 @@ index c85256529..ba8402111 100644
 @@ -49 +204 @@ private class PersistableWalletStorageProviderImpl(
 -) : BaseNullableStorageProvider<PersistableWallet>(),
 +) : BaseNullableStorageProvider<WalletRecord>(),
-@@ -51,0 +207,18 @@ private class PersistableWalletStorageProviderImpl(
+@@ -51,0 +207,19 @@ private class PersistableWalletStorageProviderImpl(
 +
 +    suspend fun storeIfAllowed(
 +        record: WalletRecord,
@@ -35885,19 +35885,20 @@ index c85256529..ba8402111 100644
 +        val preferences = preferenceHolder()
 +        // All selection writes hold WalletWriteAccess. A same-endpoint manual pin changes only the mode.
 +        if (change == EndpointChange.SWITCH && preferences.getString(serverSelectionKey) == "false") return false
-+        if (change != EndpointChange.AUTOMATIC && change != EndpointChange.MANUAL) {
-+            return preferences.putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
++        return if (change == EndpointChange.AUTOMATIC || change == EndpointChange.MANUAL) {
++            val values = mapOf(
++                default.key to record.encode(),
++                serverSelectionKey to (change == EndpointChange.AUTOMATIC).toString(),
++            )
++            preferences.putStringsWithRollbackIfAllowed(values, canCommit)
++        } else {
++            preferences.putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
 +        }
-+        val values = mapOf(
-+            default.key to record.encode(),
-+            serverSelectionKey to (change == EndpointChange.AUTOMATIC).toString(),
-+        )
-+        return preferences.putStringsWithRollbackIfAllowed(values, canCommit)
 +    }
-@@ -56 +229 @@ private class PersistableWalletPreferenceDefault(
+@@ -56 +230 @@ private class PersistableWalletPreferenceDefault(
 -) : PreferenceDefault<PersistableWallet?> {
 +) : PreferenceDefault<WalletRecord?> {
-@@ -58 +231,12 @@ private class PersistableWalletPreferenceDefault(
+@@ -58 +232,12 @@ private class PersistableWalletPreferenceDefault(
 -        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
 +        preferenceProvider.getString(key)?.let { stored ->
 +            runCatchingRecoverable {
@@ -35911,7 +35912,7 @@ index c85256529..ba8402111 100644
 +                throw IllegalStateException("Could not read the stored wallet record")
 +            }
 +        }
-@@ -62,2 +246,27 @@ private class PersistableWalletPreferenceDefault(
+@@ -62,2 +247,27 @@ private class PersistableWalletPreferenceDefault(
 -        newValue: PersistableWallet?
 -    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
 +        newValue: WalletRecord?
@@ -35941,7 +35942,7 @@ index c85256529..ba8402111 100644
 +    WalletInitMode.NewWallet -> "new"
 +    WalletInitMode.RestoreWallet -> "restore"
 +    WalletInitMode.ExistingWallet, null -> null
-@@ -64,0 +274,12 @@ private class PersistableWalletPreferenceDefault(
+@@ -64,0 +275,12 @@ private class PersistableWalletPreferenceDefault(
 +
 +private fun PersistableWallet.normalizedSeed(): PersistableWallet =
 +    copy(seedPhrase = seedPhrase.copy(split = seedPhrase.split.map { it.trim() }))
