@@ -157,7 +157,7 @@ class MigrationHomeMessageSourceImpl(
                     attentionKind = attentionKind,
                     attentionRangeText = attentionRangeText,
                     isUpgradeNoticePending = isUpgradeNoticePending,
-                )
+                )?.copy(accountKey = accountKeyId)
             }
         }
 
@@ -251,6 +251,7 @@ class MigrationHomeMessageSourceImpl(
             onClick = {
                 onMigrationMessageClick(
                     isRunActive = data.isRunActive,
+                    accountKey = data.accountKey,
                     isComplete = data.isComplete,
                     isReadyToSend = data.isReadyToSend,
                     hasAttention = data.attentionKind != null,
@@ -260,6 +261,7 @@ class MigrationHomeMessageSourceImpl(
             onButtonClick = {
                 onMigrationMessageClick(
                     isRunActive = data.isRunActive,
+                    accountKey = data.accountKey,
                     isComplete = data.isComplete,
                     isReadyToSend = data.isReadyToSend,
                     hasAttention = data.attentionKind != null,
@@ -270,6 +272,7 @@ class MigrationHomeMessageSourceImpl(
     }
 
     private fun onMigrationMessageClick(
+        accountKey: String?,
         isRunActive: Boolean,
         isComplete: Boolean,
         isReadyToSend: Boolean = false,
@@ -284,7 +287,12 @@ class MigrationHomeMessageSourceImpl(
             // Tapping the widget just opens the celebration screen — MigrationCompleteVM.onDone()
             // owns the seen-flag decision. MOB-1750: isResidueOnly threads which copy/summary
             // variant MigrationCompleteScreen should render.
-            isComplete -> navigationRouter.forward(MigrationCompleteArgs(isResidueOnly = isResidueOnly))
+            isComplete -> {
+                val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
+                if (accountKey != null && selected?.sdkAccount?.accountUuid?.toStorageKeyId() == accountKey) {
+                    navigationRouter.forward(MigrationCompleteArgs(isResidueOnly, accountKey))
+                }
+            }
 
             // Ready-to-send routes to Progress too — everything is pre-signed, there is nothing
             // to review; Progress's foreground broadcast loop executes the step silently while

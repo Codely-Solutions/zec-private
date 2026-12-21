@@ -37,7 +37,6 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetIronwoodBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.migrationMessageFor
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
@@ -100,7 +99,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { seen.store(true) }
+            coVerify(exactly = 0) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -122,7 +121,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { seen.store(true) }
+            coVerify(exactly = 0) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -143,7 +142,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { seen.store(true) }
+            coVerify(exactly = 1) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -166,7 +165,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { seen.store(true) }
+            coVerify(exactly = 1) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -190,7 +189,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { seen.store(true) }
+            coVerify(exactly = 1) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -212,7 +211,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { seen.store(true) }
+            coVerify(exactly = 1) { seen.markSeen("migration-account") }
             assertEquals(1, router.backToRootCount)
         }
 
@@ -248,7 +247,7 @@ class MigrationCompleteVMTest {
             invokeOnDone(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { seen.store(true) }
+            coVerify(exactly = 1) { seen.markSeen("migration-account") }
 
             val homeMessage =
                 migrationMessageFor(
@@ -284,7 +283,7 @@ class MigrationCompleteVMTest {
                     account = mockk<ZodlAccount>(relaxed = true) { every { isSpendable } returns true },
                     orchardBalanceZatoshi = 500_000L,
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                     zashiSpendingKeyDataSource = mockk { coEvery { getZashiSpendingKey() } returns usk },
                     proposalDataSource = proposalDataSource,
                 )
@@ -324,7 +323,7 @@ class MigrationCompleteVMTest {
                     account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
                     orchardBalanceZatoshi = 500_000L,
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                     keystoneProposalRepository = keystoneProposalRepository,
                     proposalDataSource = proposalDataSource,
                 )
@@ -362,7 +361,7 @@ class MigrationCompleteVMTest {
                     account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
                     orchardBalanceZatoshi = 500_000L,
                     router = FakeNavigationRouter(),
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                 )
 
             vm.state.value // force lazy init to run (loadLce.execute reads the SDK summary)
@@ -397,7 +396,7 @@ class MigrationCompleteVMTest {
                     router = FakeNavigationRouter(),
                     args = MigrationCompleteArgs(isResidueOnly = true),
                     ironwoodBalanceZatoshi = 12_450_000L,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                 )
 
             val collectJob = launch { vm.state.collect {} }
@@ -438,7 +437,7 @@ class MigrationCompleteVMTest {
                     account = mockk<KeystoneAccount>(relaxed = true) { every { isSpendable } returns true },
                     orchardBalanceZatoshi = 500_000L,
                     router = FakeNavigationRouter(),
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                 )
 
             val collectJob = launch { vm.state.collect {} }
@@ -516,7 +515,7 @@ class MigrationCompleteVMTest {
                     account = mockk<ViewOnlyAccount>(relaxed = true) { every { isSpendable } returns false },
                     orchardBalanceZatoshi = 500_000L,
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
                     zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
                     keystoneProposalRepository = keystoneProposalRepository,
                     proposalDataSource = proposalDataSource,
@@ -554,7 +553,7 @@ class MigrationCompleteVMTest {
                 router = router,
                 args = MigrationCompleteArgs(isResidueOnly = true),
                 dustLocked = locked,
-                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
             )
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
@@ -570,6 +569,32 @@ class MigrationCompleteVMTest {
             coVerify(exactly = 0) { sdk.proposeImmediateMigration() }
             collectJob.cancel()
         }
+    }
+
+    @Test
+    fun staleCompletionCannotCancelAReplacementAccountOrAuthorizeItsResidue() = runTest {
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val seen = mockk<HasSeenMigrationCompleteStorageProvider>(relaxed = true)
+        val biometrics = mockk<BiometricRepository>(relaxed = true)
+        val sdk = mockk<GetOrchardMigrationSdkUseCase>()
+        val vm = vm(
+            seen = seen,
+            account = mockk<KeystoneAccount>(relaxed = true),
+            orchardBalanceZatoshi = 1L,
+            router = FakeNavigationRouter(),
+            args = MigrationCompleteArgs(accountKey = "previous"),
+            getOrchardMigrationSdk = sdk,
+            biometricRepository = biometrics,
+            migrationScheduler = scheduler,
+        )
+        advanceUntilIdle()
+        invokeOnDone(vm)
+        invokeOnMigrateAnyway(vm)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { scheduler.cancel(any()) }
+        coVerify(exactly = 0) { sdk(any()) }
+        coVerify(exactly = 0) { seen.markSeen(any()) }
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
     }
 
     private fun invokeOnDone(vm: MigrationCompleteVM) {
@@ -595,7 +620,7 @@ class MigrationCompleteVMTest {
         dustLocked: Boolean = false,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk {
-                coEvery { this@mockk() } returns mockk(relaxed = true)
+                coEvery { this@mockk("migration-account") } returns mockk(relaxed = true)
             },
         zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource = mockk(relaxed = true),
         biometricRepository: BiometricRepository = mockk(relaxed = true),
@@ -604,7 +629,7 @@ class MigrationCompleteVMTest {
         migrationScheduler: MigrationScheduler = mockk(relaxed = true),
         migrationNotifier: MigrationNotifier = mockk(relaxed = true),
     ) = MigrationCompleteVM(
-        args = args,
+        args = args.copy(accountKey = args.accountKey ?: "migration-account"),
         getOrchardBalance =
             mockk<GetOrchardBalanceUseCase> {
                 coEvery { this@mockk() } returns Zatoshi(orchardBalanceZatoshi)
@@ -621,10 +646,6 @@ class MigrationCompleteVMTest {
                 // once. Tests that read vm.state.value.content need this to actually fire.
                 every { observe() } returns flowOf(dustLocked)
             },
-        getSelectedWalletAccount =
-            mockk<GetSelectedWalletAccountUseCase> {
-                coEvery { this@mockk() } returns account
-            },
         navigationRouter = router,
         errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
         getOrchardMigrationSdk = getOrchardMigrationSdk,
@@ -639,6 +660,8 @@ class MigrationCompleteVMTest {
             every { captureSelected() } returns owner
             every { currentAccount(owner) } returns account
             coEvery { capturePermit(owner) } returns { true }
+            coEvery { mutate<Unit, Unit>(owner, any(), any()) } returns null
+            coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
         },
         appAccess = mockk<AppAccessSession> { every { capture() } returns { true } },
         entryId = "migration-complete",
@@ -665,8 +688,11 @@ class MigrationCompleteVMTest {
         override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
             val current = mockk<NavBackStackEntry> { every { id } returns "migration-complete" }
             val command = block(current) as? NavigationCommand.FromEntry
-            val forwarded = command?.resolve?.invoke(current) as? NavigationCommand.Forward
-            forwarded?.let { forwardedRoutes.addAll(it.routes) }
+            when (val resolved = command?.resolve?.invoke(current)) {
+                is NavigationCommand.Forward -> forwardedRoutes.addAll(resolved.routes)
+                NavigationCommand.BackToRoot -> backToRootCount++
+                else -> Unit
+            }
         }
 
         override fun backToRoot() {

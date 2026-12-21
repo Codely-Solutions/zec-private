@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
+import kotlinx.coroutines.CancellationException
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -51,7 +52,21 @@ class MigrationWorker(
             ?: return Result.success()
         val canStart = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
         if (!canStart) return Result.success()
-        return drive(accountKeyId, owner)
+        return try {
+            drive(accountKeyId, owner)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // A native call may have succeeded before throwing. Resume from the same engine's
+            // persisted next step after backoff. Never retry a legacy unbound job on another account.
+            if (inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID) == null) throw failure
+            migrationLog("Migration worker interrupted. Rechecking the scheduled account after backoff.")
+            if (MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}) {
+                Result.retry()
+            } else {
+                Result.success()
+            }
+        }
     }
 
     private suspend fun drive(accountKeyId: String, owner: MigrationWakeOwner): Result {

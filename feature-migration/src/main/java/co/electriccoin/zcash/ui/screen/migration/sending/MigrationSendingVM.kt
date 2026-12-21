@@ -184,7 +184,7 @@ class MigrationSendingVM(
             false
         }
         if (canPresent()) {
-            val destination = if (settled) MigrationCompleteArgs()
+            val destination = if (settled) MigrationCompleteArgs(accountKey = owner.accountKey)
             else MigrationSuccessArgs(result.txId.txIdString())
             navigationRouter.forward(destination)
         }

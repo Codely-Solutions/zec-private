@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.migration.complete
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -30,7 +31,6 @@ import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.HasLockedOrchardDustStorageProvider
 import co.electriccoin.zcash.ui.common.provider.HasSeenMigrationCompleteStorageProvider
@@ -44,7 +44,6 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetIronwoodBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
@@ -64,7 +63,6 @@ class MigrationCompleteVM(
     private val getIronwoodBalance: GetIronwoodBalanceUseCase,
     private val hasSeenMigrationCompleteStorageProvider: HasSeenMigrationCompleteStorageProvider,
     private val hasLockedOrchardDustStorageProvider: HasLockedOrchardDustStorageProvider,
-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
@@ -93,6 +91,10 @@ class MigrationCompleteVM(
         val permits: () -> Boolean,
     )
 
+    private val origin = migrationWrites?.captureSelected()?.takeIf { it.accountKey == args.accountKey }
+
+    private fun stillSelected() = origin != null && migrationWrites?.currentAccount(origin) != null
+
     private val loadLce = mutableLce<Summary>()
     private val migrateAnywayLce = mutableLce<Unit>()
 
@@ -100,6 +102,8 @@ class MigrationCompleteVM(
 
     init {
         loadLce.execute {
+            val owner = checkNotNull(origin) { "Migration account is unavailable" }
+            check(stillSelected())
             // MOB-1750: the residue variant's "In Ironwood" row is the live Ironwood pool
             // balance (GetIronwoodBalanceUseCase, same source GetBalancePoolsUseCase's Balance
             // Breakdown sheet already uses) rather than the migration engine's own campaign-
@@ -110,7 +114,7 @@ class MigrationCompleteVM(
             // tied to any in-app-run campaign at all) even though the wallet's real Ironwood
             // balance is very much nonzero — reading it here would show a misleading
             // "0.000 ZEC" next to real prior "Migrated" activity.
-            if (args.isResidueOnly) {
+            val result = if (args.isResidueOnly) {
                 Summary(
                     totalTransferred = getIronwoodBalance().value,
                     totalCount = 0,
@@ -126,7 +130,7 @@ class MigrationCompleteVM(
                 // missing summary falls back to zeros. "Total transferred" here is deliberately
                 // about *this specific completed campaign*, not the account's current Ironwood
                 // total (see the residue branch above for that).
-                val summary = getOrchardMigrationSdk().getMigrationSummary()
+                val summary = checkNotNull(getOrchardMigrationSdk(owner.accountKey)).getMigrationSummary()
                 Summary(
                     totalTransferred = summary?.totalMigratedZatoshi ?: 0L,
                     totalCount = summary?.transferCount ?: 0,
@@ -135,24 +139,24 @@ class MigrationCompleteVM(
                     dustZatoshi = getOrchardBalance().value,
                 )
             }
+            check(stillSelected())
+            if (!args.isResidueOnly) retireCompletedRun(owner)
+            check(stillSelected())
+            result
         }
-        // Cancel the background chain and clear any leftover notification as soon as THIS screen
-        // is shown, not deferred until the user taps "Got it" (the previous behavior — onDone()
-        // still cancels the scheduler too, harmlessly idempotent, but the notifier calls only ever
-        // lived there before this change). Reaching this screen at all means the migration is
-        // genuinely over — the whole window between "the completion screen renders" and "the user
-        // dismisses it" is a stretch where a stray step-due alarm or a leftover progress
-        // notification would be showing wrong information right underneath a screen already
-        // telling the user they're done. viewModelScope.launch (not tied to loadLce) so a slow or
-        // failed summary read never delays this — cleanup and content load are independent.
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-                migrationScheduler.cancel(accountKeyId)
-                migrationNotifier.cancel(accountKeyId)
-                migrationNotifier.cancelStepDue(accountKeyId)
-            }
-        }
+    }
+
+    // Recheck under the drive lock. A restored screen cannot cancel a replacement plan.
+    private suspend fun retireCompletedRun(owner: MigrationWriteOwner) {
+        migrationWrites?.mutate(
+            owner,
+            prepare = { sdk -> Unit.takeIf { sdk.getMigrationState() == MigrationState.Complete } },
+            commit = { _, _ ->
+                migrationScheduler.cancel(owner.accountKey)
+                migrationNotifier.cancel(owner.accountKey)
+                migrationNotifier.cancelStepDue(owner.accountKey)
+            },
+        )
     }
 
     val state: StateFlow<LceState<MigrationCompleteState>> =
@@ -225,42 +229,19 @@ class MigrationCompleteVM(
     private fun onDone() {
         viewModelScope.launch {
             try {
-                // Keystone-only auto-continuation (hot-wallet multi-run is deferred): if residual
-                // Orchard balance is still at or above the engine's real migratable minimum (not
-                // just non-zero — a multi-round campaign's per-round MigrationState.Complete doesn't
-                // distinguish "genuinely done" from "this round's transfers are mined, more residual
-                // needs another round"), clear the plan instead of marking "seen" —
-                // GetHomeMessageUseCase's migrationMessageFor() then naturally re-evaluates to
-                // REQUIRED (plan == null) even though the SDK's own MigrationState is still Complete
-                // (it only advances once the next round is actually committed).
-                // MIGRATION_RESIDUAL_MIN_ZATOSHI (not the smaller MIGRATION_DUST_THRESHOLD_ZATOSHI)
-                // is the correct gate here: it's the same constant migrationMessageFor() uses to
-                // decide "Migrate now" vs. the residue/lock flow. A residual between the two
-                // thresholds is un-migratable (proposeMigrationTransfers returns NothingToMigrate),
-                // so gating on the smaller dust threshold used to make this flag true for a residual
-                // the engine could never actually turn into another round — leaving the completion
-                // screen unmarked "seen" while the home banner had already moved on to the residue
-                // flow for the same balance.
-                // Guarded (2026-08-07 Fable review): this sat in a try/finally with no catch — the
-                // finally block (navigate back) would still run on an exception partway through this
-                // block, but the exception then propagated past it uncaught, crashing the app right
-                // after navigating.
-                val moreRoundsNeeded =
-                    getSelectedWalletAccount() is KeystoneAccount &&
-                        getOrchardBalance().value >= MIGRATION_RESIDUAL_MIN_ZATOSHI
-                // The background chain and any leftover notification are already cancelled in
-                // init{} (as soon as this screen was shown, not deferred until now) — a subsequent
-                // Keystone round re-arms a fresh chain at its own commit either way.
+                val owner = origin ?: return@launch
+                val writer = migrationWrites ?: return@launch
+                val account = writer.currentAccount(owner) ?: return@launch
+                val moreRoundsNeeded = account is KeystoneAccount &&
+                    getOrchardBalance().value >= MIGRATION_RESIDUAL_MIN_ZATOSHI
                 if (!moreRoundsNeeded) {
-                    // Marks the *banner's* seen-flag too, not a separate one — a user who's already
-                    // been shown (and dismissed) this dedicated celebration screen doesn't also need
-                    // the home banner nagging them afterwards; they're the same acknowledgment.
-                    hasSeenMigrationCompleteStorageProvider.store(true)
+                    writer.updateForOwner(owner) {
+                        hasSeenMigrationCompleteStorageProvider.markSeen(owner.accountKey)
+                        true
+                    }
                 }
             } finally {
-                // Guaranteed regardless of the above outcome (or an exception partway through it) —
-                // navigation away from this screen must never be silently skipped.
-                navigationRouter.backToRoot()
+                navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
             }
         }
     }
@@ -273,7 +254,7 @@ class MigrationCompleteVM(
         migrateAnywayLce.execute {
             val grant = appAccess?.capture() ?: return@execute
             val writer = migrationWrites ?: return@execute
-            val owner = writer.captureSelected() ?: return@execute
+            val owner = origin ?: return@execute
             writer.currentAccount(owner)?.requireSpendable() ?: return@execute
             val permit = writer.capturePermit(owner) ?: return@execute
             val stillApproved = { grant() && permit() }
@@ -294,7 +275,7 @@ class MigrationCompleteVM(
                 return@execute
             }
             if (!stillApproved()) return@execute
-            val sdk = getOrchardMigrationSdk()
+            val sdk = getOrchardMigrationSdk(owner.accountKey) ?: return@execute
             val amount = getOrchardBalance()
             val proposal = sdk.proposeImmediateMigration()
             if (stillApproved()) {

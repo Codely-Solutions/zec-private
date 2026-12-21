@@ -73,7 +73,8 @@ data class MigrationCompleteState(
 
 @Serializable
 data class MigrationCompleteArgs(
-    val isResidueOnly: Boolean = false
+    val isResidueOnly: Boolean = false,
+    val accountKey: String? = null,
 )
 
 @Composable
