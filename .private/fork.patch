@@ -2802,7 +2802,7 @@ index 1e4432f09..dc8124cb7 100644
 +@Serializable
 +data class BoundLedgerSignArgs(val approvalId: String)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..4e73f285a 100644
+index af6a0fa1d..3194b083c 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
@@ -2941,13 +2941,15 @@ index af6a0fa1d..4e73f285a 100644
 @@ -295 +356 @@ class LedgerSignVM(
 -                    onClick = ::onPairLedgerClick,
 +                    onClick = { if (current()) onPairLedgerClick(current) },
-@@ -305 +366 @@ class LedgerSignVM(
+@@ -305 +366,3 @@ class LedgerSignVM(
 -                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain(::onTryAgainClick)
-+                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain { if (current() && ownsDeviceSession()) retrySigning() }
-@@ -315,2 +375,0 @@ class LedgerSignVM(
++                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain {
++                    if (current() && ownsDeviceSession()) retrySigning()
++                }
+@@ -315,2 +377,0 @@ class LedgerSignVM(
 -    private fun onTryAgainClick() = retryLedgerSigning()
 -
-@@ -338,9 +396,0 @@ class LedgerSignVM(
+@@ -338,9 +398,0 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 -
 -    /**
@@ -2957,15 +2959,15 @@ index af6a0fa1d..4e73f285a 100644
 -        if (content is LedgerSignContent.Issue) onCancelClick()
 -    }
 -
-@@ -348 +398,3 @@ class LedgerSignVM(
+@@ -348 +400,3 @@ class LedgerSignVM(
 -        cancelLedgerSigning.stopSession()
 +        visit.value = null
 +        if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
 +        else ledger?.stopApprovedSigning(approvalId)
-@@ -357 +409 @@ class LedgerSignVM(
+@@ -357 +411 @@ class LedgerSignVM(
 -    private fun onPairLedgerClick() {
 +    private fun onPairLedgerClick(current: () -> Boolean) {
-@@ -359 +411,7 @@ class LedgerSignVM(
+@@ -359 +413,7 @@ class LedgerSignVM(
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
 +        val expected = approval()
 +        if (approvalId.isNotEmpty() && expected == null) return

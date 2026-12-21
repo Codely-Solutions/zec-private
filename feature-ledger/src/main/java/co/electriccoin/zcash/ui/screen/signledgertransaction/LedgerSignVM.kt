@@ -363,7 +363,9 @@ class LedgerSignVM(
             }
 
             else -> {
-                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain { if (current() && ownsDeviceSession()) retrySigning() }
+                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain {
+                    if (current() && ownsDeviceSession()) retrySigning()
+                }
             }
         }
 

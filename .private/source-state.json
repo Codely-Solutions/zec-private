@@ -494,7 +494,7 @@
   "feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheet.kt": "90d0873eb2b9ab6579911b1eacae74bfd8f46a1b5fb83c290af88e10662000f9",
   "feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheetState.kt": "5170fe1a32b926a7a77ff0960d497f365848b2d4f82cbccd3b8f14c90e1ce922",
   "feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignTag.kt": "8238030d7fbf86dcb2f02ce5c0be26fbc2e675ceb35c3f352d916ef5f788302a",
-  "feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt": "70c0ad6f6189f05443cda60c7ce610e6824897f82d68d4f2aa37461cec55646a",
+  "feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt": "fb7bc2f2c45cb657029b10384ca9dbd00f5e795541c09b8ed6e0c6ec1f5e3366",
   "feature-ledger/src/main/res/drawable-night/ic_ledger_alert_badge.xml": "b4f6f42db0b31e932272897ee5814b6a6be393a4a27bff27051d82ca0458fdfd",
   "feature-ledger/src/main/res/drawable/ic_ledger_alert_badge.xml": "ed58a262fde2a4cda039a833794452a9cd81cc00a5560907a05d5587ef2358e8",
   "feature-ledger/src/main/res/drawable/ic_ledger_alert_circle.xml": "3eb2541dee3de68d2cc726d52a75955abdd874b409b542c622c96bb58af936cd",
