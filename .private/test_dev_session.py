@@ -201,11 +201,14 @@ class SessionTest(unittest.TestCase):
                 timing = cwd/'artifact/task-timing.jsonl'
                 timing.parent.mkdir()
                 timing.write_text('{}')
+            if name == '0003':
+                (cwd/'artifact/task-timing.jsonl').write_text('{"failed":true}')
             return dict(exitCode=int(name == '0003'))
         with self.assertRaisesRegex(RuntimeError, 'Operation failed'):
             self.run_session([operation] * 3, runner)
         self.assertTrue((self.evidence/'0001-task-timing.jsonl').exists())
         self.assertFalse((self.evidence/'0002-task-timing.jsonl').exists())
+        self.assertEqual((self.evidence/'0003-task-timing.jsonl').read_text(), '{"failed":true}')
         self.assertTrue(json.loads((self.evidence/'0002.json').read_text())['reports'])
         self.assertEqual(json.loads((self.evidence/'0003.json').read_text())['reports'], [])
 

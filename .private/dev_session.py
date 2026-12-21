@@ -167,6 +167,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
         receipt = dict(operation=index, source=operation.get('source'), config=operation.get('config'),
                        checkout=str(src), build_root=str(root/'builds'), project_cache=str(root/'project-cache'),
                        accepted=False)
+        timing = None
         report_tasks = ()
         began = clock()
         try:
@@ -197,8 +198,9 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             metadata = src/'gradle/verification-metadata.xml'
             original_metadata = read_verification_metadata(metadata) if writing_verification and metadata.is_file() else None
             # The guarded checkout is reused. Timing output is append-only within one operation.
-            timing = src/'artifact/task-timing.jsonl'
-            timing.unlink(missing_ok=True)
+            destination = src/'artifact/task-timing.jsonl'
+            destination.unlink(missing_ok=True)
+            timing = destination
             try:
                 result = runner(command, src, seconds, root, name, environment=env, monitor=check_log,
                                 memory_bytes=6*1024**3, process_limit=32)
@@ -239,7 +241,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                     shutil.copyfile(report, target)
                     receipt['reports'].append(dict(task=task, file=str(target.relative_to(evidence)),
                         sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
-            if report_tasks and timing.is_file():
+            if timing is not None and timing.is_file():
                 shutil.copyfile(timing, evidence/(name+'-'+timing.name))
             write_once(evidence/(name+'.json'), receipt)
             (evidence/(name+'.started.json')).unlink(missing_ok=True)
