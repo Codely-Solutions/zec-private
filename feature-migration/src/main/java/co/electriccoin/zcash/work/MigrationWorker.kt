@@ -37,10 +37,8 @@ class MigrationWorker(
     private val migrationNotifier: MigrationNotifier by inject()
     private val migrationDriveOnce: MigrationDriveOnce by inject()
 
-    // The SDK and scheduler expose different exception types after a possibly accepted transaction.
-    @Suppress("TooGenericExceptionCaught")
-    override suspend fun doWork(): Result {
-        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return Result.success()
+    private suspend fun captureOwner(): MigrationWakeOwner? {
+        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return null
         val accountKeyId =
             inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID)
                 ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId().also {
@@ -50,12 +48,15 @@ class MigrationWorker(
                     )
                 }
 
-        val owner = MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
-            ?: return Result.success()
-        val canStart = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
-        if (!canStart) return Result.success()
+        return MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
+    }
+
+    // The SDK and scheduler expose different exception types after a possibly accepted transaction.
+    @Suppress("TooGenericExceptionCaught")
+    override suspend fun doWork(): Result {
+        val owner = captureOwner() ?: return Result.success()
         return try {
-            drive(accountKeyId, owner)
+            drive(owner.key, owner)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

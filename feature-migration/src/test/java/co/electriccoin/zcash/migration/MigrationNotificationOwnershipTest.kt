@@ -16,10 +16,13 @@ import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationAccountProgressArgs
+import co.electriccoin.zcash.work.MigrationDriveOnce
+import co.electriccoin.zcash.work.MigrationLiveDriver
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +31,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class MigrationNotificationOwnershipTest {
@@ -44,20 +48,45 @@ class MigrationNotificationOwnershipTest {
             accounts.value = listOf(walletAccount(other, false), walletAccount(owner, true))
         }
     }
+    private val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
+    private val drive = mockk<MigrationDriveOnce>()
+    private val notifier = mockk<MigrationNotifier>(relaxed = true)
     private val hooks = MigrationAppHooksImpl(
         checkMigrationRecovery = recovery,
         debugStartMigrationE2E = mockk(),
         accountDataSource = source,
-        migrationNotifier = mockk(),
+        migrationNotifier = notifier,
         context = mockk<Context> { every { packageName } returns APP_PACKAGE },
-        migrationLiveDriver = mockk(),
-        migrationDriveOnce = mockk(),
+        migrationLiveDriver = liveDriver,
+        migrationDriveOnce = drive,
         resetProgress = mockk<ResetProgressStore> { every { isPending } returns resetPending },
         walletWriteAccess = walletAccess,
         pendingSchedule = mockk(relaxed = true),
         pendingSignatures = mockk(relaxed = true),
         pendingTorDecision = mockk(relaxed = true),
     )
+
+    @Test
+    fun failedRemovalPreservesTheMigrationAndBusyDriveRefusesDeletion() = runTest {
+        val key = owner.accountUuid.toStorageKeyId()
+        var attempts = 0
+        coEvery { drive.withExclusiveAccess<Boolean>(any()) } returns null
+        assertFailsWith<IllegalStateException> { hooks.removeAccount(key) { attempts++ } }
+        assertEquals(0, attempts)
+        coEvery { drive.withExclusiveAccess<Boolean>(any()) } coAnswers {
+            firstArg<suspend () -> Boolean>().invoke()
+        }
+        assertFailsWith<IllegalArgumentException> {
+            hooks.removeAccount(key) {
+                attempts++
+                throw IllegalArgumentException("not deleted")
+            }
+        }
+        assertEquals(1, attempts)
+        verify(exactly = 0) { liveDriver.stop(any()) }
+        verify(exactly = 0) { notifier.cancel(any()) }
+        verify(exactly = 0) { notifier.cancelStepDue(any()) }
+    }
 
     @Test
     fun notificationWaitsForWalletAccessAndConfirmedAccountSelection() = runTest {

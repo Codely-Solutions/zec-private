@@ -33,7 +33,9 @@ class RemoveViewOnlyAccountUseCaseTest {
 
     private val biometricRepository = mockk<BiometricRepository>(relaxed = true)
 
-    private val migrationAppHooks = mockk<MigrationAppHooks>(relaxed = true)
+    private val migrationAppHooks = mockk<MigrationAppHooks>(relaxed = true) {
+        coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
+    }
 
     @Test
     fun aSelectedAccountIsRemovedAfterAuthenticationAndTheZodlAccountIsSelected() =
@@ -45,7 +47,7 @@ class RemoveViewOnlyAccountUseCaseTest {
             assertTrue(removed)
             coVerifyOrder {
                 biometricRepository.requestBiometrics(any())
-                migrationAppHooks.cancelMigrationWork(ViewOnlyAccountFixtures.viewOnlyKeyId)
+                migrationAppHooks.removeAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any())
                 accountDataSource.deleteAccount(viewOnly)
                 accountDataSource.selectAccount(zodl)
             }
@@ -105,7 +107,7 @@ class RemoveViewOnlyAccountUseCaseTest {
             }
 
             coVerify(exactly = 0) { accountDataSource.deleteAccount(any()) }
-            coVerify(exactly = 0) { migrationAppHooks.cancelMigrationWork(any()) }
+            coVerify(exactly = 0) { migrationAppHooks.removeAccount(any(), any()) }
         }
 
     @Test

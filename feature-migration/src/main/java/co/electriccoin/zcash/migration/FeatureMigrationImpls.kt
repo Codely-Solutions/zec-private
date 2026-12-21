@@ -74,6 +74,10 @@ import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -282,6 +286,21 @@ class MigrationAppHooksImpl(
         } finally {
             reset.cancel()
         }
+    }
+
+    override suspend fun removeAccount(accountKeyId: String, delete: suspend () -> Unit) {
+        val generation = walletWriteAccess.token()
+        val removed = migrationDriveOnce.withExclusiveAccess {
+            currentCoroutineContext().ensureActive()
+            check(walletWriteAccess.permits(generation)) { "Wallet unavailable" }
+            delete()
+            withContext(NonCancellable) {
+                migrationLiveDriver.stop(accountKeyId)
+                cancelMigrationWork(accountKeyId)
+            }
+            true
+        }
+        check(removed == true) { "Migration in progress" }
     }
 
     override suspend fun cancelMigrationWork(accountKeyId: String?) {

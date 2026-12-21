@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -334,7 +335,9 @@ class DisconnectVMTest {
         DisconnectUseCase(
             accountDataSource = accountDataSource,
             biometricRepository = mockk(relaxed = true),
-            migrationAppHooks = mockk(relaxed = true),
+            migrationAppHooks = mockk<MigrationAppHooks> {
+                coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
+            },
         )
 
     private fun vm(

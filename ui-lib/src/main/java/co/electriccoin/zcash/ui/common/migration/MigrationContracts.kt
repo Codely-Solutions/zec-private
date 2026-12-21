@@ -76,6 +76,9 @@ interface MigrationAppHooks {
 
     suspend fun repairScheduledWork()
 
+    /** Exclude migration execution during deletion. Retire reminders only once deletion succeeds. */
+    suspend fun removeAccount(accountKeyId: String, delete: suspend () -> Unit)
+
     /**
      * Cancels all scheduled migration work — both lanes, the due alarm and any shown migration
      * notification. [accountKeyId] targets one account (Keystone disconnect); null cancels for
