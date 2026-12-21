@@ -63,10 +63,11 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         val approval = repository.hardwarePayments.approve(
             checkNotNull(repository.transactionProposal.value), account, SwapQuoteData.Success(quote),
         ) { true }
-        every { ledgerSigningDataSource.isLinked } returns true
+        every { ledgerSigningDataSource.isLinked } returns false
         val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
         coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws rejected
         repository.startApprovedSigning(approval)
+        every { ledgerSigningDataSource.isLinked } returns true
         runCurrent()
         val failure = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
         assertEquals(LedgerIssueRetry.SAME_LINK, failure.issue.retry)

@@ -2710,15 +2710,16 @@ index e8193931b..ecb7311bd 100644
 @@ -22 +26,0 @@ class CancelLedgerSigningUseCase(
 -        navigationRouter.back()
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
-index 9b3861f62..5d8a5b02b 100644
+index 9b3861f62..c5a6c41d0 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import kotlinx.coroutines.CancellationException
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +5,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3,0 +6,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -24,8 +27,11 @@ class NavigateToLedgerRepairUseCase(
+@@ -24,8 +28,19 @@ class NavigateToLedgerRepairUseCase(
 -    suspend operator fun invoke() {
 -        val account = accountDataSource.getSelectedAccount()
 -        cancelLedgerSigning()
@@ -2728,8 +2729,16 @@ index 9b3861f62..5d8a5b02b 100644
 -        )
 -        navigationRouter.forward(LedgerConnectArgs)
 +    suspend operator fun invoke(entryId: String, expected: WalletAccount?, current: () -> Boolean) {
-+        val account = expected ?: accountDataSource.getSelectedAccount()
-+        val confirmed = accountDataSource.confirmSelection(account) ?: return
++        val account: WalletAccount
++        val confirmed = try {
++            account = expected ?: accountDataSource.getSelectedAccount()
++            accountDataSource.confirmSelection(account)
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            // The SDK can close during account lookup. Keep the sheet available for retry.
++            return
++        } ?: return
 +        navigationRouter.navigateFromVisit(entryId, { current() && confirmed.canOperate() }) {
 +            cancelLedgerSigning.endSession()
 +            ledgerRepairTargetRepository.set(
@@ -3091,7 +3100,7 @@ index b50298078..66398d786 100644
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
-index 4ae26a42d..b49583e8d 100644
+index 4ae26a42d..85a781b4d 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 @@ -6,0 +7,5 @@ import cash.z.ecc.android.sdk.model.Pczt
@@ -3112,7 +3121,7 @@ index 4ae26a42d..b49583e8d 100644
 @@ -34,0 +46,2 @@ import kotlin.time.Duration.Companion.seconds
 +import kotlin.time.Instant
 +import java.math.BigDecimal
-@@ -42,0 +56,72 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -42,0 +56,73 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 +    @Test
 +    fun expiredQuoteReleasesRetainedLinkInsteadOfRequestingAnotherSignature() = runTest(dispatcher) {
 +        val account = ledgerAccount()
@@ -3123,10 +3132,11 @@ index 4ae26a42d..b49583e8d 100644
 +        val approval = repository.hardwarePayments.approve(
 +            checkNotNull(repository.transactionProposal.value), account, SwapQuoteData.Success(quote),
 +        ) { true }
-+        every { ledgerSigningDataSource.isLinked } returns true
++        every { ledgerSigningDataSource.isLinked } returns false
 +        val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
 +        coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws rejected
 +        repository.startApprovedSigning(approval)
++        every { ledgerSigningDataSource.isLinked } returns true
 +        runCurrent()
 +        val failure = assertIs<LedgerSigningState.Failed>(repository.signingState.value)
 +        assertEquals(LedgerIssueRetry.SAME_LINK, failure.issue.retry)
@@ -3185,37 +3195,37 @@ index 4ae26a42d..b49583e8d 100644
 +        assertSame(error, assertIs<SubmitResult.Error>(result.submitResult).cause)
 +    }
 +
-@@ -52 +137 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -52 +138 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), capture(progress)) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), capture(progress)) } coAnswers {
-@@ -85 +170 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -85 +171 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -108 +193 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -108 +194 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -139 +224 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -139 +225 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -198 +283 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -198 +284 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns signed
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
-@@ -244 +329 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -244 +330 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -267 +352 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -267 +353 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-@@ -297 +382 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -297 +383 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -325 +410 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -325 +411 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } throws
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws
-@@ -370 +455 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -370 +456 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } coAnswers {
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } coAnswers {
-@@ -395 +480 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+@@ -395 +481 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 -            coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
 +            coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTestBase.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTestBase.kt
@@ -3253,7 +3263,7 @@ index 457a98c1b..4d494800e 100644
 +            repository.createExactInputSwapProposal(send, draft.quote)
 +        }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
-index cc5f1a0db..537766e51 100644
+index cc5f1a0db..8865e7850 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -3275,7 +3285,7 @@ index cc5f1a0db..537766e51 100644
 - * Pair Ledger on the sign sheet ends the session and opens the connect flow with the selected
 - * account, and its stored index, as the target of pairing again.
 - */
-@@ -27,28 +25,5 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -27,28 +25,4 @@ class NavigateToLedgerRepairUseCaseTest {
 -    fun theSelectedAccountBecomesTheTargetBeforeTheConnectFlowOpens() =
 -        runTest {
 -            val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
@@ -3304,12 +3314,50 @@ index cc5f1a0db..537766e51 100644
 -                cancelLedgerSigning.invoke()
 -                navigationRouter.forward(LedgerConnectArgs)
 -            }
++    fun unavailableSdkKeepsTheSigningSessionAndAllowsRetry() = runTest {
++        val account = mockk<LedgerAccount>()
++        val accounts = mockk<AccountDataSource> {
++            coEvery { confirmSelection(account) } throws IllegalStateException("SDK closed")
+@@ -55,0 +30,12 @@ class NavigateToLedgerRepairUseCaseTest {
++        val targets = LedgerRepairTargetRepositoryImpl()
++        val cancel = mockk<CancelLedgerSigningUseCase>()
++        val router = mockk<NavigationRouter>()
++        val repair = NavigateToLedgerRepairUseCase(accounts, targets, cancel, router)
++        repair("sheet", account) { true }
++        assertNull(targets.get())
++        verify(exactly = 0) { cancel.endSession() }
++        coEvery { accounts.confirmSelection(account) } returns mockk()
++        every { router.custom(any()) } returns Unit
++        repair("sheet", account) { true }
++        verify(exactly = 1) { router.custom(any()) }
++    }
+@@ -57,4 +42,0 @@ class NavigateToLedgerRepairUseCaseTest {
+-    /**
+-     * An account whose binding holds no index, or one that is not a Ledger account at all, goes
+-     * without one, so the scan screen starts from the first account.
+-     */
+@@ -62,15 +44,26 @@ class NavigateToLedgerRepairUseCaseTest {
+-    fun anAccountWithoutAStoredIndexBecomesTheTargetWithNone() =
+-        runTest {
+-            val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
+-            val unbound =
+-                mockk<LedgerAccount> {
+-                    every { sdkAccount.accountUuid } returns accountUuid
+-                    every { zip32AccountIndex } returns null
+-                }
+-            val keystone =
+-                mockk<KeystoneAccount> {
+-                    every { sdkAccount.accountUuid } returns accountUuid
+-                }
+-            listOf<WalletAccount>(unbound, keystone).forEach { account ->
+-                val repairTarget = LedgerRepairTargetRepositoryImpl()
+-                repairTarget.set(AccountUuid.new(ByteArray(16)), Zip32AccountIndex.new(9))
 +    fun repairRequiresTheOriginalEntryVisitAndConfirmedAccountAtDelivery() = runTest {
 +        val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
 +        val account = mockk<LedgerAccount> {
 +            every { sdkAccount.accountUuid } returns accountUuid
 +            every { zip32AccountIndex } returns Zip32AccountIndex.new(4)
-@@ -55,0 +31,20 @@ class NavigateToLedgerRepairUseCaseTest {
++        }
 +        val targets = LedgerRepairTargetRepositoryImpl()
 +        val cancel = mockk<CancelLedgerSigningUseCase>(relaxed = true)
 +        val router = mockk<NavigationRouter>()
@@ -3330,28 +3378,7 @@ index cc5f1a0db..537766e51 100644
 +        assertNull(pending.resolve(entry))
 +        assertNull(targets.get())
 +        verify(exactly = 0) { cancel.endSession() }
-@@ -57,30 +52,12 @@ class NavigateToLedgerRepairUseCaseTest {
--    /**
--     * An account whose binding holds no index, or one that is not a Ledger account at all, goes
--     * without one, so the scan screen starts from the first account.
--     */
--    @Test
--    fun anAccountWithoutAStoredIndexBecomesTheTargetWithNone() =
--        runTest {
--            val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
--            val unbound =
--                mockk<LedgerAccount> {
--                    every { sdkAccount.accountUuid } returns accountUuid
--                    every { zip32AccountIndex } returns null
--                }
--            val keystone =
--                mockk<KeystoneAccount> {
--                    every { sdkAccount.accountUuid } returns accountUuid
--                }
--            listOf<WalletAccount>(unbound, keystone).forEach { account ->
--                val repairTarget = LedgerRepairTargetRepositoryImpl()
--                repairTarget.set(AccountUuid.new(ByteArray(16)), Zip32AccountIndex.new(9))
--
+@@ -78,9 +71,12 @@ class NavigateToLedgerRepairUseCaseTest {
 -                NavigateToLedgerRepairUseCase(
 -                    accountDataSource =
 -                        mockk<AccountDataSource> {
@@ -3373,7 +3400,7 @@ index cc5f1a0db..537766e51 100644
 +        assertEquals(accountUuid, targets.get())
 +        assertEquals(Zip32AccountIndex.new(4), targets.getZip32AccountIndex())
 +        verify(exactly = 1) { cancel.endSession() }
-@@ -88,4 +65,7 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -88,4 +84,7 @@ class NavigateToLedgerRepairUseCaseTest {
 -                assertEquals(accountUuid, repairTarget.get())
 -                assertNull(repairTarget.getZip32AccountIndex(), account.javaClass.simpleName)
 -            }

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -25,8 +26,16 @@ class NavigateToLedgerRepairUseCase(
     private val navigationRouter: NavigationRouter,
 ) {
     suspend operator fun invoke(entryId: String, expected: WalletAccount?, current: () -> Boolean) {
-        val account = expected ?: accountDataSource.getSelectedAccount()
-        val confirmed = accountDataSource.confirmSelection(account) ?: return
+        val account: WalletAccount
+        val confirmed = try {
+            account = expected ?: accountDataSource.getSelectedAccount()
+            accountDataSource.confirmSelection(account)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The SDK can close during account lookup. Keep the sheet available for retry.
+            return
+        } ?: return
         navigationRouter.navigateFromVisit(entryId, { current() && confirmed.canOperate() }) {
             cancelLedgerSigning.endSession()
             ledgerRepairTargetRepository.set(

@@ -22,6 +22,25 @@ import kotlin.test.assertNull
 
 class NavigateToLedgerRepairUseCaseTest {
     @Test
+    fun unavailableSdkKeepsTheSigningSessionAndAllowsRetry() = runTest {
+        val account = mockk<LedgerAccount>()
+        val accounts = mockk<AccountDataSource> {
+            coEvery { confirmSelection(account) } throws IllegalStateException("SDK closed")
+        }
+        val targets = LedgerRepairTargetRepositoryImpl()
+        val cancel = mockk<CancelLedgerSigningUseCase>()
+        val router = mockk<NavigationRouter>()
+        val repair = NavigateToLedgerRepairUseCase(accounts, targets, cancel, router)
+        repair("sheet", account) { true }
+        assertNull(targets.get())
+        verify(exactly = 0) { cancel.endSession() }
+        coEvery { accounts.confirmSelection(account) } returns mockk()
+        every { router.custom(any()) } returns Unit
+        repair("sheet", account) { true }
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
+    @Test
     fun repairRequiresTheOriginalEntryVisitAndConfirmedAccountAtDelivery() = runTest {
         val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
         val account = mockk<LedgerAccount> {
