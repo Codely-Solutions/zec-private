@@ -83,6 +83,18 @@ class LedgerSignVM(
     private fun approval() = approvalId.takeIf { it.isNotEmpty() }?.let { ledger?.hardwarePayments?.find(it) }
 
     private var repairJob: Job? = null
+    private val visit = MutableStateFlow<Any?>(null)
+
+    internal fun beginVisit(): () -> Unit {
+        val token = Any()
+        visit.value = token
+        return {
+            if (visit.compareAndSet(token, null)) {
+                repairJob?.cancel()
+                repairJob = null
+            }
+        }
+    }
 
     val state: StateFlow<LedgerSignSheetState?> =
         combine(
@@ -90,19 +102,23 @@ class LedgerSignVM(
             permissionDenial,
             permissionRequestNonce,
             enableBluetoothRequestNonce,
-        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
-            val content = createContent(signingState, denial)
+            visit,
+        ) { signingState, denial, permissionNonce, enableBluetoothNonce, token ->
+            val current = { token != null && visit.value === token }
+            val content = createContent(signingState, denial) {
+                current() && observeLedgerSigningState().value === signingState && permissionDenial.value === denial
+            }
             LedgerSignSheetState(
                 content = content,
                 cancelButton =
                     ButtonState(
                         text = stringRes(R.string.ledger_sign_cancel),
                         isEnabled = signingState != LedgerSigningState.Signed,
-                        onClick = ::onCancelClick,
+                        onClick = { if (current()) cancelSigning(current) },
                     ),
                 permissionRequestNonce = permissionNonce,
                 enableBluetoothRequestNonce = enableBluetoothNonce,
-                onBack = { onBack(content) },
+                onBack = { if (current() && content is LedgerSignContent.Issue) cancelSigning(current) },
             )
         }.stateIn(
             scope = viewModelScope,
@@ -174,11 +190,11 @@ class LedgerSignVM(
         else approval()?.let { ledger?.retryApprovedSigning(it) }
     }
 
-    private fun cancelSigning() {
+    private fun cancelSigning(current: () -> Boolean) {
         if (approvalId.isEmpty()) {
             cancelLedgerSigning()
         } else {
-            navigationRouter.navigateFromVisit(entryId, { true }) {
+            navigationRouter.navigateFromVisit(entryId, current) {
                 ledger?.stopApprovedSigning(approvalId)
                 NavigationCommand.Back
             }
@@ -194,9 +210,10 @@ class LedgerSignVM(
     private fun createContent(
         signingState: LedgerSigningState?,
         denial: PermissionDenial?,
+        current: () -> Boolean,
     ): LedgerSignContent {
         if (denial != null) {
-            return issueContent(LedgerIssue.permissions, denial.canRequestAgain)
+            return issueContent(LedgerIssue.permissions, denial.canRequestAgain, current)
         }
         val body = body(signingState)
         return when (signingState) {
@@ -206,7 +223,7 @@ class LedgerSignVM(
             }
 
             is LedgerSigningState.Selecting -> {
-                devicesContent(body, signingState)
+                devicesContent(body, signingState, current)
             }
 
             LedgerSigningState.Connecting -> {
@@ -235,7 +252,7 @@ class LedgerSignVM(
             }
 
             is LedgerSigningState.Failed -> {
-                issueContent(signingState.issue, canRequestPermissionsAgain = false)
+                issueContent(signingState.issue, false, current)
             }
         }
     }
@@ -272,6 +289,7 @@ class LedgerSignVM(
     private fun devicesContent(
         body: StringResource,
         selecting: LedgerSigningState.Selecting,
+        current: () -> Boolean,
     ) = LedgerSignContent.Devices(
         body = body,
         title = stringRes(R.string.ledger_sign_select_title),
@@ -282,20 +300,26 @@ class LedgerSignVM(
                     isSelected = false,
                     isEnabled = true,
                     role = LedgerDeviceRowRole.BUTTON,
-                    onClick = { selectLedgerSigningDevice(device.identifier) },
+                    onClick = {
+                        if (current() && ownsDeviceSession()) selectLedgerSigningDevice(device.identifier)
+                    },
                 )
             },
     )
 
+    private fun ownsDeviceSession() = approvalId.isEmpty() ||
+        (approval() != null && ledger?.ownsSigningSession(approvalId) == true)
+
     private fun issueContent(
         issue: LedgerIssue,
         canRequestPermissionsAgain: Boolean,
+        current: () -> Boolean,
     ) = LedgerSignContent.Issue(
         icon = issue.icon,
         isBadge = issue.isBadge,
         title = issue.title,
         message = issue.message,
-        primary = issuePrimary(issue, canRequestPermissionsAgain),
+        primary = issuePrimary(issue, canRequestPermissionsAgain, current),
     )
 
     /**
@@ -308,27 +332,28 @@ class LedgerSignVM(
     private fun issuePrimary(
         issue: LedgerIssue,
         canRequestPermissionsAgain: Boolean,
+        current: () -> Boolean,
     ): ButtonState? =
         when (issue.kind) {
             LedgerIssueKind.PERMISSIONS -> {
                 if (canRequestPermissionsAgain) {
-                    tryAgain(::onRequestPermissionsAgainClick)
+                    tryAgain { if (current()) onRequestPermissionsAgainClick() }
                 } else {
                     ButtonState(
                         text = stringRes(R.string.ledger_error_permissions_cta),
-                        onClick = ::onOpenSettingsClick,
+                        onClick = { if (current()) onOpenSettingsClick() },
                     )
                 }
             }
 
             LedgerIssueKind.BLUETOOTH_OFF -> {
-                tryAgain(::onEnableBluetoothClick)
+                tryAgain { if (current()) onEnableBluetoothClick() }
             }
 
             LedgerIssueKind.UNBOUND -> {
                 ButtonState(
                     text = stringRes(R.string.ledger_sign_error_unbound_cta),
-                    onClick = ::onPairLedgerClick,
+                    onClick = { if (current()) onPairLedgerClick(current) },
                 )
             }
 
@@ -338,7 +363,9 @@ class LedgerSignVM(
             }
 
             else -> {
-                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain(::onTryAgainClick)
+                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain {
+                    if (current() && ownsDeviceSession()) retrySigning()
+                }
             }
         }
 
@@ -347,8 +374,6 @@ class LedgerSignVM(
             text = stringRes(R.string.ledger_error_tryAgain),
             onClick = onClick,
         )
-
-    private fun onTryAgainClick() = retrySigning()
 
     /**
      * The denial stays on the sheet while the system asks again; the gate reports the answer.
@@ -371,16 +396,8 @@ class LedgerSignVM(
         )
     }
 
-    private fun onCancelClick() = cancelSigning()
-
-    /**
-     * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
-     */
-    private fun onBack(content: LedgerSignContent) {
-        if (content is LedgerSignContent.Issue) onCancelClick()
-    }
-
     override fun onCleared() {
+        visit.value = null
         if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
         else ledger?.stopApprovedSigning(approvalId)
         super.onCleared()
@@ -391,9 +408,15 @@ class LedgerSignVM(
      * again, which stores the pairing with it. A tap while the previous one is still reading the
      * account is ignored, so the flow opens once.
      */
-    private fun onPairLedgerClick() {
+    private fun onPairLedgerClick(current: () -> Boolean) {
         if (repairJob?.isActive == true) return
-        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
+        val expected = approval()
+        if (approvalId.isNotEmpty() && expected == null) return
+        repairJob = viewModelScope.launch {
+            navigateToLedgerRepair(entryId, expected?.account) {
+                current() && (expected == null || approval() === expected)
+            }
+        }
     }
 }
 

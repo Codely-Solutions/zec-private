@@ -70,6 +70,24 @@ class LedgerSigningDataSourceTest {
     fun tearDown() = unmockkAll()
 
     @Test
+    fun revocationDuringSynchronizerLookupClosesBeforeDeviceSigning() =
+        runTest {
+            val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
+            coEvery { ledgerScannerProvider.connect(any()) } returns transport
+            dataSource.connect(device()) { }
+            var current = true
+            coEvery { synchronizerProvider.getSynchronizer() } coAnswers {
+                current = false
+                synchronizer
+            }
+            assertFailsWith<LedgerApprovalExpiredException> {
+                dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount(), { current }) { }
+            }
+            assertFalse(dataSource.isLinked)
+            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+        }
+
+    @Test
     fun aSuccessfulSignClosesAndDropsTheLink() =
         runTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)

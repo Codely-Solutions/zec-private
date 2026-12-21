@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -22,6 +23,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -31,10 +33,82 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class MigrationWorkerReadinessTest {
     @get:Rule
     val storage = TemporaryFolder()
+
+    @Test
+    fun workerStartingAfterLiveCompletionCannotRearmOnLockContention() = runTest {
+        val owner = "retired"
+        val prefs = mockk<SharedPreferences> { every { getString("wake_id_$owner", null) } returns null }
+        val context = mockk<Context>(relaxed = true) {
+            every { noBackupFilesDir } returns storage.root
+            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns prefs
+        }
+        val parameters = mockk<WorkerParameters>(relaxed = true) {
+            every { id } returns java.util.UUID.randomUUID()
+            every { inputData } returns Data.Builder().putString(MigrationScheduler.KEY_ACCOUNT_KEY_ID, owner).build()
+        }
+        val resolver = mockk<GetOrchardMigrationSdkUseCase>()
+        val ready = MigrationSdkLookup.Ready(mockk())
+        coEvery { resolver.lookup(owner) } returns ready
+        val drive = mockk<MigrationDriveOnce>()
+        coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } returns
+            DriveOnceResult.LockBusy(kotlin.time.Duration.ZERO)
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        startKoin {
+            modules(module {
+                single { resolver }
+                single { drive }
+                single { notifier }
+            })
+        }
+        try {
+            MigrationScheduler.retireWake(owner)
+            assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
+            verify { prefs.getString("wake_id_$owner", null) }
+            verify(exactly = 0) { prefs.edit() }
+        } finally {
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun uncertainNativeOutcomeBacksOffWithoutReplayingOrRetargetingTheStep() = runTest {
+        val owner = "scheduled-owner"
+        val context = mockk<Context>(relaxed = true) { every { noBackupFilesDir } returns storage.root }
+        val parameters = mockk<WorkerParameters>(relaxed = true) {
+            every { inputData } returns Data.Builder().putString(MigrationScheduler.KEY_ACCOUNT_KEY_ID, owner).build()
+        }
+        val resolver = mockk<GetOrchardMigrationSdkUseCase>()
+        val ready = MigrationSdkLookup.Ready(mockk())
+        coEvery { resolver.lookup(owner) } returns ready
+        val drive = mockk<MigrationDriveOnce>()
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        startKoin {
+            modules(module {
+                single { resolver }
+                single { drive }
+                single { notifier }
+            })
+        }
+        try {
+            coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } throws IllegalStateException("unknown")
+            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
+            coVerify(exactly = 1) { drive.run(ready.sdk, owner, any(), any(), any()) }
+            coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } throws CancellationException()
+            assertFailsWith<CancellationException> { MigrationWorker(context, parameters).doWork() }
+            coEvery { drive.run(ready.sdk, owner, any(), any(), any()) } coAnswers {
+                storage.newFile("wallet-reset-progress").writeText("ERASE_SDK")
+                error("owner retired")
+            }
+            assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
+        } finally {
+            stopKoin()
+        }
+    }
 
     @Test
     fun coldWorkerKeepsTheReminderUntilTheOwnerIsGone() = runTest {

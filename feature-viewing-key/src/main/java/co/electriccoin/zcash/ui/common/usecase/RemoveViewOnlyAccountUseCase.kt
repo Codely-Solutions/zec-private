@@ -43,8 +43,6 @@ internal class RemoveViewOnlyAccountUseCase(
                 BiometricRequest(message = stringRes(R.string.view_only_remove_biometric_message))
             )
 
-            migrationAppHooks.cancelMigrationWork(accountKeyId)
-
             val wasSelected =
                 accountDataSource
                     .getAllAccounts()
@@ -52,7 +50,9 @@ internal class RemoveViewOnlyAccountUseCase(
                     ?.isSelected
                     ?: account.isSelected
 
-            accountDataSource.deleteAccount(account)
+            migrationAppHooks.removeAccount(accountKeyId) {
+                accountDataSource.deleteAccount(account)
+            }
 
             if (wasSelected) {
                 accountDataSource.selectAccount(accountDataSource.getZashiAccount())

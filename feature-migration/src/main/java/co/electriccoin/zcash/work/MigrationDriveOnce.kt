@@ -89,6 +89,9 @@ class MigrationDriveOnce(
     private val applicationStateProvider: ApplicationStateProvider,
     private val migrationUpgradeNotice: MigrationUpgradeNoticeStorageProvider,
 ) {
+    // Captured and consumed only under DRIVE_LOCK. A retired or replaced wake cannot notify.
+    private var completionWake: String? = null
+
     /**
      * @param allowForcedBroadcastWindow Only `true` for [MigrationLiveDriver] — the worker (via
      * [MigrationWorker.doWork]) must NEVER pass `true`: forcing a broadcast window can wait
@@ -117,6 +120,7 @@ class MigrationDriveOnce(
                 // dead-man's-switch alarm (MigrationTransferDueReceiver) never fires a spurious
                 // "step due" notification just because the WORKER specifically didn't fire (the live
                 // driver may have driven this account forward instead).
+                completionWake = MigrationWorkerHeartbeat.wakeId(applicationContext, accountKeyId)
                 MigrationWorkerHeartbeat.stampRun(applicationContext, accountKeyId)
 
                 runNextStep(sdk, accountKeyId, allowForcedBroadcastWindow)
@@ -557,7 +561,6 @@ class MigrationDriveOnce(
                         DriveOnceResult.ReArmed(delay)
                     }
                 } else {
-                    migrationNotifier.notifyMigrationComplete(accountKeyId)
                     // Everything sent — keep observing until the engine reports Complete (the
                     // completeRun stop). The next wake lands in waitingRun's completion-sweep
                     // branch, which runs a REAL sync so mining is actually observed (review M2).
@@ -686,8 +689,8 @@ class MigrationDriveOnce(
         migrationUpgradeNotice.markPending(accountKeyId)
     }
 
-    /** All transactions mined — nothing left to fold anywhere; just stop the chain. */
-    private suspend fun completeRun(accountKeyId: String) {
+    private fun completeRun(accountKeyId: String) {
+        finishMigrationWake(applicationContext, accountKeyId, completionWake, migrationNotifier)
         migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
     }
 

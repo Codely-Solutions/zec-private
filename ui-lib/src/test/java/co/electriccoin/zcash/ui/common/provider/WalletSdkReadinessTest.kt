@@ -28,6 +28,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -109,6 +110,43 @@ class WalletSdkReadinessTest {
         assertEquals(WalletInitMode.ExistingWallet, updated?.walletInitMode)
     }
 
+    @Test
+    fun endpointWriteRejectsAReplacedGenerationEvenWithIdenticalWalletData() = runTest {
+        val fixture = fixture("stale-endpoint")
+        val provider = fixture.provider()
+        provider.store(wallet)
+        val version = provider.writeVersion
+        val expected = requireNotNull(provider.getPersistableWallet())
+        fixture.writeAccess.replaceWallet { }
+        val replacement = expected.copy(endpoint = LightWalletEndpoint("stale.invalid", 443, true))
+
+        assertFalse(provider.storeIfCurrent(expected, replacement, version))
+        assertEquals(expected.endpoint, provider.getPersistableWallet()?.endpoint)
+    }
+
+    @Test
+    fun manualPinOfCurrentEndpointVetoesPendingSwitchAndRejectedSelectionKeepsBothValues() = runTest {
+        val fixture = fixture("manual-pin")
+        val provider = fixture.provider()
+        provider.store(wallet)
+        val version = provider.writeVersion
+        val selected = requireNotNull(provider.getPersistableWallet())
+        val replacement = selected.copy(endpoint = LightWalletEndpoint("auto.invalid", 443, true))
+
+        assertTrue(provider.storeIfCurrent(selected, selected, version, EndpointChange.MANUAL))
+        assertEquals(false, fixture.mode.get())
+        assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.SWITCH))
+        assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.AUTOMATIC) { false })
+        assertEquals(selected.endpoint, provider.getPersistableWallet()?.endpoint)
+        assertEquals(false, fixture.mode.get())
+
+        assertTrue(provider.storeIfCurrent(selected, replacement, version, EndpointChange.AUTOMATIC))
+        assertEquals(replacement.endpoint, provider.getPersistableWallet()?.endpoint)
+        assertEquals(true, fixture.mode.get())
+        assertFalse(provider.storeIfCurrent(replacement, selected, version, EndpointChange.SWITCH) { false })
+        assertEquals(replacement.endpoint, provider.getPersistableWallet()?.endpoint)
+    }
+
     private fun TestScope.fixture(name: String): Fixture {
         val context = RuntimeEnvironment.getApplication()
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -121,13 +159,14 @@ class WalletSdkReadinessTest {
         val encryptedHolder = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns encrypted }
         val standardHolder = mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns standard }
         val access = WalletWriteAccess()
-        return Fixture(access, {
+        return Fixture(access, IsServerSelectionAutomaticProviderImpl(encryptedHolder), {
             PersistableWalletProviderImpl(encryptedHolder, access, standardPreferences = standardHolder)
         }) { value -> standard.putString(StandardPreferenceKeys.ONBOARDING_STATE.key, value) }
     }
 
     private class Fixture(
         val writeAccess: WalletWriteAccess,
+        val mode: IsServerSelectionAutomaticProvider,
         val provider: () -> PersistableWalletProviderImpl,
         val setOnboarding: suspend (String) -> Unit,
     )

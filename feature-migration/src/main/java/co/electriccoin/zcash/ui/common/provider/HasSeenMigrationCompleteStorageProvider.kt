@@ -22,12 +22,16 @@ import kotlinx.coroutines.flow.flowOf
  * migrating independently, and completing migration on one account must never mark the other as
  * "seen" too.
  */
-interface HasSeenMigrationCompleteStorageProvider : BooleanStorageProvider
+interface HasSeenMigrationCompleteStorageProvider : BooleanStorageProvider {
+    suspend fun markSeen(accountKey: String)
+}
 
 class HasSeenMigrationCompleteStorageProviderImpl(
     private val preferenceHolder: StandardPreferenceProvider,
     private val accountDataSource: AccountDataSource,
 ) : HasSeenMigrationCompleteStorageProvider {
+    override suspend fun markSeen(accountKey: String) = default(accountKey).putValue(preferenceHolder(), true)
+
     override suspend fun get(): Boolean = default(currentAccountUuid()).getValue(preferenceHolder())
 
     override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)

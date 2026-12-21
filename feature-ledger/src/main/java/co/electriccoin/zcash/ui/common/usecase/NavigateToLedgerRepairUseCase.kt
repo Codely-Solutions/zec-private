@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import kotlinx.coroutines.CancellationException
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
@@ -21,13 +25,24 @@ class NavigateToLedgerRepairUseCase(
     private val cancelLedgerSigning: CancelLedgerSigningUseCase,
     private val navigationRouter: NavigationRouter,
 ) {
-    suspend operator fun invoke() {
-        val account = accountDataSource.getSelectedAccount()
-        cancelLedgerSigning()
-        ledgerRepairTargetRepository.set(
-            accountUuid = account.sdkAccount.accountUuid,
-            zip32AccountIndex = (account as? LedgerAccount)?.zip32AccountIndex,
-        )
-        navigationRouter.forward(LedgerConnectArgs)
+    suspend operator fun invoke(entryId: String, expected: WalletAccount?, current: () -> Boolean) {
+        val account: WalletAccount
+        val confirmed = try {
+            account = expected ?: accountDataSource.getSelectedAccount()
+            accountDataSource.confirmSelection(account)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The SDK can close during account lookup. Keep the sheet available for retry.
+            return
+        } ?: return
+        navigationRouter.navigateFromVisit(entryId, { current() && confirmed.canOperate() }) {
+            cancelLedgerSigning.endSession()
+            ledgerRepairTargetRepository.set(
+                accountUuid = account.sdkAccount.accountUuid,
+                zip32AccountIndex = (account as? LedgerAccount)?.zip32AccountIndex,
+            )
+            NavigationCommand.Replace(listOf(LedgerConnectArgs))
+        }
     }
 }

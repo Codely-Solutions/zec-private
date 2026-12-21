@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.guava.await
 import kotlin.time.Duration
@@ -37,6 +38,13 @@ class MigrationScheduler(
     // site separately — see MigrationDueAlarmScheduler's kdoc for why this needs its own
     // AlarmManager alarm instead of relying on the WorkManager job itself.
     private val migrationDueAlarmScheduler = MigrationDueAlarmScheduler(context)
+
+    internal fun recoveryFor(key: String): () -> Unit {
+        val owner = synchronized(walletWorkGate) {
+            MigrationWakeOwner(key, walletWakeVersion, accountWakeVersions[key] ?: walletWakeVersion)
+        }
+        return { whileWalletWorkAvailable(context, owner) { schedule(key, Duration.ZERO) } }
+    }
 
     fun schedule(accountKeyId: String, delay: Duration) {
         enqueue(accountKeyId, delay)
@@ -90,6 +98,10 @@ class MigrationScheduler(
         private var walletWakeVersion = 0L
         private val accountWakeVersions = mutableMapOf<String, Long>()
 
+        internal fun retireWake(key: String) = synchronized(walletWorkGate) {
+            accountWakeVersions[key] = ++wakeClock
+        }
+
         internal fun captureWalletWake(context: Context): Long? = synchronized(walletWorkGate) {
             walletWakeVersion.takeUnless { ResetProgressStore.hasPendingMarker(context) }
         }
@@ -142,3 +154,20 @@ class MigrationScheduler(
 }
 
 internal data class MigrationWakeOwner(val key: String, val wallet: Long, val account: Long)
+
+internal fun finishMigrationWake(
+    context: Context,
+    accountKeyId: String,
+    expectedWake: String?,
+    notifier: MigrationNotifier,
+) {
+    MigrationScheduler.whileWalletWorkAvailable(context) {
+        if (expectedWake != null && expectedWake == MigrationWorkerHeartbeat.wakeId(context, accountKeyId)) {
+            MigrationScheduler.retireWake(accountKeyId)
+            MigrationDueAlarmScheduler(context).cancel(accountKeyId)
+            MigrationWorkerHeartbeat.clear(context, accountKeyId)
+            notifier.cancelStepDue(accountKeyId)
+            notifier.notifyMigrationComplete(accountKeyId)
+        }
+    }
+}
