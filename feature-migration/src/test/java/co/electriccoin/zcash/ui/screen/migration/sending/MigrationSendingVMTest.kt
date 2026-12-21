@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.sending
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -127,6 +128,23 @@ class MigrationSendingVMTest {
                 )?.resource,
             )
             collectJob.cancel()
+        }
+
+    @Test
+    fun allBroadcastTransfersStillAwaitingSettlementShowOnlyTransactionSuccess() =
+        runTest {
+            val txId = TransactionId.new("unmined".toByteArray())
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
+                TransferAttemptOutcome.Executed(TransferResult.Success(txId))
+            coEvery { sdk.getMigrationState() } returns MigrationState.ReadyToPropose
+            val snapshot = mockk<GetMigrationSnapshotUseCase> {
+                coEvery { this@mockk("sending-account") } returns mockk { every { isComplete } returns true }
+            }
+            val router = FakeNavigationRouter()
+            vm(sdk = sdk, router = router, getMigrationSnapshot = snapshot)
+            advanceUntilIdle()
+            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.forwardedRoutes)
         }
 
     @Test

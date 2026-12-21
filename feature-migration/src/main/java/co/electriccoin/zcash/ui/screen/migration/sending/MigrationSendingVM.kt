@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.migration.sending
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -173,9 +174,17 @@ class MigrationSendingVM(
         val canPresent = { migrationWrites.currentAccount(owner) != null }
         scheduleNextMigrationWindow.schedule(owner.accountKey, canPresent)
         if (!canPresent()) return
-        val snapshot = getMigrationSnapshot(owner.accountKey)
+        // Snapshot counts include broadcasts. Only the engine can confirm settlement.
+        val settled = runCatching {
+            getMigrationSnapshot(owner.accountKey)?.isComplete == true && canPresent() &&
+                getOrchardMigrationSdk.fromHydratedAccounts(owner.accountKey)
+                    ?.getMigrationState() == MigrationState.Complete
+        }.getOrElse {
+            if (it !is Exception || it is kotlinx.coroutines.CancellationException) throw it
+            false
+        }
         if (canPresent()) {
-            val destination = if (snapshot?.isComplete == true) MigrationCompleteArgs()
+            val destination = if (settled) MigrationCompleteArgs()
             else MigrationSuccessArgs(result.txId.txIdString())
             navigationRouter.forward(destination)
         }
