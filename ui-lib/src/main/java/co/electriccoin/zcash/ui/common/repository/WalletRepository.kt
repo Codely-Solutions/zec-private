@@ -87,6 +87,12 @@ interface WalletRepository {
 
     suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint)
 
+    suspend fun switchWalletEndpoint(
+        expected: PersistableWallet,
+        version: Long,
+        endpoint: LightWalletEndpoint,
+    ): Boolean
+
     fun init()
 
     fun canResetUnavailableWallet(): Boolean = false
@@ -337,6 +343,13 @@ class WalletRepositoryImpl(
             application, ZcashNetwork.fromResources(application),
         )
 
+
+    override suspend fun switchWalletEndpoint(
+        expected: PersistableWallet,
+        version: Long,
+        endpoint: LightWalletEndpoint,
+    ): Boolean = expected.endpoint != endpoint &&
+        persistableWalletProvider.storeIfCurrent(expected, expected.copy(endpoint = endpoint), version)
 
     override suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint) {
         val version = persistableWalletProvider.writeVersion

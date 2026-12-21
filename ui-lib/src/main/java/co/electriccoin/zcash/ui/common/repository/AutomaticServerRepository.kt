@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.repository
 
 import android.os.SystemClock
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
@@ -30,7 +31,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -144,10 +144,19 @@ class AutomaticServerRepositoryImpl(
         foregroundEdges
             .catch { Twig.error(it) { "Automatic server: the foreground signal failed" } }
             .filter { evaluationInterval.hasElapsed() }
-            .mapLatest { guarded("evaluate a server switch") { resolveSwitchCandidate() } }
+            .mapLatest {
+                guarded("evaluate a server switch") {
+                    val version = persistableWalletProvider.writeVersion
+                    val wallet = persistableWalletProvider.getPersistableWallet() ?: return@guarded null
+                    resolveSwitchCandidate(wallet.endpoint)?.let { Triple(wallet, version, it) }
+                }
+            }
             .filterNotNull()
-            .onEach { candidate ->
-                guarded("switch to ${candidate.host}:${candidate.port}") { applyServerSwitch(candidate) }
+            .map { (wallet, version, candidate) ->
+                guarded("switch to ${candidate.host}:${candidate.port}") {
+                    applyServerSwitch(wallet, version, candidate)
+                }
+                candidate
             }
 
     private suspend fun <T> guarded(
@@ -167,8 +176,8 @@ class AutomaticServerRepositoryImpl(
      * reason no snapshot exists, so the failover that matters most cannot be gated forever on the sync it
      * is meant to repair.
      */
-    internal suspend fun resolveSwitchCandidate(): LightWalletEndpoint? {
-        val candidate = evaluateServerSwitch() ?: return null
+    internal suspend fun resolveSwitchCandidate(endpoint: LightWalletEndpoint? = null): LightWalletEndpoint? {
+        val candidate = evaluateServerSwitch(endpoint) ?: return null
         val balances = withTimeoutOrNull(BALANCE_SNAPSHOT_TIMEOUT) { walletBalances.filterNotNull().first() }
         if (balances == null) {
             Twig.warn {
@@ -182,9 +191,9 @@ class AutomaticServerRepositoryImpl(
     }
 
     @Suppress("ReturnCount")
-    internal suspend fun evaluateServerSwitch(): LightWalletEndpoint? {
+    internal suspend fun evaluateServerSwitch(endpoint: LightWalletEndpoint? = null): LightWalletEndpoint? {
         if (!isServerAutomatic() || isAppInTransactionState) return null
-        val current = persistableWalletProvider.getPersistableWallet()?.endpoint ?: return null
+        val current = endpoint ?: persistableWalletProvider.getPersistableWallet()?.endpoint ?: return null
         val candidates = lightWalletEndpointProvider.getEndpoints()
         if (candidates.isEmpty()) return null
         val synchronizer = synchronizerProvider.getSynchronizerOrNull() ?: return null
@@ -209,17 +218,21 @@ class AutomaticServerRepositoryImpl(
      * Synchronizer down and rebuilds it. Which instance receives the confirmation does not matter - the
      * hysteresis state it updates is process-wide and outlives any single Synchronizer.
      */
-    private suspend fun applyServerSwitch(candidate: LightWalletEndpoint) {
+    private suspend fun applyServerSwitch(
+        wallet: PersistableWallet,
+        version: Long,
+        candidate: LightWalletEndpoint,
+    ) {
         if (!isServerAutomatic() || isAppInTransactionState ||
             candidate !in lightWalletEndpointProvider.getEndpoints()
         ) {
             return
         }
         val synchronizer: Synchronizer? = synchronizerProvider.getSynchronizerOrNull()
-        if (isAppInTransactionState) return
-        Twig.info { "Automatic server: switching to ${candidate.host}:${candidate.port}" }
-        walletRepository.updateWalletEndpoint(candidate)
-        synchronizer?.confirmServerSwitch(candidate)
+        if (!isServerAutomatic() || isAppInTransactionState) return
+        if (walletRepository.switchWalletEndpoint(wallet, version, candidate)) {
+            synchronizer?.confirmServerSwitch(candidate)
+        }
     }
 }
 

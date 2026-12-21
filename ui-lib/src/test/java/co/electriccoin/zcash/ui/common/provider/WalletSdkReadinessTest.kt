@@ -28,6 +28,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -107,6 +108,20 @@ class WalletSdkReadinessTest {
         val updated = fixture.provider().sdkWallet.first()
         assertEquals(newEndpoint, updated?.endpoint)
         assertEquals(WalletInitMode.ExistingWallet, updated?.walletInitMode)
+    }
+
+    @Test
+    fun endpointWriteRejectsAReplacedGenerationEvenWithIdenticalWalletData() = runTest {
+        val fixture = fixture("stale-endpoint")
+        val provider = fixture.provider()
+        provider.store(wallet)
+        val version = provider.writeVersion
+        val expected = requireNotNull(provider.getPersistableWallet())
+        fixture.writeAccess.replaceWallet { }
+        val replacement = expected.copy(endpoint = LightWalletEndpoint("stale.invalid", 443, true))
+
+        assertFalse(provider.storeIfCurrent(expected, replacement, version))
+        assertEquals(expected.endpoint, provider.getPersistableWallet()?.endpoint)
     }
 
     private fun TestScope.fixture(name: String): Fixture {
