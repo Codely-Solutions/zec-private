@@ -470,7 +470,8 @@ class AutomaticServerRepositoryTest {
     fun theLaneSurvivesAFailureToApplyTheSwitch() =
         runTest {
             stubSwitchDecision(balances = emptyMap())
-            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } throws IllegalStateException("prefs failed")
+            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } throws
+                IllegalStateException("prefs failed")
 
             val foregroundEdges = MutableSharedFlow<Unit>()
             repository.observeSwitchCandidates(foregroundEdges).launchIn(backgroundScope)

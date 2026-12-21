@@ -67703,7 +67703,7 @@ index dd9e18236..5d8637365 100644
 +            verify { addressBookKeyStorageProvider wasNot Called }
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
-index bd304eb7c..ce3668871 100644
+index bd304eb7c..00bc3091a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
 @@ -19,0 +20,2 @@ import kotlinx.coroutines.awaitCancellation
@@ -67808,13 +67808,14 @@ index bd304eb7c..ce3668871 100644
 @@ -382 +466 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(known.last()) }
 +            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last()) }
-@@ -389 +473 @@ class AutomaticServerRepositoryTest {
+@@ -389 +473,2 @@ class AutomaticServerRepositoryTest {
 -            coEvery { walletRepository.updateWalletEndpoint(any()) } throws IllegalStateException("prefs failed")
-+            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } throws IllegalStateException("prefs failed")
-@@ -398 +482 @@ class AutomaticServerRepositoryTest {
++            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } throws
++                IllegalStateException("prefs failed")
+@@ -398 +483 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(known.last()) }
 +            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last()) }
-@@ -420,0 +505 @@ class AutomaticServerRepositoryTest {
+@@ -420,0 +506 @@ class AutomaticServerRepositoryTest {
 +        coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt
 new file mode 100644
