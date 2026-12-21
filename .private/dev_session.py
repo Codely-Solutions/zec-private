@@ -196,11 +196,13 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             writing_verification = 'write_verification_metadata' in config
             metadata = src/'gradle/verification-metadata.xml'
             original_metadata = read_verification_metadata(metadata) if writing_verification and metadata.is_file() else None
+            # The guarded checkout is reused. Timing output is append-only within one operation.
+            timing = src/'artifact/task-timing.jsonl'
+            timing.unlink(missing_ok=True)
             try:
                 result = runner(command, src, seconds, root, name, environment=env, monitor=check_log,
                                 memory_bytes=6*1024**3, process_limit=32)
                 receipt['process'] = result
-                report_tasks = config['tasks']
             finally:
                 if writing_verification:
                     receipt['verification_metadata'] = export_verification_metadata(src, evidence, name, original_metadata)
@@ -208,6 +210,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                 raise RuntimeError('Operation failed; session stops')
             if writing_verification and receipt['verification_metadata'] is None:
                 raise ValueError('Gradle did not generate verification metadata')
+            report_tasks = config['tasks']
             receipt['accepted'] = True
         except BaseException as error:
             receipt['error'] = f'{type(error).__name__}: {error}'
@@ -236,10 +239,8 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                     shutil.copyfile(report, target)
                     receipt['reports'].append(dict(task=task, file=str(target.relative_to(evidence)),
                         sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
-            for report in [src/'artifact/task-timing.jsonl']:
-                if report_tasks and report.is_file():
-                    target = evidence/(name+'-'+report.name)
-                    shutil.copyfile(report, target)
+            if report_tasks and timing.is_file():
+                shutil.copyfile(timing, evidence/(name+'-'+timing.name))
             write_once(evidence/(name+'.json'), receipt)
             (evidence/(name+'.started.json')).unlink(missing_ok=True)
         idle_start = clock()

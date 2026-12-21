@@ -190,6 +190,25 @@ class SessionTest(unittest.TestCase):
             session.execute(dict(source=str(self.source), inbox=str(self.base/'inbox'), idle_seconds=.3),
                             self.root, self.evidence, None, clock=lambda: now[0], sleep=sleep)
 
+    def test_failed_compile_and_untimed_operation_do_not_inherit_evidence(self):
+        operation = self.operation(self.first)
+        operation['config']['tasks'] = [':ui-lib:testReleaseUnitTest']
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            if name == '0001':
+                report = root/'builds/ui-lib/test-results/testReleaseUnitTest/TEST-first.xml'
+                report.parent.mkdir(parents=True)
+                report.write_text('<testsuite/>')
+                timing = cwd/'artifact/task-timing.jsonl'
+                timing.parent.mkdir()
+                timing.write_text('{}')
+            return dict(exitCode=int(name == '0003'))
+        with self.assertRaisesRegex(RuntimeError, 'Operation failed'):
+            self.run_session([operation] * 3, runner)
+        self.assertTrue((self.evidence/'0001-task-timing.jsonl').exists())
+        self.assertFalse((self.evidence/'0002-task-timing.jsonl').exists())
+        self.assertTrue(json.loads((self.evidence/'0002.json').read_text())['reports'])
+        self.assertEqual(json.loads((self.evidence/'0003.json').read_text())['reports'], [])
+
     def test_initial_pin_failure_records_original_error(self):
         with self.assertRaisesRegex(ValueError, 'full commit hash'):
             self.run_session([self.operation('HEAD')], self.fail)
