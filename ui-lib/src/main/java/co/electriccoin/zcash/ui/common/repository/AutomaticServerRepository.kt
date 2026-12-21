@@ -146,6 +146,7 @@ class AutomaticServerRepositoryImpl(
             .filter { evaluationInterval.hasElapsed() }
             .mapLatest {
                 guarded("evaluate a server switch") {
+                    if (isAppInTransactionState || !isServerAutomatic()) return@guarded null
                     val version = persistableWalletProvider.writeVersion
                     val wallet = persistableWalletProvider.getPersistableWallet() ?: return@guarded null
                     resolveSwitchCandidate(wallet.endpoint)?.let { Triple(wallet, version, it) }
@@ -230,7 +231,7 @@ class AutomaticServerRepositoryImpl(
         }
         val synchronizer: Synchronizer? = synchronizerProvider.getSynchronizerOrNull()
         if (!isServerAutomatic() || isAppInTransactionState) return
-        if (walletRepository.switchWalletEndpoint(wallet, version, candidate)) {
+        if (walletRepository.switchWalletEndpoint(wallet, version, candidate) { !isAppInTransactionState }) {
             synchronizer?.confirmServerSwitch(candidate)
         }
     }

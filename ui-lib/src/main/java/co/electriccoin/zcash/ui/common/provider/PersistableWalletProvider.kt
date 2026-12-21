@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
+enum class EndpointChange { MAINTENANCE, SWITCH, MANUAL, AUTOMATIC }
+
 interface PersistableWalletProvider {
     val persistableWallet: Flow<PersistableWallet?>
     val sdkWallet: Flow<PersistableWallet?> get() = persistableWallet
@@ -48,8 +50,13 @@ interface PersistableWalletProvider {
     suspend fun getSetupMode(): WalletInitMode? = null
     suspend fun storeForRecovery(wallet: PersistableWallet, setupMode: WalletInitMode?) = store(wallet)
 
-    suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean =
-        false
+    suspend fun storeIfCurrent(
+        expected: PersistableWallet,
+        replacement: PersistableWallet,
+        version: Long,
+        change: EndpointChange = EndpointChange.MAINTENANCE,
+        canCommit: () -> Boolean = { true },
+    ): Boolean = false
 
     suspend fun getPersistableWallet(): PersistableWallet?
 
@@ -154,11 +161,15 @@ class PersistableWalletProviderImpl(
         expected: PersistableWallet,
         replacement: PersistableWallet,
         version: Long,
+        change: EndpointChange,
+        canCommit: () -> Boolean,
     ): Boolean = walletWriteAccess.write(version) {
         val current = storage.get()
         if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@write false
         val mergedWallet = replacement.copy(walletInitMode = current.wallet.walletInitMode)
-        storage.storeIfAllowed(current.copy(wallet = mergedWallet)) { walletWriteAccess.permits(version) }
+        storage.storeIfAllowed(current.copy(wallet = mergedWallet), change) {
+            walletWriteAccess.permits(version) && canCommit()
+        }
     } ?: false
 
     override suspend fun getPersistableWallet() =
@@ -194,8 +205,23 @@ private class PersistableWalletStorageProviderImpl(
     PersistableWalletStorageProvider {
     override val default = PersistableWalletPreferenceDefault(PreferenceKey("persistable_wallet"))
 
-    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
-        preferenceHolder().putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
+    suspend fun storeIfAllowed(
+        record: WalletRecord,
+        change: EndpointChange = EndpointChange.MAINTENANCE,
+        canCommit: () -> Boolean,
+    ): Boolean {
+        val preferences = preferenceHolder()
+        // All selection writes hold WalletWriteAccess. A same-endpoint manual pin changes only the mode.
+        if (change == EndpointChange.SWITCH && preferences.getString(serverSelectionKey) == "false") return false
+        if (change != EndpointChange.AUTOMATIC && change != EndpointChange.MANUAL) {
+            return preferences.putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
+        }
+        val values = mapOf(
+            default.key to record.encode(),
+            serverSelectionKey to (change == EndpointChange.AUTOMATIC).toString(),
+        )
+        return preferences.putStringsWithRollbackIfAllowed(values, canCommit)
+    }
 }
 
 private class PersistableWalletPreferenceDefault(

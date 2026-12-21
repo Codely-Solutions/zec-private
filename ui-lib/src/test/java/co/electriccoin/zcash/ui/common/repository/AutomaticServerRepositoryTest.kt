@@ -308,7 +308,7 @@ class AutomaticServerRepositoryTest {
             runCurrent()
 
             coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
-            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any()) }
+            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -340,7 +340,7 @@ class AutomaticServerRepositoryTest {
         assertEquals(true, payments.shielding.isBusy)
         candidate.complete(known.last())
         runCurrent()
-        coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any()) }
+        coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) }
         coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         preparing.cancelAndJoin()
         assertEquals(false, payments.shielding.isBusy)
@@ -358,8 +358,27 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last()) }
+            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last(), any()) }
             coVerify(exactly = 1) { synchronizer.confirmServerSwitch(known.last()) }
+        }
+
+    @Test
+    fun switchRechecksShieldingAtPreferenceCommit() =
+        runTest {
+            stubSwitchDecision(balances = emptyMap())
+            var shielding = false
+            every { zashiProposalRepository.isShielding } answers { shielding }
+            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) } coAnswers {
+                shielding = true
+                lastArg<() -> Boolean>().invoke()
+            }
+            val edges = MutableSharedFlow<Unit>()
+            repository.observeSwitchCandidates(edges).launchIn(backgroundScope)
+            runCurrent()
+            edges.emit(Unit)
+            runCurrent()
+            assertEquals(true, shielding)
+            coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
     @Test
@@ -373,7 +392,7 @@ class AutomaticServerRepositoryTest {
                 version++
                 known.last()
             }
-            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } returns false
+            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) } returns false
 
             val edges = MutableSharedFlow<Unit>()
             repository.observeSwitchCandidates(edges).launchIn(backgroundScope)
@@ -381,7 +400,7 @@ class AutomaticServerRepositoryTest {
             edges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(original, 7L, known.last()) }
+            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(original, 7L, known.last(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -399,7 +418,7 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any()) }
+            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -419,7 +438,7 @@ class AutomaticServerRepositoryTest {
             runCurrent()
             lane.cancelAndJoin()
 
-            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any()) }
+            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -456,21 +475,21 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any()) }
+            coVerify(exactly = 0) { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) }
 
             coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } returns known.last()
             timeSource += MINIMUM_EVALUATION_INTERVAL
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last()) }
+            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last(), any()) }
         }
 
     @Test
     fun theLaneSurvivesAFailureToApplyTheSwitch() =
         runTest {
             stubSwitchDecision(balances = emptyMap())
-            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } throws
+            coEvery { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) } throws
                 IllegalStateException("prefs failed")
 
             val foregroundEdges = MutableSharedFlow<Unit>()
@@ -480,7 +499,7 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last()) }
+            coVerify(exactly = 1) { walletRepository.switchWalletEndpoint(any(), any(), known.last(), any()) }
         }
 
     @Test
@@ -503,7 +522,7 @@ class AutomaticServerRepositoryTest {
 
     private fun stubSwitchDecision(balances: Map<AccountUuid, AccountBalance>?) {
         val wallet = wallet(known.first())
-        coEvery { walletRepository.switchWalletEndpoint(any(), any(), any()) } returns true
+        coEvery { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) } returns true
         coEvery { isAutomaticProvider.get() } returns true
         coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet
         persistedWallet.value = wallet

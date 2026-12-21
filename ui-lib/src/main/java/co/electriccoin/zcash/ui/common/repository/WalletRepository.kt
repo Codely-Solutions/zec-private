@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+import co.electriccoin.zcash.ui.common.provider.EndpointChange
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
@@ -85,12 +86,14 @@ interface WalletRepository {
         birthday: BlockHeight
     )
 
-    suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint)
+    val endpointVersion: Long
+    suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint, automatic: Boolean, version: Long): Boolean
 
     suspend fun switchWalletEndpoint(
         expected: PersistableWallet,
         version: Long,
         endpoint: LightWalletEndpoint,
+        canCommit: () -> Boolean,
     ): Boolean
 
     fun init()
@@ -348,15 +351,24 @@ class WalletRepositoryImpl(
         expected: PersistableWallet,
         version: Long,
         endpoint: LightWalletEndpoint,
+        canCommit: () -> Boolean,
     ): Boolean = expected.endpoint != endpoint &&
-        persistableWalletProvider.storeIfCurrent(expected, expected.copy(endpoint = endpoint), version)
+        persistableWalletProvider.storeIfCurrent(
+            expected, expected.copy(endpoint = endpoint), version, EndpointChange.SWITCH, canCommit,
+        )
 
-    override suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint) {
-        val version = persistableWalletProvider.writeVersion
-        val selectedWallet = persistableWalletProvider.getPersistableWallet() ?: return
-        val selectedEndpoint = selectedWallet.endpoint
-        if (selectedEndpoint == endpoint) return
-        persistableWalletProvider.storeIfCurrent(selectedWallet, selectedWallet.copy(endpoint = endpoint), version)
+    override val endpointVersion: Long get() = persistableWalletProvider.writeVersion
+
+    override suspend fun updateWalletEndpoint(
+        endpoint: LightWalletEndpoint,
+        automatic: Boolean,
+        version: Long,
+    ): Boolean {
+        val selected = persistableWalletProvider.getPersistableWallet() ?: return false
+        return persistableWalletProvider.storeIfCurrent(
+            selected, selected.copy(endpoint = endpoint), version,
+            if (automatic) EndpointChange.AUTOMATIC else EndpointChange.MANUAL,
+        )
     }
 
     private suspend fun persistWalletInternal(persistableWallet: PersistableWallet) {
