@@ -46,6 +46,26 @@ def settled_quote_review(state, action, *, clock=time.monotonic):
     return state
 
 
+class DismissOnlyReview(RuntimeError):
+    """After expansion the target window reported only its dismiss control."""
+
+
+def inspect_and_dismiss(state, action, wait, references, *, allow_discard):
+    try:
+        reference = inspect_market_reference(state, action)
+    except DismissOnlyReview:
+        if not allow_discard:
+            raise
+        reference = None
+    action('back')
+    wait('Get a quote', timeout=15)
+    action('assert_quote_dismissed')
+    if reference is None:
+        print('Discarded one dismiss-only hierarchy after verified return to the quote form.', flush=True)
+    else:
+        references.append(reference)
+
+
 def inspect_market_reference(state, action, *, clock=time.monotonic):
     deadline = clock() + 22
     expansion_seconds = None
@@ -103,6 +123,10 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
                 state = action('snapshot')
         else:
             state = action('snapshot')
+    if (expansion_seconds is not None and not expansion_observed and not scrolls and
+            len(samples) == 2 and samples[-1] == (1, (1, 1, 0, 1), None, True) and
+            {'review quote', 'quote details', 'confirm'} <= seen):
+        raise DismissOnlyReview('Quote details exposed only the dismiss control after expansion')
     raise RuntimeError(f'Quote market result unavailable to the UI test (expansion_seconds={expansion_seconds}, '
                        f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)}, '
                        f'last_nodes={len(nodes)}, expanded={expansion_observed}, returned_to_form={on_form}, shapes={samples[-8:]})')
@@ -290,7 +314,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
         independent_comparisons = 0
         reference_states = []
         for index in range(4):
-            if index == 3 and independent_comparisons:
+            if len(reference_states) >= 3 and independent_comparisons:
                 break
             for attempt in range(3):
                 previous_quote_stages = set(quote_stage_records())
@@ -329,16 +353,15 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                 state=action('snapshot')
             if not (labels(state) & {'confirm', 'swap anyway'}):
                 raise RuntimeError('Quote review action did not become available')
-            reference = inspect_market_reference(settled_quote_review(state, action), action)
-            independent_comparisons += reference in ('compared', 'warning')
-            reference_states.append(reference)
-            action('back')
-            wait('Get a quote',timeout=15)
-            action('assert_quote_dismissed')
+            inspect_and_dismiss(settled_quote_review(state, action), action, wait, reference_states,
+                                allow_discard=index == len(reference_states) and index < 3)
+            independent_comparisons = sum(r in ('compared', 'warning') for r in reference_states)
             # Try a second quote while partial observations from a timeout are fresh.
             # If both miss, clear any provider backoff before the final two checks.
             if index == 1 and independent_comparisons == 0 and stop.wait(61):
                 raise InterruptedError('UI driver stopped')
+        if len(reference_states) < 3:
+            raise RuntimeError('Three readable quote reviews and dismissals required')
         back('More')
         click('More','More...')
         click('More...','Address Book')

@@ -19,6 +19,7 @@ from quote_recovery import (
     same_controller_retry, unused_reservation, verify_delta,
 )
 from size_workflow_ui_scenario import (
+    DismissOnlyReview, inspect_and_dismiss,
     settled_quote_review, inspect_market_reference, market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode,
     tor_http_failure,
 )
@@ -499,6 +500,27 @@ class QuoteRecoveryTests(unittest.TestCase):
         action = Mock(return_value=partial)
         with self.assertRaisesRegex(RuntimeError, 'scrolls=0, .*last_nodes=1'):
             inspect_market_reference(review, action, clock=iter((0, 0, 0, 1, 2, 24)).__next__)
+
+    def test_dismiss_only_expansion_requires_exact_shape_and_still_fails_inspection(self):
+        review = dict(quoteExpanded=False, nodes=[{'text': s} for s in ('Review Quote', 'Quote details', 'Confirm')])
+        for text in ('Close sheet', 'unrelated'):
+            action = Mock(return_value={'nodes': [{'text': text, 'clickable': True, 'enabled': True}]})
+            with self.assertRaises(RuntimeError) as caught:
+                inspect_market_reference(review, action, clock=iter((0, 0, 0, 1, 2, 24)).__next__)
+            self.assertEqual(isinstance(caught.exception, DismissOnlyReview), text == 'Close sheet')
+
+    def test_discard_verifies_return_and_never_counts_as_a_comparison(self):
+        state, action, wait, references = {}, Mock(), Mock(), []
+        with patch('size_workflow_ui_scenario.inspect_market_reference',
+                   side_effect=[DismissOnlyReview(), DismissOnlyReview(), 'compared']):
+            inspect_and_dismiss(state, action, wait, references, allow_discard=True)
+            self.assertEqual(references, [])
+            wait.assert_called_once_with('Get a quote', timeout=15)
+            self.assertEqual([c.args for c in action.call_args_list], [('back',), ('assert_quote_dismissed',)])
+            with self.assertRaises(DismissOnlyReview):
+                inspect_and_dismiss(state, action, wait, references, allow_discard=False)
+            inspect_and_dismiss(state, action, wait, references, allow_discard=False)
+            self.assertEqual(references, ['compared'])
 
     def test_persistent_empty_review_fails_without_scrolling(self):
         action = Mock(return_value={'nodes': [{'text': ''}]})
