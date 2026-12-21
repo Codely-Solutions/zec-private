@@ -39,6 +39,13 @@ class MigrationScheduler(
     // AlarmManager alarm instead of relying on the WorkManager job itself.
     private val migrationDueAlarmScheduler = MigrationDueAlarmScheduler(context)
 
+    internal fun recoveryFor(key: String): () -> Unit {
+        val owner = synchronized(walletWorkGate) {
+            MigrationWakeOwner(key, walletWakeVersion, accountWakeVersions[key] ?: walletWakeVersion)
+        }
+        return { whileWalletWorkAvailable(context, owner) { schedule(key, Duration.ZERO) } }
+    }
+
     fun schedule(accountKeyId: String, delay: Duration) {
         enqueue(accountKeyId, delay)
     }
@@ -90,6 +97,10 @@ class MigrationScheduler(
         private var wakeClock = 0L
         private var walletWakeVersion = 0L
         private val accountWakeVersions = mutableMapOf<String, Long>()
+
+        internal fun retireWake(key: String) = synchronized(walletWorkGate) {
+            accountWakeVersions[key] = ++wakeClock
+        }
 
         internal fun captureWalletWake(context: Context): Long? = synchronized(walletWorkGate) {
             walletWakeVersion.takeUnless { ResetProgressStore.hasPendingMarker(context) }
@@ -152,6 +163,7 @@ internal fun finishMigrationWake(
 ) {
     MigrationScheduler.whileWalletWorkAvailable(context) {
         if (expectedWake != null && expectedWake == MigrationWorkerHeartbeat.wakeId(context, accountKeyId)) {
+            MigrationScheduler.retireWake(accountKeyId)
             MigrationDueAlarmScheduler(context).cancel(accountKeyId)
             MigrationWorkerHeartbeat.clear(context, accountKeyId)
             notifier.cancelStepDue(accountKeyId)

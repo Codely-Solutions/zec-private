@@ -10,7 +10,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +46,19 @@ class PersistServerSelectionUseCaseTest {
         every { walletRepository.endpointVersion } returns 3L
         coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } returns true
     }
+
+    @Test
+    fun diskFailureUsesTheServerErrorPathAndCancellationPropagates() =
+        runTest {
+            coEvery { synchronizer.validateServerEndpoint(any(), endpoint) } returns ServerValidation.Valid
+            coEvery { getAutomaticEndpoint() } returns fastest
+            coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } throws IOException("disk")
+            assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
+            assertFailsWith<PersistEndpointException> { useCase.persistAutomatic() }
+
+            coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } throws CancellationException()
+            assertFailsWith<CancellationException> { useCase.persistManual(endpoint) }
+        }
 
     @Test
     fun staleValidationReportsRejectedSelectionWithoutRebinding() =

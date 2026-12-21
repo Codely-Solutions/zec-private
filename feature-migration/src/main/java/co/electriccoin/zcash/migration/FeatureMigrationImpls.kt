@@ -195,7 +195,11 @@ class MigrationAppHooksImpl(
                 it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
             }
             if (accountPresent) walletWriteAccess.write(request.walletGeneration) {
-                MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
+                MigrationScheduler.whileWalletWorkAvailable(context) {
+                    if (MigrationWorkerHeartbeat.wakeId(context, request.accountKey) != null) {
+                        MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e

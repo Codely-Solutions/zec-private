@@ -2978,7 +2978,7 @@ index 459ac8e4e..d6e9cae44 100644
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..ba81fc6a2 100644
+index 294506ed1..b94a876d1 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -8,0 +9,2 @@ import cash.z.ecc.android.sdk.InternalTestingApi
@@ -3047,7 +3047,7 @@ index 294506ed1..ba81fc6a2 100644
 +    private val notificationDelivery = Mutex()
 +    override val notificationChanges = combine(pendingNotification, accountDataSource.allAccounts) { _, _ -> Unit }
 +
-@@ -153,9 +172,27 @@ class MigrationAppHooksImpl(
+@@ -153,10 +172,5 @@ class MigrationAppHooksImpl(
 -            intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) -> {
 -                // replaceAll ensures Home is always on the back stack regardless of how the app
 -                // was opened. Account selection first — the migration screens read the SELECTED
@@ -3057,12 +3057,24 @@ index 294506ed1..ba81fc6a2 100644
 -                    navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
 -                }
 -                true
+-            }
 +            !addressedToMainActivity(intent) -> false
 +            intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> enqueueNotification(intent, scope)
 +            intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) -> enqueueNotification(intent)
 +            else -> false
 +        }
-+
+@@ -164,11 +178,23 @@ class MigrationAppHooksImpl(
+-            intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> {
+-                // Dead-man's-switch tap: everything is pre-signed, so no review UI exists — the
+-                // app open exists purely to give the OS a live process. RE-KICK the worker
+-                // immediately (it runs fine while the app is foreground) and land on Progress so
+-                // the user watches the step happen; the worker's run start clears the
+-                // notification.
+-                scope.launch {
+-                    selectNotificationAccount(intent)
+-                    intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID)?.let { key ->
+-                        migrationLog("AppHooks: step-due tap — kicking the worker for $key")
+-                        MigrationScheduler(context).schedule(key, kotlin.time.Duration.ZERO)
 +    private fun addressedToMainActivity(intent: Intent): Boolean = intent.component?.let {
 +        it.packageName == context.packageName && it.className == MainActivity::class.java.name
 +    } == true
@@ -3083,26 +3095,23 @@ index 294506ed1..ba81fc6a2 100644
 +                it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
 +            }
 +            if (accountPresent) walletWriteAccess.write(request.walletGeneration) {
-+                MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
-@@ -162,0 +200,6 @@ class MigrationAppHooksImpl(
++                MigrationScheduler.whileWalletWorkAvailable(context) {
++                    if (MigrationWorkerHeartbeat.wakeId(context, request.accountKey) != null) {
++                        MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
+@@ -176 +201,0 @@ class MigrationAppHooksImpl(
+-                    navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
+@@ -178 +202,0 @@ class MigrationAppHooksImpl(
+-                true
+@@ -179,0 +204,6 @@ class MigrationAppHooksImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
 +            migrationLog("Migration notification could not schedule work (${e.javaClass.simpleName}).")
 +        }
 +    }
-@@ -164,11 +207,21 @@ class MigrationAppHooksImpl(
--            intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> {
--                // Dead-man's-switch tap: everything is pre-signed, so no review UI exists — the
--                // app open exists purely to give the OS a live process. RE-KICK the worker
--                // immediately (it runs fine while the app is foreground) and land on Progress so
--                // the user watches the step happen; the worker's run start clears the
--                // notification.
--                scope.launch {
--                    selectNotificationAccount(intent)
--                    intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID)?.let { key ->
--                        migrationLog("AppHooks: step-due tap — kicking the worker for $key")
--                        MigrationScheduler(context).schedule(key, kotlin.time.Duration.ZERO)
+@@ -181,2 +211,30 @@ class MigrationAppHooksImpl(
+-            else -> {
+-                false
 +    @Suppress("TooGenericExceptionCaught") // A storage or navigation failure must leave the wallet usable.
 +    override suspend fun presentNotification(
 +        canPresent: () -> Boolean,
@@ -3124,14 +3133,8 @@ index 294506ed1..ba81fc6a2 100644
 +                val canOpen = {
 +                    stillPresent() && accountDataSource.allAccounts.value.orEmpty().any {
 +                        it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
-@@ -176 +228,0 @@ class MigrationAppHooksImpl(
--                    navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
-@@ -178,5 +230,7 @@ class MigrationAppHooksImpl(
--                true
--            }
--
--            else -> {
--                false
++                    }
++                }
 +                val progress = MigrationAccountProgressArgs(request.accountKey)
 +                val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, progress))
 +                if (navigate(command, canOpen)) {
@@ -3139,15 +3142,15 @@ index 294506ed1..ba81fc6a2 100644
 +                }
 +            } else {
 +                accountDataSource.selectAccount(target)
-@@ -183,0 +238,5 @@ class MigrationAppHooksImpl(
+@@ -183,0 +242,5 @@ class MigrationAppHooksImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
 +            pendingNotification.compareAndSet(request, null)
 +            migrationLog("Migration notification could not open progress (${e.javaClass.simpleName}).")
-@@ -184,0 +244 @@ class MigrationAppHooksImpl(
+@@ -184,0 +248 @@ class MigrationAppHooksImpl(
 +    }
-@@ -186,23 +246,17 @@ class MigrationAppHooksImpl(
+@@ -186,23 +250,17 @@ class MigrationAppHooksImpl(
 -    /**
 -     * Selects the account the tapped notification belongs to (its storage-key id travels in
 -     * [MigrationNotifier.EXTRA_ACCOUNT_KEY_ID]) before the migration screens — which all read the
@@ -3188,14 +3191,14 @@ index 294506ed1..ba81fc6a2 100644
 +                stillOwnsWallet() && accountDataSource.allAccounts.value.orEmpty().any {
 +                    it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner
 +                }
-@@ -210,4 +264,2 @@ class MigrationAppHooksImpl(
+@@ -210,4 +268,2 @@ class MigrationAppHooksImpl(
 -        }.onFailure {
 -            migrationLog(
 -                "AppHooks: notification account switch failed (${it.message}) — navigating on the selected account."
 -            )
 +            val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, MigrationAccountProgressArgs(owner)))
 +            canOpen() && navigate(command, canOpen)
-@@ -217 +269,13 @@ class MigrationAppHooksImpl(
+@@ -217 +273,13 @@ class MigrationAppHooksImpl(
 -    override suspend fun checkRecovery() = checkMigrationRecovery()
 +    override suspend fun repairScheduledWork() = coroutineScope {
 +        if (resetProgress.isPending.value) return@coroutineScope
@@ -3210,7 +3213,7 @@ index 294506ed1..ba81fc6a2 100644
 +            reset.cancel()
 +        }
 +    }
-@@ -220,8 +284,3 @@ class MigrationAppHooksImpl(
+@@ -220,8 +288,3 @@ class MigrationAppHooksImpl(
 -        val keys =
 -            accountKeyId?.let { listOf(it) }
 -                ?: runCatching {
@@ -3222,11 +3225,11 @@ index 294506ed1..ba81fc6a2 100644
 +        val notification = pendingNotification.value
 +        if (notification != null && (accountKeyId == null || accountKeyId == notification.accountKey)) {
 +            pendingNotification.compareAndSet(notification, null)
-@@ -229,2 +288 @@ class MigrationAppHooksImpl(
+@@ -229,2 +292 @@ class MigrationAppHooksImpl(
 -        // Belt-and-braces (wallet reset): WorkManager auto-tags every request with its worker
 -        // class name, so a tag sweep also catches jobs whose account key we can no longer resolve.
 +        val scheduler = MigrationScheduler(context)
-@@ -232,2 +290,16 @@ class MigrationAppHooksImpl(
+@@ -232,2 +294,16 @@ class MigrationAppHooksImpl(
 -            val wm = androidx.work.WorkManager.getInstance(context)
 -            wm.cancelAllWorkByTag(MigrationWorker::class.java.name)
 +            scheduler.cancelWalletWorkAndWait()
@@ -3245,35 +3248,35 @@ index 294506ed1..ba81fc6a2 100644
 +            scheduler.cancel(key)
 +            migrationNotifier.cancel(key)
 +            migrationNotifier.cancelStepDue(key)
-@@ -236,0 +309,6 @@ class MigrationAppHooksImpl(
+@@ -236,0 +313,6 @@ class MigrationAppHooksImpl(
 +
 +    private class MigrationNotification(val accountKey: String, val walletGeneration: Long)
 +
 +    private companion object {
 +        val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
 +    }
-@@ -252 +330 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -252 +334 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute()) }
 +            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
-@@ -255,2 +333,2 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -255,2 +337,2 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationBatteryArgs> { MigrationBatteryScreen() }
 -            composable<MigrationNotificationArgs> { MigrationNotificationScreen() }
 +            composable<MigrationBatteryArgs> { MigrationBatteryScreen(it.toRoute()) }
 +            composable<MigrationNotificationArgs> { MigrationNotificationScreen(it.toRoute()) }
-@@ -259 +337 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -259 +341 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            dialogComposable<MigrationTorFailureArgs> { MigrationTorFailureScreen() }
 +            dialogComposable<MigrationTorFailureArgs> { MigrationTorFailureScreen(it.id) }
-@@ -261 +339 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -261 +343 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationSendingArgs> { MigrationSendingScreen() }
 +            composable<MigrationSendingArgs> { MigrationProgressScreen() }
-@@ -264 +342 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -264 +346 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute()) }
 +            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute(), it.id) }
-@@ -265,0 +344 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -265,0 +348 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 +            composable<MigrationAccountProgressArgs> { MigrationProgressScreen(it.toRoute()) }
-@@ -277 +355,0 @@ class MigrationDebugActionsImpl(
+@@ -277 +359,0 @@ class MigrationDebugActionsImpl(
 -    private val checkMigrationRecovery: CheckMigrationRecoveryUseCase,
-@@ -282,2 +360,5 @@ class MigrationDebugActionsImpl(
+@@ -282,2 +364,5 @@ class MigrationDebugActionsImpl(
 -        restartMigrationUseCase()
 -        return "Migration reset. Propose a new migration to test."
 +        return if (restartMigrationUseCase()) {
@@ -3281,16 +3284,16 @@ index 294506ed1..ba81fc6a2 100644
 +        } else {
 +            "Migration reset could not start. Check the active wallet."
 +        }
-@@ -287,4 +368 @@ class MigrationDebugActionsImpl(
+@@ -287,4 +372 @@ class MigrationDebugActionsImpl(
 -    // NetworkError-while-useTor branch) without waiting for a real background run to fail — sets
 -    // the same persisted flag and posts the same notification, then immediately re-runs the same
 -    // on-launch reconciliation HomeVM's init{} triggers, so the Sending screen shows up right away
 -    // instead of only on the next app relaunch/foreground.
 +    // NetworkError-while-useTor branch), using the real account-scoped flag and notification.
-@@ -297 +375 @@ class MigrationDebugActionsImpl(
+@@ -297 +379 @@ class MigrationDebugActionsImpl(
 -        pendingMigrationTorFailureStorageProvider.store(true)
 +        pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-@@ -299,3 +377 @@ class MigrationDebugActionsImpl(
+@@ -299,3 +381 @@ class MigrationDebugActionsImpl(
 -        checkMigrationRecovery()
 -        return "Pending Tor failure flag set. Routing to the Sending screen now " +
 -            "(same routing HomeVM triggers on every launch/foreground)."
@@ -3440,7 +3443,7 @@ index fd3ae4479..0cb1cffec 100644
 +            current.accountKeyId == accountKeyId && writes.permits(current.walletGeneration)
 +        }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
-index 9451c3bae..bab06e6cd 100644
+index 9451c3bae..e69a0f023 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 @@ -9 +8,0 @@ import co.electriccoin.zcash.migration.migrationLog
@@ -3493,7 +3496,9 @@ index 9451c3bae..bab06e6cd 100644
 -    private val navigationRouter: NavigationRouter,
 @@ -61,0 +43 @@ class CheckMigrationRecoveryUseCase(
 +    private val migrationTor: IsMigrationTorEnabledStorageProvider,
-@@ -70,0 +53,2 @@ class CheckMigrationRecoveryUseCase(
+@@ -70 +52,3 @@ class CheckMigrationRecoveryUseCase(
+-    private val scheduleNow: suspend (String) -> Unit = { MigrationScheduler(context).schedule(it, Duration.ZERO) },
++    private val scheduleNow: (suspend (String) -> Unit)? = null,
 +    private val isResetPending: () -> Boolean = { ResetProgressStore.hasPendingMarker(context) },
 +    private val resetPending: Flow<Boolean> = flowOf(false),
 @@ -72,11 +56,26 @@ class CheckMigrationRecoveryUseCase(
@@ -3642,7 +3647,7 @@ index 9451c3bae..bab06e6cd 100644
 +            else -> {
 +                pendingMigrationTorFailureStorageProvider.store(owner, false)
 +                true
-@@ -160,0 +118,18 @@ class CheckMigrationRecoveryUseCase(
+@@ -160,0 +118,19 @@ class CheckMigrationRecoveryUseCase(
 +        }
 +    }
 +
@@ -3658,10 +3663,11 @@ index 9451c3bae..bab06e6cd 100644
 +        for (account in accounts.filter { it.isSpendable }) {
 +            if (isResetPending()) return
 +            val key = account.sdkAccount.accountUuid.toStorageKeyId()
++            val recover = MigrationScheduler(context).recoveryFor(key)
 +            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key)
 +            val inProgress = sdk?.getMigrationStateUnreconciled() is MigrationState.InProgress
 +            if (!inProgress || isResetPending()) continue
-@@ -162,36 +137,4 @@ class CheckMigrationRecoveryUseCase(
+@@ -162,36 +138,4 @@ class CheckMigrationRecoveryUseCase(
 -            if (pendingMigrationTorFailureStorageProvider.get()) {
 -                // The flag only records THAT a background attempt once failed on Tor, not what the
 -                // engine's next due transfer needs NOW — the plan moves on (proving, dependency
@@ -3701,8 +3707,8 @@ index 9451c3bae..bab06e6cd 100644
 +            migrationLiveDriver.startIfNotRunning(key)
 +            if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && !isResetPending()) {
 +                migrationLog("MigrationRecovery: reviving the absent migration worker.")
-+                scheduleNow(key)
-@@ -199,10 +141,0 @@ class CheckMigrationRecoveryUseCase(
++                if (scheduleNow == null) recover() else scheduleNow.invoke(key)
+@@ -199,10 +142,0 @@ class CheckMigrationRecoveryUseCase(
 -            // No stale write-ahead plan clearing anymore: nothing plan-shaped is persisted app-side —
 -            // the engine's own state is the single, authoritative record (a commit that never happened
 -            // simply leaves the engine NotStarted, and every screen renders that live).
@@ -3713,7 +3719,7 @@ index 9451c3bae..bab06e6cd 100644
 -                e
 -            )
 -            throttleMutex.withLock { lastRunMark = null }
-@@ -214,10 +146,0 @@ class CheckMigrationRecoveryUseCase(
+@@ -214,10 +147,0 @@ class CheckMigrationRecoveryUseCase(
 -
 -        private val throttleMutex = Mutex()
 -
@@ -6507,7 +6513,7 @@ index 41f7bb347..bae77b72b 100644
 +    }
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
-index 1886de6a8..0b4466935 100644
+index 1886de6a8..7972b0b10 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 @@ -8,0 +9 @@ import androidx.work.OneTimeWorkRequestBuilder
@@ -6516,7 +6522,15 @@ index 1886de6a8..0b4466935 100644
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import kotlinx.coroutines.guava.await
-@@ -38,0 +43,10 @@ class MigrationScheduler(
+@@ -37,0 +42,7 @@ class MigrationScheduler(
++    internal fun recoveryFor(key: String): () -> Unit {
++        val owner = synchronized(walletWorkGate) {
++            MigrationWakeOwner(key, walletWakeVersion, accountWakeVersions[key] ?: walletWakeVersion)
++        }
++        return { whileWalletWorkAvailable(context, owner) { schedule(key, Duration.ZERO) } }
++    }
++
+@@ -38,0 +50,10 @@ class MigrationScheduler(
 +        enqueue(accountKeyId, delay)
 +    }
 +
@@ -6527,7 +6541,7 @@ index 1886de6a8..0b4466935 100644
 +
 +    private fun enqueue(accountKeyId: String, delay: Duration): Operation? = synchronized(walletWorkGate) {
 +        if (ResetProgressStore.hasPendingMarker(context)) return@synchronized null
-@@ -40,5 +54,3 @@ class MigrationScheduler(
+@@ -40,5 +61,3 @@ class MigrationScheduler(
 -        WorkManager.getInstance(context).enqueueUniqueWork(
 -            workId(accountKeyId),
 -            ExistingWorkPolicy.REPLACE,
@@ -6536,17 +6550,17 @@ index 1886de6a8..0b4466935 100644
 +        val request = newWorkRequest(accountKeyId, delay)
 +        val operation = WorkManager.getInstance(context)
 +            .enqueueUniqueWork(workId(accountKeyId), ExistingWorkPolicy.REPLACE, request)
-@@ -52,0 +65 @@ class MigrationScheduler(
+@@ -52,0 +72 @@ class MigrationScheduler(
 +            request.id.toString(),
-@@ -54 +67,2 @@ class MigrationScheduler(
+@@ -54 +74,2 @@ class MigrationScheduler(
 -        migrationDueAlarmScheduler.schedule(accountKeyId, delay + WORKER_LATE_MARGIN)
 +        migrationDueAlarmScheduler.schedule(accountKeyId, delay + WORKER_LATE_MARGIN, request.id.toString())
 +        operation
-@@ -57 +71,2 @@ class MigrationScheduler(
+@@ -57 +78,2 @@ class MigrationScheduler(
 -    fun cancel(accountKeyId: String) {
 +    fun cancel(accountKeyId: String) = synchronized(walletWorkGate) {
 +        accountWakeVersions[accountKeyId] = ++wakeClock
-@@ -63,0 +79,9 @@ class MigrationScheduler(
+@@ -63,0 +86,9 @@ class MigrationScheduler(
 +    suspend fun cancelWalletWorkAndWait() {
 +        val cancellation = synchronized(walletWorkGate) {
 +            walletWakeVersion = ++wakeClock
@@ -6556,11 +6570,15 @@ index 1886de6a8..0b4466935 100644
 +        cancellation.result.await()
 +    }
 +
-@@ -64,0 +89,26 @@ class MigrationScheduler(
+@@ -64,0 +96,30 @@ class MigrationScheduler(
 +        private val walletWorkGate = Any()
 +        private var wakeClock = 0L
 +        private var walletWakeVersion = 0L
 +        private val accountWakeVersions = mutableMapOf<String, Long>()
++
++        internal fun retireWake(key: String) = synchronized(walletWorkGate) {
++            accountWakeVersions[key] = ++wakeClock
++        }
 +
 +        internal fun captureWalletWake(context: Context): Long? = synchronized(walletWorkGate) {
 +            walletWakeVersion.takeUnless { ResetProgressStore.hasPendingMarker(context) }
@@ -6583,7 +6601,7 @@ index 1886de6a8..0b4466935 100644
 +            action()
 +            true
 +        }
-@@ -93,0 +144,18 @@ class MigrationScheduler(
+@@ -93,0 +155,19 @@ class MigrationScheduler(
 +
 +internal data class MigrationWakeOwner(val key: String, val wallet: Long, val account: Long)
 +
@@ -6595,6 +6613,7 @@ index 1886de6a8..0b4466935 100644
 +) {
 +    MigrationScheduler.whileWalletWorkAvailable(context) {
 +        if (expectedWake != null && expectedWake == MigrationWorkerHeartbeat.wakeId(context, accountKeyId)) {
++            MigrationScheduler.retireWake(accountKeyId)
 +            MigrationDueAlarmScheduler(context).cancel(accountKeyId)
 +            MigrationWorkerHeartbeat.clear(context, accountKeyId)
 +            notifier.cancelStepDue(accountKeyId)
@@ -6651,16 +6670,19 @@ index adcdb7013..49b913d2b 100644
 -        )
 -        migrationNotifier.notifyMigrationStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
-index d7cac7de3..349527014 100644
+index d7cac7de3..489e87270 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 @@ -6,0 +7 @@ import androidx.work.WorkerParameters
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 @@ -12,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
 +import kotlinx.coroutines.CancellationException
-@@ -38,0 +41 @@ class MigrationWorker(
+@@ -37,0 +40,2 @@ class MigrationWorker(
++    // The SDK and scheduler expose different exception types after a possibly accepted transaction.
++    @Suppress("TooGenericExceptionCaught")
+@@ -38,0 +43 @@ class MigrationWorker(
 +        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return Result.success()
-@@ -48 +51,20 @@ class MigrationWorker(
+@@ -48 +53,20 @@ class MigrationWorker(
 -        migrationNotifier.cancelStepDue(accountKeyId)
 +        val owner = MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
 +            ?: return Result.success()
@@ -6682,7 +6704,7 @@ index d7cac7de3..349527014 100644
 +            }
 +        }
 +    }
-@@ -50,4 +72,5 @@ class MigrationWorker(
+@@ -50,4 +74,5 @@ class MigrationWorker(
 -        val sdk =
 -            when (val lookup = getOrchardMigrationSdk.lookup(accountKeyId)) {
 -                is MigrationSdkLookup.Ready -> {
@@ -6692,11 +6714,11 @@ index d7cac7de3..349527014 100644
 +            is MigrationSdkLookup.Ready -> {
 +                val canDrive = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
 +                    migrationNotifier.cancelStepDue(accountKeyId)
-@@ -54,0 +78,3 @@ class MigrationWorker(
+@@ -54,0 +80,3 @@ class MigrationWorker(
 +                if (canDrive) driveReady(lookup.sdk, accountKeyId, owner)
 +                Result.success()
 +            }
-@@ -56,10 +82,6 @@ class MigrationWorker(
+@@ -56,10 +84,6 @@ class MigrationWorker(
 -                MigrationSdkLookup.NotReady -> {
 -                    // A not-yet-initialized wallet right after an app update/reboot must not
 -                    // silently consume (and thereby kill) the self-rechaining loop — retry until
@@ -6713,7 +6735,7 @@ index d7cac7de3..349527014 100644
 +                val canRetry = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
 +                if (canRetry) Result.retry() else Result.success()
 +            }
-@@ -67,4 +89,4 @@ class MigrationWorker(
+@@ -67,4 +91,4 @@ class MigrationWorker(
 -                MigrationSdkLookup.Gone -> {
 -                    // Kill switch: the wallet was deleted or this (Keystone) account disconnected.
 -                    // Retrying would zombie-loop forever for an owner that no longer exists.
@@ -6722,21 +6744,21 @@ index d7cac7de3..349527014 100644
 +                // A verified missing account ends its own worker chain.
 +                migrationLog("Worker: account gone — cancelling the migration work chain.")
 +                MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
-@@ -71,0 +94 @@ class MigrationWorker(
+@@ -71,0 +96 @@ class MigrationWorker(
 +                    migrationNotifier.cancelStepDue(accountKeyId)
-@@ -73 +95,0 @@ class MigrationWorker(
+@@ -73 +97,0 @@ class MigrationWorker(
 -                    return Result.success()
-@@ -74,0 +97 @@ class MigrationWorker(
+@@ -74,0 +99 @@ class MigrationWorker(
 +                Result.success()
-@@ -75,0 +99,2 @@ class MigrationWorker(
+@@ -75,0 +101,2 @@ class MigrationWorker(
 +        }
 +    }
-@@ -77 +102,3 @@ class MigrationWorker(
+@@ -77 +104,3 @@ class MigrationWorker(
 -        when (val result = migrationDriveOnce.run(sdk, accountKeyId)) {
 +    private suspend fun driveReady(sdk: OrchardMigrationSdk, accountKeyId: String, owner: MigrationWakeOwner) {
 +        val current = { MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {} }
 +        when (val result = migrationDriveOnce.run(sdk, accountKeyId, permitsWake = current)) {
-@@ -83,3 +110,4 @@ class MigrationWorker(
+@@ -83,3 +112,4 @@ class MigrationWorker(
 -                // No step ran, so nothing re-armed the chain — this call must, or a lost lock
 -                // race silently kills the durable background path.
 -                MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
@@ -6744,7 +6766,7 @@ index d7cac7de3..349527014 100644
 +                MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
 +                    MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
 +                }
-@@ -93 +120,0 @@ class MigrationWorker(
+@@ -93 +122,0 @@ class MigrationWorker(
 -        return Result.success()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt
 index 5a7def039..9e22acff8 100644
@@ -9299,10 +9321,10 @@ index 000000000..13a2adb86
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationCompletionNotificationTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationCompletionNotificationTest.kt
 new file mode 100644
-index 000000000..6bbfcc20b
+index 000000000..e100456b7
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationCompletionNotificationTest.kt
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,59 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.MigrationAdvanceResult
@@ -9320,6 +9342,8 @@ index 000000000..6bbfcc20b
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
 +import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +
 +@RunWith(RobolectricTestRunner::class)
@@ -9347,7 +9371,14 @@ index 000000000..6bbfcc20b
 +        verify(exactly = 0) { notifier.notifyMigrationComplete(any()) }
 +
 +        coEvery { sdk.getMigrationState() } returns MigrationState.Complete
-+        repeat(2) { drive.run(sdk, key) }
++        val wallet = assertNotNull(MigrationScheduler.captureWalletWake(context))
++        val before = assertNotNull(MigrationScheduler.captureAccountWake(context, key, wallet))
++        val recover = MigrationScheduler(context).recoveryFor(key)
++        drive.run(sdk, key)
++        assertFalse(MigrationScheduler.whileWalletWorkAvailable(context, before) { error("Late retry") })
++        recover()
++        assertNull(MigrationWorkerHeartbeat.wakeId(context, key))
++        drive.run(sdk, key)
 +        verify(exactly = 1) { notifier.notifyMigrationComplete(key) }
 +        verify(exactly = 1) { notifier.cancelStepDue(key) }
 +        assertNull(MigrationWorkerHeartbeat.nextWakeAt(context, key))
@@ -41794,29 +41825,36 @@ index 6600cf554..21b640bf7 100644
 -                            onSuccess(ur)
 +                            accept(ur)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
-index 9c8b54fdb..82c3c4b66 100644
+index 9c8b54fdb..facba8c1e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 @@ -6 +5,0 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 -import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProvider
-@@ -14 +12,0 @@ class PersistServerSelectionUseCase(
+@@ -8,0 +8 @@ import co.electriccoin.zcash.ui.common.repository.WalletRepository
++import java.io.IOException
+@@ -14 +13,0 @@ class PersistServerSelectionUseCase(
 -    private val isServerSelectionAutomaticProvider: IsServerSelectionAutomaticProvider,
-@@ -17,0 +16 @@ class PersistServerSelectionUseCase(
+@@ -17,0 +17 @@ class PersistServerSelectionUseCase(
 +        val version = walletRepository.endpointVersion
-@@ -19 +18 @@ class PersistServerSelectionUseCase(
+@@ -19 +19 @@ class PersistServerSelectionUseCase(
 -        persistFlagAndEndpoint(isAutomatic = true, endpoint = endpoint)
 +        persistFlagAndEndpoint(true, endpoint, version)
-@@ -23,0 +23 @@ class PersistServerSelectionUseCase(
+@@ -23,0 +24 @@ class PersistServerSelectionUseCase(
 +        val version = walletRepository.endpointVersion
-@@ -25 +25 @@ class PersistServerSelectionUseCase(
+@@ -25 +26 @@ class PersistServerSelectionUseCase(
 -            ServerValidation.Valid -> persistFlagAndEndpoint(isAutomatic = false, endpoint = endpoint)
 +            ServerValidation.Valid -> persistFlagAndEndpoint(false, endpoint, version)
-@@ -31,3 +31,2 @@ class PersistServerSelectionUseCase(
+@@ -31,3 +32,7 @@ class PersistServerSelectionUseCase(
 -    private suspend fun persistFlagAndEndpoint(isAutomatic: Boolean, endpoint: LightWalletEndpoint) {
 -        isServerSelectionAutomaticProvider.store(isAutomatic)
 -        walletRepository.updateWalletEndpoint(endpoint)
 +    private suspend fun persistFlagAndEndpoint(isAutomatic: Boolean, endpoint: LightWalletEndpoint, version: Long) {
-+        if (!walletRepository.updateWalletEndpoint(endpoint, isAutomatic, version)) throw PersistEndpointException(null)
++        val stored = try {
++            walletRepository.updateWalletEndpoint(endpoint, isAutomatic, version)
++        } catch (_: IOException) {
++            false
++        }
++        if (!stored) throw PersistEndpointException(null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
 index 37853a3b4..3c99423bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
@@ -71772,21 +71810,38 @@ index 638b04663..000000000
 -        }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
-index 5db80f520..ae9b888ee 100644
+index 5db80f520..79f4ce65a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 @@ -7 +6,0 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 -import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProvider
 @@ -11,0 +11 @@ import io.mockk.coVerify
 +import io.mockk.every
-@@ -32 +31,0 @@ class PersistServerSelectionUseCaseTest {
+@@ -12,0 +13 @@ import io.mockk.mockk
++import kotlinx.coroutines.CancellationException
+@@ -13,0 +15 @@ import kotlinx.coroutines.test.runTest
++import java.io.IOException
+@@ -32 +33,0 @@ class PersistServerSelectionUseCaseTest {
 -    private val isAutomaticProvider = mockk<IsServerSelectionAutomaticProvider>(relaxed = true)
-@@ -39 +37,0 @@ class PersistServerSelectionUseCaseTest {
+@@ -39 +39,0 @@ class PersistServerSelectionUseCaseTest {
 -            isServerSelectionAutomaticProvider = isAutomaticProvider,
-@@ -45,0 +44,2 @@ class PersistServerSelectionUseCaseTest {
+@@ -45,0 +46,2 @@ class PersistServerSelectionUseCaseTest {
 +        every { walletRepository.endpointVersion } returns 3L
 +        coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } returns true
-@@ -47,0 +48,12 @@ class PersistServerSelectionUseCaseTest {
+@@ -47,0 +50,25 @@ class PersistServerSelectionUseCaseTest {
++    @Test
++    fun diskFailureUsesTheServerErrorPathAndCancellationPropagates() =
++        runTest {
++            coEvery { synchronizer.validateServerEndpoint(any(), endpoint) } returns ServerValidation.Valid
++            coEvery { getAutomaticEndpoint() } returns fastest
++            coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } throws IOException("disk")
++            assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
++            assertFailsWith<PersistEndpointException> { useCase.persistAutomatic() }
++
++            coEvery { walletRepository.updateWalletEndpoint(any(), any(), any()) } throws CancellationException()
++            assertFailsWith<CancellationException> { useCase.persistManual(endpoint) }
++        }
++
 +    @Test
 +    fun staleValidationReportsRejectedSelectionWithoutRebinding() =
 +        runTest {
@@ -71799,19 +71854,19 @@ index 5db80f520..ae9b888ee 100644
 +            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(endpoint, false, 3L) }
 +        }
 +
-@@ -55,2 +67 @@ class PersistServerSelectionUseCaseTest {
+@@ -55,2 +82 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 1) { isAutomaticProvider.store(false) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(endpoint) }
 +            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(endpoint, false, 3L) }
-@@ -68,2 +79 @@ class PersistServerSelectionUseCaseTest {
+@@ -68,2 +94 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
 +            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any(), any(), any()) }
-@@ -79,2 +89 @@ class PersistServerSelectionUseCaseTest {
+@@ -79,2 +104 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
 +            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any(), any(), any()) }
-@@ -90,2 +99 @@ class PersistServerSelectionUseCaseTest {
+@@ -90,2 +114 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 1) { isAutomaticProvider.store(true) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(fastest) }
 +            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(fastest, true, 3L) }

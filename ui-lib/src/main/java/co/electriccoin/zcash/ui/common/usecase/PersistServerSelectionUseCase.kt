@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.type.ServerValidation
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
+import java.io.IOException
 
 class PersistServerSelectionUseCase(
     private val application: Application,
@@ -29,7 +30,12 @@ class PersistServerSelectionUseCase(
     }
 
     private suspend fun persistFlagAndEndpoint(isAutomatic: Boolean, endpoint: LightWalletEndpoint, version: Long) {
-        if (!walletRepository.updateWalletEndpoint(endpoint, isAutomatic, version)) throw PersistEndpointException(null)
+        val stored = try {
+            walletRepository.updateWalletEndpoint(endpoint, isAutomatic, version)
+        } catch (_: IOException) {
+            false
+        }
+        if (!stored) throw PersistEndpointException(null)
     }
 
     private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint) =

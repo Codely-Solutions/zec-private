@@ -15,6 +15,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +44,14 @@ class MigrationCompletionNotificationTest {
         verify(exactly = 0) { notifier.notifyMigrationComplete(any()) }
 
         coEvery { sdk.getMigrationState() } returns MigrationState.Complete
-        repeat(2) { drive.run(sdk, key) }
+        val wallet = assertNotNull(MigrationScheduler.captureWalletWake(context))
+        val before = assertNotNull(MigrationScheduler.captureAccountWake(context, key, wallet))
+        val recover = MigrationScheduler(context).recoveryFor(key)
+        drive.run(sdk, key)
+        assertFalse(MigrationScheduler.whileWalletWorkAvailable(context, before) { error("Late retry") })
+        recover()
+        assertNull(MigrationWorkerHeartbeat.wakeId(context, key))
+        drive.run(sdk, key)
         verify(exactly = 1) { notifier.notifyMigrationComplete(key) }
         verify(exactly = 1) { notifier.cancelStepDue(key) }
         assertNull(MigrationWorkerHeartbeat.nextWakeAt(context, key))
