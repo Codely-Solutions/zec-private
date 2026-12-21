@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.LedgerBindingUnusableException
 import co.electriccoin.zcash.ui.common.datasource.LedgerDeviceDataSource
 import co.electriccoin.zcash.ui.common.datasource.LedgerLinkMissingException
+import co.electriccoin.zcash.ui.common.datasource.LedgerApprovalExpiredException
 import co.electriccoin.zcash.ui.common.datasource.LedgerSigningDataSource
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
@@ -352,11 +353,19 @@ class LedgerProposalRepositoryImpl(
                 publish(session, LedgerSigningState.Failed(LedgerIssue.unbound))
                 return
             }
-            if (ledgerSigningDataSource.isLinked || scanAndConnect(session)) {
+            requireApproval(session, approval)
+            if (ledgerSigningDataSource.isLinked || scanAndConnect(session, approval)) {
                 sign(session, pczt, account, approval)
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: LedgerApprovalExpiredException) {
+            synchronized(lock) {
+                if (generation == session) {
+                    if (ledgerSigningDataSource.isLinked) scheduleLinkClose()
+                    signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
+                }
+            }
         } catch (e: LedgerException.DeviceMismatch) {
             isPickerRequired = true
             publishLedgerFailure(session, e)
@@ -377,8 +386,9 @@ class LedgerProposalRepositoryImpl(
     /**
      * Looks for the device and connects to it. Returns false once the session has failed on the way.
      */
-    private suspend fun scanAndConnect(session: Int): Boolean {
+    private suspend fun scanAndConnect(session: Int, approval: HardwarePaymentApproval?): Boolean {
         val device = scan(session) ?: return false
+        requireApproval(session, approval)
         return connect(session, device)
     }
 
@@ -560,20 +570,26 @@ class LedgerProposalRepositoryImpl(
         return device
     }
 
+    private fun canSign(session: Int, approval: HardwarePaymentApproval?) = synchronized(lock) {
+        generation == session && (approval == null ||
+            (hardwarePayments.find(approval.id) === approval && approval.quoteAllowsSigning()))
+    }
+
+    private fun requireApproval(session: Int, approval: HardwarePaymentApproval?) {
+        if (!canSign(session, approval)) throw LedgerApprovalExpiredException()
+    }
+
     private suspend fun sign(
         session: Int,
         pczt: Pczt,
         account: LedgerAccount,
         approval: HardwarePaymentApproval?,
     ) {
-        if (approval != null && hardwarePayments.find(approval.id) !== approval) {
-            publish(session, LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry))
-            return
-        }
+        requireApproval(session, approval)
         Twig.info { "Ledger signing: stage Preparing" }
         publish(session, LedgerSigningState.Preparing)
         val signed =
-            ledgerSigningDataSource.sign(pczt.clonePczt(), account) { progress ->
+            ledgerSigningDataSource.sign(pczt.clonePczt(), account, { canSign(session, approval) }) { progress ->
                 publish(session, progress.toSigningState())
             }
         synchronized(lock) {
@@ -622,6 +638,10 @@ class LedgerProposalRepositoryImpl(
         selection = null
         pcztWithSignatures = null
         signingState.update { null }
+        synchronized(lock) { scheduleLinkClose() }
+    }
+
+    private fun scheduleLinkClose() {
         val previousClose = closeJob
         closeJob =
             scope.launch {

@@ -46,6 +46,8 @@ class HardwarePaymentApproval internal constructor(
     internal var submitted = false
     internal var discardPrefill: () -> Unit = {}
 
+    fun quoteAllowsSigning(): Boolean = reviewedQuote?.canFund() != false
+
     fun retirePrefillAfterHandoff() {
         discardPrefill()
         discardPrefill = {}

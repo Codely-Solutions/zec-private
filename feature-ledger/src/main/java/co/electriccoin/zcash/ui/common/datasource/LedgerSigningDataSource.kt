@@ -56,6 +56,7 @@ interface LedgerSigningDataSource {
     suspend fun sign(
         pczt: Pczt,
         account: LedgerAccount,
+        canSign: () -> Boolean = { true },
         onProgress: (LedgerSigningProgress) -> Unit,
     ): Pczt
 
@@ -123,6 +124,7 @@ class LedgerSigningDataSourceImpl(
     override suspend fun sign(
         pczt: Pczt,
         account: LedgerAccount,
+        canSign: () -> Boolean,
         onProgress: (LedgerSigningProgress) -> Unit,
     ): Pczt =
         mutex.withLock {
@@ -143,8 +145,10 @@ class LedgerSigningDataSourceImpl(
                 }
             try {
                 Twig.info { "Ledger signing: signing" }
+                val synchronizer = synchronizerProvider.getSynchronizer()
+                if (!canSign()) throw LedgerApprovalExpiredException()
                 val signed =
-                    synchronizerProvider.getSynchronizer().signPcztWithLedger(
+                    synchronizer.signPcztWithLedger(
                         pczt = pczt,
                         accountUuid = account.sdkAccount.accountUuid,
                         binding = binding,
@@ -209,3 +213,5 @@ class LedgerSigningDataSourceImpl(
         }
     }
 }
+
+internal class LedgerApprovalExpiredException : IllegalStateException()
