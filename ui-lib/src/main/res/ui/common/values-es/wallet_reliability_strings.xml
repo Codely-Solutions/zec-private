@@ -12,4 +12,5 @@
     <string name="private_wallet_reopen_for_data">Cierra la aplicación y vuelve a abrirla. Si el problema continúa, contacta con asistencia.</string>
     <string name="private_wallet_contact_support">Contactar con asistencia</string>
     <string name="private_insufficient_spendable_balance">Tu saldo disponible no cubre el monto y la comisión de red de Zcash. Reduce el monto e inténtalo de nuevo.</string>
+    <string name="private_shield_after_sync">Podrás blindar tus fondos cuando la billetera termine de sincronizarse.</string>
 </resources>

@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
+import co.electriccoin.zcash.ui.common.usecase.afterRefundWarning
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
@@ -383,31 +384,33 @@ internal class SwapVM(
             ) return@launch
             quoteActionInProgress = true
             try {
-                if (!navigateToSwapRefundWarning(fiatAmount = fiatAmount, mode = direction.toSwapMode())) {
-                    return@launch
-                }
-                internalState.update { it.copy(isRequestingQuote = true) }
-                when (direction) {
-                    SWAP_FROM_ZEC -> {
-                        requestSwapQuote.requestExactInput(
-                            amount = amount,
-                            address = address,
-                            selectedAsset = asset,
-                            slippage = slippage,
-                            canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                            contactNetwork = contactNetwork
-                        )
-                    }
+                requestSwapQuote.afterRefundWarning(
+                    router = navigationRouter,
+                    confirm = { navigateToSwapRefundWarning(fiatAmount, direction.toSwapMode()) }
+                ) {
+                    internalState.update { it.copy(isRequestingQuote = true) }
+                    when (direction) {
+                        SWAP_FROM_ZEC -> {
+                            requestSwapQuote.requestExactInput(
+                                amount = amount,
+                                address = address,
+                                selectedAsset = asset,
+                                slippage = slippage,
+                                canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                                contactNetwork = contactNetwork
+                            )
+                        }
 
-                    SWAP_INTO_ZEC -> {
-                        requestSwapQuote.requestFlexInputIntoZec(
-                            amount = amount,
-                            refundAddress = address,
-                            selectedAsset = asset,
-                            slippage = slippage,
-                            canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                            contactNetwork = contactNetwork
-                        )
+                        SWAP_INTO_ZEC -> {
+                            requestSwapQuote.requestFlexInputIntoZec(
+                                amount = amount,
+                                refundAddress = address,
+                                selectedAsset = asset,
+                                slippage = slippage,
+                                canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                                contactNetwork = contactNetwork
+                            )
+                        }
                     }
                 }
             } finally {

@@ -4,7 +4,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.model.AccountEdit
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -25,7 +28,6 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +39,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 
 /**
  * Edits the account [EditAccountArgs.accountKeyId] names, which must be the Zodl account or a
@@ -94,20 +98,34 @@ class EditAccountVM(
 
     private var colorPickerJob: Job? = null
 
+    private inner class Actions(val visit: EditVisit) {
+        val remove = { if (visit.permits()) onRemoveClick() }
+        val avatar = { if (visit.permits()) onAvatarEditClick() }
+        val change = { value: String -> if (visit.permits() && saveJob?.isActive != true) onValueChange(value) }
+        val save = { if (visit.permits()) onSaveClick(visit) }
+        val leave = { if (visit.permits()) onBack(visit) }
+    }
+
+    private val visits = MutableStateFlow<Actions?>(null)
+
+    internal fun display(visit: EditVisit) {
+        visits.value = Actions(visit)
+    }
+
     internal val state: StateFlow<EditAccountState?> =
         combine(
             account
                 .filterNotNull()
                 .distinctUntilChanged { old, new ->
                     old.sdkAccount.accountUuid == new.sdkAccount.accountUuid && old.currentName() == new.currentName()
-                },
+                }.combine(visits.filterNotNull()) { current, visit -> current to visit },
             isAccountNameTaken.observe(name.filterNotNull(), excludingAccountKeyId = args.accountKeyId),
             isSaving,
             storedColor,
             pickedColor,
-        ) { account, nameCheck, isSaving, stored, picked ->
+        ) { displayed, nameCheck, isSaving, stored, picked ->
             createState(
-                account = account,
+                displayed = displayed,
                 name = nameCheck.name,
                 isDuplicate = nameCheck.isTaken,
                 isSaving = isSaving,
@@ -120,7 +138,7 @@ class EditAccountVM(
         viewModelScope.launch {
             val current = account.first()
             if (current == null) {
-                navigationRouter.back()
+                back(visits.filterNotNull().first().visit)
             } else {
                 name.update { it ?: AccountNameLimit.cap(current.currentName()) }
             }
@@ -128,13 +146,14 @@ class EditAccountVM(
     }
 
     private fun createState(
-        account: WalletAccount,
+        displayed: Pair<WalletAccount, Actions>,
         name: String,
         isDuplicate: Boolean,
         isSaving: Boolean,
         color: Color?,
         isColorChanged: Boolean,
     ): EditAccountState {
+        val (account, actions) = displayed
         val viewOnly = account as? ViewOnlyAccount
         val isNameDuplicate = viewOnly != null && isDuplicate
         return EditAccountState.create(
@@ -151,18 +170,18 @@ class EditAccountVM(
                         info = viewOnlyContent.removeAccountInfo,
                         buttonText = viewOnlyContent.removeAccountButton,
                         isSaving = isSaving,
-                        onClick = ::onRemoveClick,
+                        onClick = actions.remove,
                     )
                 },
-            onAvatarEditClick = ::onAvatarEditClick,
-            onValueChange = ::onValueChange,
-            onSaveClick = ::onSaveClick,
-            onBack = ::onBack,
+            onAvatarEditClick = actions.avatar,
+            onValueChange = actions.change,
+            onSaveClick = actions.save,
+            onBack = actions.leave,
         )
     }
 
     private fun onAvatarEditClick() {
-        if (colorPickerJob?.isActive == true) return
+        if (colorPickerJob?.isActive == true || saveJob?.isActive == true) return
         colorPickerJob =
             viewModelScope.launch {
                 navigateToColorPicker(pickedColor.value ?: storedColor.value).collect { color ->
@@ -173,42 +192,41 @@ class EditAccountVM(
 
     private fun onValueChange(value: String) = name.update { AccountNameLimit.cap(value) }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun onSaveClick() {
-        if (saveJob?.isActive == true) return
+    private fun onSaveClick(visit: EditVisit) {
+        if (saveJob?.isActive == true || colorPickerJob?.isActive == true) return
         val typed = name.value ?: return
         val picked = pickedColor.value
-        saveJob =
-            viewModelScope.launch {
-                val current = account.first()
-                if (current == null) {
-                    navigationRouter.back()
-                    return@launch
-                }
-                val isTaken =
-                    current is ViewOnlyAccount && isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
-                if (isTaken) return@launch
-                val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
-                val color = newColor(picked, storedColor.value)
-                if (renamed == null && color == null) return@launch
-                isSaving.update { true }
-                try {
-                    renamed?.let { renameViewOnlyAccount(it, typed) }
-                    val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
-                    ensureActive()
-                    if (isColorSaved) {
-                        navigationRouter.back()
-                    } else {
-                        navigateToError(ErrorArgs.General(AccountColorNotSavedException()))
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    navigateToError(ErrorArgs.General(e))
-                } finally {
-                    isSaving.update { false }
-                }
+        saveJob = viewModelScope.launch {
+            isSaving.value = true
+            val job = coroutineContext.job
+            val edit = AccountEdit(visit.version, args.accountKeyId) { job.isActive && visit.permits() }
+            try {
+                withContext(edit) { save(visit, typed, picked) }
+            } finally {
+                isSaving.value = false
             }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun save(visit: EditVisit, typed: String, picked: Color?) {
+        try {
+            val current = account.first() ?: return back(visit)
+            val taken = current is ViewOnlyAccount && isAccountNameTaken(typed, args.accountKeyId)
+            val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
+            val color = newColor(picked, storedColor.value)
+            val unchanged = renamed == null && color == null
+            if (taken || !visit.permits() || unchanged) return
+            renamed?.let { renameViewOnlyAccount(it, typed) }
+            if (color != null && visit.permits() && !metadataRepository.setAccountColor(current, color)) {
+                throw AccountColorNotSavedException()
+            }
+            back(visit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (visit.permits()) navigateToError.showFromVisit(visit.entryId, visit.permits, ErrorArgs.General(e))
+        }
     }
 
     private fun onRemoveClick() {
@@ -216,32 +234,37 @@ class EditAccountVM(
         viewOnlyNavigator.forwardToRemoveAccount(args.accountKeyId)
     }
 
-    private fun onBack() {
+    private fun onBack(visit: EditVisit) {
         saveJob?.cancel()
-        navigationRouter.back()
+        back(visit)
     }
 
-    /** Whether [name] is a new, non-blank name for [account]. */
-    private fun canRename(
-        name: String,
-        account: ViewOnlyAccount
-    ): Boolean {
-        val trimmed = name.trim()
-        return trimmed.isNotEmpty() && trimmed != account.currentName()
+    private fun back(visit: EditVisit) {
+        if (visit.permits()) navigationRouter.navigateFromVisit(visit.entryId, visit.permits) { NavigationCommand.Back }
     }
-
-    /**
-     * The name the field edits: a view-only account's stored or imported name, empty when it shows
-     * the default view-only name. The Zodl account has no name of its own.
-     */
-    private fun WalletAccount.currentName(): String = (this as? ViewOnlyAccount)?.customName.orEmpty()
-
-    /** [picked] when it differs from the [stored] colour, otherwise null. */
-    private fun newColor(
-        picked: Color?,
-        stored: Color?
-    ): Color? = picked?.takeIf { it.toArgb() != stored?.toArgb() }
 }
+
+/** Whether [name] is a new, non-blank name for [account]. */
+private fun canRename(
+    name: String,
+    account: ViewOnlyAccount
+): Boolean {
+    val trimmed = name.trim()
+    return trimmed.isNotEmpty() && trimmed != account.currentName()
+}
+
+/**
+ * The name the field edits: a view-only account's stored or imported name, empty when it shows
+ * the default view-only name. The Zodl account has no name of its own.
+ */
+private fun WalletAccount.currentName(): String = (this as? ViewOnlyAccount)?.customName.orEmpty()
+
+/** [picked] when it differs from the [stored] colour, otherwise null. */
+private fun newColor(
+    picked: Color?,
+    stored: Color?
+): Color? = picked?.takeIf { it.toArgb() != stored?.toArgb() }
+
 
 /** The picked colour could not be written to the account's metadata. */
 internal class AccountColorNotSavedException : Exception("The account colour was not saved")

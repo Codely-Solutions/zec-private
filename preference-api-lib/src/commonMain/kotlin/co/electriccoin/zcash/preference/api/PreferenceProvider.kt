@@ -39,6 +39,12 @@ interface PreferenceProvider {
         value: Set<String>?
     )
 
+    suspend fun putStringSetIfAllowed(key: PreferenceKey, value: Set<String>?, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        putStringSet(key, value)
+        return true
+    }
+
     suspend fun putLong(
         key: PreferenceKey,
         value: Long?

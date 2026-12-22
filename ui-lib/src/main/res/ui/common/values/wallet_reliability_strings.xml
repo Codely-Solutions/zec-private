@@ -12,4 +12,5 @@
     <string name="private_wallet_reopen_for_data">Close and reopen the app. If this continues, contact support.</string>
     <string name="private_wallet_contact_support">Contact support</string>
     <string name="private_insufficient_spendable_balance">Your spendable balance cannot cover the amount and Zcash network fee. Lower the amount and try again.</string>
+    <string name="private_shield_after_sync">You can shield funds once your wallet finishes syncing.</string>
 </resources>

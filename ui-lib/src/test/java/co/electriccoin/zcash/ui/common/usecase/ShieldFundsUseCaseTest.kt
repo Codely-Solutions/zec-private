@@ -170,10 +170,12 @@ class ShieldFundsUseCaseTest {
                 live = !leave
                 command = pending.resolve(null)
             }
-            ledgerUseCase(pipeline, navigator, router = router)(false) { live }
+            val messages = mockk<MessageAvailabilityDataSource>(relaxed = true)
+            ledgerUseCase(pipeline, navigator, router = router, messages = messages)(false) { live }
             advanceUntilIdle()
             verify { navigator.approvedSignRoute("shield") }
             assertEquals(!leave, command is NavigationCommand.Forward)
+            verify(exactly = if (leave) 0 else 1) { messages.onShieldingInitiated() }
             verify(exactly = if (leave) 1 else 0) { pipeline.clear(shield) }
             verify(exactly = 0) { pipeline.clear() }
         }
@@ -355,6 +357,7 @@ class ShieldFundsUseCaseTest {
         ledgerNavigator: LedgerNavigator = mockk(relaxed = true),
         navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
         router: NavigationRouter = mockk(relaxed = true),
+        messages: MessageAvailabilityDataSource = mockk(relaxed = true),
     ) = ShieldFundsUseCase(
         access = AppAccessSession().apply { unlock() },
         keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
@@ -370,6 +373,6 @@ class ShieldFundsUseCaseTest {
                 coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
             },
         navigateToError = navigateToError,
-        messageAvailabilityDataSource = mockk<MessageAvailabilityDataSource>(relaxed = true)
+        messageAvailabilityDataSource = messages
     )
 }

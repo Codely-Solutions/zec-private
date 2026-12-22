@@ -12,6 +12,12 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun VKDetailScreen(args: VKDetailArgs) {
     val vm = koinViewModel<VKDetailVM> { parametersOf(args) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+        onPauseOrDispose { vm.onPause() }
+    }
+    androidx.compose.runtime.DisposableEffect(vm) {
+        onDispose { vm.hide() }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state != null) { state?.onBack() }
     state?.let { VKDetailView(state = it) }

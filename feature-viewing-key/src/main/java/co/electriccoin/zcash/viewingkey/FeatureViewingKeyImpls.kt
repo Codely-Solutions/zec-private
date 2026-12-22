@@ -97,11 +97,15 @@ internal class ViewOnlyAccountImporterImpl(
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
     private val navigationRouter: NavigationRouter,
 ) : ViewOnlyAccountImporter {
-    override fun hasPendingImport(): Boolean = pendingImportRepository.get() != null
+    override fun hasPendingImport(importId: String): Boolean =
+        pendingImportRepository.snapshot().let { it.id == importId && it.value != null }
 
-    override fun continueWithBirthday(birthday: BlockHeight?) {
-        val pending = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
-        pendingImportRepository.set(pending.copy(birthday = birthday))
+    override fun continueWithBirthday(importId: String, birthday: BlockHeight?) {
+        val snapshot = pendingImportRepository.snapshot()
+        val pending = snapshot.value ?: throw ViewOnlyPendingImportMissingException()
+        if (snapshot.id != importId || !pendingImportRepository.replace(pending, pending.copy(birthday = birthday))) {
+            throw ViewOnlyPendingImportMissingException()
+        }
         navigationRouter.forward(NameVKArgs)
     }
 }

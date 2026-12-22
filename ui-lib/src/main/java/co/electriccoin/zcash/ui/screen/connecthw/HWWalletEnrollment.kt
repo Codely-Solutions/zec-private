@@ -27,7 +27,7 @@ sealed interface HWWalletEnrollment {
     data object Ledger : HWWalletEnrollment
 
     @Serializable
-    data object ViewOnly : HWWalletEnrollment
+    data class ViewOnly(val importId: String = "") : HWWalletEnrollment
 }
 
 /**

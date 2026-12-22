@@ -289,7 +289,7 @@ fun NavGraphBuilder.walletNavGraph(
         }
         composable<AccountListArgs> { AccountListScreen(it) }
         dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute(), it) }
-        composable<EditAccountArgs> { EditAccountScreen(it.toRoute()) }
+        composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it) }
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData() }
         composable<ExportVKArgs> { ExportVKScreen() }

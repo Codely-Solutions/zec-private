@@ -57,15 +57,20 @@ class SpendableBalanceVM(
         val canShield = account.isSpendable && balances.isShieldingAvailable
         return SpendableBalanceState(
             title = stringRes(R.string.balances_spendableBalance_title),
-            message = createMessage(balances, canShield),
+            message = if (canShield && visit?.syncing == true) {
+                stringRes(R.string.private_shield_after_sync)
+            } else {
+                createMessage(balances, canShield)
+            },
             positive = createPositiveButton(canShield),
             onBack = ::onBack,
             rows = createInfoRows(balances),
             shieldButton = if (canShield) {
                 SpendableBalanceShieldButtonState(
                     amount = balances.transparentBalance,
+                    isEnabled = visit?.syncing != true,
                     onShieldClick = {
-                        if (visit != null) {
+                        if (visit?.permits() == true) {
                             shieldFunds(closeCurrentScreen = true) {
                                 visit.matches(it, account.sdkAccount.accountUuid, balances.transparentBalance)
                             }

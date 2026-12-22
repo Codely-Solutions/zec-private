@@ -33,8 +33,10 @@ internal class SubmitViewOnlyKeyUseCase(
     suspend operator fun invoke(
         input: String,
         network: ZcashNetwork = VersionInfo.NETWORK,
-    ): SubmitViewOnlyKeyResult =
-        when (val validation = validateUfvk(input, network)) {
+        permits: () -> Boolean = { true },
+    ): SubmitViewOnlyKeyResult {
+        val expected = pendingImportRepository.snapshot()
+        return when (val validation = validateUfvk(input, network)) {
             UfvkValidation.Invalid -> {
                 SubmitViewOnlyKeyResult.Invalid
             }
@@ -43,11 +45,14 @@ internal class SubmitViewOnlyKeyUseCase(
                 if (isAlreadyImported(validation.ufvk)) {
                     SubmitViewOnlyKeyResult.AlreadyImported
                 } else {
-                    pendingImportRepository.set(PendingViewOnlyImport(ufvk = validation.ufvk, name = ""))
-                    SubmitViewOnlyKeyResult.Accepted
+                    if (!permits()) throw CancellationException()
+                    val value = PendingViewOnlyImport(ufvk = validation.ufvk, name = "")
+                    val id = pendingImportRepository.accept(expected, value) ?: throw CancellationException()
+                    SubmitViewOnlyKeyResult.Accepted(id)
                 }
             }
         }
+    }
 
     /**
      * An early answer for the user, not the guard: the import repeats the lookup right before it
@@ -77,8 +82,8 @@ internal class SubmitViewOnlyKeyUseCase(
     }
 }
 
-internal enum class SubmitViewOnlyKeyResult {
-    Accepted,
-    Invalid,
-    AlreadyImported,
+internal sealed interface SubmitViewOnlyKeyResult {
+    data class Accepted(val id: String) : SubmitViewOnlyKeyResult
+    data object Invalid : SubmitViewOnlyKeyResult
+    data object AlreadyImported : SubmitViewOnlyKeyResult
 }

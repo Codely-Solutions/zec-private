@@ -25,4 +25,5 @@ data class SpendableBalanceRowState(
 data class SpendableBalanceShieldButtonState(
     val amount: Zatoshi,
     val onShieldClick: () -> Unit,
+    val isEnabled: Boolean = true,
 )

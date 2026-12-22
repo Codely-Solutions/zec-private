@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
@@ -63,10 +64,11 @@ internal class ScanZashiAddressVM(
         origin: PaymentReviewOrigin? = null,
         visit: ScreenVisit? = null,
         canDeliver: () -> Boolean = { true },
+        gift: GiftScreenOrigin? = null,
     ) =
         viewModelScope.launch {
             mutex.withLock {
-                handleScan(result, origin, visit, canDeliver)
+                handleScan(result, origin, visit, canDeliver, gift)
             }
         }
 
@@ -75,11 +77,12 @@ internal class ScanZashiAddressVM(
         origin: PaymentReviewOrigin?,
         visit: ScreenVisit?,
         canDeliver: () -> Boolean,
+        gift: GiftScreenOrigin?,
     ) {
         val isCurrent = { canDeliver() && visit?.isCurrent() != false && origin?.isCurrent?.invoke() != false }
         if (!acceptsScan(visit) || !isCurrent()) return
         if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
-            onGiftCardScanned(result)
+            onGiftCardScanned(result, gift, isCurrent)
             return
         }
         runCatchingRecoverable {
@@ -94,10 +97,13 @@ internal class ScanZashiAddressVM(
         }
     }
 
-    private fun onGiftCardScanned(link: String) {
-        state.update { ScanValidationState.VALID }
-        hasBeenScannedSuccessfully = true
-        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
+    private suspend fun onGiftCardScanned(link: String, gift: GiftScreenOrigin?, isCurrent: () -> Boolean) {
+        if (gift == null) return
+        val permits = { isCurrent() && gift.permits() }
+        navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), viewModelScope, gift.entryId, permits) {
+            state.value = ScanValidationState.VALID
+            hasBeenScannedSuccessfully = true
+        }.join()
     }
 
     private suspend fun validateAddress(address: String, origin: PaymentReviewOrigin?, isCurrent: () -> Boolean) {
@@ -140,13 +146,14 @@ internal class ScanZashiAddressVM(
         result: ImageToQrCodeResult,
         origin: PaymentReviewOrigin? = null,
         visit: ScreenVisit? = null,
+        gift: GiftScreenOrigin? = null,
     ) =
         viewModelScope.launch {
             mutex.withLock {
                 if (acceptsScan(visit)) {
                     when (result) {
                         is ImageToQrCodeResult.SingleCode -> {
-                            handleScan(result.text, origin, visit) { true }
+                            handleScan(result.text, origin, visit, { true }, gift)
                         }
 
                         ImageToQrCodeResult.MultipleCodes -> {

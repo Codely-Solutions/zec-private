@@ -46,7 +46,7 @@ interface ViewOnlyAccountImporter {
      * False after process death emptied the in-memory pending import; the screens then return to
      * the root.
      */
-    fun hasPendingImport(): Boolean
+    fun hasPendingImport(importId: String): Boolean
 
     /**
      * Stores [birthday] with the pending import and opens the naming step, which imports the
@@ -55,7 +55,7 @@ interface ViewOnlyAccountImporter {
      * @throws co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException if
      *         nothing is pending.
      */
-    fun continueWithBirthday(birthday: BlockHeight?)
+    fun continueWithBirthday(importId: String, birthday: BlockHeight?)
 }
 
 /**

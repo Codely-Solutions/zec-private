@@ -44,9 +44,9 @@ class ShieldFundsInfoVM(
                 onBack = ::onBack,
                 primaryButton =
                     ButtonState(
-                        isEnabled = account != null && isShieldFundsMessageEligible(account),
+                        isEnabled = account != null && isShieldFundsMessageEligible(account) && visit?.syncing != true,
                         onClick = {
-                            if (account != null && visit != null) {
+                            if (account != null && visit?.permits() == true) {
                                 shieldFunds(closeCurrentScreen = true) {
                                     visit.matches(it, account.sdkAccount.accountUuid, transparentAmount)
                                 }

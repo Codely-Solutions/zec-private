@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.provider
 
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import kotlinx.coroutines.currentCoroutineContext
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
@@ -38,10 +40,17 @@ private class MetadataKeyPreferenceDefault(
             ?.decode(secretKeyAccess)
 
     suspend fun putValue(uuid: AccountUuid, newValue: MetadataKey?) {
-        encryptedPreferenceProvider().putStringSet(
-            key = getKey(uuid),
-            value = newValue?.encode(secretKeyAccess)
-        )
+        val edit = currentCoroutineContext()[AccountEdit]
+        val value = newValue?.encode(secretKeyAccess)
+        val provider = encryptedPreferenceProvider()
+        if (edit == null) {
+            provider.putStringSet(getKey(uuid), value)
+        } else {
+            provider.putStringSetIfAllowed(getKey(uuid), value) {
+                edit.requireCurrent()
+                true
+            }
+        }
     }
 
     @OptIn(ExperimentalStdlibApi::class)

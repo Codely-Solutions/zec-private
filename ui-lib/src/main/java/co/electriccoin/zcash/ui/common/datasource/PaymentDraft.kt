@@ -27,7 +27,9 @@ class PaymentDraftOwner(
     internal val entryId: String?,
     internal val permitsWallet: () -> Boolean = { false },
     internal val permits: () -> Boolean,
-) {
+) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<PaymentDraftOwner>
+
     fun requireCurrent() {
         if (!permits()) throw CancellationException("Payment preparation is no longer current")
     }

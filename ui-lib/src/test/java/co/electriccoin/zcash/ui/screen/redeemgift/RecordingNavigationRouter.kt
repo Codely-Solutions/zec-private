@@ -34,6 +34,7 @@ internal class RecordingNavigationRouter : NavigationRouter {
             NavigationCommand.Back -> back()
             NavigationCommand.BackToRoot -> backToRoot()
             is NavigationCommand.Forward -> forward(*command.routes.toTypedArray())
+            is NavigationCommand.Replace -> replace(*command.routes.toTypedArray())
             is NavigationCommand.ReplaceFrom -> replaceFrom(command.route, *command.routes.toTypedArray())
             null -> Unit
             else -> error("Unexpected gift navigation")

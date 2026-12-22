@@ -3,9 +3,15 @@ package co.electriccoin.zcash.ui.common.provider
 import co.electriccoin.zcash.ui.common.model.near.QuoteRequest
 import co.electriccoin.zcash.ui.common.model.near.SubmitDepositTransactionRequest
 import co.electriccoin.zcash.ui.common.model.near.SwapType
+import co.electriccoin.zcash.global.WalletSdkTransportGate
+import io.mockk.mockk
+import io.mockk.verify
+import java.io.IOException
+import okhttp3.Interceptor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
@@ -40,6 +46,8 @@ class KtorNearApiProviderTest {
     private var responseContentType = "application/json"
 
     private var createCalls = 0
+    private var onCreate: () -> Unit = {}
+    private var beforeRetry: (() -> Unit)? = null
     private var createTorCalls = 0
 
     private val diagnosticEvents = mutableListOf<String>()
@@ -60,6 +68,41 @@ class KtorNearApiProviderTest {
             assertNull(request.headers[HttpHeaders.Authorization])
             assertRespectsTorPreference()
         }
+
+    @Test
+    fun revocationDuringClientCreationStopsTheQuoteBeforePost() = runBlocking {
+        var current = true
+        onCreate = { current = false }
+        assertFailsWith<IllegalStateException> {
+            kotlinx.coroutines.withContext(QuoteAdmission { current }) { provider.requestQuote(quoteRequest()) }
+        }
+        assertEquals(1, createCalls)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun revocationDuringConnectionSetupStopsTheNetworkAttempt() {
+        var current = true
+        val admission = QuoteAdmission { current }
+        val interceptor = walletNetworkAdmission(WalletSdkTransportGate(), admission)
+        val chain = mockk<Interceptor.Chain>()
+        admission.requireCurrent()
+        current = false
+        assertFailsWith<IOException> { interceptor.intercept(chain) }
+        verify(exactly = 0) { chain.proceed(any()) }
+    }
+
+    @Test
+    fun retryAfterRevocationCannotSendTheAddressesAgain() = runBlocking {
+        var current = true
+        beforeRetry = { current = false }
+        responseStatus = HttpStatusCode.ServiceUnavailable
+        assertFailsWith<IllegalStateException> {
+            kotlinx.coroutines.withContext(QuoteAdmission { current }) { provider.requestQuote(quoteRequest()) }
+        }
+        assertFalse(current)
+        assertEquals(1, requests.size)
+    }
 
     @Test
     fun requestQuoteDoesNotSendAuthorizationHeader() =
@@ -179,6 +222,7 @@ class KtorNearApiProviderTest {
 
         override suspend fun create(): HttpClient {
             createCalls++
+            onCreate()
             return HttpClient(
                 MockEngine { request ->
                     requests += request
@@ -189,6 +233,14 @@ class KtorNearApiProviderTest {
                     )
                 }
             ) {
+                install(walletAdmission {})
+                if (beforeRetry != null) {
+                    install(HttpRequestRetry) {
+                        retryOnServerErrors(maxRetries = 1)
+                        delayMillis { 1L }
+                        modifyRequest { beforeRetry?.invoke() }
+                    }
+                }
                 install(ContentNegotiation) { json() }
                 // Mirrors the production client so non-2xx responses surface as ResponseExceptions.
                 expectSuccess = true

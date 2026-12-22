@@ -52,8 +52,11 @@ class KtorNearApiProvider(
 
     override suspend fun requestQuote(request: QuoteRequest): QuoteResponseDto =
         execute {
+            val admission = kotlinx.coroutines.currentCoroutineContext()[QuoteAdmission]
+            admission?.requireCurrent()
             val response = diagnostics.trace(QuoteRequestStage.HTTP_REQUEST) {
                 post("https://1click.chaindefuser.com/v0/quote") {
+                    admission?.let { attributes.put(QuoteAdmission.attribute, it) }
                     contentType(ContentType.Application.Json)
                     setBody(request)
                 }

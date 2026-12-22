@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import co.electriccoin.zcash.ui.rememberScreenVisitState
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -45,13 +46,13 @@ internal fun AccountDataSource.scanOwner(account: WalletAccount, wallet: WalletW
 internal fun ScanFlow.readyForCamera(account: WalletAccount?) = this == ScanFlow.ADDRESS_BOOK || account != null
 
 private fun ScanImageRequest.pickPaymentImage(
-    visit: ScreenVisit?,
+    actions: PaymentScanActions,
     access: AppAccessSession,
     owner: (() -> Boolean)?,
     consume: (ImageToQrCodeResult, () -> Boolean) -> kotlinx.coroutines.Job,
 ): ((ImageToQrCodeResult?) -> Unit)? {
     val permits = access.capture()
-    return if (visit?.isCurrent() == true && permits != null) {
+    return if (actions.permits() && permits != null) {
         begin({ permits() && owner?.invoke() != false }, consume)
     } else {
         null
@@ -91,13 +92,15 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val onGalleryResult: (ImageToQrCodeResult, () -> Boolean) -> kotlinx.coroutines.Job = { result, permits ->
         scope.launch {
             val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true } ?: return@launch
-            if (permits()) viewModel.onImageScanned(result, captureOrigin(resumed, permits), resumed).join()
+            val gift = GiftScreenOrigin(entry.id, permits)
+            if (permits()) viewModel.onImageScanned(result, captureOrigin(resumed, permits), resumed, gift).join()
         }
     }
 
-    BackHandler {
-        navigationRouter.back()
-    }
+    val actions = PaymentScanActions(
+        navigationRouter, entry.id, cameraVisit, access, access.grant.collectAsStateWithLifecycle().value
+    )
+    BackHandler(onBack = actions::back)
 
     if (synchronizer == null || !args.flow.readyForCamera(displayed.value)) {
         // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
@@ -108,19 +111,22 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
         ScanView(
             snackbarHostState = snackbarHostState,
             cameraVisitKey = cameraVisit.takeUnless { gallery.pending },
-            onBack = { navigationRouter.back() },
+            onBack = actions::back,
             onScan = {
                 if (cameraVisit != null && canReadCamera()) {
-                    viewModel.onScanned(it, captureOrigin(cameraVisit, canReadCamera), cameraVisit, canReadCamera)
+                    val gift = GiftScreenOrigin(entry.id, actions::permits)
+                    val origin = captureOrigin(cameraVisit, canReadCamera)
+                    viewModel.onScanned(it, origin, cameraVisit, canReadCamera, gift)
                 }
             },
             onImageScan = {},
             onRestoreImageHandler = { gallery.restore(onGalleryResult) },
             onPickImage = {
                 val owner = displayed.value?.let { accounts.scanOwner(it, wallet) }
-                gallery.pickPaymentImage(visit.value, access, owner, onGalleryResult)
+                gallery.pickPaymentImage(actions, access, owner, onGalleryResult)
             },
-            onOpenSettings = {
+            onOpenSettings = settings@{
+                if (!actions.permits()) return@settings
                 runCatching {
                     context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
                 }.onFailure {

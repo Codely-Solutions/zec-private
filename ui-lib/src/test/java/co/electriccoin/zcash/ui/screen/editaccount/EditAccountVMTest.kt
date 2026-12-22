@@ -203,7 +203,7 @@ class EditAccountVMTest {
             runCurrent()
 
             coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "Savings") }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -239,7 +239,7 @@ class EditAccountVMTest {
             runCurrent()
             coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
             coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
 
             type(vm, "Keystone 2")
             assertNull(assertNotNull(vm.state.value).field.error)
@@ -280,7 +280,7 @@ class EditAccountVMTest {
             runCurrent()
 
             coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -294,7 +294,7 @@ class EditAccountVMTest {
             runCurrent()
 
             coVerify(exactly = 1) { accountDataSource.renameAccount(viewOnlyAccount(), "Savings") }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -337,12 +337,45 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).saveButton.onClick()
             runCurrent()
 
-            verify(exactly = 1) { navigateToError(ErrorArgs.General(failure), any()) }
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 1) { navigateToError.showFromVisit("edit", any(), ErrorArgs.General(failure)) }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
             val state = assertNotNull(vm.state.value)
             assertEquals("Savings", state.field.value.text())
             assertTrue(state.saveButton.isEnabled)
         }
+
+    @Test
+    fun returningToTheEditorCannotReviveAStaleSave() = runTest {
+        val vm = vm()
+        collect(vm)
+        var current = true
+        vm.display(EditVisit("old", 0L) { current })
+        type(vm, "Savings")
+        val stale = assertNotNull(vm.state.value).saveButton
+        current = false
+        vm.display(EditVisit("new", 1L) { true })
+        runCurrent()
+        stale.onClick()
+        runCurrent()
+        coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
+        verify(exactly = 0) { navigationRouter.custom(any()) }
+    }
+
+    @Test
+    fun relockDuringRenameStopsTheRemainingColorAndNavigation() = runTest {
+        var unlocked = true
+        val vm = vm()
+        vm.display(EditVisit("edit", 0L) { unlocked })
+        collect(vm)
+        pick(vm, Color(PICKED))
+        type(vm, "Savings")
+        coEvery { accountDataSource.renameAccount(any(), any()) } coAnswers { unlocked = false }
+        assertNotNull(vm.state.value).saveButton.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { accountDataSource.renameAccount(any(), any()) }
+        coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
+        verify(exactly = 0) { navigationRouter.custom(any()) }
+    }
 
     @Test
     fun aDoubleTapSavesOnce() =
@@ -363,7 +396,7 @@ class EditAccountVMTest {
             runCurrent()
 
             coVerify(exactly = 1) { accountDataSource.renameAccount(any(), any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -379,7 +412,7 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).onBack()
             runCurrent()
 
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -413,7 +446,7 @@ class EditAccountVMTest {
             val vm = vm()
             collect(vm)
 
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
             assertNull(vm.state.value)
         }
 
@@ -425,7 +458,7 @@ class EditAccountVMTest {
             val vm = vm(accountKeyId = EditAccountFixtures.hardwareUuid.toStorageKeyId())
             collect(vm)
 
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
             assertNull(vm.state.value)
         }
 
@@ -449,7 +482,7 @@ class EditAccountVMTest {
             coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED)) }
             assertEquals(EditAccountFixtures.viewOnlyUuid, saved.captured.sdkAccount.accountUuid)
             coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -479,7 +512,7 @@ class EditAccountVMTest {
             runCurrent()
 
             verifyColorNotSavedError()
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
             val state = assertNotNull(vm.state.value)
             assertEquals(Color(PICKED), state.avatarColor())
             assertTrue(state.saveButton.isEnabled)
@@ -622,7 +655,7 @@ class EditAccountVMTest {
             coVerify(exactly = 1) { metadataRepository.setAccountColor(capture(saved), Color(PICKED)) }
             assertEquals(EditAccountFixtures.zodlUuid, saved.captured.sdkAccount.accountUuid)
             coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -651,7 +684,7 @@ class EditAccountVMTest {
             runCurrent()
 
             verifyColorNotSavedError()
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
             val state = assertNotNull(vm.state.value)
             assertEquals(zodlIcon(Color(PICKED)), state.avatar.image)
             assertTrue(state.saveButton.isEnabled)
@@ -670,9 +703,9 @@ class EditAccountVMTest {
             assertNotNull(vm.state.value).saveButton.onClick()
             runCurrent()
 
-            verify(exactly = 1) { navigateToError(ErrorArgs.General(failure), any()) }
+            verify(exactly = 1) { navigateToError.showFromVisit("edit", any(), ErrorArgs.General(failure)) }
             coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
-            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.custom(any()) }
             assertEquals(Color(PICKED), assertNotNull(vm.state.value).avatarColor())
         }
 
@@ -698,7 +731,7 @@ class EditAccountVMTest {
 
             coVerify(exactly = 1) { accountDataSource.renameAccount(any(), any()) }
             coVerify(exactly = 2) { metadataRepository.setAccountColor(any(), Color(PICKED)) }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
 
     @Test
@@ -749,10 +782,10 @@ class EditAccountVMTest {
             save.onClick()
             runCurrent()
 
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
             coVerify(exactly = 0) { accountDataSource.renameAccount(any(), any()) }
             coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
-            verify(exactly = 0) { navigateToError(any(), any()) }
+            verify(exactly = 0) { navigateToError.showFromVisit(any(), any(), any()) }
         }
 
     /** Opens the picker, picks [color] and closes it. */
@@ -769,7 +802,7 @@ class EditAccountVMTest {
 
     private fun verifyColorNotSavedError() =
         verify(exactly = 1) {
-            navigateToError(match { (it as? ErrorArgs.General)?.exception is AccountColorNotSavedException }, any())
+            navigateToError.showFromVisit("edit", any(), match { it.exception is AccountColorNotSavedException })
         }
 
     private fun zodlIcon(color: Color) =
@@ -809,7 +842,7 @@ class EditAccountVMTest {
             viewOnlyNavigator = viewOnlyNavigator,
             viewOnlyContent = viewOnlyContent,
             isAccountNameTaken = isAccountNameTaken,
-        )
+        ).apply { display(EditVisit("edit", 0L) { true }) }
 
     private fun TestScope.collect(vm: EditAccountVM) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }

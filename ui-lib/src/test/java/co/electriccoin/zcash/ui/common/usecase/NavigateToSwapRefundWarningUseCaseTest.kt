@@ -33,7 +33,32 @@ class NavigateToSwapRefundWarningUseCaseTest {
             every { forward(*anyVararg()) } answers {
                 (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
             }
+        }.apply { collectQuoteCommands() }
+
+    @Test
+    fun droppedWarningReleasesTheNextAttempt() = runTest {
+        val warning = useCase()
+        every { router.custom(any()) } returns Unit
+        assertFalse(warning(null, SwapMode.EXACT_INPUT))
+        router.collectQuoteCommands()
+        val result = async(UnconfinedTestDispatcher(testScheduler)) { warning(null, SwapMode.EXACT_INPUT) }
+        warning.onCancel(forwarded.single() as SwapRefundWarningArgs)
+        assertFalse(result.await())
+    }
+
+    @Test
+    fun leavingWhileReadingPreferencesDoesNotOpenAWarningOnTheNextScreen() = runTest {
+        var current = true
+        router.collectQuoteCommands { current }
+        val storage = mockk<IsSwapRefundWarningDismissedStorageProvider>()
+        io.mockk.coEvery { storage.get(any()) } coAnswers {
+            current = false
+            false
         }
+        val warning = NavigateToSwapRefundWarningUseCase(router, storage)
+        assertFalse(warning(null, SwapMode.FLEX_INPUT))
+        assertTrue(forwarded.isEmpty())
+    }
 
     @Test
     fun amountAtOrAboveThresholdSkipsTheWarning() =

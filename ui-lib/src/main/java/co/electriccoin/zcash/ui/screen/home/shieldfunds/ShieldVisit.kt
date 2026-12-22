@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.home.shieldfunds
 
+import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -14,7 +16,9 @@ import co.electriccoin.zcash.ui.rememberScreenVisit
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.compose.koinInject
 
-internal class ShieldVisit(val permits: () -> Boolean) {
+internal class ShieldVisit(val syncing: Boolean = false, private val current: () -> Boolean) {
+    fun permits(): Boolean = !syncing && current()
+
     fun matches(account: WalletAccount, owner: AccountUuid, amount: Zatoshi): Boolean =
         permits() && account.sdkAccount.accountUuid == owner && account.transparentBalance == amount &&
             isShieldFundsMessageEligible(account)
@@ -25,8 +29,13 @@ internal fun BindShieldVisit(target: MutableStateFlow<ShieldVisit?>) {
     val visit = rememberScreenVisit(LocalLifecycleOwner.current)
     val access = koinInject<AppAccessSession>()
     val grant = access.grant.collectAsStateWithLifecycle().value
-    val current = remember(visit, access, grant) {
-        ShieldVisit { visit?.isCurrent() == true && access.permits(grant) }
+    val snapshots = koinInject<WalletSnapshotDataSource>().observe()
+    val syncing = snapshots.collectAsStateWithLifecycle().value?.status == Synchronizer.Status.SYNCING
+    val current = remember(visit, access, grant, syncing, snapshots) {
+        ShieldVisit(syncing) {
+            visit?.isCurrent() == true && access.permits(grant) &&
+                snapshots.value?.status != Synchronizer.Status.SYNCING
+        }
     }
     SideEffect { target.value = current }
 }

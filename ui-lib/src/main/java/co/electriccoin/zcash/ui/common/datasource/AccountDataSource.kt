@@ -26,6 +26,8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import co.electriccoin.zcash.ui.common.model.checkAccountEdit
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -418,13 +420,15 @@ class AccountDataSourceImpl(
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun requestNextShieldedAddress(requireFresh: Boolean): String {
+        val owner = kotlinx.coroutines.currentCoroutineContext()[PaymentDraftOwner]
+        owner?.requireCurrent()
         var result: String? = null
         scope
             .launch {
-                val accountUuid = getSelectedAccount().sdkAccount.accountUuid
+                val accountUuid = (owner?.account ?: getSelectedAccount()).sdkAccount.accountUuid
                 log("requestNextShieldedAddress for $accountUuid")
                 val responseChannel = Channel<String>(1)
-                requestNextShieldedAddressChannel.emit(AddressRequest(accountUuid, responseChannel))
+                requestNextShieldedAddressChannel.emit(AddressRequest(accountUuid, responseChannel, owner))
                 try {
                     val address = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) { responseChannel.receive() }
                     if (address == null) {
@@ -493,7 +497,14 @@ class AccountDataSourceImpl(
         account: ViewOnlyAccount,
         name: String
     ) = withContext(Dispatchers.IO) {
-        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
+        val version = coroutineContext[AccountEdit]?.version ?: walletWriteAccess.token()
+        account.checkAccountEdit()
+        val engine = synchronizerProvider.getSynchronizer()
+        walletWriteAccess.write(version) {
+            account.checkAccountEdit()
+            engine.renameAccount(account.sdkAccount.accountUuid, name)
+        } ?: throw CancellationException("Wallet replaced before account edit")
+        Unit
     }
 
     /**
@@ -645,6 +656,10 @@ class AccountDataSourceImpl(
                 .onSubscription { send(initial) }
                 .filter { it.accountUuid == sdkAccount.accountUuid }
                 .collect {
+                    if (it.owner?.permits() == false) {
+                        it.responseChannel.close()
+                        return@collect
+                    }
                     val address =
                         try {
                             rotateAddress()
@@ -714,7 +729,8 @@ class AccountDataSourceImpl(
 
 private data class AddressRequest(
     val accountUuid: AccountUuid,
-    val responseChannel: Channel<String>
+    val responseChannel: Channel<String>,
+    val owner: PaymentDraftOwner?,
 )
 
 /**

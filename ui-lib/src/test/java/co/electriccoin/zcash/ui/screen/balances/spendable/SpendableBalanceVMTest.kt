@@ -58,6 +58,16 @@ class SpendableBalanceVMTest {
         }
 
     @Test
+    fun syncingKeepsTheAmountVisibleAndDisablesShielding() =
+        runTest {
+            val state = stateFor(account(isSpendable = true), syncing = true)
+            val button = assertNotNull(state.shieldButton)
+            assertEquals(TRANSPARENT, button.amount)
+            assertEquals(false, button.isEnabled)
+            assertEquals(stringRes(co.electriccoin.zcash.ui.R.string.private_shield_after_sync), state.message)
+        }
+
+    @Test
     fun viewOnlyAccountIsNotOfferedShielding() =
         runTest {
             val state = stateFor(account(isSpendable = false))
@@ -124,7 +134,7 @@ class SpendableBalanceVMTest {
             )
         }
 
-    private fun TestScope.stateFor(account: WalletAccount): SpendableBalanceState {
+    private fun TestScope.stateFor(account: WalletAccount, syncing: Boolean = false): SpendableBalanceState {
         val accountDataSource =
             mockk<AccountDataSource> {
                 every { selectedAccount } returns MutableStateFlow(account)
@@ -136,6 +146,7 @@ class SpendableBalanceVMTest {
                 navigationRouter = mockk<NavigationRouter>(relaxed = true),
                 shieldFunds = mockk<ShieldFundsUseCase>(relaxed = true)
             )
+        vm.shieldVisit.value = co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit(syncing) { true }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
         return checkNotNull(vm.state.value)
     }

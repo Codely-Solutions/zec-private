@@ -1,6 +1,11 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.deliverFromVisit
+import kotlinx.coroutines.currentCoroutineContext
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.provider.IsSwapRefundWarningDismissedStorageProvider
 import co.electriccoin.zcash.ui.screen.swap.refundwarning.SwapRefundWarningArgs
@@ -47,8 +52,9 @@ class NavigateToSwapRefundWarningUseCase(
      */
     suspend operator fun invoke(fiatAmount: BigDecimal?, mode: SwapMode): Boolean {
         val isAboveThreshold = fiatAmount != null && fiatAmount >= SWAP_REFUND_WARNING_THRESHOLD_USD
-        if (isAboveThreshold || isSwapRefundWarningDismissed.get(mode)) return true
-        return showWarning(mode)
+        if (isAboveThreshold) return true
+        val origin = navigationRouter.origins?.captureOrigin(SwapRefundWarningArgs::class)
+        return origin != null && (isSwapRefundWarningDismissed.get(mode) || showWarning(mode, origin))
     }
 
     /**
@@ -59,15 +65,22 @@ class NavigateToSwapRefundWarningUseCase(
      * screen appears can never be dropped (a bare SharedFlow emit with no collector is lost and
      * would hang the caller).
      */
-    private suspend fun showWarning(mode: SwapMode): Boolean {
+    private suspend fun showWarning(mode: SwapMode, origin: NavigationOrigin): Boolean {
         if (isPending) return false
 
+        val owner = currentCoroutineContext()[PaymentDraftOwner]
+        val current = { origin.isCurrent() && owner?.permits() != false }
         isPending = true
         val result =
             try {
                 val args = SwapRefundWarningArgs(mode = mode)
                 pipeline
-                    .onSubscription { navigationRouter.forward(args) }
+                    .onSubscription {
+                        val delivered = navigationRouter.deliverFromVisit(origin.entryId, current) {
+                            NavigationCommand.Forward(listOf(args))
+                        }
+                        if (!delivered) emit(SwapRefundWarningPipelineResult.Cancelled(args))
+                    }
                     .first { it.args.requestId == args.requestId }
             } finally {
                 isPending = false

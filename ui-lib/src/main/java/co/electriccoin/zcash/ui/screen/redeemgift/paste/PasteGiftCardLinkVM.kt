@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
+import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,8 +28,7 @@ class PasteGiftCardLinkVM(
     /** The field's text as entered. */
     private val text = MutableStateFlow("")
 
-    /** Whether anything was taken from the clipboard on this screen. */
-    private var hasPasted = false
+    private var pasteOwner: PasteOwner? = null
 
     private var hasContinued = false
     private var editVersion = 0
@@ -67,9 +67,11 @@ class PasteGiftCardLinkVM(
     }
 
     private fun onPasteClick() {
-        val pasted = readClipboardText()?.trim() ?: return
-        hasPasted = true
-        onValueChange(pasted)
+        val pasted = readClipboardText() ?: return
+        // Another copy can have identical text and still invalidate a queued exit.
+        editVersion++
+        pasteOwner = pasted.owner
+        text.value = pasted.text.trim()
     }
 
     /**
@@ -103,10 +105,10 @@ class PasteGiftCardLinkVM(
         }
     }
 
-    /** Clears the clipboard once, if anything was pasted from it on this screen. */
+    /** Only the last explicitly pasted clip is eligible for removal. */
     private fun clearPasted() {
-        if (!hasPasted) return
-        hasPasted = false
-        clearClipboard()
+        val owner = pasteOwner ?: return
+        pasteOwner = null
+        clearClipboard(owner)
     }
 }

@@ -288,6 +288,7 @@ private fun BalanceShieldButton(state: SpendableBalanceShieldButtonState) {
                 state =
                     ButtonState(
                         text = stringRes(R.string.smartBanner_content_shield_button),
+                        isEnabled = state.isEnabled,
                         onClick = state.onShieldClick,
                         hapticFeedbackType = HapticFeedbackType.Confirm
                     )

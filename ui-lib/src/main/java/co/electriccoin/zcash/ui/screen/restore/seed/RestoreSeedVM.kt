@@ -202,22 +202,12 @@ class RestoreSeedVM(
 
     @Suppress("TooGenericExceptionCaught")
     private fun onPasteClicked() {
-        val text =
-            try {
-                readClipboardText()
-            } catch (_: RuntimeException) {
-                null
-            }
-        if (text == null || !pasteSeed(text)) {
+        val paste = readClipboardText()
+        if (paste == null || !pasteSeed(paste.text)) {
             pasteError.value = true
             return
         }
-        // Clear only the clip that supplied this phrase; a newer clip belongs to the user.
-        try {
-            if (readClipboardText() == text) clearClipboard()
-        } catch (_: RuntimeException) {
-            // Android can deny a second clipboard read. Keep the accepted phrase and newer clipboard content.
-        }
+        paste.owner?.let { clearClipboard(it) }
     }
 
     private fun pasteSeed(text: String): Boolean {

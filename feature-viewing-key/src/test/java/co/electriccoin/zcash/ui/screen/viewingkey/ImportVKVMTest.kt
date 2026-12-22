@@ -19,6 +19,8 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.importvk.ImportVKVM
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
+import co.electriccoin.zcash.ui.common.usecase.PasteOwner
+import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -61,13 +63,14 @@ class ImportVKVMTest {
 
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-    private var result = SubmitViewOnlyKeyResult.Accepted
+    private var result: SubmitViewOnlyKeyResult = SubmitViewOnlyKeyResult.Accepted("test")
 
     private val submit =
-        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any()) } answers { result } }
+        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any(), any()) } answers { result } }
 
     @BeforeTest
     fun setUp() {
+        navigationRouter.collectImportCommands()
         Dispatchers.setMain(StandardTestDispatcher())
     }
 
@@ -104,8 +107,8 @@ class ImportVKVMTest {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { submit.invoke(TYPED, any()) }
-            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
+            coVerify(exactly = 1) { submit.invoke(TYPED, any(), any()) }
+            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
             assertNull(vm.invalidKeySheet.value)
         }
 
@@ -207,7 +210,7 @@ class ImportVKVMTest {
     fun aDoubleTapSubmitsOnce() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
+            coEvery { submit.invoke(any(), any(), any()) } coAnswers { gate.await() }
             val vm = vm()
             collect(vm)
             type(vm, TYPED)
@@ -218,17 +221,17 @@ class ImportVKVMTest {
             assertTrue(vm.state.value.continueButton.isLoading)
             vm.state.value.continueButton
                 .onClick()
-            gate.complete(SubmitViewOnlyKeyResult.Accepted)
+            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
             runCurrent()
 
-            coVerify(exactly = 1) { submit.invoke(any(), any()) }
+            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
         }
 
     @Test
     fun backDuringTheCheckCancelsItSoNothingNavigatesLater() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
+            coEvery { submit.invoke(any(), any(), any()) } coAnswers { gate.await() }
             repository.set(PendingViewOnlyImport(ufvk = "uview1pending", name = ""))
             val vm = vm()
             collect(vm)
@@ -238,7 +241,7 @@ class ImportVKVMTest {
             runCurrent()
 
             vm.state.value.onBack()
-            gate.complete(SubmitViewOnlyKeyResult.Accepted)
+            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
@@ -247,17 +250,47 @@ class ImportVKVMTest {
         }
 
     @Test
+    fun droppedBackLeavesPasteAvailableForRetry() =
+        runTest {
+            val vm = vm()
+            collect(vm)
+            vm.state.value.onBack()
+            type(vm, TYPED)
+            vm.state.value.continueButton.onClick()
+            runCurrent()
+            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
+        }
+
+    @Test
+    fun editingTheKeyDuringLookupDiscardsTheOldResult() =
+        runTest {
+            val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
+            coEvery { submit.invoke(any(), any(), any()) } coAnswers { gate.await() }
+            val vm = vm()
+            collect(vm)
+            type(vm, TYPED)
+            vm.state.value.continueButton.onClick()
+            runCurrent()
+            type(vm, "replacement")
+            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
+            runCurrent()
+            verify(exactly = 0) { navigationRouter.forward(any()) }
+        }
+
+    @Test
     fun aPastedKeyIsWipedFromTheClipboardOnContinue() =
         runTest {
             val vm = vm()
             collect(vm)
+            val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
+            vm.onClipRead(owner)
             type(vm, TYPED)
 
             vm.state.value.continueButton
                 .onClick()
             runCurrent()
 
-            verify(exactly = 1) { clearClipboard.invoke() }
+            verify(exactly = 1) { clearClipboard(owner) }
         }
 
     @Test
@@ -265,12 +298,23 @@ class ImportVKVMTest {
         runTest {
             val vm = vm()
             collect(vm)
+            val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
+            vm.onClipRead(owner)
             type(vm, TYPED)
 
             vm.state.value.onBack()
 
-            verify(exactly = 1) { clearClipboard.invoke() }
+            verify(exactly = 1) { clearClipboard(owner) }
         }
+
+    @Test
+    fun aLargeKeyboardEditDoesNotImplyAPaste() = runTest {
+        val vm = vm()
+        collect(vm)
+        type(vm, TYPED)
+        vm.state.value.onBack()
+        verify(exactly = 0) { clearClipboard(any()) }
+    }
 
     @Test
     fun aTypedKeyLeavesTheClipboardAlone() =
@@ -284,7 +328,7 @@ class ImportVKVMTest {
             runCurrent()
             vm.state.value.onBack()
 
-            verify(exactly = 0) { clearClipboard.invoke() }
+            verify(exactly = 0) { clearClipboard(any()) }
         }
 
     @Test

@@ -125,18 +125,21 @@ class AndroidPreferenceProvider(
     }
 
     @SuppressLint("ApplySharedPref")
-    override suspend fun putStringSet(
+    override suspend fun putStringSet(key: PreferenceKey, value: Set<String>?) {
+        putStringSetIfAllowed(key, value) { true }
+    }
+
+    override suspend fun putStringSetIfAllowed(
         key: PreferenceKey,
-        value: Set<String>?
-    ) = withContext(dispatcher) {
+        value: Set<String>?,
+        canCommit: () -> Boolean,
+    ): Boolean = withContext(dispatcher) {
         mutex.withLock {
             val editor = sharedPreferences.edit()
-
             editor.putStringSet(key.key, value)
-
+            if (!canCommit()) return@withLock false
             editor.commitOrThrow()
-
-            Unit
+            true
         }
     }
 

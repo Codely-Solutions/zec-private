@@ -41,7 +41,7 @@ class CreateHWWalletAccountUseCase(
             }
 
             is HWWalletEnrollment.ViewOnly -> {
-                viewOnlyAccountImporter.hasPendingImport()
+                viewOnlyAccountImporter.hasPendingImport(enrollment.importId)
             }
         }
 
@@ -73,7 +73,7 @@ class CreateHWWalletAccountUseCase(
 
             is HWWalletEnrollment.ViewOnly -> {
                 try {
-                    viewOnlyAccountImporter.continueWithBirthday(birthday)
+                    viewOnlyAccountImporter.continueWithBirthday(enrollment.importId, birthday)
                 } catch (_: ViewOnlyPendingImportMissingException) {
                     navigationRouter.backToRoot()
                 }

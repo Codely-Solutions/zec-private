@@ -2,21 +2,22 @@ package co.electriccoin.zcash.ui.screen.viewingkey.importvk
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
+import co.electriccoin.zcash.ui.common.usecase.PasteOwner
+import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
-import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
-import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,10 +34,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * when the account first transacted, before it is named. The key stays in this view model's memory
  * and in the pending import only: it never goes into a route, the saved instance state or a log.
  *
- * The keyboard pastes into the field directly, so a paste is recognised by a single edit that adds
- * a long run of text. When one happened, the clipboard is cleared on Continue and on back, so the
- * key does not stay there. The clipboard is never read: on recent Android versions every read
- * shows a system notice.
+ * Only a clip read by the field and matched to its next edit is eligible for cleanup.
  *
  * When the SDK fails to read the key, the general error screen opens instead of the invalid-key
  * sheet, since nothing is known about the key then, and Continue can be tried again.
@@ -48,13 +46,15 @@ internal class ImportVKVM(
     private val navigationRouter: NavigationRouter,
     private val navigateToError: NavigateToErrorUseCase,
 ) : ViewModel() {
+    private val root = pendingImportRepository.begin()
     private val text = MutableStateFlow("")
 
     private val isSubmitting = MutableStateFlow(false)
 
     private val isInvalidKeySheetVisible = MutableStateFlow(false)
 
-    private var hasPasted = false
+    private var pendingRead: PasteOwner? = null
+    private var pasteOwner: PasteOwner? = null
 
     private var submitJob: Job? = null
 
@@ -81,7 +81,7 @@ internal class ImportVKVM(
      * flow has left the back stack. The pending key goes with it, whichever way the flow ended.
      */
     override fun onCleared() {
-        pendingImportRepository.clear()
+        pendingImportRepository.end(root)
         super.onCleared()
     }
 
@@ -97,36 +97,48 @@ internal class ImportVKVM(
         onBack = ::onBack,
     )
 
+    fun onClipRead(owner: PasteOwner?) {
+        pendingRead = owner
+    }
+
     private fun onValueChange(value: String) {
-        if (value.length - text.value.length >= PASTED_LENGTH) hasPasted = true
+        val read = pendingRead
+        pendingRead = null
+        if (read?.matchesText(value) == true) pasteOwner = read
         text.update { value }
     }
 
-    private fun onScanClick() = navigationRouter.forward(ScanVKArgs)
+    private fun onScanClick() {
+        val origin = navigationRouter.origins?.captureOrigin(ScanVKArgs::class) ?: return
+        navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
+            NavigationCommand.Forward(listOf(ScanVKArgs))
+        }
+    }
 
     private fun onContinueClick() {
         if (submitJob?.isActive == true || text.value.isBlank()) return
+        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
+        val submitted = text.value
+        val permits = {
+            origin.isCurrent() && text.value == submitted && pendingImportRepository.snapshot().root === root
+        }
         submitJob =
             viewModelScope.launch {
                 isSubmitting.update { true }
                 try {
-                    when (submitViewOnlyKey(text.value)) {
-                        SubmitViewOnlyKeyResult.Accepted -> {
-                            clearPasted()
-                            navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly))
-                        }
-
-                        SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            clearPasted()
-                            navigationRouter.forward(AlreadyImportedVKArgs)
-                        }
-
-                        SubmitViewOnlyKeyResult.Invalid -> {
-                            isInvalidKeySheetVisible.update { true }
+                    val result = submitViewOnlyKey(submitted, permits = permits)
+                    if (!permits()) return@launch
+                    val route = result.nextRoute()
+                    if (route == null) {
+                        isInvalidKeySheetVisible.update { true }
+                    } else {
+                        clearPasted()
+                        navigationRouter.navigateFromVisit(origin.entryId, permits) {
+                            NavigationCommand.Forward(listOf(route))
                         }
                     }
                 } catch (e: ViewOnlyKeyCheckException) {
-                    navigateToError(ErrorArgs.General(e))
+                    if (permits()) navigateToError(ErrorArgs.General(e))
                 } finally {
                     isSubmitting.update { false }
                 }
@@ -140,11 +152,14 @@ internal class ImportVKVM(
      */
     private fun onInvalidKeyScanClick() {
         if (sheetJob?.isActive == true) return
+        val origin = navigationRouter.origins?.captureOrigin(ScanVKArgs::class) ?: return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidKeySheet()
                 delay(350.milliseconds)
-                navigationRouter.forward(ScanVKArgs)
+                navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
+                    NavigationCommand.Forward(listOf(ScanVKArgs))
+                }
             }
     }
 
@@ -153,20 +168,18 @@ internal class ImportVKVM(
      * clipboard cleared when the key was pasted.
      */
     private fun onBack() {
+        sheetJob?.cancel()
         submitJob?.cancel()
         clearPasted()
-        pendingImportRepository.clear()
+        val pending = pendingImportRepository.snapshot()
+        if (pending.root === root) pending.value?.let { pendingImportRepository.replace(it, null) }
         navigationRouter.back()
     }
 
     private fun clearPasted() {
-        if (!hasPasted) return
-        hasPasted = false
-        clearClipboard()
-    }
-
-    private companion object {
-        /** An edit that adds at least this many characters at once is taken for a paste. */
-        const val PASTED_LENGTH = 20
+        pendingRead = null
+        val owner = pasteOwner ?: return
+        pasteOwner = null
+        clearClipboard(owner)
     }
 }
