@@ -252,6 +252,9 @@ class QuoteRecoveryTests(unittest.TestCase):
             'success-gate-missing-core': 'did not prove wallet and reservation were skipped',
             'success-gate-one-skipped-child': 'did not prove wallet and reservation were skipped',
             'success-gate-claim': 'protected funding reservation',
+            'success-gate-repeated-bridge': None,
+            'success-gate-middle-reserve': 'entered the wallet or reservation job',
+            'success-gate-middle-wallet': 'entered the wallet or reservation job',
             'success-without-build-failure': 'did not recover a failed original APK producer',
             'success-without-quote': None, 'funded-failed-quote': None, 'expired-quote': None,
             'ambiguous-quote': 'Ambiguous retained quote receipt',
@@ -338,10 +341,21 @@ class QuoteRecoveryTests(unittest.TestCase):
             responses = {'/actions/runs/7': run, '/git/matching-refs/heads/testnet-claims/release-42': claims}
             responses.update({f'/actions/artifacts/{row["id"]}': row for row in artifacts if 'id' in row})
             metadata.api.side_effect = responses.__getitem__
-            metadata.pages.side_effect = {
+            pages = {
                 '/actions/runs/7/attempts/1/jobs': first, '/actions/runs/7/attempts/2/jobs': second,
                 '/actions/runs/7/artifacts': artifacts,
-            }.get
+            }
+            if scenario in ('success-gate-repeated-bridge', 'success-gate-middle-reserve',
+                            'success-gate-middle-wallet'):
+                # A bridge can hit a rate limit again. A clean last attempt cannot erase earlier funding work.
+                responses['/actions/runs/7'] = dict(run, run_attempt=3)
+                middle = [dict(row, run_attempt=2) for row in first if row['name'] != 'build / hosted_core']
+                for role in ('reserve', 'wallet'):
+                    entered = scenario == 'success-gate-middle-' + role
+                    middle.append(job('hosted_core / ' + role, 2, 'failure' if entered else 'skipped'))
+                pages['/actions/runs/7/attempts/2/jobs'] = middle
+                pages['/actions/runs/7/attempts/3/jobs'] = [dict(row, run_attempt=3) for row in second]
+            metadata.pages.side_effect = pages.get
             proof = [{key: row[key] for key in ('id', 'digest', 'size_in_bytes')} for row in artifacts[:4]]
             quote = dict(build_source_sha=SOURCE, candidate_version_code=42, workflow_run_id=7, artifact_run_id=7,
                          quote_controller_sha=OLD, producer=proof[2], production_artifact=proof[0])
