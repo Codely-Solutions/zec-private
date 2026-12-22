@@ -466,6 +466,8 @@ def claim_hosted(address, root, port, negative, fauzec, post_by):
     # Recheck both providers. A positive status did not establish NU8 payout compatibility.
     try:
         _, fund = check_release_status(port, post_by)
+    except FundingWindowExpired:
+        raise
     except Exception as error:
         reason = ('transport' if isinstance(error, (ConnectionError, TimeoutError, http.client.IncompleteRead))
                   else 'tls' if isinstance(error, ssl.SSLError) else 'response')

@@ -32,6 +32,18 @@ class ReleaseStatusTest(unittest.TestCase):
                     core_faucet.check_release_status(12345, None)
                 self.assertEqual(select.call_count, attempts)
 
+    def test_claim_boundary_preserves_funding_budget_stage(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(
+                core_faucet, 'hosted_fallback_allowed', return_value=True), patch.object(
+                core_faucet.time, 'monotonic', side_effect=[1, 1, 1, 3]), patch.object(
+                core_faucet, 'select_faucet', side_effect=TimeoutError()) as select, patch.object(
+                core_faucet, 'request') as request:
+            with self.assertRaises(core_faucet.FundingWindowExpired):
+                core_faucet.claim_hosted('utest1' + 'a' * 50, root, 12345, True, False, 2)
+            self.assertEqual(select.call_count, 1)
+            request.assert_not_called()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def test_deadline_checked_before_second_status(self):
         with patch.object(core_faucet.time, 'monotonic', side_effect=[1, 3]), patch.object(
                 core_faucet, 'select_faucet', side_effect=TimeoutError()) as select:
