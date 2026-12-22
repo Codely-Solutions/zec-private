@@ -14,6 +14,32 @@ import core_faucet
 from contextlib import contextmanager
 
 
+class ReleaseStatusTest(unittest.TestCase):
+    def test_repeat_public_reads_only(self):
+        result = ({}, core_faucet.claim_valar)
+        with patch.object(core_faucet, 'select_faucet', side_effect=[ConnectionResetError(), result]) as select:
+            self.assertIs(core_faucet.check_release_status(12345, None), result)
+            self.assertEqual(select.call_count, 2)
+            for call in select.call_args_list:
+                self.assertEqual(call.args, (12345,))
+                self.assertEqual(call.kwargs, {'allow_fallback': True})
+
+    def test_fail_closed_and_bound_retries(self):
+        for error, attempts in [(TimeoutError(), 2), (ValueError(), 1), (RuntimeError(), 1),
+                                (core_faucet.ssl.SSLCertVerificationError(), 1)]:
+            with patch.object(core_faucet, 'select_faucet', side_effect=error) as select:
+                with self.assertRaises(type(error)):
+                    core_faucet.check_release_status(12345, None)
+                self.assertEqual(select.call_count, attempts)
+
+    def test_deadline_checked_before_second_status(self):
+        with patch.object(core_faucet.time, 'monotonic', side_effect=[1, 3]), patch.object(
+                core_faucet, 'select_faucet', side_effect=TimeoutError()) as select:
+            with self.assertRaises(core_faucet.FundingWindowExpired):
+                core_faucet.check_release_status(12345, 2)
+            self.assertEqual(select.call_count, 1)
+
+
 class PublicDiscoveryTest(unittest.TestCase):
     def test_primary_failure_does_not_log_response(self):
         import traceback

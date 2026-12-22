@@ -260,6 +260,17 @@ def fauzec_readiness(port):
                 claim_requests=0)
 
 
+def check_release_status(port, post_by):
+    """Repeat only public GETs once after a transport interruption, never a funding call."""
+    require_funding_window(post_by)
+    try:
+        return select_faucet(port, allow_fallback=True)
+    except (ConnectionError, TimeoutError, http.client.IncompleteRead):
+        require_funding_window(post_by)
+        print('Provider status transport interrupted. Repeating public checks once over Tor.', flush=True)
+        return select_faucet(port, allow_fallback=True)
+
+
 def select_faucet(port, allow_fallback):
     # Keep the primary out of funded acceptance until NU8 payouts are independently verified.
     replacement = allow_fallback and hosted_fallback_allowed()
@@ -454,9 +465,11 @@ def claim_hosted(address, root, port, negative, fauzec, post_by):
 
     # Recheck both providers. A positive status did not establish NU8 payout compatibility.
     try:
-        _, fund = select_faucet(port, allow_fallback=True)
-    except Exception:
-        raise RuntimeError('Hosted provider recheck failed; no claim') from None
+        _, fund = check_release_status(port, post_by)
+    except Exception as error:
+        reason = ('transport' if isinstance(error, (ConnectionError, TimeoutError, http.client.IncompleteRead))
+                  else 'tls' if isinstance(error, ssl.SSLError) else 'response')
+        raise RuntimeError(f'Hosted provider recheck failed ({reason}); no claim') from None
     if fund is not (claim_fauzec if fauzec else claim_valar):
         raise RuntimeError('Hosted fallback requires the reviewed provider; no claim')
     alternate_negative = verify_unavailable_proxy(host)
