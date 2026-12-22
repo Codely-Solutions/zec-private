@@ -17,8 +17,9 @@ permissions:
   actions: read
   contents: read
   pull-requests: read
+# Coalesce updates to one PR while keeping every discovery run independent.
 concurrency:
-  group: maintenance-watch
+  group: maintenance-watch-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   watch:
