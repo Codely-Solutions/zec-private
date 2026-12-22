@@ -36,8 +36,7 @@ import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetArgs
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
-import co.electriccoin.zcash.ui.screen.scan.ScanArgs
-import co.electriccoin.zcash.ui.screen.scan.ScanFlow
+import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
 import co.electriccoin.zcash.ui.screen.send.ext.Saver
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
@@ -82,21 +81,16 @@ internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
 
     val exchangeRateState = exchangeRateRepository.state.collectAsStateWithLifecycle().value
 
-    BackHandler { navigationRouter.back() }
+    val actions = PaymentScanActions(
+        navigationRouter, entry.id, visit, access, access.grant.collectAsStateWithLifecycle().value
+    )
+    BackHandler(onBack = actions::back)
 
     WrapSend(
         balanceWidgetState = balanceState,
         exchangeRateState = exchangeRateState,
-        goToQrScanner = {
-            navigationRouter.forward(
-                ScanArgs(
-                    ScanFlow.SEND,
-                    isScanZip321Enabled = args.isScanZip321Enabled,
-                    sendEntryId = entry.id
-                )
-            )
-        },
-        goBack = { navigationRouter.back() },
+        goToQrScanner = { actions.open(args.isScanZip321Enabled) },
+        goBack = actions::back,
         hasCameraFeature = hasCameraFeature,
         sendArguments = args,
         sendEntryId = entry.id,

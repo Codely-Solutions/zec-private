@@ -250,5 +250,13 @@
     "Address Book ignores late add, edit and Back actions after you leave. Manual entry for a swap contact keeps the selected network.",
     "Naming or finishing a view-only import no longer clears a newer import that started while the wallet was checking the first one.",
     "Before submitting a transaction, the wallet reads the server and selection mode together. Foreground and background updates go to the active wallet sync service."
+  ],
+  "v1.0.5-private.60": [
+    "Payment scans and gift links stay with the screen that opened them. You can retry a scan if the wallet misses the navigation request.",
+    "After you paste a recovery phrase, viewing key or gift link, the wallet checks for a newer clipboard item before clearing the original.",
+    "Viewing-key imports keep the birthday and account name with the correct key. Hiding a revealed key or leaving the screen cancels a pending QR share.",
+    "The wallet rechecks your account and unlock status before saving name or color changes.",
+    "Swap, CrossPay and Flex Input keep your original account through the refund warning. If the warning fails to open, you can try again. If the review screen fails to open, you can retry while the quote is valid.",
+    "You can start shielding once the wallet finishes syncing. The balance sheet explains the delay, and interrupted hardware wallet preparation leaves Shield available to retry."
   ]
 }

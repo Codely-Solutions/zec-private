@@ -6,6 +6,8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.AccountAppearanceMetadataV3
@@ -53,6 +55,18 @@ class MetadataRepositoryAccountColorTest {
     @AfterTest
     fun tearDown() {
         unmockkAll()
+    }
+
+    @Test
+    fun revokedColorEditCannotWriteOrSwitchAccount() = runTest {
+        val revoked = AccountEdit(0L, VIEW_ONLY_UUID.toStorageKeyId()) { false }
+        val wrongAccount = AccountEdit(0L, SELECTED_UUID.toStorageKeyId()) { true }
+        for (edit in listOf(revoked, wrongAccount)) {
+            kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+                kotlinx.coroutines.withContext(edit) { repository.setAccountColor(viewOnly, Color(PICKED)) }
+            }
+        }
+        coVerify(exactly = 0) { metadataDataSource.setAccountColor(any(), any()) }
     }
 
     @Test

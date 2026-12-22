@@ -33,13 +33,28 @@ class SubmitViewOnlyKeyUseCaseTest {
     private val key = UfvkFixtures.MAINNET_FULL
 
     @Test
+    fun replacementDuringLookupSurvivesLateValidation() =
+        runTest {
+            val next = PendingViewOnlyImport(ufvk = key, name = "")
+            val synchronizer = mockk<Synchronizer>()
+            coEvery { synchronizer.findAccountSharingKeyComponents(any()) } coAnswers {
+                repository.set(next)
+                null
+            }
+            kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+                useCase(synchronizer).submit("input")
+            }
+            kotlin.test.assertSame(next, repository.get())
+        }
+
+    @Test
     fun aKeyNoAccountSharesAComponentWithBecomesThePendingImport() =
         runTest {
             val synchronizer = synchronizerFinding(null)
 
             val result = useCase(synchronizer).submit("  input ")
 
-            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(SubmitViewOnlyKeyResult.Accepted(repository.snapshot().id), result)
             assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
             coVerify { synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(key)) }
         }
@@ -94,7 +109,7 @@ class SubmitViewOnlyKeyUseCaseTest {
 
             val result = useCase(synchronizer).submit("input")
 
-            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(SubmitViewOnlyKeyResult.Accepted(repository.snapshot().id), result)
             assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
         }
 
@@ -108,7 +123,7 @@ class SubmitViewOnlyKeyUseCaseTest {
 
             val result = useCase(synchronizer).submit("input")
 
-            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(SubmitViewOnlyKeyResult.Accepted(repository.snapshot().id), result)
         }
 
     @Test
@@ -122,7 +137,7 @@ class SubmitViewOnlyKeyUseCaseTest {
                     pendingImportRepository = repository,
                 ).submit("input")
 
-            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(SubmitViewOnlyKeyResult.Accepted(repository.snapshot().id), result)
             assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
         }
 
@@ -136,7 +151,7 @@ class SubmitViewOnlyKeyUseCaseTest {
 
             val result = useCase(synchronizer).submit("input")
 
-            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(SubmitViewOnlyKeyResult.Accepted(repository.snapshot().id), result)
             assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
         }
 

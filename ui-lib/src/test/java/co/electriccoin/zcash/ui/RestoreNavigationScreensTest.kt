@@ -23,6 +23,7 @@ import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import co.electriccoin.zcash.ui.common.usecase.RestoreWalletUseCase
+import co.electriccoin.zcash.ui.common.usecase.ClipboardPaste
 import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.design.KeyboardManager
@@ -187,7 +188,7 @@ class RestoreNavigationScreensTest {
                 RestoreSeedVM(
                     router,
                     ValidateSeedUseCase(),
-                    mockk { every { this@mockk() } returns fixture },
+                    mockk { every { this@mockk() } returns ClipboardPaste(fixture, null) },
                     mockk(relaxed = true),
                 )
             }

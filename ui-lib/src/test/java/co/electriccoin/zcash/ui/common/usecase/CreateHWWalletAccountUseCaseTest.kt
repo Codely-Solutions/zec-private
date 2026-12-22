@@ -109,9 +109,9 @@ class CreateHWWalletAccountUseCaseTest {
                     navigationRouter = navigationRouter,
                 )
 
-            useCase(HWWalletEnrollment.ViewOnly, birthday)
+            useCase(HWWalletEnrollment.ViewOnly("test"), birthday)
 
-            verify(exactly = 1) { viewOnlyAccountImporter.continueWithBirthday(birthday) }
+            verify(exactly = 1) { viewOnlyAccountImporter.continueWithBirthday("test", birthday) }
             coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any()) }
             coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any()) }
             verify(exactly = 0) { navigationRouter.backToRoot() }
@@ -122,13 +122,13 @@ class CreateHWWalletAccountUseCaseTest {
         runTest {
             val viewOnlyAccountImporter =
                 mockk<ViewOnlyAccountImporter>(relaxed = true) {
-                    every { continueWithBirthday(any()) } throws ViewOnlyPendingImportMissingException()
+                    every { continueWithBirthday(any(), any()) } throws ViewOnlyPendingImportMissingException()
                 }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val useCase =
                 useCase(viewOnlyAccountImporter = viewOnlyAccountImporter, navigationRouter = navigationRouter)
 
-            useCase(HWWalletEnrollment.ViewOnly, birthday = null)
+            useCase(HWWalletEnrollment.ViewOnly("test"), birthday = null)
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
         }
@@ -158,8 +158,8 @@ class CreateHWWalletAccountUseCaseTest {
         assertTrue(useCase(hasPendingPairing = true).isReady(HWWalletEnrollment.Ledger))
         assertFalse(useCase(hasPendingPairing = false).isReady(HWWalletEnrollment.Ledger))
 
-        assertTrue(useCase(hasPendingViewOnlyImport = true).isReady(HWWalletEnrollment.ViewOnly))
-        assertFalse(useCase(hasPendingViewOnlyImport = false).isReady(HWWalletEnrollment.ViewOnly))
+        assertTrue(useCase(hasPendingViewOnlyImport = true).isReady(HWWalletEnrollment.ViewOnly("test")))
+        assertFalse(useCase(hasPendingViewOnlyImport = false).isReady(HWWalletEnrollment.ViewOnly("test")))
     }
 
     private fun useCase(
@@ -188,7 +188,7 @@ class CreateHWWalletAccountUseCaseTest {
             },
         viewOnlyAccountImporter =
             viewOnlyAccountImporter.also {
-                every { it.hasPendingImport() } returns hasPendingViewOnlyImport
+                every { it.hasPendingImport("test") } returns hasPendingViewOnlyImport
             },
         navigationRouter = navigationRouter,
     )

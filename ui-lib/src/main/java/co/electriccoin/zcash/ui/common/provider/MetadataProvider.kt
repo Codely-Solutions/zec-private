@@ -19,7 +19,8 @@ interface MetadataProvider {
     fun writeMetadataToFile(
         file: File,
         metadata: MetadataV3,
-        metadataKey: MetadataKey
+        metadataKey: MetadataKey,
+        beforeReplace: (() -> Unit)? = null,
     )
 
     fun readMetadataFromFile(
@@ -65,7 +66,8 @@ class MetadataProviderImpl(
     override fun writeMetadataToFile(
         file: File,
         metadata: MetadataV3,
-        metadataKey: MetadataKey
+        metadataKey: MetadataKey,
+        beforeReplace: (() -> Unit)?,
     ) {
         val tempFile = File(file.parentFile, file.name + METADATA_TEMP_FILE_SUFFIX)
         runCatching {
@@ -79,6 +81,7 @@ class MetadataProviderImpl(
                 stream.flush()
                 fileStream.fd.sync()
             }
+            beforeReplace?.invoke()
             Files.move(
                 tempFile.toPath(),
                 file.toPath(),

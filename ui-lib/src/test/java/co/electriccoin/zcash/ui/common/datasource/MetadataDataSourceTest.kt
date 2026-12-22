@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -858,6 +861,24 @@ class MetadataDataSourceTest {
                 written.captured.accountMetadata.annotations
                     .map { it.content }
             )
+        }
+
+    @Test
+    fun revokedEditCannotWriteAfterFileAcquisition() =
+        runTest {
+            var allowed = true
+            every { metadataStorageProvider.getStorageFiles(key) } returns emptyList()
+            every { metadataStorageProvider.getOrCreateStorageFile(key) } answers {
+                allowed = false
+                canonicalFile
+            }
+            val source = dataSource()
+            assertFailsWith<CancellationException> {
+                withContext(AccountEdit(1, "original") { allowed }) {
+                    source.setAccountColor(Color(0x80BE38F3), key)
+                }
+            }
+            verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
         }
 
     @Test

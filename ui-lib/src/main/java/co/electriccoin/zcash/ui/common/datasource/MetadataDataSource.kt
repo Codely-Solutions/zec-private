@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import kotlinx.coroutines.currentCoroutineContext
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.spackle.Twig
@@ -635,7 +637,9 @@ class MetadataDataSourceImpl(
         withContext(ioDispatcher) {
             runCatchingRecoverable {
                 val file = metadataStorageProvider.getOrCreateStorageFile(key)
-                metadataProvider.writeMetadataToFile(file, metadata, key)
+                val edit = currentCoroutineContext()[AccountEdit]
+                edit?.requireCurrent()
+                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
             }.onFailure { e -> Twig.warn(e) { "Failed to write metadata" } }
                 .isSuccess
         }

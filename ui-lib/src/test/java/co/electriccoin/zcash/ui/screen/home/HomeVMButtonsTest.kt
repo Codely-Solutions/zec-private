@@ -179,6 +179,7 @@ class HomeVMButtonsTest {
         var current = true
         val visit = ShieldVisit { current }
 
+        assertEquals(false, ShieldVisit(syncing = true) { true }.matches(original, owner, amount))
         assertEquals(true, visit.matches(original, owner, amount))
         assertEquals(false, visit.matches(other, owner, amount))
         assertEquals(false, visit.matches(original, owner, Zatoshi(300_000)))

@@ -27,6 +27,8 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import kotlinx.coroutines.CoroutineScope
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import co.electriccoin.zcash.ui.common.model.checkAccountEdit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -418,8 +420,20 @@ class MetadataRepositoryImpl(
             emitAll(metadataDataSource.observe(key, version).dropWhile { it == null })
         }.catch { e -> Twig.error { "Unable to read metadata: ${e.javaClass.simpleName}" } }
 
-    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean =
-        updateMetadataAndAwait(account) { metadataDataSource.setAccountColor(color = color, key = it) }
+    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
+        val edit = kotlinx.coroutines.currentCoroutineContext()[AccountEdit]
+        val version = edit?.version ?: walletWriteAccess.token()
+        val save: suspend (MetadataKey) -> Boolean = { key ->
+            account.checkAccountEdit()
+            metadataDataSource.setAccountColor(color = color, key = key)
+        }
+        return if (edit == null) {
+            updateMetadataAndAwait(account, version, save)
+        } else {
+            account.checkAccountEdit()
+            scope.async(edit) { updateMetadataLocked(version, account, save) }.await()
+        }
+    }
 
     override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
 
@@ -479,6 +493,7 @@ class MetadataRepositoryImpl(
             if (key != null) {
                 key
             } else {
+                account.checkAccountEdit()
                 val persistableWallet = persistableWalletProvider.requirePersistableWallet()
                 val zashiAccount = accountDataSource.getZashiAccount()
                 val newKey =
@@ -495,6 +510,7 @@ class MetadataRepositoryImpl(
                             }
                     )
                 walletWriteAccess.write(version) {
+                    account.checkAccountEdit()
                     metadataKeyStorageProvider.store(uuid, newKey)
                     newKey
                 }

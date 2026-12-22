@@ -26,6 +26,7 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
+import co.electriccoin.zcash.ui.common.usecase.afterRefundWarning
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
@@ -283,18 +284,20 @@ internal class PayVM(
             ) return@launch
             quoteActionInProgress = true
             try {
-                if (!navigateToSwapRefundWarning(fiatAmount = fiatAmount, mode = SwapMode.EXACT_OUTPUT)) {
-                    return@launch
+                requestSwapQuote.afterRefundWarning(
+                    router = navigationRouter,
+                    confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
+                ) {
+                    internalState.update { it.copy(isRequestingQuote = true) }
+                    requestSwapQuote.requestExactOutput(
+                        amount = amount,
+                        address = address,
+                        selectedAsset = asset,
+                        slippage = slippage,
+                        canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                        contactNetwork = contactNetwork
+                    )
                 }
-                internalState.update { it.copy(isRequestingQuote = true) }
-                requestSwapQuote.requestExactOutput(
-                    amount = amount,
-                    address = address,
-                    selectedAsset = asset,
-                    slippage = slippage,
-                    canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                    contactNetwork = contactNetwork
-                )
             } finally {
                 quoteActionInProgress = false
                 internalState.update { it.copy(isRequestingQuote = false) }

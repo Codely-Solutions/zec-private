@@ -761,6 +761,26 @@ class SwapVMTest {
         }
 
     @Test
+    fun accountChangeWhileConfirmingRefundCannotAuthorizeTheOldDraft() = runTest {
+        val harness = harness()
+        var current = true
+        val owner = co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { current }
+        coEvery { harness.requestSwapQuote.captureWarningOwner() } returns owner
+        coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers {
+            current = false
+            true
+        }
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+        coVerify(exactly = 0) {
+            harness.requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
+            harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
     fun repeatedQuoteTapWhileRefundWarningPendingRequestsOnlyOnce() =
         runTest {
             val harness = harness()
@@ -843,6 +863,8 @@ class SwapVMTest {
                 coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
             }
         val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
+        coEvery { requestSwapQuote.captureWarningOwner() } returns
+            co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { true }
         val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
         val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
         val navigationRouter = mockk<NavigationRouter>(relaxed = true)

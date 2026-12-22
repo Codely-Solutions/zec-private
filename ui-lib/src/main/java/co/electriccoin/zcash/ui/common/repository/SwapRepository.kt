@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.QuoteAdmission
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import co.electriccoin.zcash.crash.android.GlobalCrashReporter
@@ -54,6 +55,8 @@ interface SwapQuotePublication {
 
     fun markReviewReady(result: SwapQuoteData): Boolean
 
+    fun peekReview(): SwapQuoteData?
+
     fun consumeReview(expected: SwapQuoteData? = null): SwapQuoteData?
 
     fun isReviewCurrent(result: SwapQuoteData): Boolean
@@ -75,7 +78,8 @@ interface SwapRepository : SwapQuotePublication {
         address: String,
         refundAddress: String,
         destinationAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        permitsWallet: () -> Boolean = { true },
     )
 
     fun requestExactOutputQuote(
@@ -83,7 +87,8 @@ interface SwapRepository : SwapQuotePublication {
         address: String,
         refundAddress: String,
         destinationAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        permitsWallet: () -> Boolean = { true },
     )
 
     fun requestFlexInputIntoZec(
@@ -176,6 +181,7 @@ class SwapRepositoryImpl(
     private var refreshSession: AssetsRefreshSession? = null
 
     private var requestQuoteJob: Job? = null
+    private var reviewPermitted: () -> Boolean = { true }
 
     private val quoteGeneration = RequestGeneration()
     private var readyReview: SwapQuoteData? = null
@@ -318,7 +324,8 @@ class SwapRepositoryImpl(
         address: String,
         refundAddress: String,
         destinationAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        permitsWallet: () -> Boolean,
     ) {
         requestSwapFromZecQuote(
             amount = amount,
@@ -326,7 +333,8 @@ class SwapRepositoryImpl(
             mode = EXACT_INPUT,
             refundAddress = refundAddress,
             destinationAsset = destinationAsset,
-            slippage = slippage
+            slippage = slippage,
+            permitsWallet = permitsWallet,
         )
     }
 
@@ -335,7 +343,8 @@ class SwapRepositoryImpl(
         address: String,
         refundAddress: String,
         destinationAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        permitsWallet: () -> Boolean,
     ) {
         requestSwapFromZecQuote(
             amount = amount,
@@ -343,7 +352,8 @@ class SwapRepositoryImpl(
             mode = EXACT_OUTPUT,
             refundAddress = refundAddress,
             destinationAsset = destinationAsset,
-            slippage = slippage
+            slippage = slippage,
+            permitsWallet = permitsWallet,
         )
     }
 
@@ -356,7 +366,7 @@ class SwapRepositoryImpl(
         slippage: BigDecimal,
         owner: IncomingOwner?,
     ) {
-        launchQuoteRequest { generation ->
+        launchQuoteRequest(owner?.permits ?: { true }) { generation ->
             val destinationAsset = assets.value.zecAsset
             if (destinationAsset == null) {
                 publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, SwapAssetsUnavailableException()))
@@ -364,6 +374,7 @@ class SwapRepositoryImpl(
             }
             var receivedQuote: SwapQuote? = null
             try {
+                currentCoroutineContext()[QuoteAdmission]?.requireCurrent()
                 val result =
                     swapDataSource.requestQuote(
                         swapMode = FLEX_INPUT,
@@ -432,9 +443,10 @@ class SwapRepositoryImpl(
         mode: SwapMode,
         refundAddress: String,
         destinationAsset: SwapAsset,
-        slippage: BigDecimal
+        slippage: BigDecimal,
+        permitsWallet: () -> Boolean,
     ) {
-        launchQuoteRequest { generation ->
+        launchQuoteRequest(permitsWallet) { generation ->
             val originAsset = assets.value.zecAsset
             if (originAsset == null) {
                 publishQuote(generation, SwapQuoteData.Error(mode, SwapAssetsUnavailableException()))
@@ -442,6 +454,7 @@ class SwapRepositoryImpl(
             }
             var receivedQuote: SwapQuote? = null
             try {
+                currentCoroutineContext()[QuoteAdmission]?.requireCurrent()
                 val result =
                     swapDataSource.requestQuote(
                         swapMode = mode,
@@ -591,7 +604,7 @@ class SwapRepositoryImpl(
     }
 
     /** Loading is visible before callers collect a result; old jobs cannot publish into a new request. */
-    private fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
+    private fun launchQuoteRequest(permitsWallet: () -> Boolean, block: suspend (RequestId) -> Unit) {
         val job =
             synchronized(this) {
                 val generation = quoteGeneration.advance()
@@ -599,7 +612,12 @@ class SwapRepositoryImpl(
                 readyReview = null
                 consumedReview = null
                 quote.value = SwapQuoteData.Loading
-                scope.launch(start = CoroutineStart.LAZY) { block(generation) }.also { requestQuoteJob = it }
+                reviewPermitted = permitsWallet
+                val admission = QuoteAdmission {
+                    synchronized(this) { quoteGeneration.isCurrent(generation) } && permitsWallet()
+                }
+                scope.launch(admission, start = CoroutineStart.LAZY) { block(generation) }
+                    .also { requestQuoteJob = it }
             }
         job.start()
     }
@@ -616,6 +634,10 @@ class SwapRepositoryImpl(
         true
     }
 
+    override fun peekReview(): SwapQuoteData? = synchronized(this) {
+        readyReview?.takeIf(::isReviewCurrent)
+    }
+
     override fun consumeReview(expected: SwapQuoteData?): SwapQuoteData? = synchronized(this) {
         val ready = readyReview
         if (ready == null || expected != null && ready !== expected) return@synchronized null
@@ -625,14 +647,16 @@ class SwapRepositoryImpl(
         ready
     }
 
-    override fun isReviewCurrent(result: SwapQuoteData): Boolean =
-        quote.value === result && result != SwapQuoteData.Loading
+    override fun isReviewCurrent(result: SwapQuoteData): Boolean = synchronized(this) {
+        quote.value === result && result != SwapQuoteData.Loading && reviewPermitted()
+    }
 
     override fun clearQuote() {
         synchronized(this) {
             quoteGeneration.advance()
             requestQuoteJob?.cancel()
             requestQuoteJob = null
+            reviewPermitted = { true }
             readyReview = null
             consumedReview = null
             quote.value = null

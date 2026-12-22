@@ -1,10 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import co.electriccoin.zcash.spackle.AndroidApiVersion
-import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.spackle.getSystemService
 
 /**
@@ -15,16 +12,14 @@ class ClearClipboardUseCase(
     private val context: Context
 ) {
     @Suppress("TooGenericExceptionCaught")
-    operator fun invoke() {
+    operator fun invoke(owner: PasteOwner) {
         try {
             val clipboard = context.getSystemService<ClipboardManager>()
-            if (AndroidApiVersion.isAtLeastP) {
-                clipboard.clearPrimaryClip()
-            } else {
-                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-            }
-        } catch (e: RuntimeException) {
-            Twig.warn { "Clearing the clipboard failed: ${e::class.simpleName}" }
+            if (clipboard.primaryClipDescription?.timestamp != owner.timestamp) return
+            val clip = clipboard.primaryClip ?: return
+            if (owner.matches(clip)) clearRecoveryClipboard(clipboard)
+        } catch (_: RuntimeException) {
+            // Loss of foreground access must not fail an accepted paste.
         }
     }
 }

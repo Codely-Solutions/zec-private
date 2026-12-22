@@ -35,6 +35,7 @@ class NavigateToSwapQuoteIfAvailableUseCaseTest {
     private val events = mutableListOf<String>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
+            collectQuoteCommands()
             every { forward(*anyVararg()) } answers {
                 events += "forward"
                 (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
@@ -85,6 +86,15 @@ class NavigateToSwapQuoteIfAvailableUseCaseTest {
         }
 
     @Test
+    fun droppedMismatchDoesNotClearOrConsumeTheReview() = runTest {
+        val repository = repository(mismatchError())
+        every { router.custom(any()) } returns Unit
+        NavigateToSwapQuoteIfAvailableUseCase(repository, router).invoke(hideBottomSheet)
+        verify(exactly = 0) { repository.consumeReview(any()) }
+        verify(exactly = 0) { repository.clearQuote() }
+    }
+
+    @Test
     fun loadingDoesNothing() =
         runTest {
             useCase(SwapQuoteData.Loading).invoke(hideBottomSheet)
@@ -125,7 +135,10 @@ class NavigateToSwapQuoteIfAvailableUseCaseTest {
     private fun repository(current: MutableStateFlow<SwapQuoteData?>): SwapRepository =
         mockk<SwapRepository>(relaxed = true) {
             val ready = current.value?.takeUnless { it == SwapQuoteData.Loading }
-            every { consumeReview() } returns ready
+            every { peekReview() } returns ready
+            every { consumeReview(any()) } answers {
+                ready?.takeIf { it === current.value && it === firstArg<SwapQuoteData>() }
+            }
             every { isReviewCurrent(any()) } answers { current.value === firstArg<SwapQuoteData>() }
         }
 

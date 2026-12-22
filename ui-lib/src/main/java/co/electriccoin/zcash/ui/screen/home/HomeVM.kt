@@ -299,7 +299,7 @@ class HomeVM(
             }
 
             is HomeMessageData.ShieldFunds -> {
-                homeMessageMapper.createState(
+                if (visit?.syncing == true) null else homeMessageMapper.createState(
                     data = data,
                     isShieldFundsInfoEnabled = isShieldFundsInfoEnabled,
                     onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },

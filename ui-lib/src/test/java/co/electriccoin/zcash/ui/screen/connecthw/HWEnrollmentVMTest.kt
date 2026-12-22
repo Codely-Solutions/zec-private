@@ -59,7 +59,7 @@ class HWEnrollmentVMTest {
         listOf(
             HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
             HWWalletEnrollment.Ledger,
-            HWWalletEnrollment.ViewOnly,
+            HWWalletEnrollment.ViewOnly("test"),
         )
 
     private val hardwareEnrollments =
@@ -135,7 +135,7 @@ class HWEnrollmentVMTest {
 
     @Test
     fun aViewOnlyImportTakesItsBrandingFromTheViewOnlyFeature() {
-        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly, viewOnlyContent))
+        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly("test"), viewOnlyContent))
     }
 
     @Test
@@ -152,7 +152,7 @@ class HWEnrollmentVMTest {
         runTest {
             val createAccount = readyUseCase()
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly, createAccount, navigationRouter)
+            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly("test"), createAccount, navigationRouter)
             collect { vm.state.collect { } }
 
             assertNull(vm.state.value.content)
@@ -250,7 +250,7 @@ class HWEnrollmentVMTest {
                     when (enrollment) {
                         is HWWalletEnrollment.Keystone -> co.electriccoin.zcash.ui.design.R.drawable.image_keystone
                         HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
-                        HWWalletEnrollment.ViewOnly -> null
+                        is HWWalletEnrollment.ViewOnly -> null
                     }
 
                 assertEquals(expected, assertNotNull(date.state.value.content).logo, "$enrollment date")
@@ -268,7 +268,7 @@ class HWEnrollmentVMTest {
             assertEquals(R.string.firstWalletTransactionSubtitleHWWallet, state.message.resourceId())
         }
 
-        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content)
+        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase()).state.value.content)
 
         assertEquals(viewOnlyBranding.dateTitle, viewOnly.subtitle)
         assertEquals(viewOnlyBranding.dateSubtitle, viewOnly.message)
@@ -283,7 +283,8 @@ class HWEnrollmentVMTest {
             assertEquals(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH, selection)
         }
 
-        val selection = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content).selection
+        val vm = dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase())
+        val selection = assertNotNull(vm.state.value.content).selection
 
         assertEquals(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH, selection)
     }

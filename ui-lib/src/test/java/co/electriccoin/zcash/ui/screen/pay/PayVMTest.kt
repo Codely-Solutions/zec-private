@@ -642,176 +642,180 @@ class PayVMTest {
             every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker)
             every { address } returns if (chainTicker == "btc") BTC_ADDRESS else ETH_ADDRESS
         }
+}
 
-    @Suppress("LongMethod")
-    private fun harness(
-        preselect: SwapAsset? = SwapAssetTestFixture.asset(),
-        slippageResult: BigDecimal? = null,
-        assetResult: SwapAsset? = null,
-        fiatRecompute: NumberTextFieldInnerState = NumberTextFieldInnerState(),
-        amountRecompute: NumberTextFieldInnerState = NumberTextFieldInnerState(),
-        recipient: EnhancedABContact? = null,
-        scanResult: ScanResult? = null,
-        assets: SwapAssetsData = SwapAssetTestFixture.assetsData(),
-        refundWarningResult: Boolean = true
-    ): Harness {
-        val navigateToSlippage =
-            mockk<NavigateToSlippageUseCase> {
-                coEvery { this@mockk.invoke(any(), any(), any()) } returns slippageResult
-            }
-        val navigateToSwapAssetPicker =
-            mockk<NavigateToSwapAssetPickerUseCase> {
-                coEvery { this@mockk.invoke(any()) } returns assetResult
-            }
-        val navigateToSelectSwapRecipient =
-            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke(any()) } returns recipient }
-        val navigateToScanAddress =
-            mockk<NavigateToScanGenericAddressUseCase> { coEvery { this@mockk.invoke() } returns scanResult }
-        val preselectSwapAsset =
-            mockk<GetPreselectedSwapAssetUseCase> {
-                if (preselect != null) {
-                    coEvery { this@mockk.invoke() } returns preselect
-                } else {
-                    // Never resolves -> the VM keeps `asset` null (covers the no-asset-selected path).
-                    coEvery { this@mockk.invoke() } coAnswers { awaitCancellation() }
-                }
-            }
-        val navigateToSwapRefundWarning =
-            mockk<NavigateToSwapRefundWarningUseCase> {
-                coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
-            }
-        val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
-        val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
-        val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
-        val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-        val getSwapAssets =
-            mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
-        val getSelectedWalletAccount =
-            mockk<GetSelectedWalletAccountUseCase> {
-                every { observe() } returns MutableStateFlow<WalletAccount?>(null)
-            }
-        val isABContactHintVisible =
-            mockk<IsABContactHintVisibleUseCase> { every { observe(any(), any()) } returns flowOf(false) }
-        val mapper =
-            mockk<ExactOutputVMMapper> {
-                every { createFiatAmountInnerState(any(), any(), any()) } returns fiatRecompute
-                every { createAmountInnerState(any(), any(), any()) } returns amountRecompute
-            }
-        val repositoryAssets = MutableStateFlow(assets)
-        val swapRepository =
-            mockk<SwapRepository>(relaxed = true) {
-                every { this@mockk.assets } returns repositoryAssets
-            }
-
-        val harness =
-            Harness(
-                navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-                navigateToSlippage = navigateToSlippage,
-                navigateToSwapAssetPicker = navigateToSwapAssetPicker,
-                navigateToSwapRefundWarning = navigateToSwapRefundWarning,
-                requestSwapQuote = requestSwapQuote,
-                mapper = mapper,
-                cancelSwap = cancelSwap,
-                navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
-                navigationRouter = navigationRouter,
-                repositoryAssets = repositoryAssets
-            )
-
-        // The VM exposes its callbacks only through ExactOutputVMMapper.createState; capture the
-        // callbacks object and pull each handler out by name, so adding/reordering a callback can't
-        // silently misroute the others.
-        val renderedState = PayState(
-            info = IconButtonState(0) {},
-            address = TextFieldState(stringRes("")) {},
-            addressPlaceholder = stringRes(""),
-            asset = AssetCardState.Data(
-                token = stringRes(""), bigIcon = null, smallIcon = null, isEnabled = true, onClick = {}
-            ),
-            abButton = IconButtonState(0) {},
-            qrButton = IconButtonState(0) {},
-            amount = NumberTextFieldState {},
-            amountFiat = NumberTextFieldState {},
-            zecAmount = styledStringResource(""),
-            slippage = ButtonState(stringRes("")),
-            infoFooter = null,
-            errorFooter = null,
-            primaryButton = null,
-            isABHintVisible = false,
-            onBack = {}
-        )
-        // Avoid instrumenting immutable UI values while MockK records the mapper return type.
-        withInstanceFactory({ renderedState }) {
-            every { mapper.createState(any(), any()) } answers {
-                val callbacks = arg<ExactOutputStateCallbacks>(1)
-                harness.capturedState = firstArg()
-                harness.onBack = callbacks.onBack
-                harness.onSwapAssetPickerClick = callbacks.onSwapAssetPickerClick
-                harness.onSlippageClick = callbacks.onSlippageClick
-                harness.onRequestSwapQuoteClick = callbacks.onRequestSwapQuoteClick
-                harness.onAddressChange = callbacks.onAddressChange
-                harness.onTextFieldChange = callbacks.onTextFieldChange
-                harness.onQrCodeScannerClick = callbacks.onQrCodeScannerClick
-                harness.onAddressBookClick = callbacks.onAddressBookClick
-                renderedState
+@Suppress("LongMethod")
+private fun harness(
+    preselect: SwapAsset? = SwapAssetTestFixture.asset(),
+    slippageResult: BigDecimal? = null,
+    assetResult: SwapAsset? = null,
+    fiatRecompute: NumberTextFieldInnerState = NumberTextFieldInnerState(),
+    amountRecompute: NumberTextFieldInnerState = NumberTextFieldInnerState(),
+    recipient: EnhancedABContact? = null,
+    scanResult: ScanResult? = null,
+    assets: SwapAssetsData = SwapAssetTestFixture.assetsData(),
+    refundWarningResult: Boolean = true
+): Harness {
+    val navigateToSlippage =
+        mockk<NavigateToSlippageUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns slippageResult
+        }
+    val navigateToSwapAssetPicker =
+        mockk<NavigateToSwapAssetPickerUseCase> {
+            coEvery { this@mockk.invoke(any()) } returns assetResult
+        }
+    val navigateToSelectSwapRecipient =
+        mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke(any()) } returns recipient }
+    val navigateToScanAddress =
+        mockk<NavigateToScanGenericAddressUseCase> { coEvery { this@mockk.invoke() } returns scanResult }
+    val preselectSwapAsset =
+        mockk<GetPreselectedSwapAssetUseCase> {
+            if (preselect != null) {
+                coEvery { this@mockk.invoke() } returns preselect
+            } else {
+                // Never resolves -> the VM keeps `asset` null (covers the no-asset-selected path).
+                coEvery { this@mockk.invoke() } coAnswers { awaitCancellation() }
             }
         }
+    val navigateToSwapRefundWarning =
+        mockk<NavigateToSwapRefundWarningUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
+        }
+    val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
+    coEvery { requestSwapQuote.captureWarningOwner() } returns
+        co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { true }
+    val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
+    val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
+    val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    val getSwapAssets =
+        mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
+    val getSelectedWalletAccount =
+        mockk<GetSelectedWalletAccountUseCase> {
+            every { observe() } returns MutableStateFlow<WalletAccount?>(null)
+        }
+    val isABContactHintVisible =
+        mockk<IsABContactHintVisibleUseCase> { every { observe(any(), any()) } returns flowOf(false) }
+    val mapper =
+        mockk<ExactOutputVMMapper> {
+            every { createFiatAmountInnerState(any(), any(), any()) } returns fiatRecompute
+            every { createAmountInnerState(any(), any(), any()) } returns amountRecompute
+        }
+    val repositoryAssets = MutableStateFlow(assets)
+    val swapRepository =
+        mockk<SwapRepository>(relaxed = true) {
+            every { this@mockk.assets } returns repositoryAssets
+        }
 
-        harness.vm =
-            PayVM(
-                getCuratedSwapAssetsUseCase = getSwapAssets,
-                getSelectedWalletAccount = getSelectedWalletAccount,
-                swapRepository = swapRepository,
-                cancelSwap = cancelSwap,
-                navigationRouter = navigationRouter,
-                requestSwapQuote = requestSwapQuote,
-                navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
-                exactOutputVMMapper = mapper,
-                navigateToScanAddress = navigateToScanAddress,
-                navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-                isABContactHintVisible = isABContactHintVisible,
-                getPreselectedSwapAsset = preselectSwapAsset,
-                navigateToSlippage = navigateToSlippage,
-                navigateToSwapAssetPicker = navigateToSwapAssetPicker,
-                navigateToSwapRefundWarning = navigateToSwapRefundWarning,
-            )
-        return harness
+    val harness =
+        Harness(
+            navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
+            navigateToSlippage = navigateToSlippage,
+            navigateToSwapAssetPicker = navigateToSwapAssetPicker,
+            navigateToSwapRefundWarning = navigateToSwapRefundWarning,
+            requestSwapQuote = requestSwapQuote,
+            mapper = mapper,
+            cancelSwap = cancelSwap,
+            navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
+            navigationRouter = navigationRouter,
+            repositoryAssets = repositoryAssets
+        )
+
+    // The VM exposes its callbacks only through ExactOutputVMMapper.createState; capture the
+    // callbacks object and pull each handler out by name, so adding/reordering a callback can't
+    // silently misroute the others.
+    val renderedState = PayState(
+        info = IconButtonState(0) {},
+        address = TextFieldState(stringRes("")) {},
+        addressPlaceholder = stringRes(""),
+        asset = AssetCardState.Data(
+            token = stringRes(""), bigIcon = null, smallIcon = null, isEnabled = true, onClick = {}
+        ),
+        abButton = IconButtonState(0) {},
+        qrButton = IconButtonState(0) {},
+        amount = NumberTextFieldState {},
+        amountFiat = NumberTextFieldState {},
+        zecAmount = styledStringResource(""),
+        slippage = ButtonState(stringRes("")),
+        infoFooter = null,
+        errorFooter = null,
+        primaryButton = null,
+        isABHintVisible = false,
+        onBack = {}
+    )
+    // Avoid instrumenting immutable UI values while MockK records the mapper return type.
+    withInstanceFactory({ renderedState }) {
+        every { mapper.createState(any(), any()) } answers {
+            val callbacks = arg<ExactOutputStateCallbacks>(1)
+            harness.capturedState = firstArg()
+            harness.onBack = callbacks.onBack
+            harness.onSwapAssetPickerClick = callbacks.onSwapAssetPickerClick
+            harness.onSlippageClick = callbacks.onSlippageClick
+            harness.onRequestSwapQuoteClick = callbacks.onRequestSwapQuoteClick
+            harness.onAddressChange = callbacks.onAddressChange
+            harness.onTextFieldChange = callbacks.onTextFieldChange
+            harness.onQrCodeScannerClick = callbacks.onQrCodeScannerClick
+            harness.onAddressBookClick = callbacks.onAddressBookClick
+            renderedState
+        }
     }
 
-    private class Harness(
-        val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
-        val navigateToSlippage: NavigateToSlippageUseCase,
-        val navigateToSwapAssetPicker: NavigateToSwapAssetPickerUseCase,
-        val navigateToSwapRefundWarning: NavigateToSwapRefundWarningUseCase,
-        val requestSwapQuote: RequestSwapQuoteUseCase,
-        val mapper: ExactOutputVMMapper,
-        val cancelSwap: CancelSwapUseCase,
-        val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
-        val navigationRouter: NavigationRouter,
-        val repositoryAssets: MutableStateFlow<SwapAssetsData>,
-    ) {
-        lateinit var vm: PayVM
-        lateinit var capturedState: InternalState
-        var onBack: () -> Unit = {}
-        var onSlippageClick: (BigDecimal?) -> Unit = {}
-        var onSwapAssetPickerClick: () -> Unit = {}
-        var onAddressBookClick: () -> Unit = {}
-        var onAddressChange: (String) -> Unit = {}
-        var onTextFieldChange: (NumberTextFieldInnerState, NumberTextFieldInnerState) -> Unit = { _, _ -> }
-        var onQrCodeScannerClick: () -> Unit = {}
-        var onRequestSwapQuoteClick: (BigDecimal, BigDecimal?, String) -> Unit = { _, _, _ -> }
+    harness.vm =
+        PayVM(
+            getCuratedSwapAssetsUseCase = getSwapAssets,
+            getSelectedWalletAccount = getSelectedWalletAccount,
+            swapRepository = swapRepository,
+            cancelSwap = cancelSwap,
+            navigationRouter = navigationRouter,
+            requestSwapQuote = requestSwapQuote,
+            navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
+            exactOutputVMMapper = mapper,
+            navigateToScanAddress = navigateToScanAddress,
+            navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
+            isABContactHintVisible = isABContactHintVisible,
+            getPreselectedSwapAsset = preselectSwapAsset,
+            navigateToSlippage = navigateToSlippage,
+            navigateToSwapAssetPicker = navigateToSwapAssetPicker,
+            navigateToSwapRefundWarning = navigateToSwapRefundWarning,
+        )
+    return harness
+}
 
-        /** Makes the next exact-output quote request hang so `isRequestingQuote` stays true. */
-        fun makeQuoteHang(): CompletableDeferred<Unit> {
-            val gate = CompletableDeferred<Unit>()
-            coEvery {
-                requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            } coAnswers { gate.await() }
-            return gate
-        }
+@OptIn(ExperimentalCoroutinesApi::class)
 
-        fun collectState(scope: TestScope) {
-            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.state.collect {} }
-            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.cancelState.collect {} }
-        }
+private class Harness(
+    val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
+    val navigateToSlippage: NavigateToSlippageUseCase,
+    val navigateToSwapAssetPicker: NavigateToSwapAssetPickerUseCase,
+    val navigateToSwapRefundWarning: NavigateToSwapRefundWarningUseCase,
+    val requestSwapQuote: RequestSwapQuoteUseCase,
+    val mapper: ExactOutputVMMapper,
+    val cancelSwap: CancelSwapUseCase,
+    val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
+    val navigationRouter: NavigationRouter,
+    val repositoryAssets: MutableStateFlow<SwapAssetsData>,
+) {
+    lateinit var vm: PayVM
+    lateinit var capturedState: InternalState
+    var onBack: () -> Unit = {}
+    var onSlippageClick: (BigDecimal?) -> Unit = {}
+    var onSwapAssetPickerClick: () -> Unit = {}
+    var onAddressBookClick: () -> Unit = {}
+    var onAddressChange: (String) -> Unit = {}
+    var onTextFieldChange: (NumberTextFieldInnerState, NumberTextFieldInnerState) -> Unit = { _, _ -> }
+    var onQrCodeScannerClick: () -> Unit = {}
+    var onRequestSwapQuoteClick: (BigDecimal, BigDecimal?, String) -> Unit = { _, _, _ -> }
+
+    /** Makes the next exact-output quote request hang so `isRequestingQuote` stays true. */
+    fun makeQuoteHang(): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        coEvery {
+            requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+        } coAnswers { gate.await() }
+        return gate
+    }
+
+    fun collectState(scope: TestScope) {
+        scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.state.collect {} }
+        scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.cancelState.collect {} }
     }
 }

@@ -79,7 +79,26 @@ class ScanGiftCardLinkTest {
                     navigateToRedeemGiftCard = navigateToRedeemGiftCard,
                 )
 
-            vm.onScanned(" $LINK\n")
+            val visit = ScreenVisit()
+            val gift = GiftScreenOrigin(router.entryId) { true }
+            router.deferDelivery = true
+            vm.onScanned(LINK, visit = visit, gift = gift)
+            runCurrent()
+            visit.end()
+            router.deliver()
+            advanceUntilIdle()
+            assertTrue(router.replacedRoutes.isEmpty())
+            assertEquals(ScanValidationState.NONE, vm.state.value)
+
+            val resumed = ScreenVisit()
+            vm.onScanned(LINK, visit = resumed, gift = gift)
+            advanceUntilIdle()
+            router.deliver()
+            assertTrue(router.replacedRoutes.isEmpty())
+            assertEquals(ScanValidationState.NONE, vm.state.value)
+
+            router.deferDelivery = false
+            vm.onScanned(" $LINK\n", visit = resumed, gift = gift)
             advanceUntilIdle()
 
             assertEquals(ScanValidationState.VALID, vm.state.value)

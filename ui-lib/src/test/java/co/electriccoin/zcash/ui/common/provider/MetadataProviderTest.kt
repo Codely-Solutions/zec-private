@@ -73,6 +73,20 @@ class MetadataProviderTest {
     }
 
     @Test
+    fun aRevokedEditDiscardsTheEncryptedTemporaryFile() {
+        file.writeText("previous")
+        var allowed = true
+        val writer = provider(writes = "new") { allowed = false }
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            writer.writeMetadataToFile(file, metadata, key) {
+                if (!allowed) throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        assertEquals("previous", file.readText())
+        assertEquals(listOf(file.name), dir.list()?.toList())
+    }
+
+    @Test
     fun aFailedWriteThrowsAndLeavesThePreviousContentIntact() {
         file.writeText("previous")
 
@@ -84,7 +98,7 @@ class MetadataProviderTest {
         assertEquals(listOf(file.name), dir.list()?.toList())
     }
 
-    private fun provider(writes: String, thenFails: Boolean = false) =
+    private fun provider(writes: String, thenFails: Boolean = false, afterWrite: () -> Unit = {}) =
         MetadataProviderImpl(
             metadataEncryptor =
                 mockk<MetadataEncryptor> {
@@ -92,6 +106,7 @@ class MetadataProviderTest {
                         val stream = secondArg<OutputStream>()
                         stream.write(writes.toByteArray())
                         stream.flush()
+                        afterWrite()
                         if (thenFails) throw IOException("write failed")
                     }
                 },

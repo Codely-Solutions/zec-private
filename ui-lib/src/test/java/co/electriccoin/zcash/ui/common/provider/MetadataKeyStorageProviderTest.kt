@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.common.provider
 
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
@@ -12,6 +15,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -23,6 +27,25 @@ import kotlin.test.assertNull
  */
 class MetadataKeyStorageProviderTest {
     private val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
+
+    @Test
+    fun revokedEditCannotStoreAfterOpeningPreferences() =
+        runTest {
+            val store = FakeMetadataPreferenceProvider()
+            var allowed = true
+            val encrypted = mockk<EncryptedPreferenceProvider>()
+            coEvery { encrypted.invoke() } coAnswers {
+                allowed = false
+                store
+            }
+            val provider = MetadataKeyStorageProviderImpl(encrypted)
+            assertFailsWith<CancellationException> {
+                withContext(AccountEdit(1, "original") { allowed }) {
+                    provider.store(accountUuid, metadataKey(0))
+                }
+            }
+            assertNull(provider.get(accountUuid))
+        }
 
     @Test
     fun aThreeKeyMetadataKeyRoundTripsWithItsOrderIntact() =

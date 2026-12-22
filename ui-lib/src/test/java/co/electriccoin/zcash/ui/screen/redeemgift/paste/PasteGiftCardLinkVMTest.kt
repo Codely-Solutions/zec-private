@@ -4,6 +4,8 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.ClipboardPaste
+import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
@@ -102,7 +104,7 @@ class PasteGiftCardLinkVMTest {
             state.continueButton.onClick()
             runCurrent()
             assertTrue(env.router.replacedFrom.isEmpty())
-            verify(exactly = 0) { env.clearClipboard() }
+            verify(exactly = 0) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -177,7 +179,7 @@ class PasteGiftCardLinkVMTest {
 
             val args = env.router.redeemReplacingGiftCardScan().single()
             assertEquals(LINK, env.store.take(args.linkId))
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -194,7 +196,7 @@ class PasteGiftCardLinkVMTest {
 
             val args = env.router.redeemReplacingGiftCardScan().single()
             assertEquals(LINK, env.store.take(args.linkId))
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -222,7 +224,7 @@ class PasteGiftCardLinkVMTest {
 
             val args = env.router.redeemReplacingGiftCardScan().single()
             assertEquals(LINK, env.store.take(args.linkId))
-            verify(exactly = 0) { env.clearClipboard() }
+            verify(exactly = 0) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -249,7 +251,7 @@ class PasteGiftCardLinkVMTest {
 
             assertEquals(1, env.router.backCount)
             assertTrue(env.router.replacedFrom.isEmpty())
-            verify(exactly = 0) { env.clearClipboard() }
+            verify(exactly = 0) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -263,7 +265,7 @@ class PasteGiftCardLinkVMTest {
 
             assertEquals(1, env.router.backCount)
             assertTrue(env.router.redeemReplacingGiftCardScan().isEmpty())
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -277,7 +279,7 @@ class PasteGiftCardLinkVMTest {
 
             env.state.onBack()
 
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -290,7 +292,7 @@ class PasteGiftCardLinkVMTest {
             env.state.onBack()
 
             assertEquals(1, env.router.backCount)
-            verify(exactly = 0) { env.clearClipboard() }
+            verify(exactly = 0) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -319,7 +321,7 @@ class PasteGiftCardLinkVMTest {
 
             env.state.onBack()
 
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
     @Test
@@ -337,7 +339,7 @@ class PasteGiftCardLinkVMTest {
             env.state.onBack()
             visit.end()
             env.router.deliver()
-            verify(exactly = 0) { env.clearClipboard() }
+            verify(exactly = 0) { env.clearClipboard(any()) }
             assertEquals(0, env.router.backCount)
             assertTrue(env.router.replacedFrom.isEmpty())
 
@@ -345,21 +347,48 @@ class PasteGiftCardLinkVMTest {
             runCurrent()
             env.state.onBack()
             env.router.deliver()
-            verify(exactly = 1) { env.clearClipboard() }
+            verify(exactly = 1) { env.clearClipboard(any()) }
             assertEquals(1, env.router.backCount)
         }
+
+    @Test
+    fun repeatedPasteOfIdenticalTextRevokesQueuedExit() = runTest(dispatcher) {
+        val env = Env(this, clipboard = LINK)
+        val paste = env.state.fieldButton
+        paste.onClick()
+        runCurrent()
+        env.router.deferDelivery = true
+        env.state.onBack()
+        paste.onClick()
+        env.router.deliver()
+        assertEquals(0, env.router.backCount)
+        env.state.continueButton.onClick()
+        paste.onClick()
+        env.router.deliver()
+        assertTrue(env.router.replacedFrom.isEmpty())
+        verify(exactly = 0) { env.clearClipboard(any()) }
+        env.state.onBack()
+        env.router.deliver()
+        assertEquals(1, env.router.backCount)
+        verify(exactly = 1) { env.clearClipboard(any()) }
+    }
 
     private class Env(
         scope: TestScope,
         clipboard: String? = null,
     ) {
+        private var timestamp = 0L
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter()
         val clearClipboard = mockk<ClearClipboardUseCase>(relaxed = true)
         val vm =
             PasteGiftCardLinkVM(
                 navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
-                readClipboardText = mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } returns clipboard },
+                readClipboardText = mockk<ReadClipboardTextUseCase> {
+                    every { this@mockk.invoke() } answers {
+                        clipboard?.let { ClipboardPaste(it, PasteOwner(++timestamp, it)) }
+                    }
+                },
                 clearClipboard = clearClipboard,
                 navigationRouter = router
             )

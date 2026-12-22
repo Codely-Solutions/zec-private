@@ -90,6 +90,7 @@ class RequestSwapQuoteUseCaseTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
+        navigationRouter.collectQuoteCommands()
         val proposals = MutableStateFlow<TransactionProposal?>(null)
         every { zashiProposalRepository.transactionProposal } returns proposals
         every { keystoneProposalRepository.transactionProposal } returns proposals
@@ -474,7 +475,8 @@ class RequestSwapQuoteUseCaseTest {
         val request = useCase(publication)
         var ready: SwapQuoteData? = null
         every { swapRepository.markReviewReady(publication) } answers { ready = publication; true }
-        every { swapRepository.consumeReview() } answers { ready.also { ready = null } }
+        every { swapRepository.peekReview() } answers { ready }
+        every { swapRepository.consumeReview(publication) } answers { ready.also { ready = null } }
         every { swapRepository.isReviewCurrent(publication) } returns true
         request.flex(visible = false)
         verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
@@ -528,7 +530,8 @@ class RequestSwapQuoteUseCaseTest {
                     address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
                     refundAddress = "refund-first",
                     destinationAsset = btc,
-                    slippage = BigDecimal("2")
+                    slippage = BigDecimal("2"),
+                    permitsWallet = any(),
                 )
             }
             coVerify(exactly = 1) {
@@ -537,7 +540,8 @@ class RequestSwapQuoteUseCaseTest {
                     address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
                     refundAddress = "refund-second",
                     destinationAsset = btc,
-                    slippage = BigDecimal("2")
+                    slippage = BigDecimal("2"),
+                    permitsWallet = any(),
                 )
             }
         }
@@ -552,8 +556,8 @@ class RequestSwapQuoteUseCaseTest {
             instance.exactOutput()
             instance.flex()
             verify(exactly = 0) {
-                swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
-                swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
+                swapRepository.requestExactInputQuote(any(), any(), any(), any(), any(), any())
+                swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any(), any())
                 swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
             }
             verify(exactly = 3) { navigateToError(any(), any()) }
@@ -590,8 +594,8 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestFlexInputIntoZec(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
         verify(exactly = 0) {
-            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
-            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
+            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any(), any())
+            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any(), any())
             swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
         }
         verify(exactly = 3) {
@@ -609,7 +613,7 @@ class RequestSwapQuoteUseCaseTest {
             contactNetwork = "eth"
         )
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
 
@@ -621,7 +625,7 @@ class RequestSwapQuoteUseCaseTest {
         )
         verify {
             swapRepository.requestExactOutputQuote(
-                BigDecimal("0.75"), "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
+                BigDecimal("0.75"), "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE, any()
             )
         }
     }
@@ -635,8 +639,8 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestFlexInputIntoZec(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
         verify(exactly = 0) {
-            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
-            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
+            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any(), any())
+            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any(), any())
             swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
         }
     }
@@ -649,7 +653,7 @@ class RequestSwapQuoteUseCaseTest {
         )
         verify {
             swapRepository.requestExactInputQuote(
-                BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
+                BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE, any()
             )
         }
     }
@@ -675,7 +679,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactInput(BigDecimal.ONE, recipient, zec, BigDecimal.ONE, { true })
         coVerify(exactly = 1) { synchronizer.validateAddress(recipient) }
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
 

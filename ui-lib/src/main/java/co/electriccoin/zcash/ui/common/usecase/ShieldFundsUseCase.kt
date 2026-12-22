@@ -62,8 +62,6 @@ class ShieldFundsUseCase(
         job =
             scope.launch {
                 if (!current()) return@launch
-                if (account !is ZodlAccount) messageAvailabilityDataSource.onShieldingInitiated()
-                if (!current()) return@launch
 
                 when (account) {
                     is KeystoneAccount, is LedgerAccount -> shieldHardware(account, current, matches)
@@ -166,7 +164,12 @@ class ShieldFundsUseCase(
     private suspend fun deliverShield(route: Any, delivered: CompletableDeferred<Boolean>, current: () -> Boolean) {
         navigationRouter.custom {
             NavigationCommand.FromEntry {
-                if (current() && delivered.complete(true)) NavigationCommand.Forward(listOf(route)) else null
+                if (current() && delivered.complete(true)) {
+                    messageAvailabilityDataSource.onShieldingInitiated()
+                    NavigationCommand.Forward(listOf(route))
+                } else {
+                    null
+                }
             }
         }
         withTimeoutOrNull(2.seconds) { delivered.await() }

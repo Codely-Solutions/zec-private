@@ -37,9 +37,19 @@ class ClearClipboardUseCaseTest {
         unmockkAll()
     }
 
+    private fun original(): PasteOwner {
+        val clip = mockk<ClipData>()
+        every { clipboard.primaryClipDescription } returns mockk { every { timestamp } returns 42L }
+        every { clipboard.primaryClip } returns clip
+        every { clip.itemCount } returns 1
+        every { clip.description } returns mockk { every { timestamp } returns 42L }
+        every { clip.getItemAt(0) } returns mockk { every { text } returns "fixture" }
+        return checkNotNull(PasteOwner.fromClip(clip))
+    }
+
     @Test
     fun clearsThePrimaryClip() {
-        ClearClipboardUseCase(context)()
+        ClearClipboardUseCase(context)(original())
 
         verify(exactly = 1) { clipboard.clearPrimaryClip() }
     }
@@ -48,7 +58,7 @@ class ClearClipboardUseCaseTest {
     fun aClipboardThatRefusesToBeClearedDoesNotFailTheCaller() {
         every { clipboard.clearPrimaryClip() } throws SecurityException("not the foreground app")
 
-        ClearClipboardUseCase(context)()
+        ClearClipboardUseCase(context)(original())
 
         verify(exactly = 1) { clipboard.clearPrimaryClip() }
     }
@@ -60,9 +70,27 @@ class ClearClipboardUseCaseTest {
         mockkStatic(ClipData::class)
         every { ClipData.newPlainText("", "") } returns empty
 
-        ClearClipboardUseCase(context)()
+        ClearClipboardUseCase(context)(original())
 
         verify(exactly = 1) { clipboard.setPrimaryClip(empty) }
+        verify(exactly = 0) { clipboard.clearPrimaryClip() }
+    }
+
+    @Test
+    fun delayedClearRequiresOriginalTimestampAndText() {
+        val owner = original()
+        val clear = ClearClipboardUseCase(context)
+        clear(PasteOwner(41L, "fixture"))
+        clear(PasteOwner(42L, "other"))
+        verify(exactly = 0) { clipboard.clearPrimaryClip() }
+        clear(owner)
+        verify(exactly = 1) { clipboard.clearPrimaryClip() }
+    }
+
+    @Test
+    fun deniedClipboardAccessPreservesTheClip() {
+        every { clipboard.primaryClipDescription } throws SecurityException()
+        ClearClipboardUseCase(context)(PasteOwner(1L, "fixture"))
         verify(exactly = 0) { clipboard.clearPrimaryClip() }
     }
 }

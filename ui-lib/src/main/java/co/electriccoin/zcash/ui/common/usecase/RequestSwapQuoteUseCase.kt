@@ -34,7 +34,6 @@ import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsArgs
-import co.electriccoin.zcash.ui.screen.swap.mismatch.toMismatchArgs
 import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 import co.electriccoin.zcash.ui.screen.texunsupported.TEXUnsupportedArgs
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +56,17 @@ class RequestSwapQuoteUseCase(
     private val review: PreparePaymentReviewUseCase,
     private val diagnostics: QuoteRequestDiagnostics = QuoteRequestDiagnostics(),
 ) {
+    internal suspend fun captureWarningOwner(): PaymentDraftOwner? {
+        val account = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }
+        val origin = navigationRouter.origins?.captureOrigin(SwapQuoteArgs::class)
+        if (account == null || origin == null) return null
+        val job = currentCoroutineContext()[Job]
+        return review.captureSwap(account) { job?.isActive == true }?.let { owner ->
+            PaymentDraftOwner(account, origin.entryId, owner.permitsWallet, owner.permits)
+                .takeIf { origin.isCurrent() }
+        }
+    }
+
     suspend fun requestExactInput(
         amount: BigDecimal,
         address: String,
@@ -68,7 +78,8 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return
-        captureFundingOwner(canNavigateToSwapQuote)?.let { owner ->
+        captureFundingOwner(canNavigateToSwapQuote)?.run {
+            val owner = this
             val newAddress = requestFreshAddress() ?: return
             if (owner.permits()) {
                 requestQuote(
@@ -78,7 +89,8 @@ class RequestSwapQuoteUseCase(
                             address = recipient,
                             refundAddress = newAddress,
                             destinationAsset = selectedAsset,
-                            slippage = slippage
+                            slippage = slippage,
+                            permitsWallet = owner.permitsWallet,
                         )
                     },
                     funding = ZecSwapComposition.funding(EXACT_INPUT),
@@ -98,7 +110,8 @@ class RequestSwapQuoteUseCase(
         contactNetwork: String? = null
     ) {
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote) ?: return
-        captureFundingOwner(canNavigateToSwapQuote)?.let { owner ->
+        captureFundingOwner(canNavigateToSwapQuote)?.run {
+            val owner = this
             val newAddress = requestFreshAddress() ?: return
             if (owner.permits()) {
                 requestQuote(
@@ -108,7 +121,8 @@ class RequestSwapQuoteUseCase(
                             address = recipient,
                             refundAddress = newAddress,
                             destinationAsset = selectedAsset,
-                            slippage = slippage
+                            slippage = slippage,
+                            permitsWallet = owner.permitsWallet,
                         )
                     },
                     funding = ZecSwapComposition.funding(EXACT_OUTPUT),
@@ -130,9 +144,9 @@ class RequestSwapQuoteUseCase(
         val refund = validatedRecipient(
             refundAddress, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return
-        val request = currentCoroutineContext()[Job]
-        val original = review.captureSwap(accountDataSource.getSelectedAccount()) { request?.isActive == true }
-        original?.let { owner ->
+        val original = quoteOwner()
+        original?.run {
+            val owner = this
             val newAddress = requestFreshAddress() ?: return
             if (owner.permits()) {
                 requestQuote(
@@ -155,19 +169,23 @@ class RequestSwapQuoteUseCase(
         }
     }
 
-    private suspend fun captureFundingOwner(canNavigate: () -> Boolean): PaymentDraftOwner? {
-        if (rejectUnsupportedFunding(FundingCapability.LOCAL_TRANSACTION, canNavigate)) return null
+    private suspend fun quoteOwner(): PaymentDraftOwner? {
+        val approved = currentCoroutineContext()[PaymentDraftOwner]
+        if (approved != null) return approved.takeIf { it.permits() }
         val request = currentCoroutineContext()[Job]
         return review.captureSwap(accountDataSource.getSelectedAccount()) { request?.isActive == true }
     }
 
-    private suspend fun requestFreshAddress(): String? =
+    private suspend fun PaymentDraftOwner.requestFreshAddress(): String? =
         try {
             diagnostics.trace(QuoteRequestStage.FRESH_ADDRESS) {
-                accountDataSource.requestNextShieldedAddress(requireFresh = true)
+                withContext(this@requestFreshAddress) {
+                    this@requestFreshAddress.requireCurrent()
+                    accountDataSource.requestNextShieldedAddress(requireFresh = true)
+                }
             }
         } catch (e: FreshShieldedAddressUnavailableException) {
-            navigateToErrorUseCase(ErrorArgs.General(e))
+            if (permits()) navigateToErrorUseCase(ErrorArgs.General(e))
             null
         }
 
@@ -187,6 +205,7 @@ class RequestSwapQuoteUseCase(
         val sdkValid = !needsSdk || withContext(Dispatchers.Default) {
             synchronizerProvider.getSynchronizer().validateAddress(address) !is AddressType.Invalid
         }
+        currentCoroutineContext()[PaymentDraftOwner]?.requireCurrent()
         if (validation.isValid && sdkValid) return address
         if (canNavigate()) {
             navigateToErrorUseCase(
@@ -196,13 +215,11 @@ class RequestSwapQuoteUseCase(
         return null
     }
 
-    private suspend fun rejectUnsupportedFunding(
-        funding: FundingCapability,
-        canNavigate: () -> Boolean
-    ): Boolean {
-        if (funding != FundingCapability.LOCAL_TRANSACTION || accountDataSource.getSelectedAccount().isSpendable) {
-            return false
-        }
+    private suspend fun captureFundingOwner(canNavigate: () -> Boolean): PaymentDraftOwner? {
+        val approved = currentCoroutineContext()[PaymentDraftOwner]
+        approved?.requireCurrent()
+        val account = approved?.account ?: accountDataSource.getSelectedAccount()
+        if (account.isSpendable) return quoteOwner()
         if (canNavigate()) {
             swapRepository.clearQuote()
             zashiProposalRepository.clear()
@@ -210,7 +227,7 @@ class RequestSwapQuoteUseCase(
             ledgerProposalPipeline.clear()
             navigateToErrorUseCase(ErrorArgs.General(AccountOperationUnsupportedException.viewOnly()))
         }
-        return true
+        return null
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -220,13 +237,21 @@ class RequestSwapQuoteUseCase(
         canNavigateToSwapQuote: () -> Boolean,
         owner: PaymentDraftOwner? = null,
     ) = withContext(Dispatchers.Default) {
+        if (owner?.permits() == false) return@withContext
         requestQuote()
 
         val result = swapRepository.quote.first { it != null && it != SwapQuoteData.Loading } ?: return@withContext
 
-        if (swapRepository.showMismatchIfNeeded(result, canNavigateToSwapQuote, navigationRouter)) return@withContext
+        if (owner?.permits() == false) return@withContext
         if (result is SwapQuoteData.Success) {
-            if (owner?.permits() == false || !validateComposition(result, canNavigateToSwapQuote)) return@withContext
+            val error = compositionError(result)
+            if (error != null) {
+                if (canNavigateToSwapQuote()) {
+                    swapRepository.clearQuote()
+                    navigateToErrorUseCase(ErrorArgs.General(error))
+                }
+                return@withContext
+            }
         }
 
         if (result is SwapQuoteData.Success && funding == FundingCapability.LOCAL_TRANSACTION) {
@@ -234,20 +259,9 @@ class RequestSwapQuoteUseCase(
             if (!prepareLocalPayment(result, original)) return@withContext
         }
 
-        if (owner?.permits() != false && swapRepository.claimReadyReview(result, canNavigateToSwapQuote)) {
-            navigationRouter.forward(SwapQuoteArgs)
+        if (owner?.permits() != false && swapRepository.markReviewReady(result) && canNavigateToSwapQuote()) {
+            swapRepository.deliverReview(navigationRouter, result, owner?.entryId, canNavigateToSwapQuote)
         }
-    }
-
-    private fun validateComposition(result: SwapQuoteData.Success, canNavigate: () -> Boolean): Boolean = try {
-        ZecSwapComposition.validate(result.quote)
-        true
-    } catch (error: IllegalArgumentException) {
-        if (canNavigate()) {
-            swapRepository.clearQuote()
-            navigateToErrorUseCase(ErrorArgs.General(error))
-        }
-        false
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -285,6 +299,13 @@ class RequestSwapQuoteUseCase(
 
 }
 
+private fun compositionError(result: SwapQuoteData.Success): IllegalArgumentException? = try {
+    ZecSwapComposition.validate(result.quote)
+    null
+} catch (error: IllegalArgumentException) {
+    error
+}
+
 private suspend fun SynchronizerProvider.getWalletAddress(address: String): WalletAddress =
     when (val result = getSynchronizer().validateAddress(address)) {
         AddressType.Shielded -> WalletAddress.Sapling.new(address)
@@ -293,23 +314,6 @@ private suspend fun SynchronizerProvider.getWalletAddress(address: String): Wall
         AddressType.Unified -> WalletAddress.Unified.new(address)
         is AddressType.Invalid -> throw IllegalStateException(result.reason)
     }
-
-private fun SwapRepository.claimReadyReview(result: SwapQuoteData, canNavigate: () -> Boolean): Boolean =
-    markReviewReady(result) && canNavigate() && consumeReview(result) === result
-
-private fun SwapRepository.showMismatchIfNeeded(
-    result: SwapQuoteData,
-    canNavigate: () -> Boolean,
-    navigationRouter: NavigationRouter,
-): Boolean {
-    val mismatch = (result as? SwapQuoteData.Error)?.toMismatchArgs() ?: return false
-    if (claimReadyReview(result, canNavigate)) {
-        clearQuote()
-        navigationRouter.forward(mismatch)
-    }
-    return true
-}
-
 
 private fun BigDecimal.toExactQuoteZatoshi(): Zatoshi =
     try {

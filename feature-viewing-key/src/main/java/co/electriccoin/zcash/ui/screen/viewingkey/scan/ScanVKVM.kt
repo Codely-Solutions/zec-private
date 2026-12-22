@@ -3,22 +3,25 @@ package co.electriccoin.zcash.ui.screen.viewingkey.scan
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.screen.scan.ScanImageRequest
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.deliverFromVisit
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.stateIn
-import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
+import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
-import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
-import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,38 +100,36 @@ internal class ScanVKVM(
             }
         }
 
-    private suspend fun handle(text: String, permits: () -> Boolean = { true }) =
+    private suspend fun handle(text: String, permits: () -> Boolean = { true }) {
+        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
         mutex.withLock {
-            if (!permits() || !accepting) {
+            if (!origin.isCurrent() || !permits() || !accepting) {
                 return@withLock
             }
+            val attempt = currentCoroutineContext().job
+            val active = { attempt.isActive && origin.isCurrent() && permits() }
             val result =
                 try {
-                    submitViewOnlyKey(text)
+                    submitViewOnlyKey(text, permits = active)
                 } catch (e: ViewOnlyKeyCheckException) {
-                    hasCheckFailed = true
-                    navigationRouter.back()
-                    navigateToError(ErrorArgs.General(e))
+                    if (!active()) return@withLock
+                    hasCheckFailed = navigateToError.replaceFromScan(origin.entryId, active, ErrorArgs.General(e))
                     return@withLock
                 }
-            when (result) {
-                SubmitViewOnlyKeyResult.Accepted -> {
+            if (!active()) return@withLock
+            val route = result.nextRoute()
+            if (route == null) {
+                setValidation(ScanValidationState.NONE)
+                isInvalidQrSheetVisible.update { true }
+            } else {
+                navigationRouter.deliverFromVisit(origin.entryId, active) {
                     hasBeenScannedSuccessfully = true
                     setValidation(ScanValidationState.VALID)
-                    navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly))
-                }
-
-                SubmitViewOnlyKeyResult.AlreadyImported -> {
-                    hasBeenScannedSuccessfully = true
-                    navigationRouter.replace(AlreadyImportedVKArgs)
-                }
-
-                SubmitViewOnlyKeyResult.Invalid -> {
-                    setValidation(ScanValidationState.NONE)
-                    isInvalidQrSheetVisible.update { true }
+                    NavigationCommand.Replace(listOf(route))
                 }
             }
         }
+    }
 
     private fun hideInvalidQrSheet() = isInvalidQrSheetVisible.update { false }
 
@@ -137,11 +138,12 @@ internal class ScanVKVM(
      */
     private fun onPasteClick() {
         if (sheetJob?.isActive == true) return
+        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidQrSheet()
                 delay(350.milliseconds)
-                navigationRouter.back()
+                navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) { NavigationCommand.Back }
             }
     }
 
@@ -149,7 +151,8 @@ internal class ScanVKVM(
      * Leaves the scanner: the running check is cancelled first, so it cannot navigate afterwards.
      */
     private fun onBack() {
-        checkJob.cancel()
+        sheetJob?.cancel()
+        checkJob.cancelChildren()
         navigationRouter.back()
     }
 

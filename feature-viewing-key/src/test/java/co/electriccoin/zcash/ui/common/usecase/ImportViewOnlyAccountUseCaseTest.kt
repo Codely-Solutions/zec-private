@@ -268,11 +268,11 @@ class ImportViewOnlyAccountUseCaseTest {
     @Test
     fun theImporterReportsThePendingKey() {
         val importer = ViewOnlyAccountImporterImpl(repository, navigationRouter)
-        assertFalse(importer.hasPendingImport())
+        assertFalse(importer.hasPendingImport(repository.snapshot().id))
 
         repository.set(PendingViewOnlyImport(ufvk = UFVK, name = ""))
 
-        assertTrue(importer.hasPendingImport())
+        assertTrue(importer.hasPendingImport(repository.snapshot().id))
     }
 
     @Test
@@ -281,7 +281,7 @@ class ImportViewOnlyAccountUseCaseTest {
         repository.set(PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED)))
         val birthday = BlockHeight.new(2_000_000L)
 
-        importer.continueWithBirthday(birthday)
+        importer.continueWithBirthday(repository.snapshot().id, birthday)
 
         assertEquals(
             PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED), birthday = birthday),
@@ -292,10 +292,30 @@ class ImportViewOnlyAccountUseCaseTest {
     }
 
     @Test
+    fun oldBirthdayAndRootCannotChangeAnIdenticalNewImport() {
+        val importer = ViewOnlyAccountImporterImpl(repository, navigationRouter)
+        val first = repository.begin()
+        val key = PendingViewOnlyImport(ufvk = UFVK, name = "")
+        repository.set(key)
+        val oldId = repository.snapshot().id
+        repository.begin()
+        val next = key.copy()
+        repository.set(next)
+
+        repository.end(first)
+        assertFalse(importer.hasPendingImport(oldId))
+        assertFailsWith<ViewOnlyPendingImportMissingException> {
+            importer.continueWithBirthday(oldId, BlockHeight.new(2_000_000L))
+        }
+        kotlin.test.assertSame(next, repository.get())
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
     fun theImporterFailsWhenNothingIsPending() {
         val importer = ViewOnlyAccountImporterImpl(repository, navigationRouter)
 
-        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday(null) }
+        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday("missing", null) }
 
         assertNull(repository.get())
         verify(exactly = 0) { navigationRouter.forward(any()) }

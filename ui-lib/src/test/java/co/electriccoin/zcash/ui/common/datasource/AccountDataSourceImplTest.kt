@@ -110,6 +110,18 @@ class AccountDataSourceImplTest {
     }
 
     @Test
+    fun expiredQuoteCannotRotateAnAddress() = runBlocking {
+        val requests = mutableListOf<UnifiedAddressRequest>()
+        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
+        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
+        val owner = PaymentDraftOwner(wallet, "quote") { false }
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> {
+            kotlinx.coroutines.withContext(owner) { source.requestNextShieldedAddress(requireFresh = true) }
+        }
+        assertEquals(listOf<UnifiedAddressRequest>(UnifiedAddressRequest.Orchard), requests)
+    }
+
+    @Test
     fun softwareWalletIssuesOrchardAddressesAndKeepsLegacySaplingAccess() = runBlocking {
         val requests = mutableListOf<UnifiedAddressRequest>()
         val source = dataSource(MutableStateFlow(null), addressRequests = requests)

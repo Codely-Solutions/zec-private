@@ -220,7 +220,7 @@ class VKDetailVMTest {
             requireNotNull(vm.state.value).secondaryButton.onClick()
             advanceUntilIdle()
 
-            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -239,9 +239,49 @@ class VKDetailVMTest {
                     shareText = stringRes(KEY),
                     sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                     filenamePrefix = "zodl_viewing_key_qr_",
-                    centerIcon = null
+                    centerIcon = null,
+                    isAllowed = any()
                 )
             }
+        }
+
+    @Test
+    fun biometricActivityCanPauseTheScreenButLaterPauseHidesTheRevealedKey() =
+        runTest(dispatcher) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val biometrics = mockk<BiometricRepository>()
+            coEvery { biometrics.requestBiometrics(any()) } coAnswers { gate.await() }
+            val vm = startedVm(biometricRepository = biometrics)
+            reveal(vm)
+            vm.onPause()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(requireNotNull(vm.state.value).secondaryButton.isEnabled)
+            vm.onPause()
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).secondaryButton.isEnabled)
+        }
+
+    @Test
+    fun hidingWhileEncodingPermanentlyRevokesThePendingShare() =
+        runTest(dispatcher) {
+            val permission = io.mockk.slot<() -> Boolean>()
+            val share = mockk<ShareQRUseCase>()
+            coEvery { share(any(), any(), any(), any(), any(), capture(permission)) } returns true
+            val vm = startedVm(shareQR = share)
+            reveal(vm)
+            val previous = requireNotNull(vm.state.value).secondaryButton
+            previous.onClick()
+            advanceUntilIdle()
+            assertTrue(permission.captured())
+            vm.hide()
+            assertFalse(permission.captured())
+            advanceUntilIdle()
+            reveal(vm)
+            previous.onClick()
+            advanceUntilIdle()
+            assertFalse(permission.captured())
+            coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -261,7 +301,8 @@ class VKDetailVMTest {
                     shareText = stringRes(KEY),
                     sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                     filenamePrefix = "zodl_viewing_key_qr_",
-                    centerIcon = null
+                    centerIcon = null,
+                    isAllowed = any()
                 )
             }
         }

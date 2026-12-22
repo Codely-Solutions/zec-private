@@ -37,13 +37,14 @@ internal class VKDetailVM(
 ) : ViewModel() {
     private val key = MutableStateFlow<String?>(null)
 
-    private val isRevealed = MutableStateFlow(false)
+    private val reveal = MutableStateFlow<Any?>(null)
+    private var prompt: Any? = null
 
     private val tab = MutableStateFlow(Tab.QR)
 
     val state =
-        combine(key, isRevealed, tab) { key, isRevealed, tab ->
-            key?.let { createState(it, isRevealed, tab) }
+        combine(key, reveal, tab) { key, grant, tab ->
+            key?.let { createState(it, grant, tab) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -63,7 +64,7 @@ internal class VKDetailVM(
 
     private fun createState(
         key: String,
-        isRevealed: Boolean,
+        grant: Any?,
         tab: Tab
     ): VKDetailState =
         VKDetailState(
@@ -77,10 +78,10 @@ internal class VKDetailVM(
                         onClick = { onTabClick(item) }
                     )
                 },
-            content = createContent(key, isRevealed, tab),
+            content = createContent(key, grant != null, tab),
             disclaimer = stringRes(disclaimerRes(tab)),
-            secondaryButton = createShareButton(isRevealed),
-            primaryButton = createRevealButton(isRevealed),
+            secondaryButton = createShareButton(grant),
+            primaryButton = createRevealButton(grant != null),
             onBack = ::onBack
         )
 
@@ -109,12 +110,12 @@ internal class VKDetailVM(
             }
         }
 
-    private fun createShareButton(isRevealed: Boolean) =
+    private fun createShareButton(grant: Any?) =
         ButtonState(
             text = stringRes(R.string.exportViewingKey_share),
             icon = R.drawable.ic_share,
-            isEnabled = isRevealed,
-            onClick = ::onShareClick
+            isEnabled = grant != null,
+            onClick = { if (grant != null) onShareClick(grant) }
         )
 
     private fun createRevealButton(isRevealed: Boolean) =
@@ -151,7 +152,10 @@ internal class VKDetailVM(
 
     private fun onRevealClick() =
         viewModelScope.launch {
-            if (!isRevealed.value) {
+            if (reveal.value == null) {
+                if (prompt != null) return@launch
+                val request = Any()
+                prompt = request
                 try {
                     biometricRepository.requestBiometrics(
                         BiometricRequest(
@@ -162,36 +166,53 @@ internal class VKDetailVM(
                                 )
                         )
                     )
-                    isRevealed.update { true }
+                    if (prompt === request) reveal.value = request
                 } catch (_: BiometricsFailureException) {
-                    isRevealed.update { false }
+                    if (prompt === request) hide()
                 } catch (_: BiometricsCancelledException) {
-                    isRevealed.update { false }
+                    if (prompt === request) hide()
+                } finally {
+                    if (prompt === request) prompt = null
                 }
             } else {
-                isRevealed.update { false }
+                hide()
             }
         }
 
-    private fun onShareClick() =
+    // BiometricActivity pauses this screen while the original prompt is still pending.
+    fun onPause() {
+        reveal.value = null
+    }
+
+    fun hide() {
+        prompt = null
+        reveal.value = null
+    }
+
+    private fun onShareClick(grant: Any) =
         viewModelScope.launch {
             val key = key.value ?: return@launch
-            if (!isRevealed.value) return@launch
+            if (reveal.value !== grant) return@launch
             shareQR(
                 qrData = key,
                 shareText = stringRes(key),
                 sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                 filenamePrefix = VK_QR_FILENAME_PREFIX,
                 centerIcon = null,
+                isAllowed = { reveal.value === grant },
             )
         }
 
     override fun onCleared() {
+        hide()
         deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
         super.onCleared()
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() {
+        hide()
+        navigationRouter.back()
+    }
 
     private enum class Tab {
         QR,
