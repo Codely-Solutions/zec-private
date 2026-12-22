@@ -19,8 +19,23 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertIn('uses: ./.github/workflows/maintenance-watch.yml', sync)
         self.assertIn('group: zec-private-sync\n  cancel-in-progress: false', sync)
         self.assertIn("cron: '37 */3 * * *'", sync)
-        group = 'maintenance-watch-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}'
+        group = 'maintenance-watch-${{ github.event_name }}-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}'
         self.assertIn('concurrency:\n  group: ' + group + '\n  cancel-in-progress: true', watch)
+
+    def test_proposal_watch_uses_the_default_branch_without_pr_code_or_artifacts(self):
+        workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
+        watch = (workflows / 'maintenance-watch.yml').read_text()
+        trigger = (workflows / 'toolchain-review.yml').read_text().splitlines()[0].removeprefix('name: ')
+        self.assertNotIn('pull_request_target', watch)
+        self.assertIn(f'workflow_run:\n    workflows: ["{trigger}"]\n    types: [requested]', watch)
+        self.assertIn('branches: ["dependabot/**"]', watch)
+        self.assertIn("github.ref == 'refs/heads/main'", watch)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", watch)
+        self.assertIn("github.event.workflow_run.actor.login == 'dependabot[bot]'", watch)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", watch)
+        self.assertIn('ref: ${{ github.sha }}', watch)
+        for forbidden in (': write', 'head_sha', 'download-artifact', 'secrets.', 'persist-credentials: true'):
+            self.assertNotIn(forbidden, watch)
 
     def test_age_excludes_only_the_current_run(self):
         now = dt.datetime.fromisoformat('2026-12-17T12:00:00+00:00')
