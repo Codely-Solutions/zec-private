@@ -48,7 +48,7 @@ class NavigateToRedeemGiftCardUseCase(
         NavigationCommand.ReplaceFrom(ScanGiftCardArgs::class, listOf(route))
     }
 
-    private fun redeemArgs(link: String) = RedeemGiftArgs(giftCardLinkStore.stash(link))
+    internal fun redeemArgs(link: String) = RedeemGiftArgs(giftCardLinkStore.stash(link))
 
     /**
      * Opens the gift card scanner, asking the user to scan the card in the app, if a gift card link arrived from

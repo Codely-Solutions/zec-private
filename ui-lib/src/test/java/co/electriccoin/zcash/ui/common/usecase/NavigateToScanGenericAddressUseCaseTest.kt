@@ -25,17 +25,40 @@ class NavigateToScanGenericAddressUseCaseTest {
     private val forwarded = mutableListOf<Any>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+            every { origins } returns pickerTestOrigins()
+            every { custom(any()) } answers {
+                forwarded.addAll(resolvePickerCommand(firstArg()))
             }
         }
     private val useCase = NavigateToScanGenericAddressUseCase(router)
+
+    @Test
+    fun coveredScannerCannotReplaceAnotherScreenAndReattachedScannerCanFinish() =
+        runTest(UnconfinedTestDispatcher()) {
+            val routes = mutableListOf<Any>()
+            val result = async { useCase.openContact { it.rawInput ?: it.address } }
+            val args = forwarded.single() as ScanGenericAddressArgs
+            useCase.requests.attach(args.requestId) { false }
+            val raw = "bitcoin:example?amount=1"
+            assertTrue(!useCase.onScanned("covered", null, args))
+            useCase.onScanCancelled(args)
+            assertTrue(result.isActive)
+            useCase.requests.attach(args.requestId) { next ->
+                routes.add(requireNotNull(next).invoke())
+                true
+            }
+            assertTrue(useCase.onScanned("example", null, args, raw))
+            result.await()
+            assertEquals(raw, routes.single())
+            verify(exactly = 0) { router.back() }
+        }
 
     @Test
     fun scanResolvesToAddressAndAmount() =
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as ScanGenericAddressArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onScanned(address = "zs1address", amount = BigDecimal("1.5"), args = args)
 
@@ -49,6 +72,7 @@ class NavigateToScanGenericAddressUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as ScanGenericAddressArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onScanned(address = "zs1address", amount = null, args = args)
 
@@ -62,6 +86,7 @@ class NavigateToScanGenericAddressUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as ScanGenericAddressArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onScanCancelled(args)
 
@@ -74,6 +99,7 @@ class NavigateToScanGenericAddressUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as ScanGenericAddressArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onScanned(address = "stale", amount = null, args = args.copy(requestId = "stale"))
             assertTrue(result.isActive)

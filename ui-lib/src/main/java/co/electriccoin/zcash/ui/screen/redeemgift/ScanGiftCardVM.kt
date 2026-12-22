@@ -1,8 +1,5 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -38,7 +35,7 @@ class ScanGiftCardVM(
 
     val state: StateFlow<ScanGiftCardState> = mutableState.asStateFlow()
 
-    internal var galleryRequest by mutableStateOf<GiftGalleryRequest?>(null)
+    internal val gallery = GallerySession(::onImageScanned)
 
     private var hasBeenScannedSuccessfully = false
 

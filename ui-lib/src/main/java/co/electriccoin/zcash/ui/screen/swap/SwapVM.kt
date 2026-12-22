@@ -277,7 +277,6 @@ internal class SwapVM(
         viewModelScope.launch {
             val result = navigateToScanAddress()
             if (result != null) {
-                navigationRouter.back()
                 internalState.update {
                     it.copy(
                         selectedContact = null,

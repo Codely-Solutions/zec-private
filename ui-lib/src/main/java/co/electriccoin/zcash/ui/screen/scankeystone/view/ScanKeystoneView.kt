@@ -35,6 +35,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.filterNotNull
+import co.electriccoin.zcash.ui.screen.scan.qrCodeFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -70,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
@@ -89,7 +93,6 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.scan.ScanScreenState
 import co.electriccoin.zcash.ui.screen.scan.ScanTag
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
-import co.electriccoin.zcash.ui.screen.scan.util.QrCodeAnalyzerImpl
 import co.electriccoin.zcash.ui.screen.scankeystone.e2e.E2eKeystoneQrFrameSource
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -98,9 +101,6 @@ import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.guava.await
 
@@ -662,6 +662,7 @@ fun ScanCameraView(
     val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
 
     val cameraController = remember { mutableStateOf<CameraControl?>(null) }
+    var boundPreview by remember { mutableStateOf<PreviewView?>(null) }
     cameraController.value?.enableTorch(isTorchOn)
 
     if (null == collectedCameraProvider) {
@@ -669,11 +670,12 @@ fun ScanCameraView(
     } else {
         val contentDescription = stringResource(id = R.string.scan_preview_content_description)
 
-        val imageAnalysis =
+        val imageAnalysis = remember {
             ImageAnalysis
                 .Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
+        }
 
         AndroidView(
             factory = { factoryContext ->
@@ -713,6 +715,7 @@ fun ScanCameraView(
                     setScanState(ScanScreenState.Failed)
                 }
 
+                boundPreview = previewView
                 previewView
             },
             modifier =
@@ -721,41 +724,11 @@ fun ScanCameraView(
                     .testTag(ScanTag.CAMERA_VIEW)
         )
 
-        imageAnalysis
-            .qrCodeFlow(
-                framePosition = framePosition,
-            ).collectAsState(initial = null)
-            .value
-            ?.let {
-                onScan(it)
-            }
-    }
-}
-
-// Using callbackFlow because QrCodeAnalyzer has a non-suspending callback which makes
-// a basic flow builder not work here.
-@Composable
-fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
-    val context = LocalContext.current
-
-    return remember {
-        callbackFlow {
-            setAnalyzer(
-                ContextCompat.getMainExecutor(context),
-                QrCodeAnalyzerImpl(
-                    framePosition = framePosition,
-                    onQrCodeScanned = { result ->
-                        Twig.debug { "Scan result onQrCodeScanned: ${result.length} chars" }
-                        // Note that these callbacks aren't tied to the Compose lifecycle, so they could occur
-                        // after the view goes away.  Collection needs to occur within the Compose lifecycle
-                        // to make this not be a problem.
-                        trySend(result)
-                    }
-                )
-            )
-
-            awaitClose {
-                // Nothing to close
+        val onFrame by rememberUpdatedState(onScan)
+        val frames = imageAnalysis.qrCodeFlow(framePosition) { boundPreview?.sensorToViewTransform }
+        LaunchedEffect(frames, lifecycleOwner) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                frames.filterNotNull().withVisibleFrameRetries().collect { onFrame(it) }
             }
         }
     }

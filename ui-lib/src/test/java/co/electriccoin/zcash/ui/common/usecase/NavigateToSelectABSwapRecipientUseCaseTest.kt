@@ -26,8 +26,9 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
     private val forwarded = mutableListOf<Any>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+            every { origins } returns pickerTestOrigins()
+            every { custom(any()) } answers {
+                forwarded.addAll(resolvePickerCommand(firstArg()))
             }
         }
     private val useCase = NavigateToSelectABSwapRecipientUseCase(router)
@@ -37,6 +38,7 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as SelectABSwapRecipientArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             val contact = contact("Alice")
             useCase.onSelected(contact, args)
@@ -50,6 +52,7 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(network = "eth") }
             val args = forwarded.single() as SelectABSwapRecipientArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("eth", args.network)
 
             useCase.onSelected(contact("Other network"), args)
@@ -70,6 +73,7 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as SelectABSwapRecipientArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onSelectionCancelled(args)
 
@@ -82,6 +86,7 @@ class NavigateToSelectABSwapRecipientUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as SelectABSwapRecipientArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onSelected(contact("Stale"), args.copy(requestId = "stale"))
             assertTrue(result.isActive)

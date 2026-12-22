@@ -2,8 +2,7 @@ package co.electriccoin.zcash.ui.common.repository
 
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.BlockHeight
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Holds the full viewing key, the birthday, the name and the icon colour a view-only import collected
@@ -15,17 +14,23 @@ internal interface ViewOnlyPendingImportRepository {
 
     fun set(pendingImport: PendingViewOnlyImport)
 
+    fun replace(expected: PendingViewOnlyImport, replacement: PendingViewOnlyImport?): Boolean
+
     fun clear()
 }
 
 internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportRepository {
-    private val pending = MutableStateFlow<PendingViewOnlyImport?>(null)
+    // Two separate imports can have identical key, birthday and label. Compare their identities.
+    private val pending = AtomicReference<PendingViewOnlyImport?>(null)
 
-    override fun get(): PendingViewOnlyImport? = pending.value
+    override fun get(): PendingViewOnlyImport? = pending.get()
 
-    override fun set(pendingImport: PendingViewOnlyImport) = pending.update { pendingImport }
+    override fun set(pendingImport: PendingViewOnlyImport) = pending.set(pendingImport)
 
-    override fun clear() = pending.update { null }
+    override fun replace(expected: PendingViewOnlyImport, replacement: PendingViewOnlyImport?) =
+        pending.compareAndSet(expected, replacement)
+
+    override fun clear() = pending.set(null)
 }
 
 /**

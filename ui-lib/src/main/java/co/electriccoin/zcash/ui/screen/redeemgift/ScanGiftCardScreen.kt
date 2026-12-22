@@ -27,7 +27,7 @@ internal fun ScanGiftCardScreen(args: ScanGiftCardArgs, entry: NavBackStackEntry
     val state = vm.state.collectAsStateWithLifecycle().value
     val visit = rememberScreenVisitState(entry)
     val origin = rememberGiftScreenOrigin(entry, visit.value)
-    val gallery = rememberGiftGallery(entry, visit, vm)
+    val gallery = rememberGiftGallery(entry, visit, vm.gallery)
     val canDeliverCamera = gallery.captureCameraDelivery()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

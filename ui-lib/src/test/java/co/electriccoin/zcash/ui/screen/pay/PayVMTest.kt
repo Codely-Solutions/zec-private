@@ -526,7 +526,7 @@ class PayVMTest {
             assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.address)
             assertEquals(0, BigDecimal("2.5").compareTo(harness.capturedState.amount.amount))
             assertNull(harness.capturedState.selectedABContact)
-            verify { harness.navigationRouter.back() }
+            verify(exactly = 0) { harness.navigationRouter.back() }
         }
 
     @Test

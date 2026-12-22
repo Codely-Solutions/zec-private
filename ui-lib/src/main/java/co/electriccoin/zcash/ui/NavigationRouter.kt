@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui
 
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,7 +14,46 @@ import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
 
+class NavigationOrigin(val entryId: String, val isCurrent: () -> Boolean)
+
+class NavigationOrigins {
+    private val pending = mutableMapOf<Any, () -> Unit>()
+
+    internal fun observe(controller: NavController): () -> Unit {
+        val listener = NavController.OnDestinationChangedListener { current, _, _ ->
+            pending.toMap().forEach { (route, removed) ->
+                try {
+                    current.getBackStackEntry(route)
+                } catch (_: IllegalArgumentException) {
+                    removed()
+                }
+            }
+        }
+        controller.addOnDestinationChangedListener(listener)
+        return { controller.removeOnDestinationChangedListener(listener) }
+    }
+
+    internal fun track(route: Any, removed: () -> Unit) {
+        pending[route] = removed
+    }
+
+    internal fun forget(route: Any) {
+        pending.remove(route)
+    }
+
+    private var origin: ((KClass<*>) -> NavigationOrigin?)? = null
+
+    fun captureOrigin(target: KClass<*>) = origin?.invoke(target)
+
+    fun bindOrigin(provider: (KClass<*>) -> NavigationOrigin?): () -> Unit {
+        origin = provider
+        return { if (origin === provider) origin = null }
+    }
+}
+
 interface NavigationRouter {
+    val origins: NavigationOrigins? get() = null
+
     /**
      * Add [routes] to backstack.
      */
@@ -53,6 +93,8 @@ interface NavigationRouter {
 }
 
 class NavigationRouterImpl : NavigationRouter {
+    override val origins = NavigationOrigins()
+
     private var job: Job? = null
 
     private var lastNavCommand: BaseNavigationCommand? = null

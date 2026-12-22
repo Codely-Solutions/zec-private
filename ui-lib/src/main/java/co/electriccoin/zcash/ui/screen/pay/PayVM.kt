@@ -212,7 +212,6 @@ internal class PayVM(
         viewModelScope.launch {
             val result = navigateToScanAddress()
             if (result != null) {
-                navigationRouter.back()
                 onAddressChange(result.rawInput ?: result.address)
             }
         }

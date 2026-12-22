@@ -640,7 +640,7 @@ class SwapVMTest {
             assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.addressText)
             assertNull(harness.capturedState.amountTextState.amount)
             assertNull(harness.capturedState.selectedContact)
-            verify { harness.navigationRouter.back() }
+            verify(exactly = 0) { harness.navigationRouter.back() }
         }
 
     @Test

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.viewingkey.scan
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.screen.scan.ScanImageRequest
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -51,7 +52,11 @@ internal class ScanVKVM(
 
     private val isInvalidQrSheetVisible = MutableStateFlow(false)
 
+    val gallery = ScanImageRequest()
     private val mutex = Mutex()
+
+    private val accepting get() = !hasBeenScannedSuccessfully && !hasCheckFailed && !isInvalidQrSheetVisible.value
+    val canPickImage get() = !mutex.isLocked && accepting && checkJob.isActive
 
     private var hasBeenScannedSuccessfully = false
 
@@ -80,7 +85,8 @@ internal class ScanVKVM(
     private fun createState(validation: ScanValidationState) =
         ScanVKState.create(validation = validation, onBack = ::onBack)
 
-    fun onScanned(result: String) = checkScope.launch { handle(result) }
+    fun onScanned(result: String, permits: () -> Boolean = gallery.cameraPermission()) =
+        checkScope.launch { handle(result, permits) }
 
     fun onImageScanned(result: ImageToQrCodeResult) =
         checkScope.launch {
@@ -91,9 +97,11 @@ internal class ScanVKVM(
             }
         }
 
-    private suspend fun handle(text: String) =
+    private suspend fun handle(text: String, permits: () -> Boolean = { true }) =
         mutex.withLock {
-            if (hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value) return@withLock
+            if (!permits() || !accepting) {
+                return@withLock
+            }
             val result =
                 try {
                     submitViewOnlyKey(text)

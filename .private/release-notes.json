@@ -242,5 +242,13 @@
     "Migration reminders and follow-up actions stay with the account that finished. You can return home even when the wallet cannot save the reminder setting.",
     "Ledger checks the swap deadline again before signing and closes the connection if the quote has expired on retry. Returning to the signing screen retires controls from the previous visit.",
     "Swap support uses the saved swap details and checks the selected account before opening the share menu. If sharing fails, you can retry from the same screen."
+  ],
+  "v1.0.4-private.59": [
+    "Center one QR code inside the camera frame. The scanner ignores ambiguous frames and waits for your account to load before reading a payment code.",
+    "When you choose an image for a payment, swap or contact, live scanning pauses while the wallet reads the image. Gift links go to redemption instead of filling in an address.",
+    "Currency, asset, network, recipient and slippage choices return to the screen that opened them. The wallet drops missed requests and closes restored pickers that have no caller.",
+    "Address Book ignores late add, edit and Back actions after you leave. Manual entry for a swap contact keeps the selected network.",
+    "Naming or finishing a view-only import no longer clears a newer import that started while the wallet was checking the first one.",
+    "Before submitting a transaction, the wallet reads the server and selection mode together. Foreground and background updates go to the active wallet sync service."
   ]
 }

@@ -23,7 +23,7 @@ class ApplicationStateRepositoryImpl(
 
     override fun init() {
         observeApplicationLifecycle()
-        notifySynchronizerOnApplicationState()
+        scope.launch { notifySynchronizerOnApplicationState() }
     }
 
     private fun observeApplicationLifecycle() {
@@ -34,19 +34,20 @@ class ApplicationStateRepositoryImpl(
         )
     }
 
-    private fun notifySynchronizerOnApplicationState() {
-        scope.launch {
-            combine(
-                synchronizerProvider.synchronizer,
-                applicationStateProvider.isInForeground,
-            ) { synchronizer, isInForeground -> synchronizer to isInForeground }
-                .collect { (synchronizer, isInForeground) ->
-                    if (isInForeground) {
-                        synchronizer?.onForeground()
-                    } else {
-                        synchronizer?.onBackground()
-                    }
+    internal suspend fun notifySynchronizerOnApplicationState() {
+        combine(
+            synchronizerProvider.synchronizer,
+            applicationStateProvider.isInForeground,
+        ) { synchronizer, isInForeground -> synchronizer to isInForeground }
+            .collect { (synchronizer, isInForeground) ->
+                if (synchronizer == null || !synchronizerProvider.isCurrentSynchronizer(synchronizer)) {
+                    return@collect
                 }
-        }
+                if (isInForeground) {
+                    synchronizer.onForeground()
+                } else {
+                    synchronizer.onBackground()
+                }
+            }
     }
 }

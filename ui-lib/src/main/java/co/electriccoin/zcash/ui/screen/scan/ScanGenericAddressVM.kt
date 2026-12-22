@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.screen.redeemgift.GallerySession
+import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
@@ -19,6 +21,11 @@ internal class ScanGenericAddressVM(
     private val navigateToScanAddress: NavigateToScanGenericAddressUseCase,
     private val navigateToRedeemGiftCard: NavigateToRedeemGiftCardUseCase,
 ) : ViewModel() {
+    val gallery = GallerySession { image, owner, allowed ->
+        val visit = PickerVisit(owner.entryId) { owner.permits() && allowed() }
+        if (image is ImageToQrCodeResult.SingleCode) onScanned(image.text, visit) else onInvalidImage(image, visit)
+    }
+    val requests = navigateToScanAddress.requests
     val state = MutableStateFlow(ScanValidationState.NONE)
 
     private val mutex = Mutex()
@@ -29,16 +36,18 @@ internal class ScanGenericAddressVM(
      * A gift card link opens the redeem flow and resolves the pending scan as cancelled: a link carries a spending
      * secret, so it is never handed to the caller as an address.
      */
-    fun onScanned(result: String) =
+    fun onScanned(result: String, visit: PickerVisit) =
         viewModelScope.launch {
             mutex.withLock {
-                if (!hasBeenScannedSuccessfully) {
+                if (!hasBeenScannedSuccessfully && visit.current()) {
                     if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
                         onGiftCardScanned(result)
                         return@withLock
                     }
                     runCatching {
-                        when (val zip321Result = parseZip321(result)) {
+                        val zip321Result = parseZip321(result)
+                        if (!visit.current()) return@withLock
+                        when (zip321Result) {
                             is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result, result)
                             is Zip321ParseUriValidation.SingleAddress ->
                                 onZip321SingleAddressScanned(zip321Result, result)
@@ -49,75 +58,37 @@ internal class ScanGenericAddressVM(
             }
         }
 
-    private suspend fun onGiftCardScanned(link: String) {
-        state.update { ScanValidationState.VALID }
-        hasBeenScannedSuccessfully = true
-        navigateToScanAddress.onScanRedirected(args)
-        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
+    private fun onGiftCardScanned(link: String) {
+        accepted(navigateToScanAddress.onScanRedirected(args) { navigateToRedeemGiftCard.redeemArgs(link.trim()) })
     }
 
-    private suspend fun onAddressScanned(result: String) {
-        state.update { ScanValidationState.VALID }
-        navigateToScanAddress.onScanned(
-            address = result,
-            amount = null,
-            args = args
-        )
-        hasBeenScannedSuccessfully = true
-    }
-
-    private suspend fun onZip321SingleAddressScanned(result: Zip321ParseUriValidation.SingleAddress, raw: String) {
-        state.update { ScanValidationState.VALID }
-        navigateToScanAddress.onScanned(
-            address = result.address,
-            amount = null,
-            args = args,
-            rawInput = raw
-        )
-        hasBeenScannedSuccessfully = true
-    }
-
-    private suspend fun onZip321Scanned(result: Zip321ParseUriValidation.Valid, raw: String) {
-        state.update { ScanValidationState.VALID }
-        val address =
-            result.payment.payments[0]
-                .recipientAddress.value
-        val amount =
-            result.payment.payments[0]
-                .nonNegativeAmount
-                ?.toZecValueString()
-                ?.toBigDecimal() ?: BigDecimal.ZERO
-        navigateToScanAddress.onScanned(address, amount, args, rawInput = raw)
-        hasBeenScannedSuccessfully = true
-    }
-
-    fun onScannedError() =
-        viewModelScope.launch {
-            mutex.withLock {
-                if (!hasBeenScannedSuccessfully) {
-                    state.update { ScanValidationState.INVALID }
-                }
-            }
+    private fun accepted(delivered: Boolean) {
+        if (delivered) {
+            hasBeenScannedSuccessfully = true
+            state.update { ScanValidationState.VALID }
         }
+    }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    private fun onAddressScanned(result: String) =
+        accepted(navigateToScanAddress.onScanned(result, null, args))
+
+    private fun onZip321SingleAddressScanned(result: Zip321ParseUriValidation.SingleAddress, raw: String) =
+        accepted(navigateToScanAddress.onScanned(result.address, null, args, rawInput = raw))
+
+    private fun onZip321Scanned(result: Zip321ParseUriValidation.Valid, raw: String) {
+        val payment = result.payment.payments[0]
+        val amount = payment.nonNegativeAmount?.toZecValueString()?.toBigDecimal() ?: BigDecimal.ZERO
+        accepted(navigateToScanAddress.onScanned(payment.recipientAddress.value, amount, args, rawInput = raw))
+    }
+
+    private fun onInvalidImage(result: ImageToQrCodeResult, visit: PickerVisit) =
         viewModelScope.launch {
             mutex.withLock {
-                if (!hasBeenScannedSuccessfully) {
-                    when (result) {
-                        is ImageToQrCodeResult.SingleCode -> {
-                            onScanned(result.text)
-                        }
-
-                        ImageToQrCodeResult.MultipleCodes -> {
-                            hasBeenScannedSuccessfully = false
-                            state.update { ScanValidationState.SEVERAL_CODES_FOUND }
-                        }
-
-                        ImageToQrCodeResult.NoCode -> {
-                            hasBeenScannedSuccessfully = false
-                            state.update { ScanValidationState.INVALID_IMAGE }
-                        }
+                if (!hasBeenScannedSuccessfully && visit.current()) {
+                    state.value = if (result == ImageToQrCodeResult.MultipleCodes) {
+                        ScanValidationState.SEVERAL_CODES_FOUND
+                    } else {
+                        ScanValidationState.INVALID_IMAGE
                     }
                 }
             }

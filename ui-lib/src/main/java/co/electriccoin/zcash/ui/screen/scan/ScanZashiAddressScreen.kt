@@ -5,10 +5,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +41,23 @@ internal fun AccountDataSource.scanOwner(account: WalletAccount, wallet: WalletW
     }
 }
 
+// Do not consume a stationary payment code while the screen still lacks its payment owner.
+internal fun ScanFlow.readyForCamera(account: WalletAccount?) = this == ScanFlow.ADDRESS_BOOK || account != null
+
+private fun ScanImageRequest.pickPaymentImage(
+    visit: ScreenVisit?,
+    access: AppAccessSession,
+    owner: (() -> Boolean)?,
+    consume: (ImageToQrCodeResult, () -> Boolean) -> kotlinx.coroutines.Job,
+): ((ImageToQrCodeResult?) -> Unit)? {
+    val permits = access.capture()
+    return if (visit?.isCurrent() == true && permits != null) {
+        begin({ permits() && owner?.invoke() != false }, consume)
+    } else {
+        null
+    }
+}
+
 @Composable
 internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val visit = rememberScreenVisitState(entry)
@@ -51,8 +66,6 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val wallet = koinInject<WalletWriteAccess>()
     val displayed = accounts.selectedAccount.collectAsStateWithLifecycle(null)
     val cameraVisit = visit.value
-    var galleryPending by remember { mutableStateOf(false) }
-    val canReadCamera = { !galleryPending }
     val captureOrigin = { requestVisit: ScreenVisit, canDeliver: () -> Boolean ->
         val grant = access.capture()
         displayed.value?.let { account ->
@@ -73,19 +86,12 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigationRouter = koinInject<NavigationRouter>()
-    val onGalleryResult: (ImageToQrCodeResult?) -> Unit = { result ->
-        if (result == null) {
-            galleryPending = false
-        } else {
-            galleryPending = true
-            scope.launch {
-                try {
-                    val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true } ?: return@launch
-                    viewModel.onImageScanned(result, captureOrigin(resumed) { true }, resumed).join()
-                } finally {
-                    galleryPending = false
-                }
-            }
+    val gallery = viewModel.gallery
+    val canReadCamera = gallery.cameraPermission()
+    val onGalleryResult: (ImageToQrCodeResult, () -> Boolean) -> kotlinx.coroutines.Job = { result, permits ->
+        scope.launch {
+            val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true } ?: return@launch
+            if (permits()) viewModel.onImageScanned(result, captureOrigin(resumed, permits), resumed).join()
         }
     }
 
@@ -93,7 +99,7 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
         navigationRouter.back()
     }
 
-    if (synchronizer == null) {
+    if (synchronizer == null || !args.flow.readyForCamera(displayed.value)) {
         // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
         // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
         // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
@@ -101,21 +107,18 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     } else {
         ScanView(
             snackbarHostState = snackbarHostState,
-            cameraVisitKey = cameraVisit.takeUnless { galleryPending },
+            cameraVisitKey = cameraVisit.takeUnless { gallery.pending },
             onBack = { navigationRouter.back() },
             onScan = {
                 if (cameraVisit != null && canReadCamera()) {
                     viewModel.onScanned(it, captureOrigin(cameraVisit, canReadCamera), cameraVisit, canReadCamera)
                 }
             },
-            onImageScan = onGalleryResult,
+            onImageScan = {},
+            onRestoreImageHandler = { gallery.restore(onGalleryResult) },
             onPickImage = {
-                if (galleryPending || visit.value?.isCurrent() != true) {
-                    null
-                } else {
-                    galleryPending = true
-                    onGalleryResult
-                }
+                val owner = displayed.value?.let { accounts.scanOwner(it, wallet) }
+                gallery.pickPaymentImage(visit.value, access, owner, onGalleryResult)
             },
             onOpenSettings = {
                 runCatching {

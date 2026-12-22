@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.MathContext
 
@@ -38,6 +37,8 @@ class SwapSlippageVM(
     private val args: SwapSlippageArgs,
     private val navigateToSlippage: NavigateToSlippageUseCase,
 ) : ViewModel() {
+    internal val requests get() = navigateToSlippage.requests
+
     private val fiatAmount = args.fiatAmount?.toBigDecimal()
 
     private val slippageSelection: MutableStateFlow<BigDecimal?> =
@@ -206,10 +207,10 @@ class SwapSlippageVM(
 
     private fun onConfirmClick() {
         val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
-        viewModelScope.launch { navigateToSlippage.onSelected(selected, args) }
+        navigateToSlippage.onSelected(selected, args)
     }
 
     private fun onBack() {
-        viewModelScope.launch { navigateToSlippage.onSelectionCancelled(args) }
+        navigateToSlippage.onSelectionCancelled(args)
     }
 }

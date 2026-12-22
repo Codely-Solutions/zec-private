@@ -73,6 +73,24 @@ class ScanVKVMTest {
     }
 
     @Test
+    fun restoredImageTakesPriorityOverStationaryInvalidFrames() = runTest {
+        val vm = vm()
+        collect(vm)
+        val camera = vm.gallery.cameraPermission()
+        requireNotNull(vm.gallery.begin({ true }) { _, _ -> error("old Activity") })
+        vm.onScanned(GARBAGE, camera)
+        vm.onScanned(GARBAGE)
+        runCurrent()
+        assertNull(vm.invalidQrSheet.value)
+        val restored = requireNotNull(vm.gallery.restore { image, _ -> vm.onImageScanned(image) })
+        restored(ImageToQrCodeResult.SingleCode(KEY))
+        runCurrent()
+        assertEquals(ScanValidationState.VALID, vm.state.value.validation)
+        assertEquals(false, vm.gallery.pending)
+        coVerify(exactly = 1) { submit.invoke(KEY, any()) }
+    }
+
+    @Test
     fun theFirstImportableKeyReplacesTheScannerWithTheBirthdayDate() =
         runTest {
             val vm = vm()

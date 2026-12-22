@@ -9,7 +9,15 @@ import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
 import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
 import co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
+import io.mockk.coEvery
 import io.mockk.confirmVerified
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.usecase.PickerVisit
+import co.electriccoin.zcash.ui.screen.redeemgift.GiftGallery
+import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +95,10 @@ class ScanGiftCardLinkTest {
             val scan = async { navigateToScanAddress() }
             runCurrent()
             val scanArgs = assertIs<ScanGenericAddressArgs>(router.forwardedRoutes.single())
+            navigateToScanAddress.requests.attach(scanArgs.requestId) { next ->
+                router.replace(requireNotNull(next).invoke())
+                true
+            }
             val vm =
                 ScanGenericAddressVM(
                     args = scanArgs,
@@ -95,7 +107,10 @@ class ScanGiftCardLinkTest {
                     navigateToRedeemGiftCard = navigateToRedeemGiftCard,
                 )
 
-            vm.onScanned(LINK)
+            vm.onScanned(LINK, co.electriccoin.zcash.ui.common.usecase.PickerVisit("scan") { false })
+            runCurrent()
+            kotlin.test.assertTrue(scan.isActive && router.replacedRoutes.isEmpty())
+            vm.onScanned(LINK, co.electriccoin.zcash.ui.common.usecase.PickerVisit("scan") { true })
             advanceUntilIdle()
 
             assertNull(scan.await())
@@ -105,6 +120,43 @@ class ScanGiftCardLinkTest {
             assertEquals(0, router.backCount)
             confirmVerified(zip321Parser)
         }
+
+    @Test
+    fun chosenImageWinsOverCameraDuringDecodeAndParsingAfterRecreation() = runTest(dispatcher) {
+        val useCase = NavigateToScanGenericAddressUseCase(router)
+        val scan = async { useCase() }
+        runCurrent()
+        val args = assertIs<ScanGenericAddressArgs>(router.forwardedRoutes.single())
+        useCase.requests.attach(args.requestId) { true }
+        val vm = ScanGenericAddressVM(args, zip321Parser, useCase, navigateToRedeemGiftCard)
+        val access = AppAccessSession().apply { unlock() }
+        val entry = "scanner"
+        val first = ScreenVisit()
+        val original = GiftGallery(entry, { true }, access, this, { first }, vm.gallery)
+        val oldCamera = PickerVisit(entry, first, original.captureCameraDelivery())
+        requireNotNull(original.begin(GiftScreenOrigin(entry) { true }))
+        first.end()
+        val resumed = ScreenVisit()
+        val gallery = GiftGallery(entry, { true }, access, this, { resumed }, vm.gallery)
+        val camera = PickerVisit(entry, resumed, gallery.captureCameraDelivery())
+        val parsed = CompletableDeferred<Unit>()
+        coEvery { zip321Parser("chosen") } coAnswers {
+            parsed.await()
+            Zip321ParseUriValidationUseCase.Zip321ParseUriValidation.Invalid
+        }
+        vm.onScanned(LINK, oldCamera)
+        vm.onScanned(LINK, camera)
+        runCurrent()
+        assertTrue(scan.isActive && router.replacedRoutes.isEmpty())
+        requireNotNull(gallery.captureRestoredHandler())(ImageToQrCodeResult.SingleCode("chosen"))
+        runCurrent()
+        assertTrue(gallery.isPending && !camera.current())
+        vm.onScanned(LINK, camera)
+        parsed.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("chosen", scan.await()?.address)
+        assertTrue(!gallery.isPending && router.replacedRoutes.isEmpty())
+    }
 
     private companion object {
         const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"

@@ -22,6 +22,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -41,6 +45,41 @@ class ProposalDataSourceTest {
             every { sdkAccount } returns mockk(relaxed = true)
             every { isSpendable } returns true
         }
+
+    @Test
+    fun submissionCannotCombineTheOldEndpointWithTheNewSelectionMode() = runBlocking {
+        val writes = WalletWriteAccess()
+        val old = LightWalletEndpoint(host = "old.example", port = 443, isSecure = true)
+        val pinned = LightWalletEndpoint(host = "pinned.example", port = 443, isSecure = true)
+        val servers = listOf(old, pinned)
+        val resumeRead = CompletableDeferred<Unit>()
+        var storedEndpoint = old
+        var automatic = true
+        val source = ProposalDataSourceImpl(
+            synchronizerProvider = mockk(),
+            lightWalletEndpointProvider = mockk { every { getEndpoints() } returns servers },
+            isServerSelectionAutomaticProvider = mockk { coEvery { get() } answers { automatic } },
+            persistableWalletProvider = mockk {
+                coEvery { requirePersistableWallet() } coAnswers {
+                    val captured = storedEndpoint
+                    resumeRead.await()
+                    mockk { every { endpoint } returns captured }
+                }
+            },
+            walletWriteAccess = writes,
+        )
+        val reading = async(start = CoroutineStart.UNDISPATCHED) { source.getSubmissionEndpoints() }
+        val pinning = async(start = CoroutineStart.UNDISPATCHED) {
+            writes.write(writes.token()) {
+                storedEndpoint = pinned
+                automatic = false
+            }
+        }
+        resumeRead.complete(Unit)
+        assertEquals(servers, reading.await())
+        pinning.await()
+        assertEquals(listOf(pinned), source.getSubmissionEndpoints())
+    }
 
     @Test
     fun saplingPaymentsAndChangeRejectMixedInputsBeforeReview() = runBlocking {

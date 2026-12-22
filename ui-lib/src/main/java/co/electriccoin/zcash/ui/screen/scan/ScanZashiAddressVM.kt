@@ -29,6 +29,7 @@ internal class ScanZashiAddressVM(
 ) : ViewModel() {
     val state = MutableStateFlow(ScanValidationState.NONE)
 
+    val gallery = ScanImageRequest()
     private val mutex = Mutex()
 
     private var hasBeenScannedSuccessfully = false

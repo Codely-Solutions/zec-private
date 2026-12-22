@@ -15,13 +15,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class CurrencyConversionPickerVM(
     private val args: CurrencyConversionPickerArgs,
     private val navigateToSelectFiatCurrency: NavigateToSelectFiatCurrencyUseCase,
     private val fiatCurrencyRepository: FiatCurrencyRepository,
 ) : ViewModel() {
+    internal val requests get() = navigateToSelectFiatCurrency.requests
+
     init {
         fiatCurrencyRepository.ensureLoaded()
     }
@@ -77,9 +78,9 @@ class CurrencyConversionPickerVM(
         )
 
     private fun onCurrencyClick(currency: FiatCurrency) =
-        viewModelScope.launch { navigateToSelectFiatCurrency.onSelected(currency, args) }
+        navigateToSelectFiatCurrency.onSelected(currency, args)
 
-    private fun onBack() = viewModelScope.launch { navigateToSelectFiatCurrency.onSelectionCancelled(args) }
+    private fun onBack() = navigateToSelectFiatCurrency.onSelectionCancelled(args)
 
     private fun onRetryClick() = fiatCurrencyRepository.requestRefresh()
 }

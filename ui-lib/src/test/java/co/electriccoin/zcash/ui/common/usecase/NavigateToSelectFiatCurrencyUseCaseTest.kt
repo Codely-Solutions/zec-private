@@ -34,6 +34,7 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
             val result = async { useCase(FiatCurrency.USD) }
 
             val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("USD", args.selectedCode)
 
             useCase.onSelected(FiatCurrency("EUR"), args)
@@ -51,6 +52,7 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
             val result = async { useCase(FiatCurrency("EUR")) }
 
             val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("EUR", args.selectedCode)
 
             useCase.onSelectionCancelled(args)
@@ -69,6 +71,7 @@ class NavigateToSelectFiatCurrencyUseCaseTest {
             val result = async { useCase(null) }
 
             val args = router.forwardedRoutes.single() as CurrencyConversionPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("USD", args.selectedCode)
 
             // invoke() stays suspended waiting for a pick; cancel it so the test body can finish.
@@ -97,7 +100,11 @@ private class FakeSelectFiatNavigationRouter : NavigationRouter {
 
     override fun backTo(route: KClass<*>) = Unit
 
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+    override val origins = pickerTestOrigins()
+
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        forwardedRoutes.addAll(resolvePickerCommand(block))
+    }
 
     override fun backToRoot() = Unit
 

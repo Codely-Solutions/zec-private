@@ -77,6 +77,23 @@ class ImportViewOnlyAccountUseCaseTest {
         )
 
     @Test
+    fun finishingAnImportCannotClearOrAdvanceAReplacement() = runTest {
+        val first = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
+        val replacement = first.copy()
+        repository.set(first)
+        coEvery { accountDataSource.importViewOnlyAccount(any(), any(), any()) } coAnswers {
+            repository.set(replacement)
+            created
+        }
+
+        useCase(first)
+        useCase(first)
+        kotlin.test.assertSame(replacement, repository.get())
+        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
     fun anAccountWithoutHistoryGoesStraightToTheSuccessScreen() =
         runTest {
             repository.set(PendingViewOnlyImport(ufvk = UFVK, name = "Savings"))

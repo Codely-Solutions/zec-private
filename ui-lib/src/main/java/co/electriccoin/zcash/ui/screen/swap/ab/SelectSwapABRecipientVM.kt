@@ -3,7 +3,10 @@ package co.electriccoin.zcash.ui.screen.swap.ab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
@@ -32,23 +35,23 @@ class SelectSwapABRecipientVM(
     private val navigationRouter: NavigationRouter,
     private val navigateToScanAddress: NavigateToScanGenericAddressUseCase
 ) : ViewModel() {
-    val state =
+    internal val requests get() = navigateToSelectSwapRecipient.requests
+
+    internal val contacts =
         getAddressBookSwapContacts
             .observe()
             .map { contacts ->
-                createState(
-                    contacts?.filter {
-                        args.network == null || args.network.equals(it.blockchain?.chainTicker, ignoreCase = true)
-                    }
-                )
+                contacts?.filter {
+                    args.network == null || args.network.equals(it.blockchain?.chainTicker, ignoreCase = true)
+                }
             }.flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createState(contacts = null)
+                initialValue = null
             )
 
-    private fun createState(contacts: List<EnhancedABContact>?): AddressBookState =
+    internal fun render(contacts: List<EnhancedABContact>?, visit: PickerVisit): AddressBookState =
         AddressBookState(
             isLoading = contacts == null,
             items =
@@ -61,7 +64,7 @@ class SelectSwapABRecipientVM(
                                 isShielded = false,
                                 name = stringRes(contact.contact.name),
                                 address = stringResByAddress(contact.contact.address),
-                                onClick = { onContactClick(contact) },
+                                onClick = visit.guard { onContactClick(contact) },
                             )
                         )
                     }.orEmpty().let { items ->
@@ -78,15 +81,15 @@ class SelectSwapABRecipientVM(
                             ) + items
                         }
                     },
-            onBack = ::onBack,
+            onBack = visit.guard(::onBack),
             manualButton =
                 ButtonState(
-                    onClick = ::onAddContactManuallyClick,
+                    onClick = visit.guard { onAddContactManuallyClick(visit) },
                     text = stringRes(R.string.addressBook_manualEntry)
                 ),
             scanButton =
                 ButtonState(
-                    onClick = ::onScanContactClick,
+                    onClick = visit.guard { onScanContactClick() },
                     text = stringRes(R.string.addressBook_scanAddress)
                 ),
             title =
@@ -105,26 +108,22 @@ class SelectSwapABRecipientVM(
                 .joinToString(separator = "")
         )
 
-    private fun onBack() = viewModelScope.launch { navigateToSelectSwapRecipient.onSelectionCancelled(args) }
+    private fun onBack() = navigateToSelectSwapRecipient.onSelectionCancelled(args)
 
     private fun onContactClick(contact: EnhancedABContact) =
-        viewModelScope.launch { navigateToSelectSwapRecipient.onSelected(contact, args) }
+        navigateToSelectSwapRecipient.onSelected(contact, args)
 
-    private fun onAddContactManuallyClick() =
-        navigationRouter.forward(
-            AddSwapABContactArgs(
-                address = null,
-                network = args.network
-            )
-        )
+    private fun onAddContactManuallyClick(visit: PickerVisit) {
+        navigationRouter.navigateFromVisit(visit.entryId, visit.current) {
+            NavigationCommand.Forward(listOf(AddSwapABContactArgs(address = null, network = args.network)))
+        }
+    }
 
     private fun onScanContactClick() =
         viewModelScope.launch {
-            val contact = navigateToScanAddress()
-            if (contact != null) {
-                navigationRouter.replace(
-                    AddSwapABContactArgs(address = contact.rawInput ?: contact.address, network = args.network)
-                )
+            val network = args.network
+            navigateToScanAddress.openContact {
+                AddSwapABContactArgs(address = it.rawInput ?: it.address, network = network)
             }
         }
 }

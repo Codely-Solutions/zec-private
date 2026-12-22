@@ -13,6 +13,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 internal class RecordingNavigationRouter : NavigationRouter {
+    override val origins = co.electriccoin.zcash.ui.NavigationOrigins().apply {
+        bindOrigin { co.electriccoin.zcash.ui.NavigationOrigin(entryId) { true } }
+    }
     private val giftEntry by lazy { mockk<NavBackStackEntry> { every { id } returns entryId } }
     val entryId = "gift"
     var deferDelivery = false

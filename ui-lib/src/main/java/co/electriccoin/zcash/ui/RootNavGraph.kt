@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.navigation.compose.currentBackStackEntryAsState
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -110,6 +113,27 @@ private fun WalletNavHost(
                 isOledEnabledStorageProvider = isOledEnabledStorageProvider
             )
         }
+
+    val access = koinInject<AppAccessSession>()
+    DisposableEffect(navController, navigationRouter) {
+        val stop = navigationRouter.origins?.observe(navController)
+        onDispose { stop?.invoke() }
+    }
+    navController.currentBackStackEntryAsState().value?.let { entry ->
+        val visit = rememberScreenVisitState(entry)
+        DisposableEffect(navigationRouter, entry) {
+            val detach = navigationRouter.origins?.bindOrigin { target ->
+                val resumed = visit.value ?: return@bindOrigin null
+                val permits = access.capture() ?: return@bindOrigin null
+                if (entry.destination.hasRoute(target) || navController.currentBackStackEntry !== entry) {
+                    null
+                } else {
+                    NavigationOrigin(entry.id) { resumed.isCurrent() && permits() }
+                }
+            }
+            onDispose { detach?.invoke() }
+        }
+    }
 
     LaunchedEffect(navigationRouter) {
         navigationRouter.observePipeline().collect {

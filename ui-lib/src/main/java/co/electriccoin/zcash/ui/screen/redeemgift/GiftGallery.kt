@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -24,7 +28,7 @@ import org.koin.compose.koinInject
 internal fun rememberGiftGallery(
     entry: NavBackStackEntry,
     visit: State<ScreenVisit?>,
-    vm: ScanGiftCardVM,
+    vm: GallerySession,
 ): GiftGallery {
     val navController = LocalNavController.current
     val appAccess = koinInject<AppAccessSession>()
@@ -53,6 +57,12 @@ internal fun rememberGiftGallery(
 }
 
 /** Holds picker authority in the entry's VM so Android can redeliver the result after recreation. */
+internal class GallerySession(
+    val onImageScanned: (ImageToQrCodeResult, GiftScreenOrigin, () -> Boolean) -> Job,
+) {
+    var galleryRequest by mutableStateOf<GiftGalleryRequest?>(null)
+}
+
 internal class GiftGalleryRequest(val entryId: String, val grant: AppAccessSession.Grant) {
     var isDelivering = false
 }
@@ -63,7 +73,7 @@ internal class GiftGallery(
     private val appAccess: AppAccessSession,
     private val scope: CoroutineScope,
     private val visit: () -> ScreenVisit?,
-    private val vm: ScanGiftCardVM,
+    private val vm: GallerySession,
 ) {
     private var cameraEpoch = 0
 

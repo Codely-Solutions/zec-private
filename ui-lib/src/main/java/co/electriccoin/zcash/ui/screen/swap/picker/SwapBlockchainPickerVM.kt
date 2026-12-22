@@ -35,6 +35,8 @@ class SwapBlockchainPickerVM(
     private val swapRepository: SwapRepository,
     ensureSwapAssetsLoaded: EnsureSwapAssetsLoadedUseCase,
 ) : ViewModel() {
+    internal val requests get() = navigateToSelectSwapBlockchain.requests
+
     init {
         // Ensure assets are loaded even if user hasn't visited swap screen before
         viewModelScope.launch {
@@ -126,9 +128,9 @@ class SwapBlockchainPickerVM(
     private fun onSearchTextChange(new: String) = searchText.update { new }
 
     private fun onBlockchainClick(asset: SwapBlockchain) =
-        viewModelScope.launch { navigateToSelectSwapBlockchain.onSelected(asset, args) }
+        navigateToSelectSwapBlockchain.onSelected(asset, args)
 
-    private fun onBack() = viewModelScope.launch { navigateToSelectSwapBlockchain.onSelectionCancelled(args) }
+    private fun onBack() = navigateToSelectSwapBlockchain.onSelectionCancelled(args)
 
     private fun onRetry() = swapRepository.requestRefreshAssets()
 }

@@ -24,8 +24,9 @@ class NavigateToSwapAssetPickerUseCaseTest {
     private val forwarded = mutableListOf<Any>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+            every { origins } returns pickerTestOrigins()
+            every { custom(any()) } answers {
+                forwarded.addAll(resolvePickerCommand(firstArg()))
             }
         }
     private val useCase = NavigateToSwapAssetPickerUseCase(router)
@@ -36,6 +37,7 @@ class NavigateToSwapAssetPickerUseCaseTest {
             val result = async { useCase(onlyChainTicker = "eth") }
 
             val args = forwarded.single() as SwapAssetPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("eth", args.onlyChainTicker)
 
             val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
@@ -51,6 +53,7 @@ class NavigateToSwapAssetPickerUseCaseTest {
             val result = async { useCase(onlyChainTicker = null) }
 
             val args = forwarded.single() as SwapAssetPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             useCase.onSelectionCancelled(args)
 
             assertNull(result.await())
@@ -62,6 +65,7 @@ class NavigateToSwapAssetPickerUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(onlyChainTicker = null) }
             val args = forwarded.single() as SwapAssetPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onSelected(SwapAssetTestFixture.asset(tokenTicker = "sol"), args.copy(requestId = "stale"))
             assertTrue(result.isActive)

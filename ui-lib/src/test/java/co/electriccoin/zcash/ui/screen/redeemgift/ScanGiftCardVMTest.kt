@@ -279,14 +279,14 @@ class ScanGiftCardVMTest {
             val access = AppAccessSession().apply { unlock() }
             val entry = env.router.entryId
             val visit = ScreenVisit()
-            val original = GiftGallery(entry, { true }, access, this, { visit }, env.vm)
+            val original = GiftGallery(entry, { true }, access, this, { visit }, env.vm.gallery)
             val sameEntry = GiftScreenOrigin(entry) { true }
             requireNotNull(original.begin(sameEntry))
             visit.end()
 
             val recreatedVisit = ScreenVisit()
-            val recreated = GiftGallery(entry, { true }, access, this, { recreatedVisit }, env.vm)
-            val otherEntry = GiftGallery("other-entry", { true }, access, this, { recreatedVisit }, env.vm)
+            val recreated = GiftGallery(entry, { true }, access, this, { recreatedVisit }, env.vm.gallery)
+            val otherEntry = GiftGallery("other-entry", { true }, access, this, { recreatedVisit }, env.vm.gallery)
             assertTrue(recreated.isPending)
             assertNull(otherEntry.captureRestoredHandler())
             runCurrent()
@@ -306,8 +306,8 @@ class ScanGiftCardVMTest {
             val entry = env.router.entryId
             val origin = GiftScreenOrigin(entry) { true }
             val resumed = ScreenVisit()
-            val original = GiftGallery(entry, { true }, access, this, { resumed }, env.vm)
-            val recreated = GiftGallery(entry, { true }, access, this, { resumed }, env.vm)
+            val original = GiftGallery(entry, { true }, access, this, { resumed }, env.vm.gallery)
+            val recreated = GiftGallery(entry, { true }, access, this, { resumed }, env.vm.gallery)
             requireNotNull(original.begin(origin))
 
             requireNotNull(recreated.captureRestoredHandler())(null)
@@ -333,7 +333,7 @@ class ScanGiftCardVMTest {
         val access = AppAccessSession().apply { unlock() }
         val entry = env.router.entryId
         val origin = GiftScreenOrigin(entry) { true }
-        val original = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm)
+        val original = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm.gallery)
         val callback = requireNotNull(original.begin(origin))
         val decoding = launch { deliverDecodedImage(callback) { awaitCancellation() } }
         runCurrent()
@@ -341,7 +341,7 @@ class ScanGiftCardVMTest {
 
         decoding.cancelAndJoin()
 
-        val recreated = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm)
+        val recreated = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm.gallery)
         assertFalse(recreated.isPending)
         val replacement = requireNotNull(recreated.begin(origin))
         callback(null)

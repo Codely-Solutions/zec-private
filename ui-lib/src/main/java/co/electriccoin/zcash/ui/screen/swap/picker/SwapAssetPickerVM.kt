@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 class SwapAssetPickerVM(
     private val args: SwapAssetPickerArgs,
@@ -33,6 +32,8 @@ class SwapAssetPickerVM(
     private val filterSwapAssets: FilterSwapAssetsUseCase,
     private val swapRepository: SwapRepository,
 ) : ViewModel() {
+    internal val requests get() = navigateToSwapAssetPicker.requests
+
     private val searchText = MutableStateFlow("")
 
     private val searchTextFieldState = searchText.map { createTextFieldState(it) }
@@ -109,11 +110,11 @@ class SwapAssetPickerVM(
     private fun onSearchTextChange(new: String) = searchText.update { new }
 
     private fun onSwapAssetClick(asset: SwapAsset) {
-        viewModelScope.launch { navigateToSwapAssetPicker.onSelected(asset, args) }
+        navigateToSwapAssetPicker.onSelected(asset, args)
     }
 
     private fun onBack() {
-        viewModelScope.launch { navigateToSwapAssetPicker.onSelectionCancelled(args) }
+        navigateToSwapAssetPicker.onSelectionCancelled(args)
     }
 
     private fun onRetryClick() = swapRepository.requestRefreshAssets()

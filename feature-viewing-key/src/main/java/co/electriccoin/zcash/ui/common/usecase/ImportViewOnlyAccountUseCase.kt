@@ -58,7 +58,10 @@ internal class ImportViewOnlyAccountUseCase(
      * @throws ViewOnlyAccountImportException if the SDK rejected the key.
      */
     suspend operator fun invoke() {
-        val requested = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
+        invoke(pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException())
+    }
+
+    suspend operator fun invoke(requested: PendingViewOnlyImport) {
         mutex.withLock {
             if (pendingImportRepository.get() === requested) import(requested)
         }
@@ -67,7 +70,7 @@ internal class ImportViewOnlyAccountUseCase(
     private suspend fun import(pending: PendingViewOnlyImport) {
         val route = withContext(NonCancellable) { importAndSelect(pending, pending.birthday) }
         currentCoroutineContext().ensureActive()
-        navigationRouter.forward(route)
+        if (route != null && pendingImportRepository.get() == null) navigationRouter.forward(route)
     }
 
     /**
@@ -77,7 +80,7 @@ internal class ImportViewOnlyAccountUseCase(
     private suspend fun importAndSelect(
         pending: PendingViewOnlyImport,
         birthday: BlockHeight?,
-    ): Any {
+    ): Any? {
         val created =
             try {
                 accountDataSource.importViewOnlyAccount(
@@ -86,14 +89,14 @@ internal class ImportViewOnlyAccountUseCase(
                     birthday = birthday,
                 )
             } catch (_: ViewOnlyAccountAlreadyExistsException) {
-                pendingImportRepository.clear()
-                return AlreadyImportedVKArgs
+                return AlreadyImportedVKArgs.takeIf { pendingImportRepository.replace(pending, null) }
             }
         accountDataSource.selectAccount(created)
         pending.color?.let { storeColor(created, it) }
-        pendingImportRepository.clear()
+        val completed = pendingImportRepository.replace(pending, null)
         synchronizerProvider.resetSynchronizer()
-        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
+        val route = if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
+        return route.takeIf { completed }
     }
 
     /**

@@ -89,7 +89,7 @@ class NameVKVMTest {
 
     private val importViewOnlyAccount =
         mockk<ImportViewOnlyAccountUseCase> {
-            coEvery { this@mockk.invoke() } coAnswers { importAnswer() }
+            coEvery { this@mockk.invoke(any()) } coAnswers { importAnswer() }
         }
 
     private val errorStateMapper =
@@ -194,7 +194,7 @@ class NameVKVMTest {
                 .continueButton
                 .onClick()
             runCurrent()
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
 
             type(vm, "Vault")
             assertTrue(vm.content().continueButton.isEnabled)
@@ -222,7 +222,7 @@ class NameVKVMTest {
                 .continueButton
                 .onClick()
             runCurrent()
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
             assertEquals(pending(), repository.get())
         }
 
@@ -279,7 +279,7 @@ class NameVKVMTest {
             continueButton.onClick()
             runCurrent()
 
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
             assertEquals(pending(), repository.get())
         }
 
@@ -302,9 +302,28 @@ class NameVKVMTest {
                 .onDone()
             runCurrent()
 
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
             assertEquals(pending(), repository.get())
         }
+
+    @Test
+    fun delayedNameCheckCannotApplyToAnIdenticalReplacementImport() = runTest {
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+        val loaded = accounts.value
+        accounts.value = null
+        vm.content().continueButton.onClick()
+        runCurrent()
+        val replacement = pending()
+        repository.set(replacement)
+        accounts.value = loaded
+        runCurrent()
+        vm.content().continueButton.onClick()
+        runCurrent()
+        assertTrue(repository.get() === replacement)
+        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
+    }
 
     @Test
     fun doneOnTheKeyboardContinuesWhileContinueIsEnabled() =
@@ -320,7 +339,7 @@ class NameVKVMTest {
             runCurrent()
 
             assertEquals(pending(name = "Vault"), repository.get())
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any()) }
         }
 
     @Test
@@ -344,7 +363,7 @@ class NameVKVMTest {
             runCurrent()
 
             assertEquals(pending(name = "Vault", color = Color(PICKED)), imported)
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any()) }
             assertTrue(vm.content().continueButton.isLoading)
             assertFalse(vm.content().continueButton.isEnabled)
 
@@ -375,7 +394,7 @@ class NameVKVMTest {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any()) }
             importing.complete(Unit)
         }
 
@@ -394,7 +413,7 @@ class NameVKVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
         }
 
     @Test
@@ -412,7 +431,7 @@ class NameVKVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
             assertEquals(PendingViewOnlyImport(ufvk = UFVK, name = ""), repository.get())
         }
 
@@ -460,7 +479,7 @@ class NameVKVMTest {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 2) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 2) { importViewOnlyAccount.invoke(any()) }
             assertNull(vm.state.value.error)
             assertEquals(pending(name = "Vault"), repository.get())
         }
@@ -552,7 +571,7 @@ class NameVKVMTest {
             assertEquals(pending(), repository.get())
             verify(exactly = 1) { navigationRouter.back() }
             verify(exactly = 0) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
         }
 
     @Test

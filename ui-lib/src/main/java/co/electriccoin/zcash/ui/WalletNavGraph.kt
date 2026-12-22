@@ -301,7 +301,7 @@ fun NavGraphBuilder.walletNavGraph(
                 goSettings = { navigationRouter.forward(MoreArgs) }
             )
         }
-        composable<AddressBookArgs> { AddressBookScreen() }
+        composable<AddressBookArgs> { AddressBookScreen(navController, it) }
         composable<SelectABRecipientArgs> { SelectABRecipientScreen(navController, it) }
         composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it) }
         composable(
@@ -366,18 +366,20 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it) }
         composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen(rememberGiftScreenOrigin(it)) }
         composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute(), rememberGiftScreenOrigin(it)) }
-        dialogComposable<SwapAssetPickerArgs> { SwapAssetPickerScreen(it.toRoute()) }
-        dialogComposable<SwapBlockchainPickerArgs> { SwapBlockchainPickerScreen(it.toRoute()) }
-        dialogComposable<CurrencyConversionPickerArgs> { CurrencyConversionPickerScreen(it.toRoute()) }
+        dialogComposable<SwapAssetPickerArgs> { SwapAssetPickerScreen(it.toRoute(), navController, it) }
+        dialogComposable<SwapBlockchainPickerArgs> { SwapBlockchainPickerScreen(it.toRoute(), navController, it) }
+        dialogComposable<CurrencyConversionPickerArgs> {
+            CurrencyConversionPickerScreen(it.toRoute(), navController, it)
+        }
         composable<SwapArgs> { SwapScreen() }
-        dialogComposable<SwapSlippageArgs> { SwapSlippageScreen(it.toRoute()) }
+        dialogComposable<SwapSlippageArgs> { SwapSlippageScreen(it.toRoute(), navController, it) }
         dialogComposable<ColorPickerArgs> { ColorPickerScreen(it.toRoute()) }
         dialogComposable<SwapRefundWarningArgs> { SwapRefundWarningScreen(it.toRoute()) }
         dialogComposable<SwapInfoArgs> { SwapInfoScreen() }
         dialogComposable<DepositSwapInfoArgs> { DepositSwapInfoScreen() }
         dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it) }
-        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute()) }
-        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute()) }
+        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute(), navController, it) }
+        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), navController, it) }
         composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it) }
         composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute(), it) }
         composable<UpdateGenericABContactArgs> {

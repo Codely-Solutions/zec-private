@@ -43,9 +43,10 @@ internal class NameVKVM(
     private val importViewOnlyAccount: ImportViewOnlyAccountUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
 ) : ViewModel() {
-    private val name = MutableStateFlow(pendingImportRepository.get()?.name.orEmpty())
+    private var original = pendingImportRepository.get()
+    private val name = MutableStateFlow(original?.name.orEmpty())
 
-    private val color = MutableStateFlow(pendingImportRepository.get()?.color)
+    private val color = MutableStateFlow(original?.color)
 
     private val importLce = mutableLce<Unit>()
 
@@ -114,18 +115,24 @@ internal class NameVKVM(
             if (continueJob?.isActive == true) return@guardLoading
             val normalized = AccountNameLimit.normalize(name.value)
             if (normalized.isEmpty()) return@guardLoading
+            val pending = pendingImportRepository.get()
+            if (pending == null || pending === original && pending.birthday == null) {
+                navigationRouter.backToRoot()
+                return@guardLoading
+            }
+            if (pending !== original) return@guardLoading
+            val chosenColor = color.value
             continueJob =
                 viewModelScope.launch {
                     if (isAccountNameTaken(normalized)) return@launch
-                    val pending = pendingImportRepository.get()
-                    if (pending?.birthday == null) {
-                        navigationRouter.backToRoot()
-                        return@launch
-                    }
-                    pendingImportRepository.set(pending.copy(name = normalized, color = color.value))
+                    val unchanged = AccountNameLimit.normalize(name.value) == normalized && color.value == chosenColor
+                    if (!unchanged) return@launch
+                    val named = pending.copy(name = normalized, color = chosenColor)
+                    if (!pendingImportRepository.replace(pending, named)) return@launch
+                    original = named
                     importLce.execute {
                         try {
-                            importViewOnlyAccount()
+                            importViewOnlyAccount(named)
                         } catch (_: ViewOnlyPendingImportMissingException) {
                             navigationRouter.backToRoot()
                         }

@@ -3,7 +3,10 @@ package co.electriccoin.zcash.ui.screen.addressbook
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
@@ -20,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -29,18 +31,17 @@ class AddressBookVM(
     private val navigationRouter: NavigationRouter,
     private val navigateToScanGenericAddressUseCase: NavigateToScanGenericAddressUseCase
 ) : ViewModel() {
-    val state =
+    internal val contacts =
         getAddressBookContacts
             .observe(zcashContactsOnly = false)
-            .map { contacts -> createState(contacts = contacts) }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createState(contacts = null)
+                initialValue = null
             )
 
-    private fun createState(contacts: List<EnhancedABContact>?) =
+    internal fun render(contacts: List<EnhancedABContact>?, visit: PickerVisit) =
         AddressBookState(
             isLoading = contacts == null,
             items =
@@ -53,19 +54,19 @@ class AddressBookVM(
                                 isShielded = false,
                                 name = stringRes(contact.name),
                                 address = stringResByAddress(value = contact.address),
-                                onClick = { onContactClick(contact) },
+                                onClick = visit.guard { onContactClick(contact, visit) },
                             )
                         )
                     }.orEmpty(),
-            onBack = ::onBack,
+            onBack = visit.guard { onBack(visit) },
             manualButton =
                 ButtonState(
-                    onClick = ::onAddContactManuallyClick,
+                    onClick = visit.guard { onAddContactManuallyClick(visit) },
                     text = stringRes(R.string.addressBook_manualEntry)
                 ),
             scanButton =
                 ButtonState(
-                    onClick = ::onScanContactClick,
+                    onClick = visit.guard { onScanContactClick() },
                     text = stringRes(R.string.addressBook_scanAddress)
                 ),
             title = stringRes(R.string.addressBook_title),
@@ -82,20 +83,24 @@ class AddressBookVM(
                 .joinToString(separator = "")
         )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack(visit: PickerVisit) =
+        navigationRouter.navigateFromVisit(visit.entryId, visit.current) { NavigationCommand.Back }
 
-    private fun onContactClick(contact: EnhancedABContact) {
-        navigationRouter.forward(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))
+    private fun onContactClick(contact: EnhancedABContact, visit: PickerVisit) {
+        navigationRouter.navigateFromVisit(visit.entryId, visit.current) {
+            NavigationCommand.Forward(listOf(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity)))
+        }
     }
 
-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddGenericABContactArgs(null))
+    private fun onAddContactManuallyClick(visit: PickerVisit) {
+        navigationRouter.navigateFromVisit(visit.entryId, visit.current) {
+            NavigationCommand.Forward(listOf(AddGenericABContactArgs(null)))
+        }
+    }
 
     private fun onScanContactClick() =
         viewModelScope.launch {
-            val contact = navigateToScanGenericAddressUseCase()
-            if (contact != null) {
-                navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
-            }
+            navigateToScanGenericAddressUseCase.openContact { AddGenericABContactArgs(address = it.address) }
         }
 }
 

@@ -26,8 +26,9 @@ class NavigateToSlippageUseCaseTest {
     private val forwarded = mutableListOf<Any>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+            every { origins } returns pickerTestOrigins()
+            every { custom(any()) } answers {
+                forwarded.addAll(resolvePickerCommand(firstArg()))
             }
         }
     private val useCase = NavigateToSlippageUseCase(router)
@@ -38,6 +39,7 @@ class NavigateToSlippageUseCaseTest {
             val result = async { useCase(BigDecimal("2"), fiatAmount = null, mode = SwapMode.EXACT_INPUT) }
 
             val args = forwarded.single() as SwapSlippageArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             assertEquals("2", args.currentSlippage)
             assertEquals(SwapMode.EXACT_INPUT, args.mode)
 
@@ -53,6 +55,7 @@ class NavigateToSlippageUseCaseTest {
             val result = async { useCase(BigDecimal("2"), fiatAmount = null, mode = SwapMode.EXACT_OUTPUT) }
 
             val args = forwarded.single() as SwapSlippageArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             useCase.onSelectionCancelled(args)
 
             assertNull(result.await())
@@ -64,6 +67,7 @@ class NavigateToSlippageUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase(BigDecimal("2"), fiatAmount = null, mode = SwapMode.FLEX_INPUT) }
             val args = forwarded.single() as SwapSlippageArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             // A result tagged with a stale requestId must not resolve this call.
             useCase.onSelected(BigDecimal("9"), args.copy(requestId = "stale"))

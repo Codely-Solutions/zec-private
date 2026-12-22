@@ -24,8 +24,9 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
     private val forwarded = mutableListOf<Any>()
     private val router =
         mockk<NavigationRouter>(relaxed = true) {
-            every { forward(*anyVararg()) } answers {
-                (args[0] as Array<*>).filterNotNull().forEach { forwarded.add(it) }
+            every { origins } returns pickerTestOrigins()
+            every { custom(any()) } answers {
+                forwarded.addAll(resolvePickerCommand(firstArg()))
             }
         }
     private val useCase = NavigateToSelectSwapBlockchainUseCase(router)
@@ -36,6 +37,7 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
             val result = async { useCase() }
 
             val args = forwarded.single() as SwapBlockchainPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             val blockchain = SwapAssetTestFixture.blockchain("eth")
             useCase.onSelected(blockchain, args)
 
@@ -49,6 +51,7 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
             val result = async { useCase() }
 
             val args = forwarded.single() as SwapBlockchainPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
             useCase.onSelectionCancelled(args)
 
             assertNull(result.await())
@@ -60,6 +63,7 @@ class NavigateToSelectSwapBlockchainUseCaseTest {
         runTest(UnconfinedTestDispatcher()) {
             val result = async { useCase() }
             val args = forwarded.single() as SwapBlockchainPickerArgs
+            useCase.requests.attach(args.requestId) { router.back(); true }
 
             useCase.onSelected(SwapAssetTestFixture.blockchain("sol"), args.copy(requestId = "stale"))
             assertTrue(result.isActive)
