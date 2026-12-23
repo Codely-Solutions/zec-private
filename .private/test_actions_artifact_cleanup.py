@@ -31,6 +31,10 @@ class CleanupTests(unittest.TestCase):
         calls = []
         def api(path, method='GET'):
             calls.append((path, method))
+            if path == 'repos/owner/repo':
+                return {'default_branch': 'main'}
+            if path.endswith('/commits/main'):
+                return {'sha': 'head'}
             return self.live if '/artifacts/' in path else self.run
         manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
         with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \
@@ -45,6 +49,36 @@ class CleanupTests(unittest.TestCase):
     def test_active_consumer_blocks_cleanup(self):
         with self.assertRaisesRegex(ValueError, 'active'):
             cleanup.require_idle(lambda _: {'workflow_runs': [dict(status='queued')]}, 'owner/repo')
+
+    def test_new_main_manifest_and_incomplete_inventory_prevent_deletion(self):
+        calls = []
+
+        def api(path, method='GET'):
+            calls.append(method)
+            if '/artifacts/' in path:
+                return self.live
+            if '/runs/' in path:
+                return self.run
+            return {
+                'repos/owner/repo': {'default_branch': 'main'},
+                'repos/owner/repo/commits/main': {'sha': 'head', 'commit': {'tree': {'sha': 'root'}}},
+                'repos/owner/repo/git/trees/root': dict(sha='root', truncated=False, tree=[
+                    dict(path='.private', type='tree', sha='private')]),
+                'repos/owner/repo/git/trees/private': dict(sha='private', truncated=partial, tree=[
+                    dict(path='new.json', type='blob', mode='100644')]),
+                'repos/owner/repo/contents/.private/current.json?ref=head': dict(encoding='base64', content='e30='),
+                'repos/owner/repo/contents/.private/new.json?ref=head': dict(encoding='base64', content='eyJpZCI6MTB9'),
+            }[path]
+
+        manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
+        for partial, reason in [(False, 'referenced'), (True, 'Incomplete')]:
+            with self.subTest(partial=partial), patch.object(
+                cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'
+            ), patch.object(cleanup, 'reference_snapshot', return_value={'.private/current.json': ('hash', {})}):
+                receipt = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+                self.assertEqual(receipt['items'][0]['result'], 'preserved')
+                self.assertIn(reason, receipt['items'][0]['reason'])
+                self.assertNotIn('DELETE', calls)
 
     def test_reference_race_preserves_candidate_before_delete(self):
         calls = []
@@ -61,10 +95,33 @@ class CleanupTests(unittest.TestCase):
         self.assertIn('changed', receipt['items'][0]['reason'])
         self.assertNotIn('DELETE', calls)
 
+    def test_branch_advance_during_final_idle_check_preserves_candidate(self):
+        calls = []
+        def api(path, method='GET'):
+            calls.append(method)
+            if path == 'repos/owner/repo':
+                return {'default_branch': 'main'}
+            if path.endswith('/commits/main'):
+                return {'sha': 'new'}
+            return self.live if '/artifacts/' in path else self.run
+        manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
+        with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \
+             patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}), \
+             patch.object(cleanup, 'live_references', return_value=('old', {})), \
+             patch.object(cleanup, 'require_idle') as idle:
+            receipt = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+        self.assertEqual(idle.call_count, 2)
+        self.assertIn('advanced', receipt['items'][0]['reason'])
+        self.assertNotIn('DELETE', calls)
+
     def test_exact_delete_receipt_records_only_confirmed_size(self):
         calls = []
         def api(path, method='GET'):
             calls.append((path, method))
+            if path == 'repos/owner/repo':
+                return {'default_branch': 'main'}
+            if path.endswith('/commits/main'):
+                return {'sha': 'head'}
             return self.live if '/artifacts/' in path else self.run
         manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
         with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \

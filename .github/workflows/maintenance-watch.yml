@@ -9,20 +9,27 @@ on:
       reconciliation_run:
         description: Exact trusted run for an existing public release awaiting verification
         value: ${{ jobs.watch.outputs.reconciliation_run }}
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["Check proposed toolchain updates"]
+    types: [requested]
+    branches: ["dependabot/**"]
   workflow_dispatch:
 permissions:
   actions: read
   contents: read
   pull-requests: read
+# Coalesce updates to one PR while keeping every discovery run independent.
 concurrency:
-  group: maintenance-watch
+  group: maintenance-watch-${{ github.event_name }}-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: true
 jobs:
   watch:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'pull_request_target' || github.event.pull_request.user.login == 'dependabot[bot]')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     outputs:

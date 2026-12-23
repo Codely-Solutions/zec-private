@@ -5,6 +5,13 @@
     {
       "path": "ui-design-lib/src/main/res/ui/common/values/strings.xml",
       "type": "string",
+      "name": "choose_server_relay",
+      "sha256": "bd4331aeeea925a2f0be98ef3bf3eaf8a4c0aa41ee1aedfecbff37290c5476be",
+      "reason": "Identify the operator of the optional wallet gateway when choosing who handles requests."
+    },
+    {
+      "path": "ui-design-lib/src/main/res/ui/common/values/strings.xml",
+      "type": "string",
       "name": "about_description",
       "sha256": "265de273c524aad5e371810befcc91a3503ab80446aadd2c9cd33536f629bf62",
       "reason": "Required attribution identifying the upstream open-source wallet; does not claim upstream operation or support."

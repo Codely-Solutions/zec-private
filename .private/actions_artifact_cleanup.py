@@ -3,7 +3,7 @@
 Manifest schema: {"repository":"owner/repo", "references":[".private/core-acceptance.json"],
 "candidates":[{"id":1,"name":"validated-unsigned-apk","size_in_bytes":1,
 "digest":"sha256:...","run_id":2,"head_sha":"...","reason":"replacement accepted"}]}.
-Reference paths are tracked repository files. Every live JSON manifest in .private is also
+Reference paths are tracked repository files. Every live top-level JSON manifest in .private is also
 inspected. Run with a trusted checkout and a token restricted to this repository.
 """
 import argparse
@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import subprocess
+from urllib.parse import quote
 from pathlib import Path
 
 NAMES = {'validated-unsigned-apk', 'isolated-ui-repro-apk', 'core-testnet-candidate', 'core-testnet-baseline', 'dependency-metadata-proposal'}
@@ -44,10 +45,27 @@ def live_references(api, repository, paths):
     repo = api(f'repos/{repository}')
     branch = repo['default_branch']
     # Resolve one immutable tree, then check branch identity again before deletion.
-    from urllib.parse import quote
-    head = api(f'repos/{repository}/commits/{quote(branch, safe="")}')['sha']
+    commit = api(f'repos/{repository}/commits/{quote(branch, safe="")}')
+    head = commit['sha']
+
+    def entries(sha):
+        tree = api(f'repos/{repository}/git/trees/{sha}')
+        if tree['sha'] != sha or tree.get('truncated') is not False or not isinstance(tree['tree'], list):
+            raise ValueError('Incomplete live reference inventory')
+        return tree['tree']
+
+    root = entries(commit['commit']['tree']['sha'])
+    folders = [item for item in root if item['path'] == '.private' and item['type'] == 'tree']
+    if len(folders) != 1:
+        raise ValueError('Missing live reference directory')
+    names = set(paths)
+    for item in entries(folders[0]['sha']):
+        if item['path'].lower().endswith('.json'):
+            if item['type'] != 'blob' or item['mode'] not in ('100644', '100755'):
+                raise ValueError('Unsafe live reference')
+            names.add('.private/' + item['path'])
     values = {}
-    for path in paths:
+    for path in sorted(names):
         content = api(f'repos/{repository}/contents/{quote(path, safe="/")}?ref={head}')
         if content.get('encoding') != 'base64':
             raise ValueError('Unsupported live reference encoding')
@@ -133,6 +151,10 @@ def cleanup(manifest, root, execute=False, api=gh):
                 if live_references(api, repository, current) != remote_refs:
                     raise ValueError('Live current references changed before deletion')
                 require_idle(api, repository)
+                # The branch may advance while the pinned manifests and run pages are read.
+                branch = api(f'repos/{repository}')['default_branch']
+                if api(f'repos/{repository}/commits/{quote(branch, safe="")}')['sha'] != remote_refs[0]:
+                    raise ValueError('Default branch advanced during final inventory')
                 api(path, 'DELETE')
                 item['result'] = 'deleted'
                 receipt['deleted_bytes'] += candidate['size_in_bytes']

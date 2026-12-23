@@ -22,6 +22,21 @@ class CoreInstrumentationPairingTest(unittest.TestCase):
         self.assertEqual([old], diagnose((*old, {'candidate'})))
         self.assertEqual([new], diagnose((*new, {'baseline', 'candidate'})))
 
+    def test_sdk9_upgrade_preserves_the_shipping_inventory_and_rejects_unknown_versions(self):
+        manifest = dict(baseline_source_sha='a'*40, build_source_sha='b'*40)
+        baseline = json.loads(Path(__file__).with_name('core-network-policy-nu8.json').read_bytes())
+        versions = ['8.2.1-20261216.001043-1', '9.1.0-20261222.212006-1']
+        def read(command, spec):
+            index = int(spec.startswith(manifest['build_source_sha']))
+            return ('ZCASH_SDK_VERSION=' + versions[index]).encode()
+        with patch.object(driver, 'git', side_effect=read), patch.object(driver, 'source_revision', side_effect=lambda v: v):
+            peers, selected = driver.bootstrap_inventories(baseline, manifest, set())
+            self.assertEqual(selected, dict(baseline=versions[0], candidate=versions[1]))
+            self.assertEqual(peers['baseline'], peers['candidate'])  # Same pinned tor-dircommon.
+            versions[1] = '9.1.0-SNAPSHOT'
+            with self.assertRaisesRegex(RuntimeError, 'compiled SDK'):
+                driver.bootstrap_inventories(baseline, manifest, set())
+
     def test_bootstrap_peers_follow_each_installed_sdk(self):
         manifest = dict(baseline_source_sha='a'*40, build_source_sha='b'*40)
         def policy(version, prefix):

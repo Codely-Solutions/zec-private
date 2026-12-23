@@ -542,15 +542,13 @@ def proved_no_post(log, *, incident=None):
         positions = [lines.index(marker) for marker in VALAR_STATUS_TRACE]
         return positions == sorted(positions)
     stage = failures[0]
-    if stage == b'funding_time_budget, claim state no-POST':
+    if stage in (b'funding_time_budget, claim state no-POST', b'preclaim_readiness, claim state no-POST'):
         return (lines.count(recipient) == lines.count(sender) == 1 and
                 lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage))
     if stage == b'networkTargets, claim state no-POST':
         return recipient not in lines and sender not in lines
     if stage == b'faucet_readiness, claim state no-POST':
         return proved_unused_faucet_status(lines, prefix + stage)
-    if stage == b'preclaim_readiness, claim state no-POST':
-        return sender in lines
     for retained_incident, trace in ((STATUS_DECODE_INCIDENT, STATUS_DECODE_TRACE),
                                       (FAUCET_WORK_INCIDENT, FAUCET_WORK_TRACE)):
         if incident == retained_incident and all(lines.count(marker) == 1 for marker in trace):

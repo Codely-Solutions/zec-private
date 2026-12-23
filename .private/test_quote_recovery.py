@@ -67,12 +67,15 @@ class QuoteRecoveryTests(unittest.TestCase):
         shipping = b'SHIPPING_UPGRADE_STAGE recipient passed\n'
         recipient = b'CORE_STAGE recipient passed\n'
         sender = b'CORE_STAGE sender passed\n'
-        failure = b'Hosted lifecycle failed at funding_time_budget, claim state no-POST'
-        self.assertTrue(proved_no_post(shipping + recipient + sender + failure))
-        for log in (shipping + sender + failure, sender + recipient + failure, recipient + sender + sender + failure,
-                    recipient + sender + failure.replace(b'no-POST', b'request-starting'),
-                    recipient + sender + b'CORE_STAGE fund passed\n' + failure):
-            self.assertFalse(proved_no_post(log))
+        for stage in (b'funding_time_budget', b'preclaim_readiness'):
+            failure = b'Hosted lifecycle failed at ' + stage + b', claim state no-POST'
+            self.assertTrue(proved_no_post(shipping + recipient + sender + failure))
+            self.assertTrue(proved_no_post(recipient + b'CORE_STAGE restoreProbe passed\n' + sender + failure))
+            for log in (shipping + sender + failure, sender + recipient + failure, recipient + sender + sender + failure,
+                        recipient + recipient + sender + failure, recipient + failure + b'\n' + sender,
+                        recipient + sender + failure.replace(b'no-POST', b'request-starting'),
+                        recipient + sender + b'CORE_STAGE fund passed\n' + failure):
+                self.assertFalse(proved_no_post(log))
         cap = b'Hosted lifecycle failed at funding_setup, claim state no-POST\n' + DAILY_CAP_REFUSAL
         self.assertTrue(proved_no_post(shipping + recipient + sender + cap))
 
@@ -776,7 +779,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                     ('build / publish', 'skipped')), 1)]
         metadata.pages.return_value = jobs
         safe = b'Hosted lifecycle failed at networkTargets, claim state no-POST'
-        preclaim = b'CORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
+        preclaim = b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
         cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
                b'Hosted lifecycle failed at funding_setup, claim state no-POST\n' + DAILY_CAP_REFUSAL)
         timestamped = b'\r\n'.join(b'2026-11-30T09:33:01.2034512Z ' + line for line in cap.splitlines())
