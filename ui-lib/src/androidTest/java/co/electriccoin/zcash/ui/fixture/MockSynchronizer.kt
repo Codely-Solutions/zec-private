@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.CloseableSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.block.processor.CompactBlockProcessor
 import cash.z.ecc.android.sdk.ledger.LedgerAccountBinding
+import cash.z.ecc.android.sdk.ledger.LedgerSiblingAccount
 import cash.z.ecc.android.sdk.ledger.LedgerApduTransport
 import cash.z.ecc.android.sdk.ledger.LedgerSigningProgress
 import cash.z.ecc.android.sdk.model.Account
@@ -15,6 +16,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.FastestServersResult
 import cash.z.ecc.android.sdk.model.ObserveFiatCurrencyResult
+import cash.z.ecc.android.sdk.model.FirstClassByteArray
 import cash.z.ecc.android.sdk.model.OvkPolicy
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.PercentDecimal
@@ -27,7 +29,7 @@ import cash.z.ecc.android.sdk.model.TransactionRecipient
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
-import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
+import cash.z.ecc.android.sdk.model.TransactionSizeBound
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.android.sdk.model.voting.VotingTorLease
@@ -127,15 +129,18 @@ internal class MockSynchronizer(
 
     override suspend fun createProposedTransactions(
         proposal: Proposal,
-        usk: UnifiedSpendingKey,
-        ovkPolicy: OvkPolicy
+        account: Account,
+        seed: FirstClassByteArray,
+        ovkPolicy: OvkPolicy,
+        sizeBound: TransactionSizeBound
     ): Flow<TransactionSubmitResult> {
         error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} yet.")
     }
 
     override suspend fun createPcztFromProposal(
         accountUuid: AccountUuid,
-        proposal: Proposal
+        proposal: Proposal,
+        sizeBound: TransactionSizeBound
     ): Pczt {
         TODO("Not yet implemented")
     }
@@ -206,14 +211,16 @@ internal class MockSynchronizer(
         account: Account,
         recipient: String,
         amount: Zatoshi,
-        memo: String
+        memo: String,
+        sizeBound: TransactionSizeBound
     ): Proposal {
         error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} yet.")
     }
 
     override suspend fun proposeFulfillingPaymentUri(
         account: Account,
-        uri: String
+        uri: String,
+        sizeBound: TransactionSizeBound
     ): Proposal {
         error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} yet.")
     }
@@ -361,6 +368,7 @@ internal class MockSynchronizer(
         accountUuid: AccountUuid,
         binding: LedgerAccountBinding,
         transport: LedgerApduTransport,
+        siblingAccounts: List<LedgerSiblingAccount>,
         onProgress: ((LedgerSigningProgress) -> Unit)?
     ): Pczt {
         error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} implementation.")

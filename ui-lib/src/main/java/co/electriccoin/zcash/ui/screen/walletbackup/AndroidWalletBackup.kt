@@ -13,11 +13,13 @@ import org.koin.core.parameter.parametersOf
 @Composable
 internal fun AndroidWalletBackup(args: WalletBackup, entry: NavBackStackEntry) {
     val viewModel = koinViewModel<WalletBackupViewModel> { parametersOf(args) }
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    BackHandler { state?.onBack?.invoke() }
+    val snapshot by viewModel.state.collectAsStateWithLifecycle()
     val visit = rememberScreenVisit(entry)
     val access by viewModel.backupGrant.collectAsStateWithLifecycle()
     val grant = access
+    val state =
+        snapshot?.takeIf { grant != null && it.first === grant && viewModel.backupGrant.value === grant }?.second
+    BackHandler(enabled = state != null) { state?.onBack?.invoke() }
     state?.let { displayed ->
         WalletBackupView(displayed.copy(secondaryButton = displayed.secondaryButton?.copy(onClick = {
             viewModel.postponeBackup(entry.id, visit, grant)

@@ -211,6 +211,9 @@
     <string name="choose_server_save_success_dialog_title">Server saved</string>
     <string name="choose_server_save_success_dialog_text">The selected server endpoint has been
         successfully saved.</string>
+    <string name="choose_server_relay">OHTTP via Zodl</string>
+    <string name="choose_server_relay_unavailable">Unavailable. Choose another server to reconnect.</string>
+    <string name="choose_server_relay_detail">An independent relay hides your IP from the wallet server. Sync may be slower.</string>
     <string name="serverSetup_default">Default</string>
     <string name="serverSetup_performingTest">Performing server test…</string>
     <string name="serverSetup_couldTakeTime">This may take a moment…</string>

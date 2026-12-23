@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.model.SwapStatus
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -16,15 +18,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class GetTransactionDetailByIdUseCase(
@@ -34,7 +35,23 @@ class GetTransactionDetailByIdUseCase(
     private val getSwapStatus: GetSwapStatusUseCase
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe(txId: String) =
+    fun observe(txId: String): Flow<DetailedTransactionData?> =
+        flow {
+            var previous: Transaction? = null
+            transactionRepository.observeTransaction(txId).distinctUntilChanged().collect { current ->
+                val changedOwner = previous != null && previous?.accountUuid != current?.accountUuid
+                previous = current
+                emit(current to changedOwner)
+            }
+        }.flatMapLatest { (current, changedOwner) ->
+            flow<DetailedTransactionData?> {
+                if (current == null || changedOwner) emit(null)
+                if (current != null) emitAll(details(current))
+            }
+        }.buffer(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun details(current: Transaction) =
         channelFlow {
             val requestSwipeReloadPipeline = MutableSharedFlow<Unit>()
 
@@ -47,35 +64,13 @@ class GetTransactionDetailByIdUseCase(
                     }
                 }
 
-            val transactionFlow =
-                transactionRepository
-                    .observeTransaction(txId)
-                    .filterNotNull()
-                    .stateIn(this)
-
-            val memosFlow: Flow<List<String>?> =
-                transactionFlow
-                    .mapLatest<Transaction, List<String>?> { transactionRepository.getMemos(it) }
-                    .onStart { emit(null) }
-                    .distinctUntilChanged()
-
-            val metadataFlow =
-                transactionFlow
-                    .distinctUntilChangedBy { Triple(it.accountUuid, it.id, it.recipient) }
-                    .flatMapLatest {
-                        metadataRepository.observeTransactionMetadata(it)
-                    }.distinctUntilChanged()
-
-            val contactFlow =
-                transactionFlow
-                    .flatMapLatest {
-                        val address = it.recipient
-                        if (address == null) {
-                            flowOf(null)
-                        } else {
-                            addressBookRepository.observeContactByAddress(address)
-                        }
-                    }.distinctUntilChanged()
+            val address = current.recipient
+            val memosFlow: Flow<List<String>?> = flow<List<String>?> {
+                emit(null)
+                emit(transactionRepository.getMemos(current))
+            }
+            val metadataFlow = metadataRepository.observeTransactionMetadata(current).distinctUntilChanged()
+            val contactFlow = address?.let { addressBookRepository.observeContactByAddress(it) } ?: flowOf(null)
 
             val swapFlow =
                 requestSwipeReloadPipeline
@@ -85,31 +80,16 @@ class GetTransactionDetailByIdUseCase(
                             .map { it.swapMetadata != null }
                             .distinctUntilChanged()
                             .flatMapLatest { hasMetadata ->
-                                if (!hasMetadata) {
-                                    flowOf(null)
-                                } else {
-                                    transactionFlow
-                                        .map { it.recipient }
-                                        .distinctUntilChanged()
-                                        .flatMapLatest { depositAddress ->
-                                            if (depositAddress == null) {
-                                                flowOf(null)
-                                            } else {
-                                                getSwapStatus.observe(depositAddress)
-                                            }
-                                        }
-                                }
+                                if (hasMetadata && address != null) getSwapStatus.observe(address) else flowOf(null)
                             }.distinctUntilChanged()
                     }
 
-            val recipientFlow =
-                transactionFlow
-                    .map { it.recipient }
-                    .distinctUntilChanged()
-                    .mapLatest { address -> address?.let { transactionRepository.resolveWalletAddress(it) } }
+            val recipientFlow = flow {
+                emit(address?.let { transactionRepository.resolveWalletAddress(it) })
+            }
 
             combine(
-                transactionFlow,
+                flowOf(current),
                 memosFlow,
                 metadataFlow,
                 contactFlow,
@@ -121,7 +101,7 @@ class GetTransactionDetailByIdUseCase(
                     memos = memos,
                     contact = contact,
                     metadata = metadata,
-                    swap = swap,
+                    swap = swap?.withCurrentSettlement(metadata.swapMetadata),
                     recipient = recipient,
                     reloadHandle = reloadHandle,
                 )
@@ -156,4 +136,14 @@ data class DetailedTransactionData(
 
 interface ReloadHandle {
     fun requestReload()
+}
+
+// A background poll can settle the payment while the detail observer is offline.
+internal fun SwapQuoteStatusData.withCurrentSettlement(saved: TransactionSwapMetadata?): SwapQuoteStatusData {
+    val settled = saved?.recordedStatus in setOf(SwapStatus.SUCCESS, SwapStatus.REFUNDED)
+    return if (settled && status?.status?.isTerminal == false) {
+        SwapQuoteStatusData(isLoading = false, error = error, savedMetadata = saved)
+    } else {
+        copy(savedMetadata = saved ?: savedMetadata)
+    }
 }

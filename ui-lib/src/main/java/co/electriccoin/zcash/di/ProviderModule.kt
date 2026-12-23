@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.di
 
+import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
+import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -101,7 +103,16 @@ val providerModule =
         singleOf(::PersistableWalletProviderImpl) bind PersistableWalletProvider::class
         singleOf(::WalletProvisioning)
         single { WalletWriteAccess(get()) }
-        single { WalletTransportAccess(get(), get()) }
+        single {
+            // Resolve lazily because gift wallets also use this transport during creation.
+            WalletTransportAccess(get(), get()) {
+                try {
+                    get<GiftCardDataSource>().permitsModeChange()
+                } catch (_: GiftWalletRestartRequiredException) {
+                    false
+                }
+            }
+        }
         singleOf(::PreferredFiatProviderImpl) bind PreferredFiatProvider::class
         singleOf(::IsServerSelectionAutomaticProviderImpl) bind IsServerSelectionAutomaticProvider::class
         single {

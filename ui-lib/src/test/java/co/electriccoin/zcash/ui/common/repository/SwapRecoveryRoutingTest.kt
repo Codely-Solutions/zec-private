@@ -31,12 +31,12 @@ class SwapRecoveryRoutingTest {
     }
 
     @Test
-    fun legacyV2MigrationKeepsNearDepositAndBusinessDefaults() {
+    fun legacyV2MigrationKeepsNearDepositPendingWithoutSettlement() {
         assertLegacyRecovery(2)
     }
 
     @Test
-    fun legacyV3KeepsNearDepositAndBusinessDefaults() {
+    fun legacyV3KeepsNearDepositPendingWithoutSettlement() {
         assertLegacyRecovery(3)
     }
 
@@ -70,7 +70,8 @@ class SwapRecoveryRoutingTest {
 
         assertEquals(RecoveryReference(ProviderId("near"), 1, "synthetic-deposit"), business.requireNearRecovery())
         assertEquals(SwapMode.EXACT_INPUT, business.mode)
-        assertEquals(SwapStatus.SUCCESS, business.status)
+        // A saved deposit address alone does not establish an outgoing settlement.
+        assertEquals(SwapStatus.PENDING, business.status)
         assertNull(business.recordedStatus)
         assertEquals(BigDecimal.ZERO, business.amountOutFormatted)
         assertEquals("zec", business.origin.tokenTicker)

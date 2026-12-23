@@ -374,12 +374,12 @@ listOf("SDK_INCLUDED_BUILD_PATH", "BIP_39_INCLUDED_BUILD_PATH").forEach { proper
     }
 }
 
-// Published module metadata still refers to a moving 8.2.1-SNAPSHOT, including lightwallet-client.
+// Published module metadata still refers to a moving SDK snapshot, including lightwallet-client.
 val walletSdkPin = extra["ZCASH_SDK_VERSION"].toString()
 gradle.beforeProject {
     configurations.configureEach {
         resolutionStrategy.eachDependency {
-            if (requested.group == "com.zodl.android") {
+            if (requested.group == "com.zodl.android" && requested.name != "app-config") {
                 useVersion(walletSdkPin)
                 because("Use the same reviewed Android wallet build for every SDK module")
             }

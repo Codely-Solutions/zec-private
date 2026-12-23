@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
@@ -21,7 +22,7 @@ class GetAutomaticEndpointUseCase(
     // persisted endpoint only while it is still bundled; otherwise fall back to the default. A persisted
     // custom (non-bundled) endpoint is intentionally dropped so Automatic never pins to a private server.
     operator fun invoke(fastest: LightWalletEndpoint?, persisted: LightWalletEndpoint?) =
-        fastest
+        fastest?.takeUnless { persisted != null && WalletRelay.isRelay(persisted) }
             ?: persisted?.takeIf { lightWalletEndpointProvider.getEndpoints().contains(it) }
             ?: lightWalletEndpointProvider.getDefaultEndpoint()
 }

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.model
 
 import cash.z.ecc.android.sdk.ext.toHex
 import cash.z.ecc.android.sdk.model.AccountUuid
+import java.security.MessageDigest
 
 /**
  * Stable hex-string form of this account's UUID, suitable for use as a per-account storage key
@@ -14,13 +15,16 @@ import cash.z.ecc.android.sdk.model.AccountUuid
  */
 fun AccountUuid.toStorageKeyId(): String = value.toHex()
 
-/**
- * A stable per-account offset in `0..0xFFFF`, derived from the account's storage-key id
- * ([toStorageKeyId]). Used to make otherwise-global integer identifiers (WorkManager work name
- * suffix, AlarmManager request code, notification ids) distinct per account so a Zashi and a
- * Keystone account's migration never overwrite each other's. Hash collision across two accounts is
- * theoretically possible but negligible; a registry was considered and rejected as unnecessary state.
- */
+/** PendingIntent ignores extras. Keep account identity in the action and notification tag. */
+fun migrationReminderTag(accountKeyId: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(accountKeyId.toByteArray())
+    return "migration." + digest.joinToString("") { "%02x".format(it) }
+}
+
+/** Retained for legacy integer IDs. Different accounts can have the same offset. */
 fun accountIdOffset(accountKeyId: String): Int = accountKeyId.hashCode() and ACCOUNT_ID_OFFSET_MASK
 
-private const val ACCOUNT_ID_OFFSET_MASK = 0xFFFF
+const val ACCOUNT_ID_OFFSET_MASK = 0xFFFF
+
+fun canRetireLegacyReminder(account: String, known: Collection<String>, active: Collection<String>): Boolean =
+    known.isNotEmpty() && (known + active).none { it != account && accountIdOffset(it) == accountIdOffset(account) }

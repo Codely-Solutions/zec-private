@@ -7,9 +7,15 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import co.electriccoin.zcash.ui.MainActivity
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.ACCOUNT_ID_OFFSET_MASK
 import co.electriccoin.zcash.ui.common.model.accountIdOffset
+import co.electriccoin.zcash.ui.common.model.canRetireLegacyReminder
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.model.migrationReminderTag
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.CHANNEL_ID
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID
 
@@ -27,7 +33,8 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.LEGA
  *   post/cancel notifications; must outlive individual notifications, hence application scope.
  */
 class MigrationNotifier(
-    private val context: Context
+    private val context: Context,
+    private val accounts: AccountDataSource,
 ) {
     // NOTE (reviewer: "an intent for a given activity should be built ONLY by a factory in that
     // activity's companion object"): the two intents below target MainActivity, which lives in
@@ -50,6 +57,7 @@ class MigrationNotifier(
     private fun mainActivityIntent(accountKeyId: String): PendingIntent {
         val intent =
             Intent(context, MainActivity::class.java).apply {
+                action = migrationReminderTag(accountKeyId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_OPEN_MIGRATION, true)
                 putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
@@ -69,6 +77,7 @@ class MigrationNotifier(
     private fun runStepIntent(accountKeyId: String): PendingIntent {
         val intent =
             Intent(context, MainActivity::class.java).apply {
+                action = migrationReminderTag(accountKeyId)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_RUN_STEP, true)
                 putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
@@ -79,6 +88,25 @@ class MigrationNotifier(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private fun post(account: String, id: Int, notification: android.app.Notification) {
+        val manager = NotificationManagerCompat.from(context)
+        retireLegacy(manager, account, id)
+        manager.notify(migrationReminderTag(account), id, notification)
+    }
+
+    private fun retire(account: String, id: Int) {
+        val manager = NotificationManagerCompat.from(context)
+        retireLegacy(manager, account, id)
+        manager.cancel(migrationReminderTag(account), id)
+    }
+
+    private fun retireLegacy(manager: NotificationManagerCompat, account: String, id: Int) {
+        // A pre-upgrade progress alert can outlive its worker heartbeat.
+        val known = accounts.allAccounts.value?.map { it.sdkAccount.accountUuid.toStorageKeyId() } ?: return
+        val active = MigrationWorkerHeartbeat.accountKeyIds(context)
+        if (canRetireLegacyReminder(account, known, active)) manager.cancel(id)
     }
 
     private fun stepDueNotificationId(accountKeyId: String): Int =
@@ -156,7 +184,7 @@ class MigrationNotifier(
                 .setOnlyAlertOnce(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -179,7 +207,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -214,7 +242,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -250,7 +278,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -270,7 +298,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -294,7 +322,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(stepDueNotificationId(accountKeyId), notification)
+        post(accountKeyId, stepDueNotificationId(accountKeyId), notification)
     }
 
     /**
@@ -304,7 +332,7 @@ class MigrationNotifier(
      *   notification (posted by [notifyMigrationStepDue]) should be dismissed.
      */
     fun cancelStepDue(accountKeyId: String) {
-        NotificationManagerCompat.from(context).cancel(stepDueNotificationId(accountKeyId))
+        retire(accountKeyId, stepDueNotificationId(accountKeyId))
     }
 
     // Spec §6.2 (Migration Plan Update) — notes were spent outside the migration flow, invalidating
@@ -331,7 +359,7 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     // Spec §6.3 (Transfer(s) Expired) — one or more transfers expired without executing (the app
@@ -355,7 +383,15 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
+    }
+
+    /** Only after all wallet workers and foreground migration operations have drained. */
+    internal fun cancelWalletAlerts() {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.activeNotifications.filter {
+            isMigrationAlert(it.notification.channelId, it.id)
+        }.forEach { manager.cancel(it.tag, it.id) }
     }
 
     /**
@@ -369,7 +405,7 @@ class MigrationNotifier(
      *   notification should be dismissed.
      */
     fun cancel(accountKeyId: String) {
-        NotificationManagerCompat.from(context).cancel(progressNotificationId(accountKeyId))
+        retire(accountKeyId, progressNotificationId(accountKeyId))
     }
 
     /**
@@ -389,11 +425,18 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
     }
 
     companion object {
         const val CHANNEL_ID = "migration_channel_high"
+
+        internal fun isMigrationAlert(channel: String?, id: Int): Boolean =
+            channel in setOf(CHANNEL_ID, LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID) &&
+                (id - NOTIFICATION_ID_PROGRESS_BASE in ACCOUNT_OFFSETS ||
+                    id - NOTIFICATION_ID_STEP_DUE_BASE in ACCOUNT_OFFSETS)
+
+        private val ACCOUNT_OFFSETS = 0..ACCOUNT_ID_OFFSET_MASK
 
         // The original channel, registered at IMPORTANCE_DEFAULT (no heads-up on API 26+) —
         // superseded by CHANNEL_ID; createChannel() deletes it on every app start so it doesn't

@@ -137,7 +137,7 @@ fun ChooseServerView(state: ChooseServerState?) {
                 }
 
                 if (state.connectionMode.isManualSelected) {
-                    serverListItems(state.fastest)
+                    if (state.fastest.visible) serverListItems(state.fastest)
                     serverListItems(state.other)
                 }
             }

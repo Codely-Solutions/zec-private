@@ -47,6 +47,32 @@ class ProposalDataSourceTest {
         }
 
     @Test
+    fun refusedRelayStopsBeforePaymentCreationWithoutUsingAutomaticServers() = runBlocking {
+        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
+        val direct = LightWalletEndpoint("direct.example", 443, true)
+        val sync = mockk<Synchronizer>()
+        val source = ProposalDataSourceImpl(
+            synchronizerProvider = mockk { coEvery { getSynchronizer() } returns sync },
+            lightWalletEndpointProvider = mockk { every { getEndpoints() } returns listOf(direct) },
+            isServerSelectionAutomaticProvider = mockk { coEvery { get() } returns true },
+            persistableWalletProvider = mockk {
+                coEvery { requirePersistableWallet() } returns mockk { every { endpoint } returns refused }
+            },
+        )
+        assertTrue(source.getSubmissionEndpoints().isEmpty())
+        val payment = ApprovedSdkPayment.Software(mockk(), PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
+        val approved = assertFailsWith<IllegalStateException> {
+            source.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
+        }
+        val ordinary = assertFailsWith<IllegalStateException> {
+            source.submitTransaction(payment.proposal, payment.signer)
+        }
+        assertEquals("No submission endpoint is available", approved.message)
+        assertEquals(approved.message, ordinary.message)
+        io.mockk.verify(exactly = 0) { sync.broadcaster }
+    }
+
+    @Test
     fun submissionCannotCombineTheOldEndpointWithTheNewSelectionMode() = runBlocking {
         val writes = WalletWriteAccess()
         val old = LightWalletEndpoint(host = "old.example", port = 443, isSecure = true)
@@ -134,12 +160,12 @@ class ProposalDataSourceTest {
     fun approvedPaymentPreservesTheTransactionUntilTheSdkResolvesAnEndpointRefusal() = runBlocking {
         val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
         val proposal = mockk<Proposal>()
-        val payment = ApprovedSdkPayment.Software(proposal, mockk())
+        val payment = ApprovedSdkPayment.Software(proposal, PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
         val id = FirstClassByteArray(byteArrayOf(1))
         val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
         val synchronizer = mockk<Synchronizer>()
         every { synchronizer.broadcaster } returns mockk {
-            coEvery { createProposedTransactions(proposal, payment.spendingKey) } returns listOf(transaction)
+            coEvery { createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
             coEvery { submit(transaction, target) } returns TransactionSubmitResult.Failure(
                 txId = id,
                 grpcError = false,
@@ -173,12 +199,12 @@ class ProposalDataSourceTest {
     fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
         val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
         val proposal = mockk<Proposal>()
-        val payment = ApprovedSdkPayment.Software(proposal, mockk())
+        val payment = ApprovedSdkPayment.Software(proposal, PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
         val id = FirstClassByteArray(byteArrayOf(1))
         val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
         val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
         every { synchronizer.broadcaster } returns mockk {
-            coEvery { createProposedTransactions(proposal, payment.spendingKey) } returns listOf(transaction)
+            coEvery { createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
         }
         val dataSource = ProposalDataSourceImpl(
             synchronizerProvider = mockk {

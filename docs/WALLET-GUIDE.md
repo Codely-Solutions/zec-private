@@ -24,7 +24,9 @@ The wallet also checks for updates while open, at most once a day. Use **About â
 
 You can choose a recipient from the Address Book or enter an address by hand even without a rear camera. If you leave a payment request, reopen it to start again. Check the address, amount and memo before approving.
 
-Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. This wallet SDK cannot sign Ledger transactions on NU8.
+Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. Ledger signing requires the Zcash device app version 3.12.0 or later. Check the payment on the device before signing.
+
+To use a relay on mainnet, open Advanced Settings, choose a server, select **Manual**, then **OHTTP via Zodl** and save. An independent relay forwards encrypted requests to Zodlâ€™s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Finish active payments and close any open gift before changing servers.
 
 After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 

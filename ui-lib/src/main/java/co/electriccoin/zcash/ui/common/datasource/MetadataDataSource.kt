@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -83,6 +84,7 @@ interface MetadataDataSource {
         status: SwapStatus,
         key: MetadataKey,
         fundingReservation: String? = null,
+        approvedRecipientHash: String? = null,
     ): Boolean
 
     suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
@@ -246,6 +248,7 @@ class MetadataDataSourceImpl(
         status: SwapStatus,
         key: MetadataKey,
         fundingReservation: String?,
+        approvedRecipientHash: String?,
     ) = mutex.withLock {
         updateMetadata(
             key = key,
@@ -285,6 +288,10 @@ class MetadataDataSourceImpl(
                                             exactInput = mode == EXACT_INPUT,
                                             status = status,
                                             fundingReservation = fundingReservation,
+                                            approvedRecipientHash = approvedRecipientHash,
+                                            approvedOutput = amountOutFormatted.takeIf {
+                                                fundingReservation != null && mode == SwapMode.EXACT_OUTPUT
+                                            },
                                             amountOutFormatted = amountOutFormatted,
                                         )
                                     }
@@ -324,6 +331,12 @@ class MetadataDataSourceImpl(
             updateMetadata(
                 key = key,
                 transform = { metadata ->
+                    // A different poll may have learned the payment mode since this observer started.
+                    val current = metadata.swaps.swapIds.singleOrNull { it.depositAddress == depositAddress }
+                    val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
+                    if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
+                    // An older poll must not roll a settled deposit back to an in-flight state.
+                    if (current.blocksInterimReport(status, mode)) return@updateMetadata null
                     metadata.copy(
                         swaps =
                             metadata.swaps.copy(
@@ -332,9 +345,17 @@ class MetadataDataSourceImpl(
                                         .update(predicate = { it.depositAddress == depositAddress }) {
                                             it.copy(
                                                 status = status,
+                                                outputVerified = status == SwapStatus.SUCCESS &&
+                                                    mode == SwapMode.EXACT_OUTPUT,
                                                 refund = refund ?: it.refund,
                                                 amountOutFormatted = amountOutFormatted,
-                                                exactInput = mode == EXACT_INPUT,
+                                                exactInput = if (
+                                                    it.fundingReservation == null && it.exactInput != false
+                                                ) {
+                                                    mode == EXACT_INPUT
+                                                } else {
+                                                    it.exactInput
+                                                },
                                                 fromAsset =
                                                     MetadataSimpleSwapAssetV3(
                                                         token = origin.tokenTicker,

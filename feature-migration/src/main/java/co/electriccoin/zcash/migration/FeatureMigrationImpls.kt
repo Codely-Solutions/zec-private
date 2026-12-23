@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.migration.MigrationNavContributor
 import co.electriccoin.zcash.ui.common.migration.MigrationNavigator
 import co.electriccoin.zcash.ui.common.migration.MigrationSyncedHook
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.model.canRetireLegacyReminder
 import co.electriccoin.zcash.ui.common.provider.MigrationGateBypassStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -69,6 +70,7 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessScreen
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureScreen
 import co.electriccoin.zcash.work.MigrationScheduler
+import co.electriccoin.zcash.work.MigrationDueAlarmScheduler
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
@@ -293,10 +295,14 @@ class MigrationAppHooksImpl(
         val removed = migrationDriveOnce.withExclusiveAccess {
             currentCoroutineContext().ensureActive()
             check(walletWriteAccess.permits(generation)) { "Wallet unavailable" }
+            val known = accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() }
             delete()
             withContext(NonCancellable) {
                 migrationLiveDriver.stop(accountKeyId)
                 cancelMigrationWork(accountKeyId)
+                if (canRetireLegacyReminder(accountKeyId, known, MigrationWorkerHeartbeat.accountKeyIds(context))) {
+                    MigrationDueAlarmScheduler(context).cancelLegacy(accountKeyId)
+                }
             }
             true
         }
@@ -326,6 +332,11 @@ class MigrationAppHooksImpl(
             scheduler.cancel(key)
             migrationNotifier.cancel(key)
             migrationNotifier.cancelStepDue(key)
+        }
+        if (accountKeyId == null) {
+            val alarms = MigrationDueAlarmScheduler(context)
+            keys.forEach(alarms::cancelLegacy)
+            migrationNotifier.cancelWalletAlerts()
         }
         migrationLog("AppHooks: cancelled migration work (accounts=${keys.size}, sweep=${accountKeyId == null})")
     }

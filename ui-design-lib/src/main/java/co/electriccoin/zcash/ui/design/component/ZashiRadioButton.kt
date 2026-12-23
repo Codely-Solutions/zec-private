@@ -90,7 +90,10 @@ fun ZashiRadioButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = if (trailingContent != null) Modifier.weight(1f, fill = false) else Modifier,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             RadioButtonIndicator(
                 state = state,
                 checkedContent = checkedContent,

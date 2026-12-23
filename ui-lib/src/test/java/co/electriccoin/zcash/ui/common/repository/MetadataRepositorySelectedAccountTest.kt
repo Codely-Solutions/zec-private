@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -79,6 +80,19 @@ class MetadataRepositorySelectedAccountTest {
                     every { get(any(), any()) } answers { asset("${firstArg<String>()}:${secondArg<String>()}") }
                 }
         )
+
+    @Test
+    fun transactionSnapshotDoesNotReadTheNewlySelectedAccountsSwap() = runTest {
+        val transaction = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        selection.value = second
+        val snapshot = repository.observeTransactionMetadata(transaction).first()
+        assertEquals(FIRST_UUID, snapshot.noteOwner?.accountUuid)
+        assertEquals(FIRST_SWAP, snapshot.swapMetadata?.depositAddress)
+    }
 
     @Test
     fun swapHistoryFollowsTheSelectedAccount() =

@@ -160,14 +160,11 @@ class SwapDetailVM(
         )
 
     private fun createRecipientState(swapData: SwapData): TransactionDetailInfoRowState {
-        val destinationAddress =
-            swapData.status
-                ?.destinationAddress
-                ?.address
+        val destinationAddress = swapData.data.recipientAddress
         return TransactionDetailInfoRowState(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
-            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
             onClick =
                 if (destinationAddress != null) {
                     { onCopyRecipientAddressClick(destinationAddress) }

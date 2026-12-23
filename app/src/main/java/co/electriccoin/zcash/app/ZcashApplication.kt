@@ -2,12 +2,14 @@ package co.electriccoin.zcash.app
 
 import androidx.lifecycle.ProcessLifecycleOwner
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.zcash.crash.android.GlobalCrashReporter
 import co.electriccoin.zcash.crash.android.di.CrashReportersProvider
 import co.electriccoin.zcash.crash.android.di.crashProviderModule
 import co.electriccoin.zcash.di.addressBookModule
 import co.electriccoin.zcash.di.coreModule
 import co.electriccoin.zcash.di.dataSourceModule
+import co.electriccoin.zcash.di.excludedVotingModule
 import co.electriccoin.zcash.di.mapperModule
 import co.electriccoin.zcash.di.metadataModule
 import co.electriccoin.zcash.di.providerModule
@@ -29,7 +31,6 @@ import co.electriccoin.zcash.ui.common.repository.WalletSnapshotRepository
 import co.electriccoin.zcash.ui.common.usecase.ObserveKeepScreenOnSyncSessionUseCase
 import co.electriccoin.zcash.ui.common.usecase.SweepOrphanedGiftCardWalletsUseCase
 import co.electriccoin.zcash.viewingkey.di.featureViewingKeyModule
-import co.electriccoin.zcash.di.excludedVotingModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -62,6 +63,7 @@ class ZcashApplication : CoroutineApplication() {
             return
         }
 
+        WalletRelay.configure(noBackupFilesDir.absolutePath)
         preloadSdkNativeLibrary()
 
         configureStrictMode()

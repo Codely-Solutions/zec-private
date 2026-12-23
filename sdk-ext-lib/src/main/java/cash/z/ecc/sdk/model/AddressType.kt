@@ -20,6 +20,8 @@ enum class AddressType {
         fun fromWalletAddress(walletAddress: WalletAddress) =
             when (walletAddress) {
                 is WalletAddress.Sapling -> SAPLING
+                // TPQ is an unvalidated migration destination in this SDK.
+                is WalletAddress.TPQ -> null
                 is WalletAddress.Tex -> TEX
                 is WalletAddress.Transparent -> TRANSPARENT
                 is WalletAddress.Unified -> UNIFIED

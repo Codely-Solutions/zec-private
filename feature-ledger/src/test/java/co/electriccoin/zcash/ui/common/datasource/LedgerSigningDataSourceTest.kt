@@ -84,7 +84,9 @@ class LedgerSigningDataSourceTest {
                 dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount(), { current }) { }
             }
             assertFalse(dataSource.isLinked)
-            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), any(), any())
+            }
         }
 
     @Test
@@ -93,7 +95,9 @@ class LedgerSigningDataSourceTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
             val signed = Pczt(byteArrayOf(1))
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } returns signed
+            coEvery {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any())
+            } returns signed
 
             dataSource.connect(device()) { }
             val result = dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount()) { }
@@ -109,7 +113,9 @@ class LedgerSigningDataSourceTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
             val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } throws rejected
+            coEvery {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any())
+            } throws rejected
 
             dataSource.connect(device()) { }
             assertFailsWith<LedgerException.UserRejected> {
@@ -126,7 +132,9 @@ class LedgerSigningDataSourceTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
             val disconnected = mockk<LedgerException.Disconnected>(relaxed = true)
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } throws disconnected
+            coEvery {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any())
+            } throws disconnected
 
             dataSource.connect(device()) { }
             assertFailsWith<LedgerException.Disconnected> {
@@ -143,7 +151,9 @@ class LedgerSigningDataSourceTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
             val timeout = mockk<LedgerException.Timeout>(relaxed = true)
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } throws timeout
+            coEvery {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any())
+            } throws timeout
 
             dataSource.connect(device()) { }
             assertFailsWith<LedgerException.Timeout> {
@@ -159,7 +169,7 @@ class LedgerSigningDataSourceTest {
         runTest {
             val transport = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } throws
+            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any()) } throws
                 CancellationException("boom")
 
             dataSource.connect(device()) { }
@@ -184,7 +194,9 @@ class LedgerSigningDataSourceTest {
             }
 
             coVerify(exactly = 1) { transport.close() }
-            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), any(), any())
+            }
             assertFalse(dataSource.isLinked)
         }
 
@@ -199,7 +211,7 @@ class LedgerSigningDataSourceTest {
             coEvery { ledgerScannerProvider.connect(any()) } returns transport
             val binding = slot<LedgerAccountBinding>()
             coEvery {
-                synchronizer.signPcztWithLedger(any(), any(), capture(binding), any(), any())
+                synchronizer.signPcztWithLedger(any(), any(), capture(binding), any(), eq(emptyList()), any())
             } returns Pczt(byteArrayOf(1))
 
             dataSource.connect(device()) { }
@@ -219,7 +231,9 @@ class LedgerSigningDataSourceTest {
                 dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount(zip32AccountIndex = null)) { }
             }
 
-            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), any(), any())
+            }
             coVerify(exactly = 1) { transport.close() }
         }
 
@@ -230,7 +244,9 @@ class LedgerSigningDataSourceTest {
                 dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount()) { }
             }
 
-            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), any(), any())
+            }
         }
 
     @Test
@@ -255,7 +271,9 @@ class LedgerSigningDataSourceTest {
             val afterAppSwitch = mockk<LedgerBluetoothTransport>(relaxed = true)
             coEvery { ledgerScannerProvider.connect(any()) } returns connected
             coEvery { LedgerZcashApp.ensureZcashAppOpen(connected, any()) } returns afterAppSwitch
-            coEvery { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) } returns Pczt(byteArrayOf(1))
+            coEvery {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), eq(emptyList()), any())
+            } returns Pczt(byteArrayOf(1))
 
             dataSource.connect(device()) { }
             dataSource.sign(Pczt(byteArrayOf(0)), ledgerAccount()) { }
@@ -280,7 +298,9 @@ class LedgerSigningDataSourceTest {
             assertSame(declined, thrown)
             coVerify(exactly = 1) { connected.close() }
             assertFalse(dataSource.isLinked)
-            coVerify(exactly = 0) { synchronizer.signPcztWithLedger(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) {
+                synchronizer.signPcztWithLedger(any(), any(), any(), any(), any(), any())
+            }
         }
 
     @Test

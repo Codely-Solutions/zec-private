@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.app.Application
 import cash.z.ecc.android.sdk.type.ServerValidation
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
@@ -22,11 +23,16 @@ class PersistServerSelectionUseCase(
     @Throws(PersistEndpointException::class)
     suspend fun persistManual(endpoint: LightWalletEndpoint) {
         val version = walletRepository.endpointVersion
+        requireAvailableRoute(endpoint)
         when (val result = validateServerEndpoint(endpoint)) {
             ServerValidation.Valid -> persistFlagAndEndpoint(false, endpoint, version)
             is ServerValidation.InValid -> throw PersistEndpointException(result.reason.message)
             ServerValidation.Running -> throw PersistEndpointException(null)
         }
+    }
+
+    private suspend fun requireAvailableRoute(endpoint: LightWalletEndpoint) {
+        if (!WalletRelay.canValidate(endpoint)) throw PersistEndpointException(null)
     }
 
     private suspend fun persistFlagAndEndpoint(isAutomatic: Boolean, endpoint: LightWalletEndpoint, version: Long) {

@@ -44,6 +44,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +94,19 @@ class TransactionDetailVMTest {
         store.clear()
         unmockkObject(FiatCurrency.USD)
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
+        val initial = data(sent)
+        val source = MutableStateFlow<DetailedTransactionData?>(initial)
+        val vm = viewModel(initial, source)
+        backgroundScope.launch { vm.state.collect {} }
+        withTimeout(10_000) { vm.state.first { it.info != null } }
+        source.value = null
+        val cleared = withTimeout(10_000) { vm.state.first { it.info == null } }
+        assertEquals(null, cleared.bookmarkButton)
+        assertEquals(null, cleared.primaryButton)
     }
 
     @Test
@@ -177,6 +191,7 @@ class TransactionDetailVMTest {
         val metadata = swapMetadata(SwapStatus.REFUNDED).copy(refund = BigDecimal("0.00123"))
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = metadata)
         val info = assertIs<SendSwapState>(state(data(sent, metadata, offline)).info)
+        assertEquals(SwapStatus.REFUNDED, info.status)
         assertNotNull(info.refundedAmount)
     }
 
@@ -384,7 +399,10 @@ class TransactionDetailVMTest {
     private suspend fun state(data: DetailedTransactionData): TransactionDetailState =
         withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
 
-    private fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
+    private fun viewModel(
+        data: DetailedTransactionData,
+        upstream: Flow<DetailedTransactionData?>,
+    ): TransactionDetailVM {
         val details = mockk<GetTransactionDetailByIdUseCase> {
             every { observe(data.transaction.id.txIdString()) } returns upstream
         }

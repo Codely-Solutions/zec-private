@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.provider
 
 import android.app.Application
 import cash.z.ecc.android.sdk.model.ZcashNetwork
+import cash.z.ecc.sdk.model.WalletRelay
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 
@@ -25,6 +26,13 @@ class LightWalletEndpointProvider(
             listOf(
                 LightWalletEndpoint(host = "testnet.zec.rocks", port = 443, isSecure = true)
             )
+        }
+
+    fun getManualEndpoints(): List<LightWalletEndpoint> =
+        if (ZcashNetwork.fromResources(application) == ZcashNetwork.Mainnet) {
+            listOfNotNull(WalletRelay.available()) + getEndpoints()
+        } else {
+            getEndpoints()
         }
 
     fun getDefaultEndpoint() = getEndpoints().first()

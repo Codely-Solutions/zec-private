@@ -37,7 +37,8 @@ sealed interface ServerListState {
         override val title: StringResource,
         override val servers: List<ServerState.Default>,
         val retryButton: ButtonState,
-        val isLoading: Boolean
+        val isLoading: Boolean,
+        val visible: Boolean = true,
     ) : ServerListState
 }
 

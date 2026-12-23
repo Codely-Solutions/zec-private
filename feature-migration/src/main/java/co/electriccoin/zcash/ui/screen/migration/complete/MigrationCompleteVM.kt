@@ -307,11 +307,11 @@ class MigrationCompleteVM(
     }
 
     private suspend fun submitSoftwareResidue(reviewed: MigrateAnywayProposal) {
-        val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
+        val signer = zashiSpendingKeyDataSource.paymentSigner()
         val admit = { check(reviewed.permits()) { "The migration wallet changed." } }
         val result = withContext(NonCancellable) {
             proposalDataSource.submitApprovedTransaction(
-                ApprovedSdkPayment.Software(reviewed.proposal, spendingKey),
+                ApprovedSdkPayment.Software(reviewed.proposal, signer),
                 PaymentSubmissionAdmission(admit, admit),
             )
         }

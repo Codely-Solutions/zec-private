@@ -11,7 +11,6 @@ import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
-import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
@@ -19,6 +18,7 @@ import cash.z.ecc.android.sdk.model.proposeSend
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.NetworkDimension
@@ -92,7 +92,7 @@ interface ProposalDataSource : TransactionSubmissionDataSource {
 interface TransactionSubmissionDataSource {
     suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult
 
-    suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult
+    suspend fun submitTransaction(proposal: Proposal, signer: PaymentSigner): SubmitResult
 
     suspend fun submitApprovedTransaction(
         payment: ApprovedSdkPayment,
@@ -101,7 +101,7 @@ interface TransactionSubmissionDataSource {
 }
 
 sealed interface ApprovedSdkPayment {
-    data class Software(val proposal: Proposal, val spendingKey: UnifiedSpendingKey) : ApprovedSdkPayment
+    data class Software(val proposal: Proposal, val signer: PaymentSigner) : ApprovedSdkPayment
 
     data class Hardware(val proofs: Pczt, val signatures: Pczt) : ApprovedSdkPayment
 }
@@ -290,19 +290,16 @@ class ProposalDataSourceImpl(
         }
 
     override suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult =
-        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) {
-            it.broadcaster.createTransactionFromPczt(
+        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) { sync, _ ->
+            sync.broadcaster.createTransactionFromPczt(
                 pcztWithProofs = pcztWithProofs,
                 pcztWithSignatures = pcztWithSignatures,
             )
         }
 
-    override suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult =
-        submitTransactionInternal(MULTI_SUBMIT_TAG) {
-            it.broadcaster.createProposedTransactions(
-                proposal = proposal,
-                usk = usk,
-            )
+    override suspend fun submitTransaction(proposal: Proposal, signer: PaymentSigner): SubmitResult =
+        submitTransactionInternal(MULTI_SUBMIT_TAG) { sync, admit ->
+            signer.create(sync.broadcaster, proposal, admit)
         }
 
     override suspend fun submitApprovedTransaction(
@@ -310,16 +307,18 @@ class ProposalDataSourceImpl(
         admission: PaymentSubmissionAdmission,
     ): SubmitResult =
         when (payment) {
-            is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) {
-                it.broadcaster.createProposedTransactions(proposal = payment.proposal, usk = payment.spendingKey)
+            is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) { sync, admit ->
+                payment.signer.create(sync.broadcaster, payment.proposal, admit)
             }
 
-            is ApprovedSdkPayment.Hardware -> submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG, admission) {
-                it.broadcaster.createTransactionFromPczt(
-                    pcztWithProofs = payment.proofs,
-                    pcztWithSignatures = payment.signatures,
-                )
-            }
+            is ApprovedSdkPayment.Hardware ->
+                submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG, admission) { sync, admit ->
+                    admit()
+                    sync.broadcaster.createTransactionFromPczt(
+                        pcztWithProofs = payment.proofs,
+                        pcztWithSignatures = payment.signatures,
+                    )
+                }
         }
 
     override suspend fun redactPcztForSigner(pczt: Pczt): Pczt =
@@ -333,21 +332,33 @@ class ProposalDataSourceImpl(
     private suspend fun submitTransactionInternal(
         logTag: String,
         admission: PaymentSubmissionAdmission? = null,
-        block: suspend (Synchronizer) -> List<CreatedTransaction>
+        block: suspend (Synchronizer, () -> Unit) -> List<CreatedTransaction>
     ): SubmitResult =
         withContext(Dispatchers.IO) {
             walletTransport.whileOperating { lease ->
                 val synchronizer = checkNotNull(withTimeoutOrNull(SUBMISSION_SYNC_TIMEOUT) {
                     walletTransport.awaitWalletEngine { synchronizerProvider.getSynchronizer() }
                 }) { "Wallet synchronizer is unavailable" }
+                check(getSubmissionEndpoints().isNotEmpty()) { "No submission endpoint is available" }
                 if (admission != null) {
-                    check(getSubmissionEndpoints().isNotEmpty()) { "No submission endpoint is available" }
                     check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
                     currentCoroutineContext().ensureActive()
-                    admission.beforeCreation()
                 }
-                val transactions = runCatchingRecoverable { block(synchronizer) }.getOrElse {
-                    if (admission == null || it is TransactionEncoderException.AnchorNotFoundException) throw it
+                var entered = false
+                val context = currentCoroutineContext()
+                val transactions = runCatchingRecoverable {
+                    block(synchronizer) {
+                        context.ensureActive()
+                        if (admission != null) {
+                            check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                            admission.beforeCreation()
+                        }
+                        entered = true
+                    }
+                }.getOrElse {
+                    if (!entered || admission == null || it is TransactionEncoderException.AnchorNotFoundException) {
+                        throw it
+                    }
                     return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
                 }
 
@@ -437,6 +448,7 @@ class ProposalDataSourceImpl(
             persistableWalletProvider.requirePersistableWallet().endpoint to isServerSelectionAutomaticProvider.get()
         }
         val (currentEndpoint, automatic) = checkNotNull(selection) { "Wallet unavailable during server selection" }
+        if (!WalletRelay.canValidate(currentEndpoint)) return emptyList()
         val isAutomatic =
             resolveIsServerSelectionAutomatic(
                 isAutomaticPreference = automatic,

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.datasource
 import android.content.Context
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
@@ -281,7 +282,109 @@ class MetadataDataSourceFileTest {
         return emitted
     }
 
-    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
+    @Test
+    fun staleObserverCannotReplaceDiscoveredPaymentWithInputSuccess() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_INPUT)
+        val nativeZec = mockk<ZecSimpleSwapAsset> {
+            every { tokenTicker } returns "zec"
+            every { chainTicker } returns "zec"
+        }
+        suspend fun report(status: SwapStatus, mode: SwapMode) = source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = status,
+            mode = mode,
+            origin = nativeZec,
+            destination = swapAsset("usdc", "near"),
+            key = key
+        )
+        assertTrue(report(SwapStatus.PROCESSING, SwapMode.EXACT_OUTPUT))
+        assertFalse(report(SwapStatus.SUCCESS, SwapMode.EXACT_INPUT))
+        assertEquals(SwapStatus.PROCESSING, storedSwaps().swapIds.single().status)
+        assertTrue(report(SwapStatus.REFUNDED, SwapMode.EXACT_INPUT))
+        assertFalse(report(SwapStatus.PROCESSING, SwapMode.EXACT_OUTPUT))
+        assertEquals(SwapStatus.REFUNDED, storedSwaps().swapIds.single().status)
+    }
+
+    @Test
+    fun partialRefundCorrectsLegacySuccessButCannotReopenVerifiedSuccess() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_OUTPUT)
+        val existing = read(canonicalName)
+        val account = existing.accountMetadata
+        val legacy = account.swaps.swapIds.single().copy(
+            status = SwapStatus.SUCCESS, amountOutFormatted = BigDecimal("1.5"), approvedOutput = null,
+        )
+        val swaps = account.swaps.copy(swapIds = listOf(legacy))
+        write(canonicalName, existing.copy(accountMetadata = account.copy(swaps = swaps)))
+        val refund = BigDecimal("0.1")
+        suspend fun report(status: SwapStatus, amount: String, returned: BigDecimal?) = source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal(amount),
+            status = status,
+            mode = SwapMode.EXACT_OUTPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key,
+            refund = returned,
+        )
+        assertFalse(report(SwapStatus.PENDING, "1.5", null))
+        assertTrue(report(SwapStatus.PROCESSING, "1.5", null))
+        assertEquals(SwapStatus.PROCESSING, storedSwaps().swapIds.single().status)
+        assertNull(storedSwaps().swapIds.single().refund)
+        write(canonicalName, existing.copy(accountMetadata = account.copy(swaps = swaps)))
+        assertTrue(report(SwapStatus.PROCESSING, "1.5", refund))
+        assertEquals(SwapStatus.PROCESSING, storedSwaps().swapIds.single().status)
+        assertEquals(refund, storedSwaps().swapIds.single().refund)
+        assertTrue(report(SwapStatus.SUCCESS, "2", null))
+        assertFalse(report(SwapStatus.PROCESSING, "1.5", refund))
+        assertTrue(storedSwaps().swapIds.single().outputVerified)
+        assertEquals(SwapStatus.SUCCESS, storedSwaps().swapIds.single().status)
+    }
+
+    @Test
+    fun legacyExactOutputSurvivesAnInterimInputReport() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_OUTPUT)
+        source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.PROCESSING,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key
+        )
+        assertEquals(false, storedSwaps().swapIds.single().exactInput)
+    }
+
+    @Test
+    fun interimReportCannotReplaceReservedPaymentTargetOrMode() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_OUTPUT, "approval")
+        source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal("1.5"),
+            status = SwapStatus.PROCESSING,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key
+        )
+        val restored = storedSwaps().swapIds.single()
+        assertEquals("recipient-hash", restored.approvedRecipientHash)
+        assertEquals(false, restored.exactInput)
+        assertEquals(BigDecimal("2"), restored.approvedOutput)
+        assertEquals(BigDecimal("1.5"), restored.amountOutFormatted)
+    }
+
+    private suspend fun markSwap(
+        dataSource: MetadataDataSourceImpl,
+        provider: String,
+        mode: SwapMode,
+        reservation: String? = null,
+    ) =
         dataSource.markTxAsSwap(
             depositAddress = "deposit",
             provider = provider,
@@ -290,8 +393,10 @@ class MetadataDataSourceFileTest {
             totalFees = Zatoshi(1),
             totalFeesUsd = BigDecimal.ONE,
             mode = mode,
-            amountOutFormatted = BigDecimal.ONE,
+            amountOutFormatted = if (reservation == null) BigDecimal.ONE else BigDecimal("2"),
             status = SwapStatus.PENDING,
+            fundingReservation = reservation,
+            approvedRecipientHash = reservation?.let { "recipient-hash" },
             key = key
         )
 

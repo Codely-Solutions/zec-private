@@ -66,13 +66,28 @@ class MetadataRepositoryUpdateTest {
         )
 
     @Test
+    fun delayedTransactionActionsStayWithTheOriginalAccountAndExpireOnReset() = runTest {
+        val original = TransactionNoteOwner(ownerUuid, access.token())
+        selected.value = otherOwner
+        coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
+        coEvery { metadataDataSource.markTxMemoAsRead("tx1", key) } returns true
+        assertTrue(repository.flipTxBookmark("tx1", original))
+        assertTrue(repository.markTxMemoAsRead("tx1", original))
+        access.beginReset()
+        assertFalse(repository.flipTxBookmark("tx1", original))
+        assertFalse(repository.markTxMemoAsRead("tx1", original))
+        coVerify(exactly = 1) { metadataDataSource.flipTxAsBookmarked("tx1", any()) }
+        coVerify(exactly = 1) { metadataDataSource.markTxMemoAsRead("tx1", any()) }
+    }
+
+    @Test
     fun aSavedEditReportsTrue() =
         runTest {
             coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
             coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
             coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns true
 
-            assertTrue(repository.flipTxBookmark("tx1"))
+            assertTrue(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
             assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
             assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token()))
         }
@@ -87,7 +102,7 @@ class MetadataRepositoryUpdateTest {
                 metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
             } returns false
 
-            assertFalse(repository.flipTxBookmark("tx1"))
+            assertFalse(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
             assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
             assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
             assertFalse(markSwap())

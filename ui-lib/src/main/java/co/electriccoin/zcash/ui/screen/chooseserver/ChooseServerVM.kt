@@ -5,6 +5,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -24,13 +25,18 @@ import co.electriccoin.zcash.ui.design.component.AlertDialogState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.RadioButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -49,12 +55,23 @@ class ChooseServerVM(
     private val getAutomaticEndpoint: GetAutomaticEndpointUseCase
 ) : AndroidViewModel(application) {
     private val innerState =
-        MutableStateFlow(InnerState(availableServers = lightWalletEndpointProvider.getEndpoints()))
+        MutableStateFlow(InnerState(availableServers = lightWalletEndpointProvider.getManualEndpoints()))
 
     private val innerStateSafe = innerState.filter { it.local != null && it.persisted != null }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val benchmarks = innerStateSafe.map { WalletRelay.isRelay(it.requirePersisted().endpoint) }
+        .distinctUntilChanged()
+        .flatMapLatest { relay ->
+            if (relay) {
+                flowOf(FastestServersState(servers = null, isLoading = false, isAvailable = false))
+            } else {
+                observeFastestServers()
+            }
+        }
+
     val state =
-        combine(observeFastestServers(), innerStateSafe) { fastestServers, inner ->
+        combine(benchmarks, innerStateSafe) { fastestServers, inner ->
             val local = inner.requireLocal()
             val persisted = inner.requirePersisted()
             ChooseServerState(
@@ -137,6 +154,7 @@ class ChooseServerVM(
                         )
                     }.orEmpty(),
             isLoading = fastestServers.isLoading,
+            visible = !WalletRelay.isRelay(persisted.endpoint),
             retryButton =
                 ButtonState(
                     text = stringRes(R.string.serverSetup_refresh),
@@ -200,13 +218,20 @@ class ChooseServerVM(
         ) { isAutomatic, endpoint -> isAutomatic to endpoint }
             .onEach { (isAutomatic, endpoint) ->
                 innerState.update { inner ->
+                    val servers = lightWalletEndpointProvider.getManualEndpoints()
+                    val available = if (WalletRelay.isRelay(endpoint) && endpoint !in servers) {
+                        listOf(endpoint) + servers
+                    } else {
+                        servers
+                    }
                     val persisted =
                         InnerState.Persisted(
                             endpoint = endpoint,
                             isAutomatic = isAutomatic,
-                            isCustomEndpoint = resolveIsEndpointCustom(endpoint, inner.availableServers),
+                            isCustomEndpoint = resolveIsEndpointCustom(endpoint, available),
                         )
                     inner.copy(
+                        availableServers = available,
                         persisted = persisted,
                         local = inner.local ?: createInitialLocalState(persisted)
                     )
@@ -297,20 +322,32 @@ class ChooseServerVM(
             key = "default_${endpoint.host}_${endpoint.port}",
             radioButtonState =
                 RadioButtonState(
-                    text = stringRes(R.string.choose_server_full_server_name, endpoint.host, endpoint.port),
+                    text =
+                        if (WalletRelay.isRelay(endpoint)) {
+                            stringRes(R.string.choose_server_relay)
+                        } else {
+                            stringRes(R.string.choose_server_full_server_name, endpoint.host, endpoint.port)
+                        },
                     isChecked = isEndpointChecked,
                     onClick = { onEndpointClicked(endpoint) },
                     subtitle =
-                        if (endpoint == defaultEndpoint) {
-                            stringRes(R.string.serverSetup_default)
-                        } else {
-                            null
+                        when {
+                            WalletRelay.isRelay(endpoint) -> relayDescription(endpoint)
+                            endpoint == defaultEndpoint -> stringRes(R.string.serverSetup_default)
+                            else -> null
                         },
                     hapticFeedbackType = if (isEndpointChecked) null else HapticFeedbackType.SegmentTick,
                 ),
             badge = if (endpoint == persistedEndpoint) stringRes(R.string.serverSetup_active) else null,
         )
     }
+
+    private fun relayDescription(endpoint: LightWalletEndpoint) =
+        if (WalletRelay.available() == endpoint) {
+            stringRes(R.string.choose_server_relay_detail)
+        } else {
+            stringRes(R.string.choose_server_relay_unavailable)
+        }
 
     private fun onRefreshClicked() {
         if (!canUpdateSelection()) return
@@ -398,7 +435,7 @@ class ChooseServerVM(
                     persistServerSelection.persistAutomatic()
                 } else {
                     val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
-                    if (ep == null) {
+                    if (ep == null || (local.isCustomSelected && WalletRelay.isRelay(ep))) {
                         showValidationErrorDialog()
                         return@launch
                     }

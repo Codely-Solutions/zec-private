@@ -36,6 +36,15 @@ class ChooseServerRefreshViewTest {
     }
 
     @Test
+    fun protectedManualRouteHidesDirectBenchmarkControls() {
+        val state = emptyBenchmark(manual = true) {}
+        val relay = state.copy(fastest = state.fastest.copy(visible = false))
+        compose.setContent { ZcashTheme { ChooseServerView(relay) } }
+        compose.onNodeWithText(refreshLabel).assertDoesNotExist()
+        compose.onNodeWithText("Fastest servers").assertDoesNotExist()
+    }
+
+    @Test
     fun automaticModeKeepsManualRefreshHidden() {
         compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = false) {}) } }
 

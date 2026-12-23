@@ -1,13 +1,13 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import co.electriccoin.zcash.ui.common.mapper.failureTitle
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
@@ -59,7 +59,6 @@ import co.electriccoin.zcash.ui.util.loggableNot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
@@ -85,15 +84,15 @@ class TransactionDetailVM(
             .observe(transactionDetailArgs.transactionId)
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(),
+                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = null
             )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
         transaction
-            .filterNotNull()
             .mapLatest { transaction ->
+                if (transaction == null) return@mapLatest createEmptyState()
                 val info = createTransactionInfoState(transaction)
                 TransactionDetailState(
                     explorerLinks = createExplorerLinks(transaction),
@@ -103,21 +102,25 @@ class TransactionDetailVM(
                     primaryButton = createPrimaryButtonState(transaction),
                     secondaryButton = createSecondaryButtonState(transaction),
                     bookmarkButton =
-                        IconButtonState(
-                            icon =
-                                if (transaction.metadata.isBookmarked) {
-                                    R.drawable.ic_transaction_detail_bookmark
-                                } else {
-                                    R.drawable.ic_transaction_detail_no_bookmark
-                                },
-                            onClick = ::onBookmarkClick,
-                            hapticFeedbackType =
-                                if (transaction.metadata.isBookmarked) {
-                                    HapticFeedbackType.ToggleOff
-                                } else {
-                                    HapticFeedbackType.ToggleOn
-                                }
-                        ),
+                        transaction.metadata.noteOwner?.takeIf {
+                            it.accountUuid == transaction.transaction.accountUuid
+                        }?.let { owner ->
+                            IconButtonState(
+                                icon =
+                                    if (transaction.metadata.isBookmarked) {
+                                        R.drawable.ic_transaction_detail_bookmark
+                                    } else {
+                                        R.drawable.ic_transaction_detail_no_bookmark
+                                    },
+                                onClick = { onBookmarkClick(owner) },
+                                hapticFeedbackType =
+                                    if (transaction.metadata.isBookmarked) {
+                                        HapticFeedbackType.ToggleOff
+                                    } else {
+                                        HapticFeedbackType.ToggleOn
+                                    }
+                            )
+                        },
                     errorFooter = createErrorFooter(transaction),
                     infoFooter =
                         stringRes(R.string.deposits_info)
@@ -129,7 +132,7 @@ class TransactionDetailVM(
                 )
             }.stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = createEmptyState()
             )
 
@@ -138,7 +141,7 @@ class TransactionDetailVM(
             withContext(Dispatchers.Default) {
                 val transaction = transaction.filterNotNull().first()
                 if (transaction.transaction.memoCount > 0) {
-                    markTxMemoAsRead(transactionDetailArgs.transactionId)
+                    transaction.metadata.noteOwner?.let { markTxMemoAsRead(transactionDetailArgs.transactionId, it) }
                 }
             }
         }
@@ -204,10 +207,7 @@ class TransactionDetailVM(
             is SendTransaction -> {
                 when {
                     transaction.swap != null -> {
-                        val recipient =
-                            transaction.swap.status
-                                ?.destinationAddress
-                                ?.address
+                        val recipient = transaction.swap.recipientAddress
                         val saved = transaction.metadata.swapMetadata
                         val live = transaction.swap.status?.status
                         val funding = transaction.transaction
@@ -216,7 +216,7 @@ class TransactionDetailVM(
                         val outcome = if (funding is SendTransaction.Failed && saved != null) {
                             saved.outgoingStatus(funding, live)
                         } else {
-                            live
+                            live ?: saved?.recordedStatus?.takeIf { it == SUCCESS || it == REFUNDED }
                         }
                         SendSwapState(
                             status = outcome,
@@ -693,9 +693,11 @@ class TransactionDetailVM(
 
     private fun onBack() = navigationRouter.back()
 
-    private fun onBookmarkClick() =
+    private fun onBookmarkClick(owner: TransactionNoteOwner) =
         viewModelScope.launch {
-            flipTransactionBookmark(transactionDetailArgs.transactionId)
+            if (transaction.value?.metadata?.noteOwner == owner) {
+                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
+            }
         }
 }
 

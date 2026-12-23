@@ -2,7 +2,7 @@ package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Proposal
-import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
+import co.electriccoin.zcash.ui.common.datasource.PaymentSigner
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -41,10 +41,10 @@ class ZashiProposalRepositoryTest {
         val account = mockk<ZodlAccount>()
         val other = mockk<RegularTransactionProposal>()
         val shield = ShieldTransactionProposal(mockk<Proposal>())
-        val key = mockk<UnifiedSpendingKey>()
+        val key = mockk<PaymentSigner>()
         var active = true
         coEvery { proposals.createShieldProposal(account) } returns shield
-        coEvery { keys.getZashiSpendingKey() } answers {
+        coEvery { keys.paymentSigner() } answers {
             repository.transactionProposal.value = other
             key
         }
@@ -52,7 +52,7 @@ class ZashiProposalRepositoryTest {
             val payment = firstArg<ApprovedSdkPayment.Software>()
             assertEquals(true, repository.isShielding)
             assertSame(shield.proposal, payment.proposal)
-            assertSame(key, payment.spendingKey)
+            assertSame(key, payment.signer)
             val admission = secondArg<PaymentSubmissionAdmission>()
             admission.beforeCreation()
             active = false
@@ -64,7 +64,7 @@ class ZashiProposalRepositoryTest {
         assertEquals(false, repository.isShielding)
         assertSame(other, repository.transactionProposal.value)
         assertEquals(null, repository.submitState.value)
-        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
+        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<PaymentSigner>()) }
     }
 
     @Test
@@ -78,7 +78,7 @@ class ZashiProposalRepositoryTest {
         }
         assertFailsWith<IllegalStateException> { repository.submitShield(account) { active } }
         assertEquals(false, repository.isShielding)
-        coVerify(exactly = 0) { keys.getZashiSpendingKey() }
+        coVerify(exactly = 0) { keys.paymentSigner() }
         coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
     }
 
@@ -91,14 +91,14 @@ class ZashiProposalRepositoryTest {
         repository.transactionProposal.value = ExactInputSwapTransactionProposal(
             WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote
         )
-        coEvery { keys.getZashiSpendingKey() } answers {
+        coEvery { keys.paymentSigner() } answers {
             currentDeadline = Instant.parse("2000-01-01T00:00:00Z")
-            mockk<UnifiedSpendingKey>()
+            mockk<PaymentSigner>()
         }
 
         val error = assertFailsWith<IllegalArgumentException> { repository.submit() }
 
-        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
+        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<PaymentSigner>()) }
         val result = assertIs<SubmitProposalState.Result>(repository.submitState.value)
         assertSame(error, assertIs<SubmitResult.Error>(result.submitResult).cause)
     }
@@ -106,12 +106,12 @@ class ZashiProposalRepositoryTest {
     @Test
     fun nativeSendStillSubmitsWithoutSwapValidation() = runBlocking {
         val proposal = mockk<Proposal>()
-        val key = mockk<UnifiedSpendingKey>()
+        val key = mockk<PaymentSigner>()
         val expected = SubmitResult.Success(listOf("synthetic-tx"))
         repository.transactionProposal.value = RegularTransactionProposal(
             WalletAddress.Unified.new("synthetic-recipient"), Zatoshi(1), Memo(""), proposal
         )
-        coEvery { keys.getZashiSpendingKey() } returns key
+        coEvery { keys.paymentSigner() } returns key
         coEvery { proposals.submitTransaction(proposal, key) } returns expected
 
         assertEquals(expected, repository.submit())
