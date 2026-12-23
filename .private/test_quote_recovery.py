@@ -247,6 +247,8 @@ class QuoteRecoveryTests(unittest.TestCase):
             'repeated-dispatch': 'fresh dispatch',
             'funded-success': None, 'funded-failure': None, 'funded-signing': None, 'funded-prepared': None,
             'success-after-build-failure': None,
+            'success-unsigned-retry': None,
+            'success-unsigned-stale-upload': 'one successful producer upload',
             'success-gate-bridge': None, 'success-gate-preflight': None,
             'success-gate-no-quote': None, 'success-gate-skipped-children': None,
             'success-gate-never-passed': 'did not recover a failed original build gate with skipped APK producers',
@@ -299,6 +301,20 @@ class QuoteRecoveryTests(unittest.TestCase):
                 second = [second[0], job('hosted_core', 2, 'skipped'), *second[3:]]
                 second.extend([job(preflight, 2), job(bridge, 2, 'skipped' if scenario == 'success-gate-never-passed'
                                                      else 'success')])
+            elif scenario.startswith('success-unsigned-'):
+                # Only production ran again. GitHub retains the original sibling upload times.
+                first = first[:2] + [
+                    job('unsigned', 1, 'failure'), job('hosted_core', 1, 'skipped'),
+                    job('emulator', 1, steps=[upload]), job('testnet_apk / testnet', 1, steps=[upload]),
+                    job('hosted_quotes', 1, 'skipped'),
+                ]
+                retry = dict(upload, started_at='2026-11-27T19:05:00Z', completed_at='2026-11-27T19:05:02Z')
+                for row in second:
+                    if row['name'] in ('build / unsigned', 'build / hosted_quotes / quote-cycles'):
+                        row.update(started_at=retry['started_at'], completed_at=retry['completed_at'], steps=[retry])
+                artifacts[-1]['created_at'] = '2026-11-27T19:05:01Z'
+                if scenario == 'success-unsigned-retry':
+                    artifacts[0]['created_at'] = artifacts[-1]['created_at']
             elif scenario.startswith('success-') and scenario != 'success-without-build-failure':
                 first.append(job('testnet_apk / testnet', 1, 'failure'))
             if scenario in ('success-without-quote', 'success-gate-no-quote'):
