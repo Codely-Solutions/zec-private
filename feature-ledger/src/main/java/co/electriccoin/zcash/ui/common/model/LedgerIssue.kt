@@ -287,6 +287,8 @@ fun LedgerException.toLedgerIssue(context: LedgerIssueContext): LedgerIssue =
             invalidInput(context)
         }
 
+        is LedgerException.UserAddressRefused,
+        is LedgerException.OutputNotReviewable,
         is LedgerException.TransactionNotSignable -> {
             notSignable(context)
         }
@@ -497,7 +499,7 @@ private fun disconnected(context: LedgerIssueContext) =
  * The oldest Zcash app on the Ledger that can sign PCZTs; the SDK refuses an older one with
  * [LedgerException.AppTooOld].
  */
-internal const val LEDGER_ZCASH_APP_MIN_VERSION = "3.6.0"
+internal const val LEDGER_ZCASH_APP_MIN_VERSION = "3.12.0"
 
 private fun issue(
     kind: LedgerIssueKind,

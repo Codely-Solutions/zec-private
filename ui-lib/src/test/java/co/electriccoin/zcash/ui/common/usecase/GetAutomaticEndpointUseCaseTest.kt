@@ -29,6 +29,13 @@ class GetAutomaticEndpointUseCaseTest {
         )
 
     @Test
+    fun relayExitIgnoresBenchmarksFromAPriorDirectSession() {
+        val relay = endpoint("ohttp.zec-private.invalid")
+        assertEquals(default, useCase(fastest = known.last(), persisted = relay))
+        assertEquals(default, useCase(fastest = null, persisted = relay))
+    }
+
+    @Test
     fun prefersFastestWhenAvailable() {
         assertEquals(
             endpoint("eu.zec.rocks"),

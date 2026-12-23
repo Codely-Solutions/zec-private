@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.accountIdOffset
+import co.electriccoin.zcash.ui.common.model.migrationReminderTag
 import kotlin.time.Duration
 
 /**
@@ -45,9 +46,21 @@ class MigrationDueAlarmScheduler(
         alarmManager.cancel(pendingIntent(accountKeyId))
     }
 
+    internal fun cancelLegacy(accountKeyId: String) {
+        val legacy = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQUEST_CODE_BASE + accountIdOffset(accountKeyId),
+            Intent(context, MigrationTransferDueReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        context.getSystemService(AlarmManager::class.java)?.cancel(legacy)
+        legacy.cancel()
+    }
+
     private fun pendingIntent(accountKeyId: String, wakeId: String? = null): PendingIntent {
         val intent =
             Intent(context, MigrationTransferDueReceiver::class.java).apply {
+                action = migrationReminderTag(accountKeyId)
                 putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
                 wakeId?.let { putExtra(EXTRA_WAKE_ID, it) }
             }

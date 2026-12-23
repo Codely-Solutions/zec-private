@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
+import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -29,7 +30,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.coVerify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import java.math.BigDecimal
@@ -50,6 +55,30 @@ class SwapActivityStatusTest {
     private val confirmed = SendTransaction.Success(
         id, failed.amount, Instant.EPOCH, 0, failed.fee, emptyList(), overview, deposit
     )
+
+    @Test
+    fun accountSwitchClearsOldDetailsBeforeNewMetadataArrives() = runTest {
+        val first = confirmed.copy(accountUuid = AccountUuid.new(ByteArray(16) { 1 }))
+        val other = confirmed.copy(accountUuid = AccountUuid.new(ByteArray(16) { 2 }))
+        val source = MutableStateFlow(first)
+        val transactions = mockk<TransactionRepository> {
+            every { observeTransaction(id.txIdString()) } returns source
+            coEvery { getMemos(any()) } returns emptyList()
+            coEvery { resolveWalletAddress(deposit) } returns null
+        }
+        val metadata = mockk<MetadataRepository> {
+            every { observeTransactionMetadata(first) } returns flowOf(TransactionMetadata(false, true, null, null))
+            every { observeTransactionMetadata(other) } returns emptyFlow()
+        }
+        val contacts = mockk<AddressBookRepository> {
+            every { observeContactByAddress(deposit) } returns flowOf(null)
+        }
+        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk())
+            .observe(id.txIdString()).distinctUntilChangedBy { it?.transaction }.produceIn(backgroundScope)
+        assertEquals(first, details.receive()?.transaction)
+        source.value = other
+        assertEquals(null, details.receive())
+    }
 
     @Test
     fun aRejectedFundingLegDoesNotOverrideTheProviderOutcome() {
@@ -96,7 +125,7 @@ class SwapActivityStatusTest {
         assertFailed(activity(failed, metadata.value.swapMetadata), stringRes(R.string.swapStatus_swapFailed))
         val details = GetTransactionDetailByIdUseCase(
             transactions, contacts, metadataRepository, GetSwapStatusUseCase(metadataRepository, swaps)
-        ).observe(id.txIdString()).first { it.swap?.status != null }
+        ).observe(id.txIdString()).filterNotNull().first { it.swap?.status != null }
 
         assertEquals(SwapStatus.SUCCESS, details.swap?.status?.status)
         assertEquals(SwapStatus.SUCCESS, storedSwap.outgoingStatus(failed, details.swap?.status?.status))
@@ -119,6 +148,38 @@ class SwapActivityStatusTest {
     fun legacyMetadataWithoutARecordedStatusCannotOverrideALocalFailure() {
         assertFailed(activity(failed, swap(null)), stringRes(R.string.swapStatus_swapFailed))
         assertFailed(activity(failed, null), stringRes(R.string.transaction_history_sending_failed))
+    }
+
+    @Test
+    fun offlineDetailsPreferTheSettlementSavedByAnotherPoll() {
+        val stale = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { status } returns SwapStatus.PROCESSING
+        }
+        val details = SwapQuoteStatusData(status = stale, isLoading = false, error = IllegalStateException())
+        val saved = swap(SwapStatus.REFUNDED).copy(refund = BigDecimal.TEN)
+        val updated = details.withCurrentSettlement(saved)
+        assertEquals(null, updated.status)
+        assertEquals(BigDecimal.TEN, updated.refund)
+        assertEquals(SwapStatus.REFUNDED, saved.outgoingStatus(confirmed, updated.status?.status))
+        assertEquals(stale, details.withCurrentSettlement(swap(SwapStatus.PENDING)).status)
+    }
+
+    @Test
+    fun legacyFundingWithoutAcceptedSettlementRemainsTrackable() {
+        val legacy = swap(null)
+        assertEquals(SwapStatus.PENDING, legacy.status)
+        assertEquals(SwapStatus.PENDING, legacy.outgoingStatus(confirmed))
+        assertEquals(SwapStatus.FAILED, legacy.outgoingStatus(failed))
+        assertEquals(SwapStatus.SUCCESS, legacy.copy(mode = SwapMode.FLEX_INPUT).status)
+        assertEquals(SwapStatus.SUCCESS, legacy.outgoingStatus(confirmed, SwapStatus.SUCCESS))
+    }
+
+    @Test
+    fun unconfirmedPaymentIsNotPaidWhenFundingConfirms() {
+        val payment = swap(null).copy(mode = SwapMode.EXACT_OUTPUT)
+        assertEquals(SwapStatus.PENDING, payment.outgoingStatus(confirmed))
+        assertEquals(SwapStatus.FAILED, payment.outgoingStatus(failed))
+        assertEquals(SwapStatus.REFUNDED, payment.outgoingStatus(confirmed, SwapStatus.REFUNDED))
     }
 
     @Test

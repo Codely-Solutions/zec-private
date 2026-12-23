@@ -2,7 +2,12 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
 import cash.z.ecc.android.sdk.InternalTestingApi
+import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.Pczt
+import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.migration.BuildConfig
@@ -111,8 +116,25 @@ class GetOrchardMigrationSdkUseCase(
                 if (BuildConfig.DEBUG) {
                     it.setMigrationNetworkUpgradeGateBypass(gateBypassStorage.isEnabled())
                 }
-            }
+            }.let { RoutedMigrationSdk(it, persistableWalletProvider, wallet.endpoint, readGeneration) }
     }
+}
+
+// A scheduled transfer may wait through a server change. Recheck after each delay, including retries.
+internal class RoutedMigrationSdk(
+    private val delegate: OrchardMigrationSdk,
+    private val wallet: PersistableWalletProvider,
+    private val endpoint: LightWalletEndpoint,
+    private val generation: Long,
+) : OrchardMigrationSdk by delegate {
+    override suspend fun executeNextPendingTransfer(options: NetworkPrivacyOptions, useEstimatedTip: Boolean) =
+        wallet.onMigrationRoute(endpoint, generation) { delegate.executeNextPendingTransfer(options, useEstimatedTip) }
+
+    override suspend fun submitNoteSplit(proposal: NoteSplitProposal, usk: UnifiedSpendingKey) =
+        wallet.onMigrationRoute(endpoint, generation) { delegate.submitNoteSplit(proposal, usk) }
+
+    override suspend fun storeSignedNoteSplitPczt(signedPczt: Pczt, options: NetworkPrivacyOptions) =
+        wallet.onMigrationRoute(endpoint, generation) { delegate.storeSignedNoteSplitPczt(signedPczt, options) }
 }
 
 /**

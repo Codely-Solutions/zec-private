@@ -166,7 +166,7 @@ fun SwapDetailView(
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(it)
                                 }
-                                if (state.showLiveDetails) {
+                                if (state.showLiveDetails && state.recipient.message != null) {
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(state.recipient)
                                 }

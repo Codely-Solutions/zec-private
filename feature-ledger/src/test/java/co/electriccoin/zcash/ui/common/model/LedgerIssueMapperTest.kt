@@ -125,7 +125,7 @@ class LedgerIssueMapperTest {
         val issue = mockk<LedgerException.AppTooOld>(relaxed = true).toLedgerIssue(LedgerIssueContext.ENROLLMENT)
 
         assertEquals(
-            StringResource.ByResource(R.string.ledger_error_appTooOld_message, listOf("3.6.0")),
+            StringResource.ByResource(R.string.ledger_error_appTooOld_message, listOf("3.12.0")),
             issue.message
         )
         assertEquals(issue.message, issue.inlineMessage)
@@ -333,6 +333,18 @@ class LedgerIssueMapperTest {
                 mockk<LedgerException.InvalidInput>(relaxed = true),
                 enrollment = Expected(LedgerIssueKind.UNKNOWN, LedgerIssueRetry.RECONNECT, unknown),
                 signing = Expected(LedgerIssueKind.UNBOUND, LedgerIssueRetry.NONE, Copies.unbound),
+            ),
+            Row.same(
+                "UserAddressRefused",
+                mockk<LedgerException.UserAddressRefused>(relaxed = true),
+                enrollment = Expected(LedgerIssueKind.NOT_SIGNABLE, LedgerIssueRetry.NONE, unknown),
+                signing = Expected(LedgerIssueKind.NOT_SIGNABLE, LedgerIssueRetry.NONE, Copies.notSignable),
+            ),
+            Row.same(
+                "OutputNotReviewable",
+                mockk<LedgerException.OutputNotReviewable>(relaxed = true),
+                enrollment = Expected(LedgerIssueKind.NOT_SIGNABLE, LedgerIssueRetry.NONE, unknown),
+                signing = Expected(LedgerIssueKind.NOT_SIGNABLE, LedgerIssueRetry.NONE, Copies.notSignable),
             ),
             Row.same(
                 "TransactionNotSignable",

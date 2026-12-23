@@ -5,7 +5,7 @@ import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationSummary
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.model.Proposal
-import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
+import co.electriccoin.zcash.ui.common.datasource.PaymentSigner
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -265,7 +265,7 @@ class MigrationCompleteVMTest {
             val router = FakeNavigationRouter()
             val proposalDataSource = mockk<ProposalDataSource>(relaxed = true)
             val proposal = mockk<Proposal>(relaxed = true)
-            val usk = mockk<UnifiedSpendingKey>(relaxed = true)
+            val usk = mockk<PaymentSigner>(relaxed = true)
             val sdk =
                 mockk<OrchardMigrationSdk> {
                     coEvery { proposeImmediateMigration() } returns proposal
@@ -284,7 +284,7 @@ class MigrationCompleteVMTest {
                     orchardBalanceZatoshi = 500_000L,
                     router = router,
                     getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
-                    zashiSpendingKeyDataSource = mockk { coEvery { getZashiSpendingKey() } returns usk },
+                    zashiSpendingKeyDataSource = mockk { coEvery { paymentSigner() } returns usk },
                     proposalDataSource = proposalDataSource,
                 )
 
@@ -535,7 +535,7 @@ class MigrationCompleteVMTest {
                 AccountOperationUnsupportedException.Kind.VIEW_ONLY,
                 assertIs<AccountOperationUnsupportedException>(error.cause).kind
             )
-            coVerify(exactly = 0) { zashiSpendingKeyDataSource.getZashiSpendingKey() }
+            coVerify(exactly = 0) { zashiSpendingKeyDataSource.paymentSigner() }
             coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal() }

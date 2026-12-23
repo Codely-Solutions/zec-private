@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -50,7 +51,10 @@ class AutomaticServerRepositoryTest {
     private val default = endpoint("zec.rocks")
     private val known = listOf(default, endpoint("na.zec.rocks"))
 
-    private val isAutomaticProvider = mockk<IsServerSelectionAutomaticProvider>(relaxed = true)
+    private val flags = MutableStateFlow<Boolean?>(null)
+    private val isAutomaticProvider = mockk<IsServerSelectionAutomaticProvider>(relaxed = true) {
+        every { observe() } returns flags
+    }
     private val persistedWallet = MutableStateFlow<PersistableWallet?>(null)
     private val persistableWalletProvider =
         mockk<PersistableWalletProvider>(relaxed = true) { every { persistableWallet } returns persistedWallet }
@@ -102,6 +106,21 @@ class AutomaticServerRepositoryTest {
             isServerSelectionAutomaticProvider = isAutomaticProvider,
             evaluationInterval = EvaluationInterval(MINIMUM_EVALUATION_INTERVAL, timeSource)
         )
+
+    @Test
+    fun staleAutomaticFlagCannotReplaceRelayOrTriggerCustomServerMigration() =
+        runTest {
+            val saved = wallet(endpoint("ohttp.zec-private.invalid"))
+            persistedWallet.value = saved
+            flags.value = true
+            coEvery { isAutomaticProvider.get() } returns true
+            coEvery { persistableWalletProvider.getPersistableWallet() } returns saved
+            assertNull(repository.evaluateServerSwitch())
+            coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+            assertEquals(false, repository.isServerAutomatic.first())
+            assertEquals(false, repository.isServerAutomatic())
+            assertEquals(false, repository.isServerCustom())
+        }
 
     @Test
     fun explicitAutomaticPreferenceIsAutomatic() =

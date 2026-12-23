@@ -13,7 +13,10 @@ import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -147,7 +150,95 @@ class WalletSdkReadinessTest {
         assertEquals(replacement.endpoint, provider.getPersistableWallet()?.endpoint)
     }
 
-    private fun TestScope.fixture(name: String): Fixture {
+    @Test
+    fun endpointSelectionWaitsForHeldGiftsToClose() = runTest {
+        var released = false
+        val transport = WalletTransportAccess(permitsEndpointChange = { released })
+        val provider = fixture("gift-route", transport).provider()
+        provider.store(wallet)
+        val selected = requireNotNull(provider.getPersistableWallet())
+        val replacement = selected.copy(endpoint = LightWalletEndpoint("other.invalid", 443, true))
+        val version = provider.writeVersion
+        assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL))
+        assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.SWITCH))
+        released = true
+        assertTrue(provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL))
+    }
+
+    @Test
+    fun waitingEndpointWriteDoesNotBlockAdmittedNoteSplit() = runTest {
+        val fixture = fixture("split-admission")
+        val provider = fixture.provider()
+        provider.store(wallet)
+        val selected = requireNotNull(provider.getPersistableWallet())
+        val replacement = selected.copy(endpoint = LightWalletEndpoint("other.invalid", 443, true))
+        val version = provider.writeVersion
+        val switch = fixture.writeAccess.write(version) {
+            val waiting = async(start = CoroutineStart.UNDISPATCHED) {
+                provider.storeIfCurrent(selected, replacement, version, EndpointChange.SWITCH)
+            }
+            assertFalse(waiting.isCompleted)
+            withTimeout(1_000) {
+                provider.onMigrationRoute(selected.endpoint, provider.readGeneration.value) { Unit }
+            }
+            waiting
+        }
+        assertTrue(requireNotNull(switch).await())
+    }
+
+    @Test
+    fun refusedRelayStopsMigrationBeforeSdkSubmission() = runTest {
+        val provider = fixture("migration-unavailable").provider()
+        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
+        val failure = assertFailsWith<IllegalStateException> {
+            provider.onMigrationRoute(refused, provider.readGeneration.value) { error("Unexpected submission") }
+        }
+        assertEquals("Migration route unavailable", failure.message)
+    }
+
+    @Test
+    fun migrationChecksTheRouteAgainOnEveryRetry() = runTest {
+        val provider = fixture("migration-retry").provider()
+        provider.store(wallet)
+        val selected = requireNotNull(provider.getPersistableWallet())
+        val replacement = selected.copy(endpoint = LightWalletEndpoint("other.invalid", 443, true))
+        val generation = provider.readGeneration.value
+        val version = provider.writeVersion
+        suspend fun switch() = provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL)
+        provider.onMigrationRoute(selected.endpoint, generation) { assertFalse(switch()) }
+        assertTrue(switch())
+        var sent = false
+        assertFailsWith<IllegalStateException> {
+            provider.onMigrationRoute(selected.endpoint, generation) { sent = true }
+        }
+        assertFalse(sent)
+    }
+
+    @Test
+    fun endpointChangesWaitForAdmittedSubmissionWorkersToDrain() = runTest {
+        val transport = WalletTransportAccess()
+        val fixture = fixture("endpoint-drain", transport)
+        val provider = fixture.provider()
+        provider.store(wallet)
+        val version = provider.writeVersion
+        val selected = requireNotNull(provider.getPersistableWallet())
+        val replacement = selected.copy(endpoint = LightWalletEndpoint("other.invalid", 443, true))
+        val releaseWorker = transport.whileOperating { lease ->
+            assertFalse(provider.storeIfCurrent(selected, selected, version, EndpointChange.MANUAL))
+            lease.retainUntilDrain()
+        }
+        try {
+            assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.SWITCH))
+            assertFalse(provider.storeIfCurrent(selected, replacement, version, EndpointChange.AUTOMATIC))
+            assertEquals(selected.endpoint, provider.getPersistableWallet()?.endpoint)
+            assertNull(fixture.mode.get())
+        } finally {
+            releaseWorker()
+        }
+        assertTrue(provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL))
+    }
+
+    private fun TestScope.fixture(name: String, transport: WalletTransportAccess = WalletTransportAccess()): Fixture {
         val context = RuntimeEnvironment.getApplication()
         val dispatcher = StandardTestDispatcher(testScheduler)
         val encrypted = AndroidPreferenceProvider(
@@ -160,7 +251,9 @@ class WalletSdkReadinessTest {
         val standardHolder = mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns standard }
         val access = WalletWriteAccess()
         return Fixture(access, IsServerSelectionAutomaticProviderImpl(encryptedHolder), {
-            PersistableWalletProviderImpl(encryptedHolder, access, standardPreferences = standardHolder)
+            PersistableWalletProviderImpl(
+                encryptedHolder, access, standardPreferences = standardHolder, transport = transport,
+            )
         }) { value -> standard.putString(StandardPreferenceKeys.ONBOARDING_STATE.key, value) }
     }
 

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.verify
@@ -53,13 +54,13 @@ class TransactionMetadataEditUseCaseTest {
     fun flippingABookmarkReturnsTheRepositoryResult() =
         runTest {
             val useCase = FlipTransactionBookmarkUseCase(metadataRepository, showError)
-            coEvery { metadataRepository.flipTxBookmark("tx1") } returns false
+            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns false
 
-            assertFalse(useCase("tx1"))
+            assertFalse(useCase("tx1", TransactionNoteOwner(owner, 7L)))
             verify(exactly = 1) { showError(any()) }
 
-            coEvery { metadataRepository.flipTxBookmark("tx1") } returns true
-            assertTrue(useCase("tx1"))
+            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns true
+            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L)))
             verify(exactly = 1) { showError(any()) }
         }
 }

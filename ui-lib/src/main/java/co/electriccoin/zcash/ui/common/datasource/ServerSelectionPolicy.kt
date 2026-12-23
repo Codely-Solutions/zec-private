@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 
 /**
@@ -17,7 +18,12 @@ internal fun resolveIsServerSelectionAutomatic(
     isAutomaticPreference: Boolean?,
     currentEndpoint: LightWalletEndpoint?,
     knownEndpoints: List<LightWalletEndpoint>
-): Boolean = isAutomaticPreference ?: (currentEndpoint == null || currentEndpoint in knownEndpoints)
+): Boolean =
+    if (currentEndpoint != null && WalletRelay.isRelay(currentEndpoint)) {
+        false
+    } else {
+        isAutomaticPreference ?: (currentEndpoint == null || currentEndpoint in knownEndpoints)
+    }
 
 /**
  * Whether [endpoint] is a custom, non-bundled endpoint rather than one of [knownEndpoints]. Shared by

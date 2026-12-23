@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import android.os.SystemClock
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.PersistableWallet
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
@@ -88,14 +89,14 @@ class AutomaticServerRepositoryImpl(
             .observe()
             .distinctUntilChanged()
             .flatMapLatest { isAutomatic ->
-                if (isAutomatic != null) {
-                    flowOf(isAutomatic)
+                if (isAutomatic == false) {
+                    flowOf(false)
                 } else {
                     persistableWalletProvider.persistableWallet
                         .mapNotNull { it?.endpoint }
                         .map { endpoint ->
                             resolveIsServerSelectionAutomatic(
-                                isAutomaticPreference = null,
+                                isAutomaticPreference = isAutomatic,
                                 currentEndpoint = endpoint,
                                 knownEndpoints = lightWalletEndpointProvider.getEndpoints()
                             )
@@ -105,10 +106,8 @@ class AutomaticServerRepositoryImpl(
 
     override suspend fun isServerAutomatic(): Boolean {
         val preference = isServerSelectionAutomaticProvider.get()
-        // Only the wallet read is guarded; resolving a custom endpoint is needed solely when the
-        // preference was never written. getEndpoints() is an in-memory list, so it stays unguarded.
-        val currentEndpoint =
-            if (preference == null) persistableWalletProvider.getPersistableWallet()?.endpoint else null
+        if (preference == false) return false
+        val currentEndpoint = persistableWalletProvider.getPersistableWallet()?.endpoint
         return resolveIsServerSelectionAutomatic(
             isAutomaticPreference = preference,
             currentEndpoint = currentEndpoint,
@@ -121,7 +120,8 @@ class AutomaticServerRepositoryImpl(
     override suspend fun isServerCustom(): Boolean {
         if (isServerAutomatic()) return false
         val endpoint = persistableWalletProvider.getPersistableWallet()?.endpoint
-        return endpoint != null && resolveIsEndpointCustom(endpoint, lightWalletEndpointProvider.getEndpoints())
+        return endpoint != null && !WalletRelay.isRelay(endpoint) &&
+            resolveIsEndpointCustom(endpoint, lightWalletEndpointProvider.getEndpoints())
     }
 
     override fun init() {
@@ -195,6 +195,7 @@ class AutomaticServerRepositoryImpl(
     internal suspend fun evaluateServerSwitch(endpoint: LightWalletEndpoint? = null): LightWalletEndpoint? {
         if (!isServerAutomatic() || isAppInTransactionState) return null
         val current = endpoint ?: persistableWalletProvider.getPersistableWallet()?.endpoint ?: return null
+        if (WalletRelay.isRelay(current)) return null
         val candidates = lightWalletEndpointProvider.getEndpoints()
         if (candidates.isEmpty()) return null
         val synchronizer = synchronizerProvider.getSynchronizerOrNull() ?: return null

@@ -28,6 +28,10 @@ dependencies {
     api(libs.zcash.bip39)
     api(libs.zip321)
 
+    implementation("com.zodl.android:app-config:1.4.0")
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.kotlin.test)
+
     androidTestImplementation(libs.bundles.androidx.test)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.kotlin.test)

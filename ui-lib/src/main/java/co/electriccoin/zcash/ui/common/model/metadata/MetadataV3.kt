@@ -4,6 +4,7 @@ package co.electriccoin.zcash.ui.common.model.metadata
 
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.serialization.BigDecimalSerializer
 import co.electriccoin.zcash.ui.common.serialization.ColorSerializer
@@ -133,10 +134,22 @@ data class SwapMetadataV3(
     @Serializable(BigDecimalSerializer::class)
     val refund: BigDecimal? = null,
     val fundingReservation: String? = null,
+    @Serializable(BigDecimalSerializer::class)
+    val approvedOutput: BigDecimal? = null,
+    val approvedRecipientHash: String? = null,
+    // Older clients recorded provider success without checking the executed output.
+    val outputVerified: Boolean = false,
     val fundingNotSubmitted: Boolean = false,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)
+
+    // Fresh exact-output reports can correct older clients' unverified Paid label.
+    internal fun blocksInterimReport(next: SwapStatus, mode: SwapMode): Boolean {
+        if (next.isTerminal || status !in setOf(SwapStatus.SUCCESS, SwapStatus.REFUNDED)) return false
+        val uncheckedPayment = status == SwapStatus.SUCCESS && exactInput == false && !outputVerified
+        return !uncheckedPayment || next != SwapStatus.PROCESSING || mode != SwapMode.EXACT_OUTPUT
+    }
 }
 
 data class MetadataSimpleSwapAssetV3(

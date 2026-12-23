@@ -6,11 +6,13 @@ import androidx.annotation.VisibleForTesting
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.FastestServersResult
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import cash.z.ecc.sdk.type.fromResources
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.spackle.Twig
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.firstOrNull
@@ -247,8 +250,7 @@ class WalletRepositoryImpl(
             .flatMapLatest {
                 var synchronizerEmitted = false
 
-                synchronizerProvider
-                    .synchronizer
+                benchmarkEngines(synchronizerProvider.synchronizer, persistableWalletProvider.persistableWallet)
                     .mapLatest { synchronizer ->
                         val previousState = previousFastestEndpoints
                         val reuse = synchronizerEmitted && previousState?.hasCompletedResult == true &&
@@ -567,3 +569,8 @@ internal fun resolveSecretState(
         onboardingState != OnboardingState.NONE -> SecretState.UNAVAILABLE
         else -> SecretState.NONE
     }
+
+internal fun benchmarkEngines(engines: Flow<Synchronizer?>, wallets: Flow<PersistableWallet?>): Flow<Synchronizer?> =
+    combine(engines, wallets) { engine, wallet ->
+        engine.takeUnless { wallet != null && WalletRelay.isRelay(wallet.endpoint) }
+    }.distinctUntilChanged()

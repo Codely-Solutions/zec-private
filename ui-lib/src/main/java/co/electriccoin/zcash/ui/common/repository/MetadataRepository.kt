@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -69,7 +71,7 @@ interface MetadataRepository {
      * Returns whether the change was saved. The write finishes in the repository's own scope even
      * when the caller is cancelled, and a false result has already been logged.
      */
-    suspend fun flipTxBookmark(txId: String): Boolean
+    suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner): Boolean
 
     /**
      * Returns whether the note was saved; see [flipTxBookmark].
@@ -86,7 +88,7 @@ interface MetadataRepository {
     /**
      * A background write: a failure is only logged.
      */
-    fun markTxMemoAsRead(txId: String)
+    suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner): Boolean
 
     /**
      * Returns whether the swap was saved; see [flipTxBookmark].
@@ -180,16 +182,16 @@ class MetadataRepositoryImpl(
             metadata
         ) { uuid, all -> uuid?.let { all[it] } }.distinctUntilChanged()
 
-    override suspend fun flipTxBookmark(txId: String) =
-        updateMetadataAndAwait {
+    override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
+        writeTransactionMetadata(owner.accountUuid, owner.token) {
             metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
         }
 
     override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long) =
-        writeNote(accountUuid, token) { metadataDataSource.createOrUpdateTxNote(txId, note, it) }
+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.createOrUpdateTxNote(txId, note, it) }
 
     override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long) =
-        writeNote(accountUuid, token) { metadataDataSource.deleteTxNote(txId, it) }
+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.deleteTxNote(txId, it) }
 
     override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
         requireCurrentNoteSession(token)
@@ -211,7 +213,7 @@ class MetadataRepositoryImpl(
         if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
     }
 
-    private suspend fun writeNote(
+    private suspend fun writeTransactionMetadata(
         accountUuid: AccountUuid,
         token: Long,
         operation: suspend (MetadataKey) -> Boolean,
@@ -227,8 +229,8 @@ class MetadataRepositoryImpl(
 
     private data class NoteRead(val note: String?)
 
-    override fun markTxMemoAsRead(txId: String) =
-        updateMetadata {
+    override suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner) =
+        writeTransactionMetadata(owner.accountUuid, owner.token) {
             metadataDataSource.markTxMemoAsRead(txId = txId, key = it)
         }
 
@@ -301,6 +303,11 @@ class MetadataRepositoryImpl(
                 status = SwapStatus.PENDING,
                 key = key,
                 fundingReservation = approval.id,
+                approvedRecipientHash = if (quote.mode == SwapMode.EXACT_OUTPUT) {
+                    paymentRecipientHash(quote.destinationAddress.address)
+                } else {
+                    null
+                },
             )
         }
 
@@ -322,12 +329,19 @@ class MetadataRepositoryImpl(
             .first { it != null || !current() }
         return snapshot?.accountMetadata?.swaps?.swapIds
             ?.firstOrNull { it.depositAddress == depositAddress && current() }
-            ?.let { TrackedSwap(it.toBusinessObject(simpleSwapAssetProvider), account, version, current) }
+            ?.let { saved ->
+                val updates = metadata.mapNotNull { all ->
+                    all[id]?.accountMetadata?.swaps?.swapIds
+                        ?.singleOrNull { it.depositAddress == depositAddress && current() }
+                        ?.toBusinessObject(simpleSwapAssetProvider)
+                }.distinctUntilChanged()
+                TrackedSwap(saved.toBusinessObject(simpleSwapAssetProvider), account, version, updates, current)
+            }
     }
 
     override suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus) {
         if (!tracked.current()) return
-        updateMetadataLocked(tracked.version, tracked.account) { key ->
+        val saved = updateMetadataLocked(tracked.version, tracked.account) { key ->
             tracked.current() && metadataDataSource.updateSwap(
                 depositAddress = tracked.saved.depositAddress,
                 amountOutFormatted = result.amountOutFormatted,
@@ -340,6 +354,9 @@ class MetadataRepositoryImpl(
                 key = key,
                 refund = result.refundedFormatted,
             )
+        }
+        if (result.status == SwapStatus.SUCCESS || !result.status.isTerminal) {
+            check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
         }
     }
 
@@ -354,10 +371,10 @@ class MetadataRepositoryImpl(
 
         val owner = transaction.accountUuid
         val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
-        val noteMetadata = if (owner == null) selectedMetadata else metadata.map { it[owner] }
+        val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
 
-        return combine(selectedMetadata.filterNotNull(), noteMetadata) { selected, noteSnapshot ->
-            val accountMetadata = selected.accountMetadata
+        return snapshots.filterNotNull().map { snapshot ->
+            val accountMetadata = snapshot.accountMetadata
             val swapMetadata =
                 if (depositAddress != null) {
                     accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
@@ -367,7 +384,7 @@ class MetadataRepositoryImpl(
             TransactionMetadata(
                 isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
                 isRead = accountMetadata.read.any { it == txId },
-                note = noteSnapshot?.accountMetadata?.annotations?.find { it.txId == txId }?.content,
+                note = accountMetadata.annotations.find { it.txId == txId }?.content,
                 swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
                 noteOwner = noteOwner,
             )
@@ -549,6 +566,7 @@ class TrackedSwap(
     val saved: TransactionSwapMetadata,
     val account: WalletAccount,
     val version: Long,
+    val updates: Flow<TransactionSwapMetadata> = emptyFlow(),
     val current: () -> Boolean,
 )
 
@@ -566,9 +584,11 @@ data class TransactionSwapMetadata(
     val fundingNotSubmitted: Boolean = false,
     val hasFundingReservation: Boolean = false,
     val refund: BigDecimal? = null,
+    val approvedOutput: BigDecimal? = null,
+    val approvedRecipientHash: String? = null,
 ) {
     val status: SwapStatus
-        get() = recordedStatus ?: SwapStatus.SUCCESS
+        get() = recordedStatus ?: if (mode == SwapMode.FLEX_INPUT) SwapStatus.SUCCESS else SwapStatus.PENDING
 
     internal fun outgoingStatus(transaction: SendTransaction, liveStatus: SwapStatus? = null): SwapStatus {
         val settlement = liveStatus ?: recordedStatus
@@ -611,6 +631,8 @@ internal fun SwapMetadataV3.toBusinessObject(
         totalFeesUsd = totalFeesUsd,
         fundingNotSubmitted = fundingNotSubmitted,
         hasFundingReservation = fundingReservation != null,
+        approvedOutput = approvedOutput,
+        approvedRecipientHash = approvedRecipientHash,
         refund = refund?.takeIf { it.signum() > 0 },
     )
 }

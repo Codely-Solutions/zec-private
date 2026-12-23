@@ -287,7 +287,7 @@ private fun SecretContent(state: SeedSecretState) {
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
                     textAlign = TextAlign.Start,
-                    text = state.text.getValue(),
+                    text = birthdayText(state.isRevealed) { state.text.getValue() },
                     style = ZashiTypography.textMd,
                     fontWeight = FontWeight.Medium,
                     color = ZashiColors.Inputs.Filled.text
@@ -378,3 +378,6 @@ private fun HiddenPreview() =
                 )
         )
     }
+
+internal inline fun birthdayText(revealed: Boolean, value: () -> String): String =
+    if (revealed) value() else "•••••••"

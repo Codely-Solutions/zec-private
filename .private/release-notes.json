@@ -258,5 +258,14 @@
     "The wallet rechecks your account and unlock status before saving name or color changes.",
     "Swap, CrossPay and Flex Input keep your original account through the refund warning. If the warning fails to open, you can try again. If the review screen fails to open, you can retry while the quote is valid.",
     "You can start shielding once the wallet finishes syncing. The balance sheet explains the delay, and interrupted hardware wallet preparation leaves Shield available to retry."
+  ],
+  "v1.1.0-private.61": [
+    "You can now choose OHTTP via Zodl under Advanced Settings → Choose a Server → Manual. The relay forwards encrypted requests to Zodl. With Tor off, the relay sees your IP address. Sync may take longer. Automatic stays the default.",
+    "The wallet uses a pinned preview of Zcash Android SDK 9.1. Ledger signing requires Zcash device app 3.12.0 or later.",
+    "Finish active payments and close open gifts before changing servers. If the wallet cannot initialize your saved relay, it blocks payments and migrations on that route. Migration retries recheck the selected server.",
+    "CrossPay checks the approved recipient and amount before showing a new payment as paid. Open older payments online to refresh their status. Payment details keep confirmed refunds visible offline.",
+    "Switching accounts clears the previous transaction details. Memo and bookmark changes stay with the original account.",
+    "Recovery details hide the wallet birthday along with the phrase. Locking the wallet ends the reveal.",
+    "Migration reminders stay separate for accounts that previously shared a notification ID. Reset clears old migration reminders."
   ]
 }

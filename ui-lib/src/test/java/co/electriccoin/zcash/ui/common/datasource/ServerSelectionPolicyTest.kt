@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,6 +16,15 @@ class ServerSelectionPolicyTest {
             endpoint("zec.rocks"),
             endpoint("na.zec.rocks")
         )
+
+    @Test
+    fun relayNeverBroadcastsToBundledServersEvenWithAStaleFlag() {
+        val marker = endpoint("ohttp.zec-private.invalid")
+        check(WalletRelay.isRelay(marker))
+        for (flag in listOf(true, false, null)) {
+            check(!resolveIsServerSelectionAutomatic(flag, marker, bundled))
+        }
+    }
 
     @Test
     fun explicitAutomaticPreferenceIsAutomatic() {

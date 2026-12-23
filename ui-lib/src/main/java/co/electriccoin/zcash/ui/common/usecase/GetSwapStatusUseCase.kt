@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import android.content.Context
 import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -51,6 +52,11 @@ class GetSwapStatusUseCase(
 
                 data.update { it.copy(savedMetadata = expectedMetadata) }
 
+                launch {
+                    tracked.updates.collect { saved ->
+                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
+                    }
+                }
                 poll(tracked, data)
             }
 
@@ -93,6 +99,13 @@ data class SwapQuoteStatusData(
     val savedMetadata: TransactionSwapMetadata? = null,
     private val lastReportedRefund: java.math.BigDecimal? = null,
 ) {
+    val recipientAddress: String?
+        get() {
+            val address = status?.destinationAddress?.address ?: return null
+            val approved = savedMetadata?.approvedRecipientHash
+            return address.takeIf { approved == null || paymentRecipientHash(it) == approved }
+        }
+
     val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)
         ?.takeIf { it.signum() > 0 }
 

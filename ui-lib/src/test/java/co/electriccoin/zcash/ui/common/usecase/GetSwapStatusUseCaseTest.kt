@@ -18,6 +18,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -226,6 +227,36 @@ class GetSwapStatusUseCaseTest {
     }
 
     private fun tracked(saved: TransactionSwapMetadata) = TrackedSwap(saved, mockk(), 0L) { true }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun standaloneDetailsRecoverAnotherObserversRefundDuringOutage() = runTest {
+        val saved = mockk<TransactionSwapMetadata>()
+        val updates = MutableSharedFlow<TransactionSwapMetadata>(extraBufferCapacity = 1)
+        val tracked = TrackedSwap(saved, mockk(), 0L, updates) { true }
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } returns tracked
+        }
+        val earlier = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
+        val remote = mockk<SwapRepository> {
+            coEvery { checkSwapStatus(saved) } returns earlier andThenThrows IllegalStateException()
+        }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        assertSame(earlier, states.last().status)
+        updates.emit(mockk {
+            every { recordedStatus } returns SwapStatus.REFUNDED
+            every { refund } returns BigDecimal.TEN
+        })
+        advanceTimeBy(30_001)
+        runCurrent()
+        assertNull(states.last().status)
+        assertEquals(BigDecimal.TEN, states.last().refund)
+        assertIs<IllegalStateException>(states.last().error)
+    }
 
     @Test
     fun changedSelectionDropsTheLateProviderResponse() = runTest {

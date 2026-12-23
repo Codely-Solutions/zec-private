@@ -25,13 +25,14 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class WalletBackupViewModel(
@@ -56,22 +57,19 @@ class WalletBackupViewModel(
                 initialValue = null
             )
 
-    private val isRevealed = MutableStateFlow(false)
+    internal val backupGrant = remindWalletBackupLater.grant
+    private val reveal = BackupReveal(backupGrant)
 
-    private val isRemindMeLaterButtonVisible =
-        isRevealed
-            .map { isRevealed ->
-                isRevealed && args.isOpenedFromSeedBackupInfo
-            }
-
-    val state =
+    internal val state =
         combine(
-            isRevealed,
-            isRemindMeLaterButtonVisible,
+            reveal.owner,
+            backupGrant,
             getPersistableWallet.observe(),
             lockoutDuration
-        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
-            WalletBackupState(
+        ) { owner, grant, wallet, lockoutDuration ->
+            val isRevealed = grant != null && owner === grant && reveal.permits(grant)
+            val isRemindMeLaterButtonVisible = isRevealed && args.isOpenedFromSeedBackupInfo
+            grant to WalletBackupState(
                 secondaryButton =
                     ButtonState(
                         text =
@@ -99,9 +97,9 @@ class WalletBackupViewModel(
                             },
                         onClick =
                             if (isRevealed && args.isOpenedFromSeedBackupInfo) {
-                                { onWalletBackupSavedClick() }
+                                { if (reveal.permits(grant)) onWalletBackupSavedClick() }
                             } else {
-                                { onRevealClick() }
+                                { onRevealClick(grant) }
                             },
                         isEnabled = wallet != null,
                         isLoading = wallet == null,
@@ -145,7 +143,7 @@ class WalletBackupViewModel(
                 copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
                     ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
                         copyRecoveryIfRevealed(
-                            isRevealed = this.isRevealed.value,
+                            isRevealed = reveal.permits(grant),
                             value = { wallet.seedPhrase.split.joinToString(" ") },
                             copy = copyRecoveryToClipboard::invoke
                         )
@@ -155,7 +153,7 @@ class WalletBackupViewModel(
                     wallet.birthday?.let { birthday ->
                         ButtonState(text = stringRes(R.string.recovery_copy_birthday), onClick = {
                             copyRecoveryIfRevealed(
-                                isRevealed = this.isRevealed.value,
+                                isRevealed = reveal.permits(grant),
                                 value = { birthday.value.toString() },
                                 copy = copyRecoveryToClipboard::invoke
                             )
@@ -166,15 +164,13 @@ class WalletBackupViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
-    internal val backupGrant = remindWalletBackupLater.grant
-
     internal fun postponeBackup(
         entryId: String,
         visit: ScreenVisit?,
         grant: AppAccessSession.Grant?,
     ) = viewModelScope.launch {
         remindWalletBackupLater(entryId, visit, grant, persistConsent = false) {
-            isRevealed.value && args.isOpenedFromSeedBackupInfo
+            reveal.permits(grant) && args.isOpenedFromSeedBackupInfo
         }
     }
 
@@ -183,9 +179,10 @@ class WalletBackupViewModel(
             onUserSavedWalletBackup()
         }
 
-    private fun onRevealClick() =
+    private fun onRevealClick(grant: AppAccessSession.Grant?) =
         viewModelScope.launch {
-            if (!isRevealed.value) {
+            if (grant == null || backupGrant.value !== grant) return@launch
+            if (!reveal.permits(grant)) {
                 try {
                     biometricRepository.requestBiometrics(
                         BiometricRequest(
@@ -196,14 +193,14 @@ class WalletBackupViewModel(
                                 )
                         )
                     )
-                    isRevealed.update { !it }
+                    reveal.authorize(grant)
                 } catch (_: BiometricsFailureException) {
                     // do nothing
                 } catch (_: BiometricsCancelledException) {
                     // do nothing
                 }
             } else {
-                isRevealed.update { !it }
+                reveal.hide()
             }
         }
 
@@ -217,5 +214,21 @@ class WalletBackupViewModel(
 internal fun copyRecoveryIfRevealed(isRevealed: Boolean, value: () -> String, copy: (String) -> Unit) {
     if (isRevealed) {
         copy(value())
+    }
+}
+
+internal class BackupReveal(private val access: StateFlow<AppAccessSession.Grant?>) {
+    private val authorized = MutableStateFlow<AppAccessSession.Grant?>(null)
+    val owner = authorized.asStateFlow()
+
+    fun permits(grant: AppAccessSession.Grant?) =
+        grant != null && access.value === grant && authorized.value === grant
+
+    fun authorize(grant: AppAccessSession.Grant) {
+        if (access.value === grant) authorized.value = grant
+    }
+
+    fun hide() {
+        authorized.value = null
     }
 }

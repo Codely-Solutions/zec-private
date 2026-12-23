@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.provider
 
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.PersistableWallet
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
@@ -10,6 +11,7 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,9 @@ interface PersistableWalletProvider {
     suspend fun getSetupMode(): WalletInitMode? = null
     suspend fun storeForRecovery(wallet: PersistableWallet, setupMode: WalletInitMode?) = store(wallet)
 
+    suspend fun <T> onMigrationRoute(endpoint: LightWalletEndpoint, generation: Long, send: suspend () -> T): T =
+        error("Migration transport unavailable")
+
     suspend fun storeIfCurrent(
         expected: PersistableWallet,
         replacement: PersistableWallet,
@@ -81,6 +86,7 @@ class PersistableWalletProviderImpl(
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
     resetProgressStore: ResetProgressStore? = null,
     private val standardPreferences: StandardPreferenceProvider,
+    private val transport: WalletTransportAccess = WalletTransportAccess(),
 ) : PersistableWalletProvider {
     private val storage = PersistableWalletStorageProviderImpl(preferenceHolder)
     private val readsSuppressed = resetProgressStore?.isSdkInputSuppressed
@@ -157,6 +163,18 @@ class PersistableWalletProviderImpl(
         walletWriteAccess.replaceWallet { storage.store(WalletRecord(wallet, setupMode)) }
     }
 
+    override suspend fun <T> onMigrationRoute(
+        endpoint: LightWalletEndpoint,
+        generation: Long,
+        send: suspend () -> T,
+    ): T = transport.whileOperating {
+        check(WalletRelay.canValidate(endpoint)) { "Migration route unavailable" }
+        check(getPersistableWallet()?.endpoint == endpoint && readGeneration.value == generation) {
+            "Migration route changed"
+        }
+        send()
+    }
+
     override suspend fun storeIfCurrent(
         expected: PersistableWallet,
         replacement: PersistableWallet,
@@ -164,11 +182,17 @@ class PersistableWalletProviderImpl(
         change: EndpointChange,
         canCommit: () -> Boolean,
     ): Boolean = walletWriteAccess.write(version) {
-        val current = storage.get()
-        if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@write false
-        val mergedWallet = replacement.copy(walletInitMode = current.wallet.walletInitMode)
-        storage.storeIfAllowed(current.copy(wallet = mergedWallet), change) {
-            walletWriteAccess.permits(version) && canCommit()
+        // Note splits also enter transport admission while holding wallet write access.
+        transport.changeEndpointIfIdle {
+            val current = storage.get()
+            if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@changeEndpointIfIdle false
+            if (change == EndpointChange.SWITCH && WalletRelay.isRelay(current.wallet.endpoint)) {
+                return@changeEndpointIfIdle false
+            }
+            val mergedWallet = replacement.copy(walletInitMode = current.wallet.walletInitMode)
+            storage.storeIfAllowed(current.copy(wallet = mergedWallet), change) {
+                walletWriteAccess.permits(version) && canCommit()
+            }
         }
     } ?: false
 
@@ -233,8 +257,10 @@ private class PersistableWalletPreferenceDefault(
             runCatchingRecoverable {
                 val payload = JSONObject(stored)
                 val mode = payload.setupMode(WALLET_PROVISIONING) ?: WalletInitMode.ExistingWallet
+                val saved = PersistableWallet.from(payload)
                 WalletRecord(
-                    PersistableWallet.from(payload).copy(walletInitMode = mode), payload.setupMode(WALLET_SETUP),
+                    saved.copy(walletInitMode = mode, endpoint = WalletRelay.resolve(saved.endpoint)),
+                    payload.setupMode(WALLET_SETUP),
                 )
             }.getOrElse {
                 // Parse errors can include decrypted wallet fields.
@@ -252,7 +278,7 @@ private const val WALLET_SETUP = "app_wallet_setup"
 private const val WALLET_PROVISIONING = "app_wallet_provisioning"
 
 private data class WalletRecord(val wallet: PersistableWallet, val setupMode: WalletInitMode?) {
-    fun encode(): String = wallet.toJson().apply {
+    fun encode(): String = wallet.copy(endpoint = WalletRelay.forStorage(wallet.endpoint)).toJson().apply {
         put(WALLET_PROVISIONING, wallet.walletInitMode.setupValue())
         put(WALLET_SETUP, setupMode.setupValue())
     }.toString()

@@ -162,7 +162,7 @@ class ZashiProposalRepositoryImpl(
             validate()
             val shield = proposalDataSource.createShieldProposal(account)
             validate()
-            val key = zashiSpendingKeyDataSource.getZashiSpendingKey()
+            val key = zashiSpendingKeyDataSource.paymentSigner()
             validate()
             return proposalDataSource.submitApprovedTransaction(
                 ApprovedSdkPayment.Software(shield.proposal, key),
@@ -223,7 +223,7 @@ class ZashiProposalRepositoryImpl(
                 } else {
                     submitState.update { SubmitProposalState.Submitting }
                     try {
-                        val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
+                        val signer = zashiSpendingKeyDataSource.paymentSigner()
                         if (transactionProposal is RegularTransactionProposal && transactionProposal.isDonation) {
                             require(transactionProposal.destination.address ==
                                 DonationPolicy.recipient())
@@ -241,9 +241,9 @@ class ZashiProposalRepositoryImpl(
                             ZecSwapComposition.validate(transactionProposal.quote)
                         }
                         val result = if (admission == null) {
-                            proposalDataSource.submitTransaction(transactionProposal.proposal, spendingKey)
+                            proposalDataSource.submitTransaction(transactionProposal.proposal, signer)
                         } else {
-                            val payment = ApprovedSdkPayment.Software(transactionProposal.proposal, spendingKey)
+                            val payment = ApprovedSdkPayment.Software(transactionProposal.proposal, signer)
                             proposalDataSource.submitApprovedTransaction(payment, admission)
                         }
                         submitState.update { SubmitProposalState.Result(result) }

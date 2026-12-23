@@ -557,7 +557,7 @@ class SwapRepositoryImpl(
             expectedChainTicker = swapMetadata.destination.chainTicker,
             actual = result.destinationAsset
         )
-        return result
+        return swapMetadata.verifySettlement(result)
     }
 
     /**
