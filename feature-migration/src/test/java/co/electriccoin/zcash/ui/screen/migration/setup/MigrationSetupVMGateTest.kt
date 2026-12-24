@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationGateInfo
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -14,6 +15,11 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import co.electriccoin.zcash.ui.NavigationOrigin
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,12 +67,23 @@ class MigrationSetupVMGateTest {
 
     private fun MigrationSetupVM.currentGate() = state.value.content?.gate
 
+    private val owner = MigrationWriteOwner("fixture", 1, 2)
+    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val route = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>(relaxed = true)
+    private val selected = MutableStateFlow<WalletAccount?>(spendable)
+    private var current = true
+    private val writes = mockk<MigrationWalletWrites> {
+        every { captureSelected() } returns owner
+        every { currentAccount(owner) } answers { if (current) spendable else null }
+        coEvery { capturePermit(owner) } returns { current }
+    }
+
     private fun vm(gateInfo: suspend () -> MigrationGateInfo) =
         MigrationSetupVM(
             getSelectedWalletAccount =
                 mockk<GetSelectedWalletAccountUseCase> {
                     coEvery { this@mockk() } returns spendable
-                    every { observe() } returns MutableStateFlow(spendable)
+                    every { observe() } returns selected
                 },
             getOrchardBalance =
                 mockk<GetOrchardBalanceUseCase> {
@@ -76,16 +93,37 @@ class MigrationSetupVMGateTest {
                 mockk<ExchangeRateRepository>(relaxed = true) {
                     every { state } returns MutableStateFlow(ExchangeRateState.OptIn)
                 },
-            navigationRouter = mockk(relaxed = true),
+            navigationRouter = router,
+            writes = writes,
+            entryId = "setup",
             errorStateMapper =
                 ErrorMapperUseCase(sendEmail = mockk(relaxed = true), viewOnlyContent = mockk(relaxed = true)),
-            getMigrationPrivacyOrReviewDestination = mockk(relaxed = true),
+            getMigrationPrivacyOrReviewDestination = route,
             getMigrationGateInfo =
                 mockk<GetMigrationGateInfoUseCase> {
                     coEvery { this@mockk() } coAnswers { gateInfo() }
                 },
             migrationUpgradeNotice = mockk(relaxed = true),
         )
+
+    @Test
+    fun switchDuringPrivacyLookupCannotForwardTheEarlierBalance() =
+        runTest(UnconfinedTestDispatcher(scheduler)) {
+            every { router.origins?.captureOrigin(any()) } returns NavigationOrigin("setup") { true }
+            val answer = CompletableDeferred<Any>()
+            coEvery { route(MigrationMode.IMMEDIATE, owner.accountKey) } coAnswers { answer.await() }
+            val vm = vm { open }
+            backgroundScope.launch(UnconfinedTestDispatcher(scheduler)) { vm.state.collect { } }
+            assertNotNull(vm.state.value.content).onModeChange(MigrationMode.IMMEDIATE)
+            assertNotNull(vm.state.value.content).onConfirm()
+            io.mockk.coVerify(exactly = 1) { route(MigrationMode.IMMEDIATE, owner.accountKey) }
+            current = false
+            selected.value = null
+            assertNull(vm.state.value.content)
+            assertNotNull(vm.state.value.error)
+            answer.complete(Any())
+            io.mockk.verify(exactly = 0) { router.custom(any()) }
+        }
 
     @Test
     fun theScreenIsLoadingUntilTheGateHasAnswered() =

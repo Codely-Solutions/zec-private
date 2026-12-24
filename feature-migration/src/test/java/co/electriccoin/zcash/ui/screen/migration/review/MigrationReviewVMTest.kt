@@ -7,7 +7,6 @@ import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
-import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -85,7 +84,7 @@ class MigrationReviewVMTest {
     }
 
     private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount) {
-        val proposal = mockk<Proposal> { coEvery { totalFeeRequired() } returns Zatoshi(1_000L) }
+        val proposal = sweepFixture()
         val sdk = mockk<OrchardMigrationSdk> { coEvery { proposeImmediateMigration() } returns proposal }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
         val vm = vm(
@@ -103,7 +102,7 @@ class MigrationReviewVMTest {
         assertNotNull(vm.state.value.content).onConfirm()
         advanceUntilIdle()
         coVerify(exactly = 1) {
-            submit.submitMigrationSweep(refEq(proposal), Zatoshi(500_000L), refEq(account), "migration-review", any())
+            submit.submitMigrationSweep(refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", any())
         }
         collection.cancel()
     }

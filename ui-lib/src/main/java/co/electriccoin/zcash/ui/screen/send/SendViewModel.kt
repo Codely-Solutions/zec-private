@@ -1,11 +1,13 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
-import co.electriccoin.zcash.spackle.Twig
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
@@ -57,10 +59,12 @@ class SendViewModel(
     private var validation: Job? = null
     private var revision = Any()
 
-    private var formRevision = Any()
+    internal var formRevision by mutableStateOf(Any())
+        private set
 
     internal fun onAmountOrMemoEdited() {
         formRevision = Any()
+        onCreateZecSendClickJob?.cancel()
     }
 
     internal suspend fun acceptPrefill(
@@ -172,6 +176,7 @@ class SendViewModel(
 
     fun onRecipientAddressChanged(state: RecipientAddressState) {
         revision = Any()
+        formRevision = Any()
         // Bound the saved draft, never truncate a destination or revive an older route address.
         savedStateHandle[RECIPIENT] = state.address.takeIf { it.length <= MAX_SAVED_RECIPIENT_CHARS }.orEmpty()
         onCreateZecSendClickJob?.cancel()
@@ -185,23 +190,24 @@ class SendViewModel(
         amountState: AmountState,
         renderedRecipient: RecipientAddressState,
         origin: PaymentReviewOrigin,
+        renderedForm: Any,
         setSendStage: (SendStage) -> Unit
     ) {
-        if (onCreateZecSendClickJob?.isActive == true || !origin.isCurrent()) return
+        val request = PaymentReviewOrigin(origin.entryId, origin.account) {
+            renderedForm === formRevision && origin.isCurrent()
+        }
+        if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
         if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value ||
             newZecSend.destination.address != renderedRecipient.address
         ) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
                 try {
-                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, origin)
+                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (e: Exception) {
-                    if (origin.isCurrent()) {
-                        setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
-                        Twig.error(e) { "Error creating proposal" }
-                    }
+                } catch (_: Exception) {
+                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
                 }
             }
     }

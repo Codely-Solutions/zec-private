@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.RadioButtonState
@@ -33,6 +34,15 @@ class ChooseServerRefreshViewTest {
 
         compose.onNodeWithText(refreshLabel).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
+    @Test
+    fun refusedGatewayDoesNotShowAnActiveBadge() {
+        val marker = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
+        val ordinary = LightWalletEndpoint("test.invalid", 443, true)
+        assertEquals(null, activeServerBadge(marker, marker))
+        assertEquals(null, activeServerBadge(ordinary, marker))
+        kotlin.test.assertNotNull(activeServerBadge(ordinary, ordinary))
     }
 
     @Test

@@ -72,7 +72,7 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WalletRepositoryImplTest {
-    private val scopes = mutableListOf<CoroutineScope>()
+    internal val scopes = mutableListOf<CoroutineScope>()
 
     @BeforeTest
     fun setUp() {
@@ -339,14 +339,6 @@ class WalletRepositoryImplTest {
             coVerify(exactly = 0) { harness.backupProvider.store(any()) }
         }
 
-    private fun fixtureWallet() = PersistableWallet(
-        network = ZcashNetwork.Testnet,
-        birthday = WalletFixture.Alice.getBirthday(ZcashNetwork.Testnet),
-        endpoint = LightWalletEndpoint("zec.rocks", 443, true),
-        seedPhrase = SeedPhrase.new(WalletFixture.Alice.seedPhrase),
-        walletInitMode = WalletInitMode.ExistingWallet,
-    )
-
     @Test
     fun competingCreateAndRestoreKeepTheFirstAcceptedOperation() =
         runTest {
@@ -411,6 +403,24 @@ class WalletRepositoryImplTest {
         }
 
     @Test
+    fun failedRestoreBeforeFirstWriteDoesNotReplaceLaterCreate() = runTest {
+        val (repository, harness) = newRepository(OnboardingState.NONE, null)
+        repository.useTestScope(testScheduler)
+        every { harness.contacts.quarantineUnboundLegacyFile() } throws IOException("directory sync")
+        repository.restoreFixture()
+        advanceUntilIdle()
+        assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
+        assertEquals(null, harness.walletProvider.getPersistableWallet())
+
+        every { harness.contacts.quarantineUnboundLegacyFile() } returns Unit
+        repository.createNewWallet()
+        advanceUntilIdle()
+        assertEquals(WalletInitializationState.IDLE, repository.walletInitialization.value)
+        coVerify(exactly = 1) { PersistableWallet.new(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { harness.backupProvider.store(true) }
+    }
+
+    @Test
     fun failedRestoreSeedWritePreservesTheAcceptedRestoreForRetry() =
         runTest {
             val (repository, harness) = newRepository(OnboardingState.NONE, null)
@@ -435,6 +445,31 @@ class WalletRepositoryImplTest {
             coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
             coVerify(exactly = 1) { harness.backupProvider.store(true) }
         }
+
+    @Test
+    fun partialRestoreRejectsAnotherIdentityAndUsesTheLatestTorChoiceForTheSameWallet() = runTest {
+        val (repository, harness) = newRepository(OnboardingState.NONE, null, setupMode = WalletInitMode.RestoreWallet)
+        repository.useTestScope(testScheduler)
+        val provider = harness.walletProvider as FakePersistableWalletProvider
+        val wallet = fixtureWallet()
+        val birthday = checkNotNull(wallet.birthday)
+        coEvery { harness.restoringProvider.store(any()) } throws IOException("after wallet storage")
+        repository.restoreWallet(wallet.network, wallet.seedPhrase, birthday, false)
+        advanceUntilIdle()
+        assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
+        assertEquals(listOf(false), provider.torChoices)
+
+        coEvery { harness.restoringProvider.store(any()) } returns Unit
+        val changed = cash.z.ecc.android.sdk.model.BlockHeight.new(birthday.value + 1L)
+        repository.restoreWallet(wallet.network, wallet.seedPhrase, changed, true)
+        advanceUntilIdle()
+        assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
+        assertEquals(listOf(false), provider.torChoices)
+        repository.restoreWallet(wallet.network, wallet.seedPhrase, birthday, true)
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), provider.torChoices)
+        assertEquals(WalletInitializationState.IDLE, repository.walletInitialization.value)
+    }
 
     @Test
     fun failedMetadataWriteRetriesTheAcceptedWallet() =
@@ -541,13 +576,6 @@ class WalletRepositoryImplTest {
         coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
         coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
     }
-
-    private fun WalletRepositoryImpl.restoreFixture() =
-        restoreWallet(
-            ZcashNetwork.Testnet,
-            SeedPhrase.new(WalletFixture.Alice.seedPhrase),
-            WalletFixture.Alice.getBirthday(ZcashNetwork.Testnet)
-        )
 
     @Test
     fun initPreservesOnboardingAndSdkDataWhenTheWalletRecordIsMissing() =
@@ -681,105 +709,97 @@ class WalletRepositoryImplTest {
     private fun WalletRepositoryImpl.useTestScope(scheduler: TestCoroutineScheduler) {
         scope = CoroutineScope(StandardTestDispatcher(scheduler)).also { scopes += it }
     }
+}
 
-    private suspend fun newRepository(
-        onboardingState: OnboardingState,
-        initialWallet: PersistableWallet?,
-        persistableWalletProviderOverride: PersistableWalletProvider? = null,
-        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
-        setupMode: WalletInitMode? = null,
-        storedOnboarding: String = onboardingState.toNumber().toString(),
-        transportGate: WalletSdkTransportGate? = null,
-    ): Pair<WalletRepositoryImpl, TestHarness> {
-        val events = mutableListOf<String>()
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun WalletRepositoryImplTest.newRepository(
+    onboardingState: OnboardingState,
+    initialWallet: PersistableWallet?,
+    persistableWalletProviderOverride: PersistableWalletProvider? = null,
+    engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
+    setupMode: WalletInitMode? = null,
+    storedOnboarding: String = onboardingState.toNumber().toString(),
+    transportGate: WalletSdkTransportGate? = null,
+): Pair<WalletRepositoryImpl, TestHarness> {
+    val events = mutableListOf<String>()
 
-        coEvery { Synchronizer.erase(any(), any(), any()) } coAnswers {
-            events += "erase"
-            true
-        }
-
-        val configurationRepository =
-            mockk<ConfigurationRepository> {
-                every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
-            }
-
-        val sdkFixtureRoot = File("synthetic-sdk-fixture")
-        val application = mockk<Application>(relaxed = true) {
-            every { noBackupFilesDir } returns sdkFixtureRoot
-            every { dataDir } returns sdkFixtureRoot
-            every { getDatabasePath(any()) } answers { File(sdkFixtureRoot, firstArg<String>()) }
-        }
-
-        val lightWalletEndpointProvider =
-            mockk<LightWalletEndpointProvider> {
-                every { getDefaultEndpoint() } returns LightWalletEndpoint("zec.rocks", 443, true)
-                every { getDecommissionedHosts() } returns emptySet()
-                every { getEndpoints() } returns listOf(LightWalletEndpoint("zec.rocks", 443, true))
-            }
-
-        val persistableWalletProvider =
-            persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events, setupMode)
-
-        val synchronizerProvider =
-            mockk<SynchronizerProvider>(relaxed = true) {
-                every { synchronizer } returns engines
-            }
-
-        val fakePrefs = RecordingPreferenceProvider(events)
-        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
-        val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
-        coEvery { standardPreferenceProvider() } returns fakePrefs
-
-        val restoreTimestampDataSource = mockk<RestoreTimestampDataSource>(relaxed = true)
-        val walletBackupFlagStorageProvider = mockk<WalletBackupFlagStorageProvider>(relaxed = true)
-
-        val walletRestoringStateProvider = mockk<WalletRestoringStateProvider>(relaxed = true)
-        coEvery { walletRestoringStateProvider.store(any()) } coAnswers {
-            events += "restoring=${firstArg<WalletRestoringState>()}"
-        }
-
-        val isIronwoodAnnouncementShownStorageProvider =
-            mockk<IsIronwoodAnnouncementShownStorageProvider> {
-                every { observe() } returns flowOf(null)
-            }
-
-        val resetProgress = ResetProgressStore(application, directorySync = {})
-        val contacts = mockk<AddressBookStorageProvider>(relaxed = true)
-
-        val repository =
-            WalletRepositoryImpl(
-                configurationRepository = configurationRepository,
-                application = application,
-                lightWalletEndpointProvider = lightWalletEndpointProvider,
-                persistableWalletProvider = persistableWalletProvider,
-                synchronizerProvider = synchronizerProvider,
-                standardPreferenceProvider = standardPreferenceProvider,
-                restoreTimestampDataSource = restoreTimestampDataSource,
-                walletRestoringStateProvider = walletRestoringStateProvider,
-                walletBackupFlagStorageProvider = walletBackupFlagStorageProvider,
-                isIronwoodAnnouncementShownStorageProvider = isIronwoodAnnouncementShownStorageProvider,
-                resetProgressStore = resetProgress,
-                walletWriteAccess = WalletWriteAccess(resetProgress),
-                addressBookStorageProvider = contacts,
-                transportGate = transportGate,
-            )
-
-        scopes += repository.scope
-        scopes += repository.sharingScope
-
-        return repository to TestHarness(
-            events, fakePrefs, persistableWalletProvider, walletRestoringStateProvider,
-            walletBackupFlagStorageProvider, contacts,
-        )
+    coEvery { Synchronizer.erase(any(), any(), any()) } coAnswers {
+        events += "erase"
+        true
     }
 
-    private data class TestHarness(
-        val events: List<String>,
-        val fakePrefs: RecordingPreferenceProvider,
-        val walletProvider: PersistableWalletProvider,
-        val restoringProvider: WalletRestoringStateProvider,
-        val backupProvider: WalletBackupFlagStorageProvider,
-        val contacts: AddressBookStorageProvider,
+    val configurationRepository =
+        mockk<ConfigurationRepository> {
+            every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
+        }
+
+    val sdkFixtureRoot = File("synthetic-sdk-fixture")
+    val application = mockk<Application>(relaxed = true) {
+        every { noBackupFilesDir } returns sdkFixtureRoot
+        every { dataDir } returns sdkFixtureRoot
+        every { getDatabasePath(any()) } answers { File(sdkFixtureRoot, firstArg<String>()) }
+    }
+
+    val lightWalletEndpointProvider =
+        mockk<LightWalletEndpointProvider> {
+            every { getDefaultEndpoint() } returns LightWalletEndpoint("zec.rocks", 443, true)
+            every { getDecommissionedHosts() } returns emptySet()
+            every { getEndpoints() } returns listOf(LightWalletEndpoint("zec.rocks", 443, true))
+        }
+
+    val persistableWalletProvider =
+        persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events, setupMode)
+
+    val synchronizerProvider =
+        mockk<SynchronizerProvider>(relaxed = true) {
+            every { synchronizer } returns engines
+        }
+
+    val fakePrefs = RecordingPreferenceProvider(events)
+    fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
+    val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
+    coEvery { standardPreferenceProvider() } returns fakePrefs
+
+    val restoreTimestampDataSource = mockk<RestoreTimestampDataSource>(relaxed = true)
+    val walletBackupFlagStorageProvider = mockk<WalletBackupFlagStorageProvider>(relaxed = true)
+
+    val walletRestoringStateProvider = mockk<WalletRestoringStateProvider>(relaxed = true)
+    coEvery { walletRestoringStateProvider.store(any()) } coAnswers {
+        events += "restoring=${firstArg<WalletRestoringState>()}"
+    }
+
+    val isIronwoodAnnouncementShownStorageProvider =
+        mockk<IsIronwoodAnnouncementShownStorageProvider> {
+            every { observe() } returns flowOf(null)
+        }
+
+    val resetProgress = ResetProgressStore(application, directorySync = {})
+    val contacts = mockk<AddressBookStorageProvider>(relaxed = true)
+
+    val repository =
+        WalletRepositoryImpl(
+            configurationRepository = configurationRepository,
+            application = application,
+            lightWalletEndpointProvider = lightWalletEndpointProvider,
+            persistableWalletProvider = persistableWalletProvider,
+            synchronizerProvider = synchronizerProvider,
+            standardPreferenceProvider = standardPreferenceProvider,
+            restoreTimestampDataSource = restoreTimestampDataSource,
+            walletRestoringStateProvider = walletRestoringStateProvider,
+            walletBackupFlagStorageProvider = walletBackupFlagStorageProvider,
+            isIronwoodAnnouncementShownStorageProvider = isIronwoodAnnouncementShownStorageProvider,
+            resetProgressStore = resetProgress,
+            walletWriteAccess = WalletWriteAccess(resetProgress),
+            addressBookStorageProvider = contacts,
+            transportGate = transportGate,
+        )
+
+    scopes += repository.scope
+    scopes += repository.sharingScope
+
+    return repository to TestHarness(
+        events, fakePrefs, persistableWalletProvider, walletRestoringStateProvider,
+        walletBackupFlagStorageProvider, contacts,
     )
 }
 
@@ -796,6 +816,12 @@ private class FakePersistableWalletProvider(
 ) : PersistableWalletProvider {
     private val walletFlow = MutableStateFlow(initial)
     var failWrites = false
+    val torChoices = mutableListOf<Boolean>()
+
+    override suspend fun storeRestore(wallet: PersistableWallet, enableTor: Boolean) {
+        store(wallet)
+        torChoices += enableTor
+    }
 
     override suspend fun getSetupMode() = setupMode
 
@@ -901,3 +927,27 @@ private class RecordingPreferenceProvider(
         return true
     }
 }
+
+private fun fixtureWallet() = PersistableWallet(
+    network = ZcashNetwork.Testnet,
+    birthday = WalletFixture.Alice.getBirthday(ZcashNetwork.Testnet),
+    endpoint = LightWalletEndpoint("zec.rocks", 443, true),
+    seedPhrase = SeedPhrase.new(WalletFixture.Alice.seedPhrase),
+    walletInitMode = WalletInitMode.ExistingWallet,
+)
+
+private fun WalletRepositoryImpl.restoreFixture() =
+    restoreWallet(
+        ZcashNetwork.Testnet,
+        SeedPhrase.new(WalletFixture.Alice.seedPhrase),
+        WalletFixture.Alice.getBirthday(ZcashNetwork.Testnet)
+    )
+
+private data class TestHarness(
+    val events: List<String>,
+    val fakePrefs: RecordingPreferenceProvider,
+    val walletProvider: PersistableWalletProvider,
+    val restoringProvider: WalletRestoringStateProvider,
+    val backupProvider: WalletBackupFlagStorageProvider,
+    val contacts: AddressBookStorageProvider,
+)

@@ -6,7 +6,9 @@ Android may include encrypted contacts and wallet metadata, such as transaction 
 
 ## Network connections
 
-When Tor is enabled, sensitive wallet metadata, transaction and swap-provider requests use Tor and fail if it is unavailable. Public compact-block downloads and normal DNS use direct connections; Tor is not a device-wide tunnel.
+With Tor enabled, the wallet sync engine uses Tor for compact blocks, including initial sync. Sensitive wallet metadata, transaction and swap-provider requests use Tor and fail if it is unavailable. Normal DNS can use direct connections. Tor is not a device-wide tunnel.
+
+On mainnet, choose Manual → OHTTP via Zodl to send wallet server requests through an independent relay. With Tor off, the relay sees your IP address and forwards encrypted requests. The gateway reads the request and sees the relay’s IP. This separation depends on the relay and gateway operating independently. With Tor on, the sync engine connects to the relay through Tor. OHTTP alone does not hide your IP from swap providers.
 
 NEAR receives swap assets, amounts, recipient/refund addresses and timing. Public-chain transactions and amounts can be correlated. Incoming swaps use fresh shielded recipients, and outgoing swaps use fresh shielded refund addresses. Tor and fresh addresses reduce exposure but cannot erase provider records or guarantee anonymity.
 

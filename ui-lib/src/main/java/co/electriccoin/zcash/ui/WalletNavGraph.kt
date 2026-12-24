@@ -312,7 +312,7 @@ fun NavGraphBuilder.walletNavGraph(
                 backStackEntry.arguments?.getInt(NavigationArgs.ADDRESS_TYPE) ?: ReceiveAddressType.Unified.ordinal
             QrCodeScreen(addressType, backStackEntry)
         }
-        composable<RequestArgs> { RequestScreen(it.toRoute()) }
+        composable<RequestArgs> { RequestScreen(it.toRoute(), it) }
         composable<ConnectKeystoneArgs> { ConnectKeystoneScreen() }
         composable<ChooseHWWalletArgs> { ChooseHWWalletScreen() }
         dialogComposable<KeystoneExplainerScreenArgs> { KeystoneExplainerScreen() }
@@ -403,7 +403,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }
         dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
         dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
-        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute()) }
+        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it) }
         dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen() }
         dialogComposable<EphemeralLockArgs> { EphemeralLockScreen() }
         composable<DebugArgs> { DebugScreen() }

@@ -1,84 +1,51 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import android.content.Context
-import android.widget.Toast
 import cash.z.ecc.android.sdk.type.AddressType
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class FixEphemeralAddressUseCase(
-    private val synchronizerProvider: SynchronizerProvider,
-    private val navigationRouter: NavigationRouter,
-    private val accountDataSource: AccountDataSource,
+    private val synchronizers: SynchronizerProvider,
+    private val accounts: AccountDataSource,
     private val getSwapStatus: GetSwapStatusUseCase,
-    private val context: Context
+    private val tor: IsTorEnabledStorageProvider,
+    private val access: AppAccessSession,
+    private val writes: WalletWriteAccess,
+    private val transport: WalletTransportAccess,
 ) {
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-
-    private val isLoading = MutableStateFlow(false)
-
-    private var job: Job? = null
-
-    operator fun invoke(address: String) {
-        if (job?.isActive == true) return
-        job =
-            scope.launch {
-                try {
-                    isLoading.update { true }
-                    val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
-
-                    val ephemeral =
-                        when (validation) {
-                            AddressType.Shielded,
-                            AddressType.Tex,
-                            AddressType.Unified -> {
-                                return@launch
-                            }
-
-                            AddressType.Transparent -> {
-                                address
-                            }
-
-                            is AddressType.Invalid -> {
-                                getSwapStatus(depositAddress = address)
-                                    .status
-                                    ?.destinationAddress
-                                    ?.address
-                                    ?: return@launch
-                            }
-                        }
-                    navigationRouter.back()
-                    fetchUtxosByAddress(ephemeral)
-                } finally {
-                    isLoading.update { false }
+    suspend operator fun invoke(address: String, current: () -> Boolean): Boolean {
+        val grant = checkNotNull(access.capture())
+        val token = writes.token()
+        val engine = checkNotNull(synchronizers.synchronizer.value)
+        val account = checkNotNull(accounts.allAccounts.value?.singleOrNull { it.isSelected })
+        val revision = accounts.selectionRevision
+        val selection = checkNotNull(accounts.confirmSelection(account))
+        suspend fun requireCurrent() {
+            check(tor.get() == true)
+            currentCoroutineContext().ensureActive()
+            check(current() && grant() && writes.permits(token) && synchronizers.isCurrentSynchronizer(engine))
+            check(accounts.selectionRevision == revision && selection.canOperate())
+        }
+        return transport.whileOperating {
+            requireCurrent()
+            val target = when (engine.validateAddress(address)) {
+                AddressType.Transparent -> address
+                is AddressType.Invalid -> {
+                    requireCurrent()
+                    val resolved = checkNotNull(getSwapStatus(address).recipientAddress)
+                    check(engine.validateAddress(resolved) == AddressType.Transparent)
+                    resolved
                 }
+                else -> error("Transparent address required")
             }
-    }
-
-    fun observeIsLoading() = isLoading.asStateFlow()
-
-    private suspend fun fetchUtxosByAddress(address: String) {
-        val fundsDiscovered =
-            synchronizerProvider.getSynchronizer().fetchUtxosByAddress(
-                accountUuid = accountDataSource.getSelectedAccount().sdkAccount.accountUuid,
-                address = address
-            )
-        withContext(Dispatchers.Main.immediate) {
-            if (fundsDiscovered) {
-                Toast.makeText(context, "Funds were successfully discovered", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(context, "No funds were discovered", Toast.LENGTH_LONG).show()
-            }
+            requireCurrent()
+            engine.fetchUtxosByAddress(account.sdkAccount.accountUuid, target).also { requireCurrent() }
         }
     }
 }

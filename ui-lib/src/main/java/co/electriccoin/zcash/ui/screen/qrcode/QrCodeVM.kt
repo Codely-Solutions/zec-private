@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.qrcode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -14,7 +13,9 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -24,55 +25,67 @@ import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class QrCodeVM(
-    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
+    accounts: AccountDataSource,
+    access: AppAccessSession,
+    wallet: WalletWriteAccess,
     private val addressTypeOrdinal: Int,
     private val copyToClipboard: CopyToClipboardUseCase,
     private val navigationRouter: NavigationRouter,
     private val shareQR: ShareQRUseCase,
     private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
+    internal val visit = MutableStateFlow<ScreenVisit?>(null)
     internal val state =
-        observeSelectedWalletAccount
-            .require()
-            .map { account ->
-                val walletAddress = account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
-
-                if (walletAddress == null) {
-                    QrCodeState.Loading
-                } else {
-                    QrCodeState.Prepared(
-                        walletAddress = walletAddress,
-                        onAddressCopy = { address -> onAddressCopyClick(address) },
-                        onQrCodeShare = {
-                            viewModelScope.launch {
-                                shareQR(
-                                    qrData = it,
-                                    shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
-                                    sharePickerText = stringRes(R.string.qr_code_share_chooser_title, CURRENCY_TICKER),
-                                    filenamePrefix = "zcash_address_qr_",
-                                    centerIcon =
-                                        if (walletAddress is WalletAddress.Transparent) {
-                                            R.drawable.ic_zec_qr_transparent
-                                        } else {
-                                            R.drawable.ic_zec_qr_shielded
-                                        },
-                                )
-                            }
-                        },
-                        title = addressTitle(account, walletAddress)
-                    )
-                }
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = QrCodeState.Loading
-            )
+        combine(accounts.allAccounts, visit, access.grant, wallet.version) { all, owner, grant, generation ->
+            val account = all?.singleOrNull { it.isSelected } ?: return@combine QrCodeState.Loading
+            val revision = accounts.selectionRevision
+            val allowed = {
+                owner?.isCurrent() == true && owner === visit.value &&
+                    access.permits(grant) && wallet.permits(generation) && accounts.selectionRevision == revision &&
+                    accounts.allAccounts.value?.singleOrNull { it.isSelected } === account
+            }
+            if (!allowed()) return@combine QrCodeState.Loading
+            val walletAddress = account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
+            if (walletAddress == null || !allowed()) {
+                QrCodeState.Loading
+            } else {
+                QrCodeState.Prepared(
+                    walletAddress = walletAddress,
+                    onAddressCopy = { address ->
+                        if (address == walletAddress.address && allowed()) copyToClipboard(address)
+                    },
+                    onQrCodeShare = {
+                        viewModelScope.launch {
+                            if (it != walletAddress.address || !allowed()) return@launch
+                            shareQR(
+                                qrData = walletAddress.address,
+                                isAllowed = allowed,
+                                shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
+                                sharePickerText = stringRes(R.string.qr_code_share_chooser_title, CURRENCY_TICKER),
+                                filenamePrefix = "zcash_address_qr_",
+                                centerIcon =
+                                    if (walletAddress is WalletAddress.Transparent) {
+                                        R.drawable.ic_zec_qr_transparent
+                                    } else {
+                                        R.drawable.ic_zec_qr_shielded
+                                    },
+                            )
+                        }
+                    },
+                    title = addressTitle(account, walletAddress)
+                )
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = QrCodeState.Loading
+        )
 
     internal fun onBack(entryId: String, visit: ScreenVisit?) {
         if (visit?.isCurrent() != true) return
@@ -114,6 +127,4 @@ class QrCodeVM(
                 error("Unsupported address type: $walletAddress")
             }
         }
-
-    private fun onAddressCopyClick(address: String) = copyToClipboard(address)
 }

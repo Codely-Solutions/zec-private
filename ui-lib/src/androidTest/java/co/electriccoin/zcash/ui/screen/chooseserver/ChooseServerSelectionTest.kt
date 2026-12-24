@@ -324,7 +324,8 @@ private class FakeWalletRepository(
     override fun restoreWallet(
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
-        birthday: BlockHeight
+        birthday: BlockHeight,
+        enableTor: Boolean?,
     ) = Unit
 
     override val endpointVersion = 0L

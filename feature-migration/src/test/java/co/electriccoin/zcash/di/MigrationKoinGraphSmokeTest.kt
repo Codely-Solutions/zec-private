@@ -220,7 +220,7 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationSetupVM_resolvesFromKoin() {
-        koin.koin.get<MigrationSetupVM>()
+        koin.koin.get<MigrationSetupVM> { parametersOf("migration-setup") }
     }
 
     @Test

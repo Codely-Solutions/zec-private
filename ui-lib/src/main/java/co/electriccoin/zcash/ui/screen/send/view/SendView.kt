@@ -42,7 +42,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -217,7 +216,6 @@ private fun SendMainContent(
 
     if (sendStage is SendStage.SendFailure) {
         SendFailure(
-            reason = sendStage.error,
             onConfirm = onBack
         )
     }
@@ -833,8 +831,7 @@ private fun PreviewSendFailure() {
     ZcashTheme {
         BlankSurface {
             SendFailure(
-                onConfirm = {},
-                reason = "Insufficient balance"
+                onConfirm = {}
             )
         }
     }
@@ -843,32 +840,15 @@ private fun PreviewSendFailure() {
 @Composable
 private fun SendFailure(
     onConfirm: () -> Unit,
-    reason: String,
     modifier: Modifier = Modifier
 ) {
-    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
-    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
-    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
-
     AppAlertDialog(
         title = stringResource(id = R.string.send_alert_failure_title),
         text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = stringResource(id = R.string.send_dialog_error_text),
-                    color = ZcashTheme.colors.textPrimary,
-                )
-
-                Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
-
-                Text(
-                    text = reason,
-                    fontStyle = FontStyle.Italic,
-                    color = ZcashTheme.colors.textPrimary,
-                )
-            }
+            Text(
+                text = stringResource(id = R.string.send_dialog_error_text),
+                color = ZcashTheme.colors.textPrimary,
+            )
         },
         confirmButtonText = stringResource(id = co.electriccoin.zcash.ui.design.R.string.general_ok),
         onConfirmButtonClick = onConfirm,

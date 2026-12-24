@@ -18,7 +18,7 @@ Install updates over the existing app. Keep your recovery phrase and birthday sa
 - **Shielded payments:** Send and receive ZEC, recover your wallet with its recovery phrase and birthday, and redeem gift links.
 - **Bitcoin and cross-chain swaps:** Swap Bitcoin (BTC) and other supported assets into shielded ZEC, or pay external addresses from ZEC with CrossPay. Other assets use external wallets.
 - **No app or affiliate fees:** Network and swap-provider costs still apply; review the amounts before confirming.
-- **Tor privacy:** Sensitive wallet and provider requests use Tor when enabled. Public block downloads remain direct. See [privacy](docs/PRIVACY.md) for what providers can see.
+- **Tor and OHTTP** — Tor covers block downloads as well as sensitive wallet and provider requests. Mainnet wallets can also choose OHTTP under Manual. See [privacy](docs/PRIVACY.md) for what providers can see.
 - **Hardware and view-only wallets:** Ledger and Keystone integrations, plus accounts without spending keys.
 
 Read the [wallet guide](docs/WALLET-GUIDE.md) for payments, swaps and recovery, or [support development](docs/DONATIONS.md).

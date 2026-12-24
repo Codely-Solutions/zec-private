@@ -49,6 +49,9 @@ interface PersistableWalletProvider {
     fun retryRead() = Unit
 
     suspend fun store(persistableWallet: PersistableWallet)
+    suspend fun storeRestore(wallet: PersistableWallet, enableTor: Boolean) {
+        error("Atomic restore unavailable")
+    }
     suspend fun getSetupMode(): WalletInitMode? = null
     suspend fun storeForRecovery(wallet: PersistableWallet, setupMode: WalletInitMode?) = store(wallet)
 
@@ -70,7 +73,7 @@ interface PersistableWalletProvider {
 
 private val initialWalletReadGeneration = MutableStateFlow(0L).asStateFlow()
 
-data class WalletSdkRead(val generation: Long, val wallet: PersistableWallet?)
+data class WalletSdkRead(val generation: Long, val wallet: PersistableWallet?, val expectedTor: Boolean? = null)
 
 data class StoredWalletAvailabilityRead(val generation: Long?, val availability: StoredWalletAvailability)
 
@@ -140,9 +143,10 @@ class PersistableWalletProviderImpl(
             reset == walletWriteAccess.resetCompletions.value
         val wallet =
             record.getOrNull()?.wallet?.takeIf { current && ready && !storingRecord && !storingReady }?.normalizedSeed()
-        WalletSdkRead(recordGeneration, wallet)
+        WalletSdkRead(recordGeneration, wallet, record.getOrNull()?.tor)
     }.buffer(0).distinctUntilChanged { earlier, later ->
-        earlier.generation == later.generation && sameSdkWalletInput(earlier.wallet, later.wallet)
+        earlier.generation == later.generation && earlier.expectedTor == later.expectedTor &&
+            sameSdkWalletInput(earlier.wallet, later.wallet)
     }
 
     override val sdkWallet = sdkWalletReads.map { it.wallet }.distinctUntilChanged(::sameSdkWalletInput)
@@ -154,6 +158,13 @@ class PersistableWalletProviderImpl(
     override suspend fun store(persistableWallet: PersistableWallet) {
         walletWriteAccess.replaceWallet {
             storage.store(WalletRecord(persistableWallet, persistableWallet.walletInitMode.pendingMode()))
+        }
+    }
+
+    override suspend fun storeRestore(wallet: PersistableWallet, enableTor: Boolean) {
+        require(wallet.walletInitMode == WalletInitMode.RestoreWallet)
+        walletWriteAccess.replaceWallet {
+            storage.storeRestore(WalletRecord(wallet, WalletInitMode.RestoreWallet), enableTor)
         }
     }
 
@@ -229,6 +240,12 @@ private class PersistableWalletStorageProviderImpl(
     PersistableWalletStorageProvider {
     override val default = PersistableWalletPreferenceDefault(PreferenceKey("persistable_wallet"))
 
+    suspend fun storeRestore(record: WalletRecord, enableTor: Boolean) {
+        preferenceHolder().putStringsWithRollback(
+            mapOf(default.key to record.encode(), TorPreference.key to enableTor.toString())
+        )
+    }
+
     suspend fun storeIfAllowed(
         record: WalletRecord,
         change: EndpointChange = EndpointChange.MAINTENANCE,
@@ -261,6 +278,7 @@ private class PersistableWalletPreferenceDefault(
                 WalletRecord(
                     saved.copy(walletInitMode = mode, endpoint = WalletRelay.resolve(saved.endpoint)),
                     payload.setupMode(WALLET_SETUP),
+                    preferenceProvider.getString(TorPreference.key) == "true",
                 )
             }.getOrElse {
                 // Parse errors can include decrypted wallet fields.
@@ -277,7 +295,11 @@ private class PersistableWalletPreferenceDefault(
 private const val WALLET_SETUP = "app_wallet_setup"
 private const val WALLET_PROVISIONING = "app_wallet_provisioning"
 
-private data class WalletRecord(val wallet: PersistableWallet, val setupMode: WalletInitMode?) {
+private data class WalletRecord(
+    val wallet: PersistableWallet,
+    val setupMode: WalletInitMode?,
+    val tor: Boolean = false,
+) {
     fun encode(): String = wallet.copy(endpoint = WalletRelay.forStorage(wallet.endpoint)).toJson().apply {
         put(WALLET_PROVISIONING, wallet.walletInitMode.setupValue())
         put(WALLET_SETUP, setupMode.setupValue())

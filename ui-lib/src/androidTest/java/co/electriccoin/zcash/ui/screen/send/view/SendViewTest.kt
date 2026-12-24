@@ -315,7 +315,7 @@ class SendViewTest : UiTestPrerequisites() {
     fun back_on_send_failure() {
         val testSetup =
             newTestSetup(
-                SendStage.SendFailure("Test error message"),
+                SendStage.SendFailure,
                 runBlocking { ZecSendFixture.new() }
             )
 
@@ -335,7 +335,7 @@ class SendViewTest : UiTestPrerequisites() {
     fun close_on_send_failure() {
         val testSetup =
             newTestSetup(
-                SendStage.SendFailure("Test error message"),
+                SendStage.SendFailure,
                 runBlocking { ZecSendFixture.new() }
             )
 

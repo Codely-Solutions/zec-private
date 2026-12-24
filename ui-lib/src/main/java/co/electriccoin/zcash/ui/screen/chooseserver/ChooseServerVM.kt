@@ -338,7 +338,7 @@ class ChooseServerVM(
                         },
                     hapticFeedbackType = if (isEndpointChecked) null else HapticFeedbackType.SegmentTick,
                 ),
-            badge = if (endpoint == persistedEndpoint) stringRes(R.string.serverSetup_active) else null,
+            badge = activeServerBadge(endpoint, persistedEndpoint),
         )
     }
 
@@ -470,6 +470,13 @@ class ChooseServerVM(
         }
     }
 }
+
+internal fun activeServerBadge(endpoint: LightWalletEndpoint, selected: LightWalletEndpoint) =
+    when {
+        endpoint != selected -> null
+        WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint -> null
+        else -> stringRes(R.string.serverSetup_active)
+    }
 
 private data class InnerState(
     val availableServers: List<LightWalletEndpoint>,

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.complete
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationState
+import co.electriccoin.zcash.ui.screen.migration.review.orchardPayment
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -278,10 +279,10 @@ class MigrationCompleteVM(
             }
             if (!stillApproved()) return@execute
             val sdk = getOrchardMigrationSdk(owner.accountKey) ?: return@execute
-            val amount = getOrchardBalance()
+            val available = getOrchardBalance()
             val proposal = sdk.proposeImmediateMigration()
             if (stillApproved()) {
-                val pending = MigrateAnywayProposal(proposal, amount, owner, stillApproved)
+                val pending = MigrateAnywayProposal(proposal, proposal.orchardPayment(available), owner, stillApproved)
                 submitMigrateAnyway(pending)
             }
         }

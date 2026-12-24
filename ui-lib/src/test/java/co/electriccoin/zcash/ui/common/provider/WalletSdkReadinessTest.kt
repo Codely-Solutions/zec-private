@@ -238,6 +238,19 @@ class WalletSdkReadinessTest {
         assertTrue(provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL))
     }
 
+    @Test
+    fun restoreCommitsExplicitTorChoiceWithItsWallet() = runTest {
+        for (enabled in listOf(true, false)) {
+            val fixture = fixture("restore-tor-$enabled")
+            fixture.tor.store(!enabled)
+            fixture.provider().storeRestore(wallet.copy(walletInitMode = WalletInitMode.RestoreWallet), enabled)
+            assertEquals(enabled, fixture.tor.get())
+            fixture.setOnboarding(OnboardingState.READY.toNumber().toString())
+            assertEquals(enabled, fixture.provider().sdkWalletReads.first { it.wallet != null }.expectedTor)
+            assertEquals(WalletInitMode.RestoreWallet, fixture.provider().getSetupMode())
+        }
+    }
+
     private fun TestScope.fixture(name: String, transport: WalletTransportAccess = WalletTransportAccess()): Fixture {
         val context = RuntimeEnvironment.getApplication()
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -250,16 +263,22 @@ class WalletSdkReadinessTest {
         val encryptedHolder = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns encrypted }
         val standardHolder = mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns standard }
         val access = WalletWriteAccess()
-        return Fixture(access, IsServerSelectionAutomaticProviderImpl(encryptedHolder), {
-            PersistableWalletProviderImpl(
-                encryptedHolder, access, standardPreferences = standardHolder, transport = transport,
-            )
-        }) { value -> standard.putString(StandardPreferenceKeys.ONBOARDING_STATE.key, value) }
+        return Fixture(
+            access,
+            IsServerSelectionAutomaticProviderImpl(encryptedHolder),
+            IsTorEnabledStorageProviderImpl(encryptedHolder),
+            {
+                PersistableWalletProviderImpl(
+                    encryptedHolder, access, standardPreferences = standardHolder, transport = transport,
+                )
+            },
+        ) { value -> standard.putString(StandardPreferenceKeys.ONBOARDING_STATE.key, value) }
     }
 
     private class Fixture(
         val writeAccess: WalletWriteAccess,
         val mode: IsServerSelectionAutomaticProvider,
+        val tor: IsTorEnabledStorageProvider,
         val provider: () -> PersistableWalletProviderImpl,
         val setOnboarding: suspend (String) -> Unit,
     )

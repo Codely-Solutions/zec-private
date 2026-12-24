@@ -86,7 +86,8 @@ interface WalletRepository {
     fun restoreWallet(
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
-        birthday: BlockHeight
+        birthday: BlockHeight,
+        enableTor: Boolean? = null,
     )
 
     val endpointVersion: Long
@@ -142,7 +143,7 @@ class WalletRepositoryImpl(
     private val onboardingBeforeCommit = MutableStateFlow<Pair<Long, OnboardingState>?>(null)
     override val walletInitialization = initialization.asStateFlow()
 
-    // Keep the accepted operation across failures, including failures after the wallet was stored.
+    // Retry an earlier operation only when a matching partial record is present.
     private var acceptedInitialization: (suspend (PersistableWallet?) -> Unit)? = null
     private var acceptedSetupVersion: Long? = null
     private var acceptedContinue = false
@@ -435,10 +436,16 @@ class WalletRepositoryImpl(
     override fun restoreWallet(
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
-        birthday: BlockHeight
+        birthday: BlockHeight,
+        enableTor: Boolean?,
     ) {
         var candidate: PersistableWallet? = null
-        initializeWallet { stored ->
+        initializeWallet(explicitRestore = enableTor != null) { stored ->
+            if (stored != null && enableTor != null) {
+                check(stored.network == network && stored.birthday == birthday && stored.seedPhrase == seedPhrase)
+                check(persistableWalletProvider.getSetupMode() == WalletInitMode.RestoreWallet)
+                candidate = stored.copy(walletInitMode = WalletInitMode.RestoreWallet)
+            }
             requireMatchingSetup(stored, candidate)
             addressBookStorageProvider.quarantineUnboundLegacyFile()
             val restoredWallet =
@@ -450,7 +457,12 @@ class WalletRepositoryImpl(
                     walletInitMode = WalletInitMode.RestoreWallet,
                 )
             candidate = restoredWallet
-            persistWalletInternal(restoredWallet)
+            if (enableTor == null) {
+                persistWalletInternal(restoredWallet)
+            } else {
+                recordWrittenBySetup.value = walletWriteAccess.setupAdmissionVersion
+                persistableWalletProvider.storeRestore(restoredWallet, enableTor)
+            }
             walletRestoringStateProvider.store(WalletRestoringState.RESTORING)
             walletBackupFlagStorageProvider.store(true)
             restoreTimestampDataSource.getOrCreate()
@@ -479,6 +491,7 @@ class WalletRepositoryImpl(
     @Suppress("TooGenericExceptionCaught")
     private fun initializeWallet(
         continuing: Boolean = false,
+        explicitRestore: Boolean = false,
         operation: suspend (PersistableWallet?) -> Unit,
     ) {
         val setupVersion = walletWriteAccess.setupAdmissionVersion ?: return
@@ -490,15 +503,24 @@ class WalletRepositoryImpl(
         val previousOperation = acceptedInitialization?.takeIf {
             acceptedSetupVersion == setupVersion && acceptedContinue == continuing
         }
-        val accepted = previousOperation ?: operation
-        acceptedInitialization = accepted
-        acceptedSetupVersion = setupVersion
-        acceptedContinue = continuing
         var failed = false
         scope.launch {
             try {
                 walletWriteAccess.withWalletSetup(setupVersion) {
-                    walletMutation.withLock { runAcceptedSetup(continuing, accepted) }
+                    walletMutation.withLock {
+                        runAcceptedSetup(continuing) { stored ->
+                            if (explicitRestore && stored != null) {
+                                checkNotNull(previousOperation)
+                                operation(stored)
+                                return@runAcceptedSetup
+                            }
+                            val accepted = if (stored == null) operation else previousOperation ?: operation
+                            acceptedInitialization = accepted
+                            acceptedSetupVersion = setupVersion
+                            acceptedContinue = continuing
+                            accepted(stored)
+                        }
+                    }
                 }
                 acceptedInitialization = null
                 acceptedSetupVersion = null

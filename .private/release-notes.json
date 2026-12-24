@@ -267,5 +267,14 @@
     "Switching accounts clears the previous transaction details. Memo and bookmark changes stay with the original account.",
     "Recovery details hide the wallet birthday along with the phrase. Locking the wallet ends the reveal.",
     "Migration reminders stay separate for accounts that previously shared a notification ID. Reset clears old migration reminders."
+  ],
+  "v1.1.1-private.62": [
+    "Restoring a wallet keeps your Tor choice through startup. If you retry before the wallet is saved, the new attempt uses your latest settings.",
+    "An unavailable OHTTP relay no longer appears active. Your existing server and Tor settings stay unchanged.",
+    "Changing accounts or receiving addresses clears the previous payment request. Leaving the QR screen or locking the wallet stops pending address sharing.",
+    "Editing the amount or memo cancels a pending payment review. If preparation fails, Send keeps technical error details out of the message and saved state.",
+    "Immediate Orchard transfers show the amount after the network fee. Switching accounts during setup stops the previous account’s review from opening.",
+    "Discover Funds shows the result on the same screen. It checks the selected account and Tor connection before looking up the address.",
+    "Opening Activity repeatedly no longer starts duplicate swap status checks. Help links now open the relevant wallet guide sections."
   ]
 }

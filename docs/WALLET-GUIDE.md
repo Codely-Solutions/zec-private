@@ -34,9 +34,13 @@ After changing Tor protection, open Android Settings from the restart notice, fo
 
 ZEC Private holds Zcash (ZEC); cross-chain swaps use external wallets for other assets. For example, swap Bitcoin (BTC) into shielded ZEC, or use CrossPay to pay a Bitcoin address from ZEC. Available assets and quotes depend on the provider.
 
+### Incoming swaps
+
 For an incoming swap, choose the source asset/network, amount and refund address. Review the quote and minimum received. Dismissing the quote sends nothing. After accepting, follow its exact deposit instructions from your external wallet. If the deposit screen closes before you send, review a fresh quote. Avoid using a saved QR code. If you already sent funds, check Activity in the original wallet before taking any further action.
 
 Keep the swap record until settlement or refund completes. Once the wallet saves a provider-reported refund, you can check the amount in swap details offline.
+
+### CrossPay
 
 For CrossPay, choose the recipient asset/network, destination and target amount. Confirm that the destination accepts the selected asset and network; separate destination memo/tag fields are not supported. Review the ZEC total before approving. Follow progress in Activity. If a response is delayed, check the existing transaction and swap status before sending again.
 
@@ -53,6 +57,8 @@ Quoted output is an estimate; execution can differ. Completed swap details show 
 ## Recovery and migration
 
 Keep your recovery phrase and wallet birthday secure. Never enter a hardware-wallet recovery phrase into this app or share it with anyone.
+
+### Ironwood migration
 
 New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
 

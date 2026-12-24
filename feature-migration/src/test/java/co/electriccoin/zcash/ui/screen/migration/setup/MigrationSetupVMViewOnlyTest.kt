@@ -89,6 +89,8 @@ class MigrationSetupVMViewOnlyTest {
                     getMigrationPrivacyOrReviewDestination = mockk(relaxed = true),
                     getMigrationGateInfo = mockk(relaxed = true),
                     migrationUpgradeNotice = mockk(relaxed = true),
+                    writes = mockk(),
+                    entryId = "setup",
                 )
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 

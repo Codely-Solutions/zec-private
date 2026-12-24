@@ -28,7 +28,13 @@ class GetSwapStatusUseCase(
     private val donationPreferences = context?.let(::DonationPreferences)
     suspend operator fun invoke(depositAddress: String) = observe(depositAddress).first { !it.isLoading }
 
+    internal suspend fun refresh(tracked: TrackedSwap) =
+        observeTracked { tracked }.first { !it.isLoading }
+
     fun observe(depositAddress: String): Flow<SwapQuoteStatusData> =
+        observeTracked { metadataRepository.trackedSwap(depositAddress) }
+
+    private fun observeTracked(resolve: suspend () -> TrackedSwap?): Flow<SwapQuoteStatusData> =
         channelFlow {
             val data = MutableStateFlow(SwapQuoteStatusData())
 
@@ -37,7 +43,7 @@ class GetSwapStatusUseCase(
             }
 
             launch {
-                val tracked = metadataRepository.trackedSwap(depositAddress)
+                val tracked = resolve()
                 val expectedMetadata = tracked?.saved
 
                 if (expectedMetadata == null) {

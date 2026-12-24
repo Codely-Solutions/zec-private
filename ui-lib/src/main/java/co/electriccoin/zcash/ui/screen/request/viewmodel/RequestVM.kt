@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.WalletAddress
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -14,7 +13,10 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetZcashCurrencyProvider
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -37,7 +39,8 @@ import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -54,7 +57,9 @@ class RequestVM(
     private val exchangeRateRepository: ExchangeRateRepository,
     getZcashCurrency: GetZcashCurrencyProvider,
     zip321BuildUriUseCase: Zip321BuildUriUseCase,
-    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
+    accounts: AccountDataSource,
+    access: AppAccessSession,
+    writes: WalletWriteAccess,
     private val navigationRouter: NavigationRouter,
     private val shareQR: ShareQRUseCase,
     private val observeAccountIcon: ObserveAccountIconUseCase,
@@ -91,17 +96,54 @@ class RequestVM(
 
     private val stage = MutableStateFlow(RequestStage.AMOUNT)
 
-    internal val state =
+    internal val visit = MutableStateFlow<ScreenVisit?>(null)
+    private val emptyRequest = request.value
+
+    private data class Owner(
+        val id: cash.z.ecc.android.sdk.model.AccountUuid,
+        val address: String,
+        val revision: Long,
+        val generation: Long,
+        val grant: AppAccessSession.Grant,
+    )
+
+    private var owner: Owner? = null
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal val state = combine(accounts.allAccounts, access.grant, writes.version) { all, grant, generation ->
+        val account = all?.singleOrNull { it.isSelected }
+        val address = account?.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
+        val selected = if (account == null || address == null || grant == null) null else {
+            Owner(account.sdkAccount.accountUuid, address.address, accounts.selectionRevision, generation, grant)
+        }
+        Triple(account, address, selected)
+    }.flatMapLatest { (account, walletAddress, selected) ->
+        if (selected != owner) {
+            request.value = emptyRequest
+            stage.value = RequestStage.AMOUNT
+        }
+        owner = selected
+        if (account == null || walletAddress == null || selected == null) {
+            return@flatMapLatest flowOf(RequestState.Loading)
+        }
         combine(
             request,
             stage,
             exchangeRateRepository.state,
-            observeSelectedWalletAccount.require(),
+            visit,
             observeAccountIcon.observeAll()
-        ) { request, currentStage, exchangeRateUsd, account, colors ->
-            val walletAddress =
-                account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
-                    ?: return@combine RequestState.Loading
+        ) { request, currentStage, exchangeRateUsd, screen, colors ->
+            val ownsWallet = {
+                access.permits(selected.grant) && writes.permits(selected.generation) &&
+                    accounts.selectionRevision == selected.revision &&
+                    accounts.allAccounts.value?.singleOrNull { it.isSelected } === account
+            }
+            val canEdit = {
+                screen?.isCurrent() == true && visit.value === screen && ownsWallet() &&
+                    owner === selected && stage.value == currentStage
+            }
+            val allowed = { canEdit() && this.request.value === request }
+            if (!allowed()) return@combine RequestState.Loading
 
             when (currentStage) {
                 RequestStage.AMOUNT -> {
@@ -111,17 +153,26 @@ class RequestVM(
                         request = request,
                         exchangeRateState = displayRate(exchangeRateUsd, entered, conversion),
                         zcashCurrency = getZcashCurrency(),
-                        onAmount = { onAmount(requestRate(exchangeRateRepository.state.value, entered), it) },
+                        onAmount = {
+                            val latest = this.request.value.amountState
+                            if (canEdit() && latest.currency == entered.currency &&
+                                latest.fiatCurrency == entered.fiatCurrency
+                            ) {
+                                onAmount(requestRate(exchangeRateRepository.state.value, latest), it)
+                            }
+                        },
                         onSwitch = { currency ->
                             val latest = requestRate(exchangeRateRepository.state.value, entered)
-                            if (ownsAmount(entered) && latest == conversion) {
+                            if (allowed() && ownsAmount(entered) && latest == conversion) {
                                 onSwitch(conversion, currency)
                             }
                         },
-                        onBack = { onBack() },
+                        onBack = { if (allowed()) onBack() },
                         canContinue = entered.validZecAmount(conversion) != null,
-                        onStartZecAmount = unavailableRateAction(entered, conversion),
-                    ) { onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
+                        onStartZecAmount = unavailableRateAction(entered, conversion)?.let { action ->
+                            { if (allowed()) action() }
+                        },
+                    ) { if (allowed()) onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
                 }
 
                 RequestStage.MEMO -> {
@@ -134,9 +185,11 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = request,
-                        onMemo = { onMemo(it) },
-                        onDone = { onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
-                        onBack = ::onBack,
+                        onMemo = {
+                            if (canEdit() && this.request.value.memoState.zecAmount == it.zecAmount) onMemo(it)
+                        },
+                        onDone = { if (allowed()) onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
+                        onBack = { if (allowed()) onBack() },
                         zcashCurrency = getZcashCurrency(),
                     )
                 }
@@ -153,8 +206,10 @@ class RequestVM(
                         request = request,
                         onQrCodeShare = { _, _, uri ->
                             viewModelScope.launch {
+                                if (!allowed() || uri.isBlank() || uri != request.qrCodeState.requestUri) return@launch
                                 shareQR(
                                     qrData = uri,
+                                    isAllowed = allowed,
                                     shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
                                     sharePickerText =
                                         stringRes(R.string.request_qr_code_share_chooser_title, CURRENCY_TICKER),
@@ -168,17 +223,14 @@ class RequestVM(
                                 )
                             }
                         },
-                        onBack = ::onBack,
-                        onClose = ::onClose,
+                        onBack = { if (allowed()) onBack() },
+                        onClose = { if (allowed()) onClose() },
                         zcashCurrency = getZcashCurrency(),
                     )
                 }
             }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = RequestState.Loading
-        )
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, RequestState.Loading)
 
     private fun onNextClick(
         walletAddress: WalletAddress,

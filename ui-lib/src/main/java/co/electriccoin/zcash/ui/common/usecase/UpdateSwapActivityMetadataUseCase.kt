@@ -1,14 +1,17 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.spackle.Twig
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -16,146 +19,91 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.yield
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 class UpdateSwapActivityMetadataUseCase(
-    accountDataSource: AccountDataSource,
-    private val metadataRepository: MetadataRepository,
-    private val getSwapStatus: GetSwapStatusUseCase
+    private val accounts: AccountDataSource,
+    private val metadata: MetadataRepository,
+    private val getSwapStatus: GetSwapStatusUseCase,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-
-    private val pipeline = Channel<Request>()
-
-    private val pipelineCache = linkedSetOf<Request>()
-
-    private val pipelineSemaphore = Mutex()
-
-    private val pipelineCacheSemaphore = Mutex()
-
-    private var pipelineJob: Job? = null
+    private val polling = SwapActivityPolling(scope)
 
     init {
-        accountDataSource.selectedAccount
-            .map { it?.sdkAccount?.accountUuid }
+        accounts.selectedAccount.map { it?.sdkAccount?.accountUuid }
             .distinctUntilChanged()
-            .onEach {
-                killPipeline()
-                if (it != null) startPipeline()
-            }.launchIn(scope)
+            .onEach { polling.retireOthers(::selectedId) }
+            .launchIn(scope)
     }
+
+    private fun selectedId() = accounts.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
 
     operator fun invoke(activity: ActivityData) {
-        scope.launch {
-            val depositAddress =
-                when (activity) {
-                    is ActivityData.BySwap -> {
-                        activity.swap.depositAddress
-                            .takeIf { !activity.swap.status.isTerminal }
-                    }
-
-                    is ActivityData.ByTransaction -> {
-                        activity.metadata.swapMetadata
-                            ?.depositAddress
-                            ?.takeIf { !activity.metadata.swapMetadata.status.isTerminal }
-                    }
-                }
-
-            if (depositAddress != null) {
-                val request =
-                    pipelineCacheSemaphore.withLock {
-                        val found = pipelineCache.find { it.depositAddress == depositAddress }?.also { it.close() }
-                        Request(
-                            depositAddress = depositAddress,
-                            timestamp = found?.timestamp,
-                        )
-                    }
-                Twig.debug { "Activities: queue $depositAddress" }
-                pipeline.send(request)
+        val swap = when (activity) {
+            is ActivityData.BySwap -> activity.swap
+            is ActivityData.ByTransaction -> activity.metadata.swapMetadata
+        }
+        if (swap == null || swap.status.isTerminal) return
+        val id = selectedId() ?: return
+        val revision = accounts.selectionRevision
+        val deposit = swap.depositAddress
+        polling.start(id, revision, deposit) {
+            val tracked = metadata.trackedSwap(deposit) ?: return@start false
+            val sameAccount = tracked.account.sdkAccount.accountUuid == id && accounts.selectionRevision == revision
+            if (!sameAccount || !tracked.current() || tracked.saved.status.isTerminal) {
+                false
+            } else {
+                getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()
             }
         }
     }
+}
 
-    private fun killPipeline() {
-        pipelineJob?.cancel()
-        pipelineJob = null
-        pipelineCache.clear()
+internal class SwapActivityPolling(private val scope: CoroutineScope) {
+    private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)
+    private val jobs = mutableMapOf<Key, Job>()
+    private val requests = Mutex()
+
+    fun retireOthers(selected: () -> AccountUuid?) {
+        // An earlier account emission can arrive after the new screen has already started polling.
+        val stale = synchronized(jobs) {
+            val current = selected()
+            jobs.filterKeys { it.account != current }.values.toList()
+        }
+        stale.forEach { it.cancel() }
     }
 
-    @Suppress("MagicNumber")
-    private fun startPipeline() {
-        pipelineJob =
-            scope.launch {
-                for (item in pipeline) {
-                    pipelineSemaphore.withLock {
-                        val depositAddress = item.depositAddress
-                        if (item.timestamp != null) {
-                            val timeSinceLastAttempt = Clock.System.now() - item.timestamp
-                            if (timeSinceLastAttempt < 15.seconds) {
-                                Twig.debug { "Activities: delaying for ${15.seconds - timeSinceLastAttempt}" }
-                                delay(15.seconds - timeSinceLastAttempt)
-                            }
-                        }
+    fun start(account: AccountUuid, revision: Long, deposit: String, poll: suspend () -> Boolean) {
+        val key = Key(account, revision, deposit)
+        val job = synchronized(jobs) {
+            if (jobs[key]?.isCompleted == false) return
+            scope.launch(start = CoroutineStart.LAZY) { repeatUntilSettled(poll) }.also { jobs[key] = it }
+        }
+        job.invokeOnCompletion { synchronized(jobs) { jobs.remove(key, job) } }
+        job.start()
+    }
 
-                        val swapMetadata = metadataRepository.getSwapMetadata(depositAddress)
-                        if (swapMetadata != null && !swapMetadata.status.isTerminal) {
-                            Twig.debug { "Activities: consuming $depositAddress" }
-                            val apiRequestTimestamp = Clock.System.now()
-                            val quoteStatus = getSwapStatus(depositAddress)
-                            pipelineCacheSemaphore.withLock { item.close() }
-                            if (quoteStatus.status?.status?.isTerminal != true) {
-                                when (pipelineCache.lastOrNull()?.depositAddress) {
-                                    null,
-                                    depositAddress -> {
-                                        requeue(depositAddress, apiRequestTimestamp)
-                                        Twig.debug { "Activities: delaying 5..15 seconds" }
-                                        delay((5..15).random().seconds)
-                                    }
-
-                                    else -> {
-                                        requeue(depositAddress, apiRequestTimestamp)
-                                        Twig.debug { "Activities: delaying 0.5..1.5 seconds" }
-                                        delay((500..1500).random().milliseconds)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    yield()
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun repeatUntilSettled(poll: suspend () -> Boolean) {
+        while (true) {
+            val pending = requests.withLock {
+                currentCoroutineContext().ensureActive()
+                val retry = try {
+                    poll()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    true
                 }
+                delay(1.seconds)
+                retry
             }
-    }
-
-    private fun requeue(depositAddress: String, timestamp: Instant) {
-        scope.launch {
-            Twig.debug { "Activities: requeue $depositAddress" }
-            pipeline.send(
-                pipelineCacheSemaphore.withLock {
-                    Request(
-                        depositAddress = depositAddress,
-                        timestamp = timestamp
-                    )
-                }
-            )
+            if (!pending) return
+            delay(RETRY_DELAY)
         }
     }
 
-    private inner class Request(
-        val depositAddress: String,
-        val timestamp: Instant?
-    ) : AutoCloseable {
-        init {
-            val found = pipelineCache.find { it.depositAddress == depositAddress }
-            if (found != null) pipelineCache.remove(found)
-            pipelineCache.add(this)
-        }
-
-        override fun close() {
-            pipelineCache.remove(this)
-        }
+    private companion object {
+        val RETRY_DELAY = 15.seconds
     }
 }

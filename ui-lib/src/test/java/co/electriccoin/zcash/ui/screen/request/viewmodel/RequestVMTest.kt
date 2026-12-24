@@ -4,13 +4,16 @@ import android.app.Application
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -22,7 +25,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -58,13 +60,17 @@ class RequestVMTest {
         runTest {
             allMetadata.value = mapOf(EditAccountFixtures.viewOnlyUuid to AccountIconFixtures.metadata(Color(PICKED)))
 
-            assertEquals(AccountIconFixtures.viewOnlyIcon(Color(PICKED)), memoIcon(EditAccountFixtures.viewOnly()))
+            assertEquals(
+                AccountIconFixtures.viewOnlyIcon(Color(PICKED)),
+                memoIcon(EditAccountFixtures.viewOnly().copy(isSelected = true)),
+            )
         }
 
     @Test
     fun aViewOnlyAccountWithoutAColorShowsTheDefaultCircle() =
         runTest {
-            assertEquals(AccountIconFixtures.viewOnlyIcon(), memoIcon(EditAccountFixtures.viewOnly()))
+            val selected = EditAccountFixtures.viewOnly().copy(isSelected = true)
+            assertEquals(AccountIconFixtures.viewOnlyIcon(), memoIcon(selected))
         }
 
     @Test
@@ -100,14 +106,17 @@ class RequestVMTest {
                     },
                 getZcashCurrency = mockk(relaxed = true),
                 zip321BuildUriUseCase = mockk(relaxed = true),
-                observeSelectedWalletAccount =
-                    mockk<ObserveSelectedWalletAccountUseCase> {
-                        every { require() } returns flowOf(account)
-                    },
+                accounts = mockk<AccountDataSource> {
+                    every { allAccounts } returns MutableStateFlow(listOf(account))
+                    every { selectionRevision } returns 1L
+                },
+                access = AppAccessSession().apply { unlock() },
+                writes = WalletWriteAccess(),
                 navigationRouter = mockk(relaxed = true),
                 shareQR = mockk(relaxed = true),
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
             )
+        vm.visit.value = ScreenVisit()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 
         assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))

@@ -258,13 +258,14 @@ internal fun WrapSend(
         // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
         CircularScreenProgressIndicator()
     } else {
+        val renderedForm = viewModel.formRevision
         Send(
             balanceWidgetState = balanceWidgetState,
             sendStage = sendStage,
             onCreateZecSend = { newZecSend ->
                 capturePaymentOrigin(selectedAccount)?.let { origin ->
                     viewModel.onCreateZecSendClick(
-                        newZecSend, amountState, recipientAddressState, origin, setSendStage
+                        newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
                     )
                 }
             },

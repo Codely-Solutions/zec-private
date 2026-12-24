@@ -65,6 +65,27 @@ class WalletCoordinatorTorDuringResetTest {
     }
 
     @Test
+    fun restoredWalletWaitsForMatchingModeEvenIfWalletListenerFiresFirst() = runTest {
+        val gate = WalletSdkTransportGate()
+        val generation = MutableStateFlow(0L)
+        val suppressed = MutableStateFlow(false)
+        val saved = MutableStateFlow<Boolean?>(false)
+        val wallet = mockk<PersistableWallet>()
+        val wallets = MutableStateFlow(WalletSdkRead(0L, wallet, expectedTor = true))
+        val delivered = mutableListOf<PersistableWallet?>()
+        backgroundScope.launch {
+            gate.walletInput(gate.walletDecisions(wallets, generation, suppressed), generation, suppressed)
+                .collect { delivered += it }
+        }
+        backgroundScope.launch { gate.transportInput({ saved }, generation, suppressed).collect {} }
+        runCurrent()
+        assertTrue(delivered.all { it == null })
+        saved.value = true
+        runCurrent()
+        assertEquals(wallet, delivered.last())
+    }
+
+    @Test
     fun coldResetWithdrawsWalletWithoutReadingEncryptedTorSetting() = runTest {
         val gate = WalletSdkTransportGate()
         val generation = MutableStateFlow(0L)

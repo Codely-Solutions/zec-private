@@ -5,6 +5,9 @@ package co.electriccoin.zcash.ui.screen.request
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -15,18 +18,17 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun RequestScreen(args: RequestArgs) {
+internal fun RequestScreen(args: RequestArgs, entry: NavBackStackEntry) {
     val vm = koinViewModel<RequestVM> { parametersOf(args.addressType) }
+    val visit = rememberScreenVisit(entry)
+    DisposableEffect(vm, visit) {
+        vm.visit.value = visit
+        onDispose { vm.visit.compareAndSet(visit, null) }
+    }
     val requestState by vm.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    BackHandler {
-        when (requestState) {
-            RequestState.Loading -> {}
-
-            else -> {
-                vm.onBack()
-            }
-        }
+    BackHandler(enabled = visit?.isCurrent() == true && requestState !is RequestState.Loading) {
+        vm.onBack()
     }
     RequestView(
         state = requestState,

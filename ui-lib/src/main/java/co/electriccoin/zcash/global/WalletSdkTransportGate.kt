@@ -73,7 +73,7 @@ class WalletSdkTransportGate {
         }.buffer(0)
         val admission = combine(current, restart) { read, blocked -> read to blocked }
         return combine(observed, generation, admission, withdrawal, suppressed) { read, _, _, _, _ ->
-            WalletSdkRead(generation.value, read?.let { admittedWallet(it, generation, suppressed) })
+            WalletSdkRead(generation.value, read?.let { admittedWallet(it, generation, suppressed) }, read?.expectedTor)
         }
     }
 
@@ -93,7 +93,10 @@ class WalletSdkTransportGate {
         generation: StateFlow<Long>,
         suppressed: StateFlow<Boolean>,
     ): PersistableWallet? =
-        read.wallet?.takeIf { !suppressed.value && read.generation == generation.value && isVerified(read.generation) }
+        read.wallet?.takeIf {
+            !suppressed.value && read.generation == generation.value && isVerified(read.generation) &&
+                (read.expectedTor == null || read.expectedTor == (current.value?.choice == true))
+        }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun transportInput(

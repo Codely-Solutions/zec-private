@@ -5,6 +5,10 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.migration.MigrationGateInfo
@@ -30,7 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import co.electriccoin.zcash.ui.common.model.LceContent
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.MathContext
@@ -50,45 +54,62 @@ class MigrationSetupVM(
     private val getMigrationPrivacyOrReviewDestination: GetMigrationPrivacyOrReviewDestinationUseCase,
     private val getMigrationGateInfo: GetMigrationGateInfoUseCase,
     private val migrationUpgradeNotice: MigrationUpgradeNoticeStorageProvider,
+    private val writes: MigrationWalletWrites,
+    private val entryId: String,
 ) : ViewModel() {
-    private val accountLce = mutableLce<Zatoshi>()
+    private val accountLce = mutableLce<Pair<MigrationWriteOwner, Zatoshi>>()
     private val routeLce = mutableLce<Unit>()
     private val selectedMode = MutableStateFlow(MigrationMode.AUTOMATIC)
 
     /** Null until the SDK has answered. The screen is loading then, so the scheduled option never flashes enabled. */
     private val gate = MutableStateFlow<MigrationSetupGate?>(null)
-    private val isKeystoneAccount = getSelectedWalletAccount.observe().map { it is KeystoneAccount }
 
-    init {
+    private fun loadAccount() {
         accountLce.execute {
             getSelectedWalletAccount().requireSpendable()
-            getOrchardBalance()
+            val owner = checkNotNull(writes.captureSelected())
+            checkNotNull(writes.currentAccount(owner)).requireSpendable()
+            val balance = getOrchardBalance()
+            checkNotNull(writes.currentAccount(owner))
+            owner to balance
         }
+    }
+
+    init {
+        loadAccount()
         viewModelScope.launch { refreshGateWhileSyncing() }
         viewModelScope.launch { runCatching { migrationUpgradeNotice.clearSelected() } }
     }
 
-    private val content: Flow<MigrationSetupState?> =
+    private val content: Flow<LceState<MigrationSetupState>> =
         combine(
             accountLce.state,
             selectedMode,
-            isKeystoneAccount,
+            getSelectedWalletAccount.observe(),
             exchangeRateRepository.state,
             gate,
-        ) { lce, mode, isKeystone, rate, currentGate ->
-            lce.success?.let { balance ->
-                currentGate?.let {
-                    createState(balance, effectiveMigrationMode(mode, it), isKeystone, rate, it)
-                }
+        ) { lce, mode, selected, rate, currentGate ->
+            val loaded = lce.success
+            val stale = loaded != null && (selected == null || writes.currentAccount(loaded.first) == null)
+            val error = if (stale && !lce.loading) {
+                LceContent.Error(IllegalStateException("Wallet changed"), ::loadAccount, ::onBack)
+            } else {
+                lce.error
             }
+            val setup = if (!stale && loaded != null && currentGate != null) {
+                val effective = effectiveMigrationMode(mode, currentGate)
+                createState(loaded.first, loaded.second, effective, selected is KeystoneAccount, rate, currentGate)
+            } else {
+                null
+            }
+            LceState(setup, lce.loading || currentGate == null, error?.let(errorStateMapper::mapToState))
         }
 
     val state: StateFlow<LceState<MigrationSetupState>> =
-        combine(content, accountLce.state, routeLce.state, gate) { setup, account, route, currentGate ->
-            LceState(
-                content = setup,
-                isLoading = account.loading || route.loading || currentGate == null,
-                error = (account.error ?: route.error)?.let(errorStateMapper::mapToState),
+        combine(content, routeLce.state) { setup, route ->
+            setup.copy(
+                isLoading = setup.isLoading || route.loading,
+                error = setup.error ?: route.error?.let(errorStateMapper::mapToState),
             )
         }.stateIn(this)
 
@@ -102,6 +123,7 @@ class MigrationSetupVM(
     }
 
     private fun createState(
+        owner: MigrationWriteOwner,
         balance: Zatoshi,
         mode: MigrationMode,
         isKeystone: Boolean,
@@ -114,7 +136,7 @@ class MigrationSetupVM(
         mode = mode,
         onModeChange = { selectedMode.value = it },
         onFindOutMore = ::onFindOutMore,
-        onConfirm = ::onConfirm,
+        onConfirm = { onConfirm(owner, mode) },
         onBack = ::onBack,
         gate = currentGate,
     )
@@ -134,25 +156,29 @@ class MigrationSetupVM(
     private fun onFindOutMore() =
         navigationRouter.forward(
             ExternalUrl(
-                "https://github.com/Sammy-Lastre/zec-private/blob/main/" +
+                "https://github.com/Codely-Solutions/zec-private/blob/main/" +
                     "docs/WALLET-GUIDE.md#ironwood-migration"
             )
         )
 
-    private fun onConfirm() {
-        if (routeLce.state.value.loading) return
-        val currentGate = gate.value ?: return
-        when (effectiveMigrationMode(selectedMode.value, currentGate)) {
-            MigrationMode.IMMEDIATE -> {
-                routeLce.execute {
-                    navigationRouter.forward(
-                        getMigrationPrivacyOrReviewDestination(mode = MigrationMode.IMMEDIATE)
-                    )
-                }
+    private fun onConfirm(owner: MigrationWriteOwner, mode: MigrationMode) {
+        val visit = navigationRouter.origins?.captureOrigin(MigrationHowItWorksArgs::class) ?: return
+        if (routeLce.state.value.loading || visit.entryId != entryId) return
+        val active = {
+            visit.isCurrent() && writes.currentAccount(owner) != null &&
+                gate.value?.let { effectiveMigrationMode(selectedMode.value, it) } == mode
+        }
+        routeLce.execute {
+            val permit = writes.capturePermit(owner) ?: return@execute
+            if (!active()) return@execute
+            val destination = when (mode) {
+                MigrationMode.IMMEDIATE -> getMigrationPrivacyOrReviewDestination(mode, owner.accountKey)
+                MigrationMode.AUTOMATIC -> MigrationHowItWorksArgs
             }
-
-            MigrationMode.AUTOMATIC -> {
-                navigationRouter.forward(MigrationHowItWorksArgs)
+            if (active() && permit()) {
+                navigationRouter.navigateFromVisit(entryId, { active() && permit() }) {
+                    NavigationCommand.Forward(listOf(destination))
+                }
             }
         }
     }

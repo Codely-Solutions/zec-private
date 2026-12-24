@@ -7,16 +7,13 @@ sealed class SendStage {
 
     data object Proposing : SendStage()
 
-    data class SendFailure(
-        val error: String
-    ) : SendStage()
+    data object SendFailure : SendStage()
 
     companion object {
         private const val TYPE_FORM = "form" // $NON-NLS
         private const val TYPE_PROPOSING = "proposing" // $NON-NLS
         private const val TYPE_FAILURE = "failure" // $NON-NLS
         private const val KEY_TYPE = "type" // $NON-NLS
-        private const val KEY_ERROR = "error" // $NON-NLS
 
         internal val Saver
             get() =
@@ -31,7 +28,7 @@ sealed class SendStage {
                                 when (sendStageString) {
                                     TYPE_FORM -> Form
                                     TYPE_PROPOSING -> Proposing
-                                    TYPE_FAILURE -> SendFailure((it[KEY_ERROR] as String))
+                                    TYPE_FAILURE -> SendFailure
                                     else -> null
                                 }
                             }
@@ -52,7 +49,6 @@ sealed class SendStage {
 
                 is SendFailure -> {
                     saverMap[KEY_TYPE] = TYPE_FAILURE
-                    saverMap[KEY_ERROR] = this.error
                 }
             }
 

@@ -56,10 +56,10 @@ class SendViewModelLedgerTest {
             val recipient = RecipientAddressState.new("recipient", AddressType.Unified)
             vm.onRecipientAddressChanged(recipient)
             val draft = mockk<ZecSend> { every { destination.address } returns recipient.address }
-            vm.onCreateZecSendClick(draft, amountState(), recipient, origin) { stages += it }
+            vm.onCreateZecSendClick(draft, amountState(), recipient, origin, vm.formRevision) { stages += it }
             runCurrent()
 
-            assertEquals(listOf<SendStage>(SendStage.SendFailure("boom")), stages)
+            assertEquals(listOf<SendStage>(SendStage.SendFailure), stages)
         }
 
     @Test
@@ -71,13 +71,35 @@ class SendViewModelLedgerTest {
         val pending = RecipientAddressState.new("pending")
         val draft = mockk<ZecSend> { every { destination.address } returns "original" }
         vm.onRecipientAddressChanged(pending)
-        vm.onCreateZecSendClick(draft, amountState(), original, origin) {}
+        vm.onCreateZecSendClick(draft, amountState(), original, origin, vm.formRevision) {}
         every { draft.destination.address } returns "pending"
-        vm.onCreateZecSendClick(draft, amountState(), pending, origin) {}
+        vm.onCreateZecSendClick(draft, amountState(), pending, origin, vm.formRevision) {}
         vm.onRecipientAddressChanged(original)
-        vm.onCreateZecSendClick(draft, amountState(), original, origin) {}
+        vm.onCreateZecSendClick(draft, amountState(), original, origin, vm.formRevision) {}
         runCurrent()
         coVerify(exactly = 0) { proposal(any(), any(), any()) }
+    }
+
+    @Test
+    fun editRevokesSuspendedReviewAndRetainedClick() = runTest {
+        val proposal = mockk<CreateProposalUseCase>()
+        val captured = io.mockk.slot<PaymentReviewOrigin>()
+        coEvery { proposal(any(), any(), capture(captured)) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val vm = vm(proposal)
+        val recipient = RecipientAddressState.new("recipient", AddressType.Unified)
+        vm.onRecipientAddressChanged(recipient)
+        val draft = mockk<ZecSend> { every { destination.address } returns recipient.address }
+        val origin = PaymentReviewOrigin("send", mockk()) { true }
+        val rendered = vm.formRevision
+        vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
+        runCurrent()
+        kotlin.test.assertTrue(captured.captured.isCurrent())
+        vm.onAmountOrMemoEdited()
+        runCurrent()
+        kotlin.test.assertFalse(captured.captured.isCurrent())
+        vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
+        runCurrent()
+        coVerify(exactly = 1) { proposal(any(), any(), any()) }
     }
 
     private fun amountState() = mockk<AmountState>(relaxed = true)

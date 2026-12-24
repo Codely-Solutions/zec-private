@@ -61,7 +61,7 @@ class SendViewAndroidTest : UiTestPrerequisites() {
     fun back_on_send_failure_with_system_navigation() {
         val testSetup =
             newTestSetup(
-                SendStage.SendFailure("Test error message"),
+                SendStage.SendFailure,
                 runBlocking { ZecSendFixture.new() }
             )
 

@@ -13,7 +13,9 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -28,7 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -85,7 +87,8 @@ class QrCodeVMTest {
                     shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
                     sharePickerText = stringRes(R.string.qr_code_share_chooser_title, CURRENCY_TICKER),
                     filenamePrefix = "zcash_address_qr_",
-                    centerIcon = R.drawable.ic_zec_qr_shielded
+                    centerIcon = R.drawable.ic_zec_qr_shielded,
+                    isAllowed = any(),
                 )
             }
         }
@@ -108,7 +111,8 @@ class QrCodeVMTest {
                     shareText = any(),
                     sharePickerText = any(),
                     filenamePrefix = any(),
-                    centerIcon = R.drawable.ic_zec_qr_transparent
+                    centerIcon = R.drawable.ic_zec_qr_transparent,
+                    isAllowed = any(),
                 )
             }
         }
@@ -197,6 +201,33 @@ class QrCodeVMTest {
             assertEquals(0, router.backCount)
         }
 
+    @Test
+    fun retainedQrCannotCopyOrShareAfterAccountOrVisitChanges() = runTest(dispatcher) {
+        val selection = MutableStateFlow<List<WalletAccount>?>(listOf(zashiAccount()))
+        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val share = mockk<ShareQRUseCase>(relaxed = true)
+        val vm = startedVm(copyToClipboard = copy, shareQR = share, selection = selection)
+        val old = assertIs<QrCodeState.Prepared>(vm.state.value)
+        old.onAddressCopy("different")
+        old.onQrCodeShare(UNIFIED)
+        advanceUntilIdle()
+        val guard = io.mockk.slot<() -> Boolean>()
+        coVerify(exactly = 1) { share(UNIFIED, any(), any(), any(), any(), capture(guard)) }
+        kotlin.test.assertTrue(guard.captured())
+        vm.visit.value?.end()
+        kotlin.test.assertFalse(guard.captured())
+        vm.visit.value = ScreenVisit()
+        advanceUntilIdle()
+        val renewed = assertIs<QrCodeState.Prepared>(vm.state.value)
+        selection.value = null
+        renewed.onAddressCopy(UNIFIED)
+        renewed.onQrCodeShare(UNIFIED)
+        advanceUntilIdle()
+        assertIs<QrCodeState.Loading>(vm.state.value)
+        verify(exactly = 0) { copy(any()) }
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+    }
+
     private fun zashiAccount() =
         ZodlAccount(
             sdkAccount = mockk<Account>(relaxed = true),
@@ -243,20 +274,24 @@ class QrCodeVMTest {
         shareQR: ShareQRUseCase = mockk(relaxed = true),
         router: FakeNavigationRouter = FakeNavigationRouter(),
         viewOnlyContent: ViewOnlyContent = mockk(relaxed = true),
+        selection: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(listOf(account)),
     ): QrCodeVM {
-        val observeSelectedWalletAccount =
-            mockk<ObserveSelectedWalletAccountUseCase> {
-                every { require() } returns flowOf(account)
-            }
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns selection
+            every { selectionRevision } returns 0L
+        }
         val vm =
             QrCodeVM(
-                observeSelectedWalletAccount = observeSelectedWalletAccount,
+                accounts = accounts,
+                access = AppAccessSession().apply { unlock() },
+                wallet = WalletWriteAccess(),
                 addressTypeOrdinal = addressType.ordinal,
                 copyToClipboard = copyToClipboard,
                 navigationRouter = router,
                 shareQR = shareQR,
                 viewOnlyContent = viewOnlyContent,
             )
+        vm.visit.value = ScreenVisit()
         backgroundScope.launch { vm.state.collect { } }
         advanceUntilIdle()
         return vm

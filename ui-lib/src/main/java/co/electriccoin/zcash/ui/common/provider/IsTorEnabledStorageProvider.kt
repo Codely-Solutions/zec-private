@@ -18,7 +18,7 @@ class IsTorEnabledStorageProviderImpl(
         preferenceHolder().putStringWithRollbackIfAllowed(TorPreference.key, enabled.toString(), canCommit)
 }
 
-private object TorPreference : PreferenceDefault<Boolean?> {
+internal object TorPreference : PreferenceDefault<Boolean?> {
     override val key = PreferenceKey("is_tor_Enabled")
 
     override suspend fun getValue(preferenceProvider: PreferenceProvider): Boolean? =

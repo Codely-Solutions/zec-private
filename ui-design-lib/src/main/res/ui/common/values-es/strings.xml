@@ -682,8 +682,8 @@
         <xliff:g id="typed_bytes" example="12">%1$s</xliff:g>/<xliff:g id="max_bytes" example="512">%2$s</xliff:g>
     </string>
     <string name="send_fee">(Comisión típica &lt; <xliff:g id="fee_amount" example="0.001">%1$s</xliff:g>)</string>
-    <string name="send_alert_failure_title">Error al enviar fondos</string>
-    <string name="send_dialog_error_text">Error: El intento de enviar fondos falló. Inténtelo de nuevo, por favor.</string>
+    <string name="send_alert_failure_title">No se pudo preparar el pago</string>
+    <string name="send_dialog_error_text">Revisa los datos del pago e inténtalo de nuevo. No se enviaron fondos.</string>
     <string name="send_abbreviated_address_format" formatted="true"><xliff:g id="first_five" example="zs1g7">%1$s</xliff:g>…<xliff:g id="last_five" example="mvyzg">%2$s</xliff:g></string>
     <string name="send_info_memo">Las transacciones transparentes no pueden tener mensajes</string>
     <string name="send_addressNotInBook">Agrega un contacto tocando el ícono de la libreta de direcciones.</string>
@@ -1243,7 +1243,7 @@
     <string name="migrationHowItWorks_disclaimer">Elegir esta opción puede requerir dejar una pequeña cantidad (menos de 0.01 ZEC) en el pool de Orchard, que no se transferirá.</string>
 
     <string name="migrationReview_title">Revisar transferencia</string>
-    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
+    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
     <string name="migrationReview_feeLabel">Comisión</string>
     <string name="migrationReview_amountLabel">Monto</string>
     <string name="migrationReview_signing">Firmando...</string>

@@ -90,10 +90,6 @@ class MigrationReviewVM(
     private val migrationTor: IsMigrationTorEnabledStorageProvider,
     private val entryId: String = "",
 ) : ViewModel() {
-    // proposeImmediateMigration() now returns an ordinary send-max Proposal (bypassing the
-    // migration engine entirely — see OrchardMigrationSdk's kdoc), which carries no amount or
-    // destination of its own (only totalFeeRequired()/transactionCount()); the amount shown is
-    // this account's Orchard balance at propose time (the whole point of a send-max sweep).
     private sealed class ReviewProposal {
         data class Automatic(
             val schedule: MigrationSchedule,
@@ -157,7 +153,7 @@ class MigrationReviewVM(
             val result =
                 when (args.mode) {
                     MigrationMode.IMMEDIATE -> {
-                        val amount = getOrchardBalance()
+                        val available = getOrchardBalance()
                         val t0 = SystemClock.elapsedRealtime()
                         migrationLog("MIGRATION_DIAG ReviewVM: proposeImmediateMigration start")
                         val proposal = sdk.proposeImmediateMigration()
@@ -166,7 +162,7 @@ class MigrationReviewVM(
                                 "${SystemClock.elapsedRealtime() - t0}ms"
                         )
                         checkNotNull(migrationWrites.currentAccount(originalOwner)) { "Migration wallet changed" }
-                        ReviewProposal.Immediate(proposal, amount, originalOwner)
+                        ReviewProposal.Immediate(proposal, proposal.orchardPayment(available), originalOwner)
                     }
 
                     MigrationMode.AUTOMATIC -> {

@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
+import co.electriccoin.zcash.ui.ScreenVisit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class EphemeralHotfixVM(
     args: EphemeralHotfixArgs,
@@ -25,26 +28,33 @@ class EphemeralHotfixVM(
 ) : ViewModel() {
     private val text = MutableStateFlow(args.address)
 
-    private val isError = MutableStateFlow(false)
+    internal var visit: ScreenVisit? = null
+    private val loading = MutableStateFlow(false)
+    private val feedback = MutableStateFlow<String?>(null)
+    private var request: Job? = null
 
     val state: StateFlow<EphemeralHotfixState?> =
         combine(
             text,
-            fixEphemeralAddressUseCase.observeIsLoading(),
-            isError,
+            loading,
+            feedback,
             isTorEnabledStorageProvider.observe()
-        ) { text, isLoading, isError, isTorEnabled ->
+        ) { text, isLoading, result, isTorEnabled ->
             EphemeralHotfixState(
                 address =
                     TextFieldState(
                         value = stringRes(text.orEmpty()),
-                        onValueChange = { new -> this.text.update { new } },
+                        onValueChange = { new ->
+                            if (!loading.value) {
+                                this.text.value = new
+                                feedback.value = null
+                            }
+                        },
                         isEnabled = !isLoading && isTorEnabled == true,
-                        error = stringRes("").takeIf { isError }
                     ),
                 button =
                     ButtonState(
-                        stringRes("Recover Funds"),
+                        stringRes(if (isLoading) "Checking…" else "Check for funds"),
                         onClick = ::onRecoverFundsClick,
                         isEnabled = !text.isNullOrBlank() && !isLoading && isTorEnabled == true
                     ),
@@ -52,13 +62,12 @@ class EphemeralHotfixVM(
                     stringRes(
                         "This operation requires Tor Protection. " +
                             "Please enable it in the Advanced Settings."
-                    ).takeIf { isTorEnabled != true },
+                    ).takeIf { isTorEnabled != true } ?: result?.let { stringRes(it) },
                 onBack = ::onBack,
                 title = stringRes("Discover Funds"),
                 message =
                     stringRes(
-                        "If you confirm, Zodl will scan the transparent address you provide and " +
-                            "discover its funds. This may take a few minutes up to a few hours."
+                        "Check a transparent address for funds using Tor. Keep this screen open during the check."
                     ),
                 subtitle = stringRes("Transparent Address"),
             )
@@ -68,7 +77,39 @@ class EphemeralHotfixVM(
             initialValue = null
         )
 
-    private fun onBack() = navigationRouter.back()
+    internal fun leave() {
+        visit = null
+        request?.cancel()
+        feedback.value = null
+    }
 
-    private fun onRecoverFundsClick() = fixEphemeralAddressUseCase(text.value.orEmpty())
+    private fun onBack() {
+        if (visit?.isCurrent() != true) return
+        leave()
+        navigationRouter.back()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun onRecoverFundsClick() {
+        val owner = visit?.takeIf { it.isCurrent() } ?: return
+        val address = text.value.orEmpty().trim()
+        if (address.isEmpty() || !loading.compareAndSet(false, true)) return
+        feedback.value = null
+        request = viewModelScope.launch {
+            try {
+                val found = fixEphemeralAddressUseCase(address, owner::isCurrent)
+                if (owner.isCurrent()) {
+                    feedback.value = if (found) "Funds discovered." else "No funds confirmed. Check the address."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (owner.isCurrent()) {
+                    feedback.value = "Could not check this address. Check the address and Tor connection."
+                }
+            } finally {
+                loading.value = false
+            }
+        }
+    }
 }

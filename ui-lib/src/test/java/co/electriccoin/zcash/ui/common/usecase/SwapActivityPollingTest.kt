@@ -1,0 +1,74 @@
+package co.electriccoin.zcash.ui.common.usecase
+
+import cash.z.ecc.android.sdk.model.AccountUuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SwapActivityPollingTest {
+    private val account = AccountUuid.new(ByteArray(16))
+
+    @Test
+    fun repeatedDisplayDuringLookupKeepsOneRetryAndRetiresOnSwitch() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        val release = CompletableDeferred<Unit>()
+        var calls = 0
+        fun show() = polling.start(account, 0, "deposit") {
+            calls++
+            release.await()
+            true
+        }
+        show()
+        runCurrent()
+        repeat(10) { show() }
+        release.complete(Unit)
+        advanceTimeBy(15_000)
+        assertEquals(1, calls)
+        advanceTimeBy(2_000)
+        assertEquals(2, calls)
+        polling.retireOthers { null }
+        advanceTimeBy(60_000)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun delayedSelectionNotificationKeepsTheNewlyDisplayedAccount() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        var selected: AccountUuid? = null
+        val notification = { polling.retireOthers { selected } }
+        val calls = mutableListOf<String>()
+        selected = account
+        polling.start(account, 1, "current") { calls += "current"; false }
+        notification()
+        runCurrent()
+        assertEquals(listOf("current"), calls)
+    }
+
+    @Test
+    fun accountChangeCancelsInFlightAndQueuedRequests() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        val release = CompletableDeferred<Unit>()
+        val calls = mutableListOf<String>()
+        for (deposit in listOf("first", "queued")) {
+            polling.start(account, 0, deposit) {
+                calls += deposit
+                release.await()
+                true
+            }
+        }
+        runCurrent()
+        polling.retireOthers { null }
+        release.complete(Unit)
+        polling.start(account, 1, "first") {
+            calls += "replacement"
+            false
+        }
+        advanceTimeBy(60_000)
+        assertEquals(listOf("first", "replacement"), calls)
+    }
+}

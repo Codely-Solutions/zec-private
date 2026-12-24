@@ -50,7 +50,7 @@ class RestoreTorVM(
                 ButtonState(
                     text = stringRes(R.string.root_existingWallet_restore),
                     isLoading = isLoading,
-                    onClick = { onRestoreWalletClick(isChecked) },
+                    onClick = { onRestoreWalletClick(this.isChecked.value) },
                 ),
             secondary =
                 ButtonState(

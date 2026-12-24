@@ -4,6 +4,7 @@ import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationSummary
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.ui.screen.migration.review.sweepFixture
 import cash.z.ecc.android.sdk.model.Proposal
 import co.electriccoin.zcash.ui.common.datasource.PaymentSigner
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -264,7 +265,7 @@ class MigrationCompleteVMTest {
         runTest {
             val router = FakeNavigationRouter()
             val proposalDataSource = mockk<ProposalDataSource>(relaxed = true)
-            val proposal = mockk<Proposal>(relaxed = true)
+            val proposal = sweepFixture()
             val usk = mockk<PaymentSigner>(relaxed = true)
             val sdk =
                 mockk<OrchardMigrationSdk> {
@@ -302,13 +303,13 @@ class MigrationCompleteVMTest {
     fun migrateAnywayForKeystoneAccountBuildsPcztAndNavigatesToSign() =
         runTest {
             val router = FakeNavigationRouter()
-            val proposal = mockk<Proposal>(relaxed = true)
+            val proposal = sweepFixture()
             val sdk =
                 mockk<OrchardMigrationSdk> {
                     coEvery { proposeImmediateMigration() } returns proposal
                     coEvery { getMigrationSummary() } returns null
                 }
-            val prepared = MigrationSweepTransactionProposal(Zatoshi(500_000L), proposal)
+            val prepared = MigrationSweepTransactionProposal(Zatoshi(499_000L), proposal)
             val approved = mockk<HardwarePaymentApproval> { every { id } returns "keystone-approval" }
             val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true) {
                 every { transactionProposal } returns MutableStateFlow(prepared)
@@ -332,7 +333,7 @@ class MigrationCompleteVMTest {
             invokeOnMigrateAnyway(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { keystoneProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(500_000L)) }
+            coVerify(exactly = 1) { keystoneProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(499_000L)) }
             coVerify(exactly = 1) { keystoneProposalRepository.createPCZTFromProposal() }
             coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
             assertEquals(listOf<Any>(BoundKeystoneSignArgs("keystone-approval")), router.forwardedRoutes)
