@@ -19,6 +19,28 @@ with patch.dict(os.environ,{'GITHUB_REPOSITORY':'example/zec-private'}):
 
 
 class PublishMetadataTest(unittest.TestCase):
+    def test_unsigned_archive_before_nonhosted_signing(self):
+        from release_metadata import MAX_PRODUCTION_ARCHIVE
+
+        metadata = MagicMock()
+        source = 'a' * 40
+        value = dict(id=8, name='validated-unsigned-apk', expired=False, size_in_bytes=MAX_PRODUCTION_ARCHIVE,
+                     workflow_run=dict(id=23, head_sha=source), digest='sha256:' + 'b' * 64)
+        metadata.pages.return_value = [value]
+        metadata.api.return_value = value
+        args = metadata, '23', dict(workflow_run_id=23), source
+        publish.check_unsigned_archive(*args)
+        metadata.pages.assert_called_once_with('/actions/runs/23/artifacts', 'artifacts')
+        metadata.api.assert_called_once_with('/actions/artifacts/8')
+        value['size_in_bytes'] += 1
+        with self.assertRaisesRegex(ValueError, 'exact trusted run'):
+            publish.check_unsigned_archive(*args)
+        metadata.pages.return_value = [value, value]
+        with self.assertRaisesRegex(RuntimeError, 'one unsigned archive'):
+            publish.check_unsigned_archive(*args)
+        with self.assertRaisesRegex(RuntimeError, 'producer run'):
+            publish.check_unsigned_archive(metadata, '24', args[2], source)
+
     def test_publication_recovery_requires_original_ancestry_and_control_only_changes(self):
         candidate, original, controller = ('a' * 40, 'b' * 40, 'c' * 40)
         root = Path.cwd()
