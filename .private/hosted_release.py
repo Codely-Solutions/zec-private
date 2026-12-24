@@ -10,7 +10,7 @@ import zipfile
 from acceptance_policy import ROOT, input_fingerprint, validate_core_sources, validate_quotes, verify_promotion_revision
 from hosted_claim import binding, verify
 from release_inputs import version_code
-from release_metadata import Metadata, require
+from release_metadata import MAX_PRODUCTION_ARCHIVE, Metadata, require
 
 MAX_ARCHIVE = 160 * 1024**2
 
@@ -19,9 +19,10 @@ def artifact(metadata, artifact_id, name, run, controller):
     require(re.fullmatch(r'[1-9][0-9]*', str(artifact_id)), 'Exact artifact ID required')
     value = metadata.api('/actions/artifacts/' + str(artifact_id))
     producer = value['workflow_run']
+    limit = MAX_PRODUCTION_ARCHIVE if name == 'validated-unsigned-apk' else MAX_ARCHIVE
     require(value['id'] == int(artifact_id) and value['name'] == name and value['expired'] is False
             and producer['id'] == int(run) and producer['head_sha'] == controller
-            and 0 < value['size_in_bytes'] <= MAX_ARCHIVE
+            and 0 < value['size_in_bytes'] <= limit
             and re.fullmatch(r'sha256:[a-f0-9]{64}', value.get('digest', '')),
             'Artifact does not belong to the exact trusted run and role')
     return {key: value[key] for key in ('id', 'digest', 'size_in_bytes')}

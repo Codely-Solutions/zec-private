@@ -78,13 +78,34 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'existing release evidence'):
                 state_commit(commit, proof, Path(scratch), root)
 
+    def test_distribution_checks_size_and_rechecks_both_assets(self):
+        self.assertEqual(publish.MAX_SIGNED_APK, 96 * 1024**2)
+        with tempfile.TemporaryDirectory() as temp, patch.object(publish, 'MAX_SIGNED_APK', 3):
+            root = Path(temp)
+            apk = root / 'zec-private-latest.apk'
+            checksum = root / 'SHA256SUMS'
+            digest = hashlib.sha256(b'apk').hexdigest()
+            apk.write_bytes(b'apk')
+            checksum.write_bytes(f'{digest}  {apk.name}\n'.encode())
+            publish.verify_distribution(root, digest)
+            for data, reason in [(b'', 'size'), (b'apk!', 'size'), (b'bad', 'APK differs')]:
+                apk.write_bytes(data)
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    publish.verify_distribution(root, digest)
+            apk.write_bytes(b'apk')
+            checksum.write_bytes(b'bad')
+            with self.assertRaisesRegex(RuntimeError, 'checksum'):
+                publish.verify_distribution(root, digest)
+
     def test_semantic_transition_explicitly_selects_latest_release(self):
         tag = 'v1.0.0-private.55'
         proof = dict(controller_sha='a'*40, source_sha='b'*40, release_tag=tag, apk_sha256='c'*64)
         with patch.dict(os.environ, {'ATTESTATION_DIGEST': 'd'*64}), \
                 patch.object(publish, 'read_attestation', return_value=proof), \
                 patch.object(publish, 'require_current_controller') as current, patch.object(publish, 'run') as run:
-            publish.publish_release()
+            with patch.object(publish, 'verify_distribution') as verify:
+                publish.publish_release()
+                verify.assert_called_once_with(publish.ROOT / 'dist', proof['apk_sha256'])
         current.assert_called_once_with(proof['controller_sha'])
         run.assert_called_once()
         args = run.call_args.args

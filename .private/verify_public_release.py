@@ -15,6 +15,7 @@ import zipfile
 
 from apk_architecture import check_apk
 from published_history import release_tag_matches
+from release_metadata import MAX_PRODUCTION_ARCHIVE, MAX_SIGNED_APK
 from publish import CERT, REPO, read_attestation
 
 
@@ -124,7 +125,7 @@ def unsigned_proof(evidence):
     require(len(assets) == 1 and not assets[0]['expired'], 'Expected one live validated unsigned artifact')
     asset = assets[0]
     require(asset['workflow_run']['id'] == int(run_id) and asset['workflow_run']['head_sha'] == run['head_sha']
-            and 0 < asset['size_in_bytes'] <= 64 * MIB,
+            and 0 < asset['size_in_bytes'] <= MAX_PRODUCTION_ARCHIVE,
             'Unsigned artifact run or size mismatch')
     if 'production_artifact' in evidence:
         require(all(asset[key] == evidence['production_artifact'][key]
@@ -148,7 +149,7 @@ def main():
     require(not release['draft'] and not release['prerelease'], 'Expected a public stable release')
     assets = {item['name']: item for item in release['assets']}
     require(len(release['assets']) == 2 and set(assets) == {APK, CHECKSUM}, 'Unexpected public asset set')
-    signed = published_asset(tag, assets[APK], 96 * MIB)
+    signed = published_asset(tag, assets[APK], MAX_SIGNED_APK)
     sha = digest(signed)
     checksum = published_asset(tag, assets[CHECKSUM], 1024)
     require(checksum.decode().strip() == f'{sha}  {APK}', 'Public checksum file mismatch')

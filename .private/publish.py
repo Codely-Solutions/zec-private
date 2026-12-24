@@ -6,7 +6,7 @@ from apk_architecture import check_apk
 from acceptance_policy import input_fingerprint, validate_core, validate_quotes, validate_binding, verify_promotion_revision, validate_core_sources, CORE_BINDING
 from foundation_architecture import validate_graph_binding
 from release_changelog import changes_for, hosted_changes
-from release_metadata import Metadata, wallet_release_versions
+from release_metadata import MAX_SIGNED_APK, Metadata, wallet_release_versions
 
 ROOT=Path(__file__).resolve().parents[1]
 REPO=os.environ['GITHUB_REPOSITORY']
@@ -292,9 +292,21 @@ def main():
         output.write(f'release_tag={tag}\nattestation_digest={hashlib.sha256(data).hexdigest()}\n')
 
 
+def verify_distribution(dist, expected):
+    apk = dist / 'zec-private-latest.apk'
+    if not 0 < apk.stat().st_size <= MAX_SIGNED_APK:
+        raise RuntimeError('Signed APK outside public verification size limit')
+    with apk.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+            raise RuntimeError('Signed APK differs from publication attestation')
+    if (dist / 'SHA256SUMS').read_bytes() != f'{expected}  {apk.name}\n'.encode():
+        raise RuntimeError('Public checksum differs from publication attestation')
+
+
 def publish_release():
     dist = ROOT / 'dist'
     proof = read_attestation(dist / 'release-attestation.json', os.environ['ATTESTATION_DIGEST'])
+    verify_distribution(dist, proof['apk_sha256'])
     require_current_controller(proof['controller_sha'])
     tag = proof['release_tag']
     run('gh', 'release', 'create', tag, str(dist / 'zec-private-latest.apk'), str(dist / 'SHA256SUMS'),

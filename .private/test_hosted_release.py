@@ -80,6 +80,17 @@ class HostedReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bounded'):
             hosted_claim.rehearsal_version(VERSION - 1, CONTROLLER, metadata, number=9)
 
+    def test_archive_limit_depends_on_artifact_role(self):
+        metadata = Mock()
+        for name, limit in [('validated-unsigned-apk', 64 * 1024**2), ('core-direct-candidate', 160 * 1024**2)]:
+            value = dict(id=23, digest='sha256:'+'f'*64, size_in_bytes=limit, expired=False, name=name,
+                         workflow_run={'id': RUN, 'head_sha': CONTROLLER})
+            metadata.api.return_value = value
+            self.assertEqual(hosted_release.artifact(metadata, 23, name, RUN, CONTROLLER)['size_in_bytes'], limit)
+            value['size_in_bytes'] += 1
+            with self.assertRaises(ValueError):
+                hosted_release.artifact(metadata, 23, name, RUN, CONTROLLER)
+
     def test_artifact_rejects_wrong_run_controller_role_or_digest(self):
         metadata = Mock()
         identity = dict(id=23, digest='sha256:'+'f'*64, size_in_bytes=100)

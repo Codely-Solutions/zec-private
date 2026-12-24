@@ -6,6 +6,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
+MAX_PRODUCTION_ARCHIVE = 64 * 1024**2
+MAX_SIGNED_APK = 96 * 1024**2
 LAST_LEGACY_REVISION = 54
 PRODUCT_NAME = rb'^ZCASH_VERSION_NAME=([^\r\n]*)(?=\r?$)'
 
