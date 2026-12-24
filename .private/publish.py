@@ -119,7 +119,10 @@ def simulation_receipt(proof, signed, digest, dist):
                  disposable_state_advanced=True,real_state_unchanged=True,remote_publication=False)
     (dist/'simulation-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
     print('Simulated upgrade signed and verified; real release/state unchanged.')
-def check_unsigned_archive(metadata, run_id, proof, source):
+def check_unsigned_archive(run_id, proof, source):
+    if os.environ.get('SIMULATION') == 'true':
+        return  # Upgrade simulations use simulation-unsigned and never publish.
+    metadata = Metadata()
     from hosted_release import artifact
 
     if not re.fullmatch(r'[1-9][0-9]*', run_id) or str(proof['workflow_run_id']) != run_id:
@@ -195,7 +198,7 @@ def main():
 
         if run('git', 'ls-tree', '--name-only', expected, '--', CUSTOM_MARKER):
             raise RuntimeError('Custom releases require hosted acceptance and explicit dispatch')
-        check_unsigned_archive(Metadata(), os.environ['ARTIFACT_RUN_ID'], proof, expected)
+        check_unsigned_archive(os.environ['ARTIFACT_RUN_ID'], proof, expected)
         core_bytes=(ROOT/'.private/core-acceptance.json').read_bytes()
         core=json.loads(core_bytes)
         acceptance_revision=controller if late_attestation else expected
