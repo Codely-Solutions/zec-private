@@ -23,7 +23,7 @@ class ControlsTest(unittest.TestCase):
         legacy='Sammy'+'-Lastre/zec-private'
         root=checks.ROOT
         paths=[root/'README.md',root/'.private/release-notes.json']
-        for directory in ('.github','ui-lib/src','app/src'):
+        for directory in ('.github', *(p.relative_to(root) for p in root.glob('*/src'))):
             paths.extend(p for p in (root/directory).rglob('*')
                          if p.is_file() and p.suffix in ('.kt','.md','.yml','.yaml'))
         paths.extend((root/'docs'/name) for name in ('obtainium.json','WALLET-GUIDE.md'))
@@ -31,6 +31,16 @@ class ControlsTest(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path.relative_to(root).as_posix()):
                 self.assertNotIn(legacy,path.read_text())
+
+    def test_wallet_guide_links_have_destination_headings(self):
+        guide = (checks.ROOT / 'docs/WALLET-GUIDE.md').read_text(encoding='utf-8')
+        anchors = {title.lower().replace(' ', '-') for title in re.findall(r'^#+ (.+)$', guide, re.M)}
+        links = set()
+        for path in checks.ROOT.glob('*/src/main/**/*.kt'):
+            for link in re.findall(r'WALLET-GUIDE[.]md#([a-z0-9-]+)', path.read_text(encoding='utf-8')):
+                self.assertIn(link, anchors, str(path))
+                links.add(link)
+        self.assertTrue({'crosspay', 'ironwood-migration', 'incoming-swaps', 'automatic-updates'} <= links)
 
     def test_obtainium_import_is_valid_and_selects_only_production_apk(self):
         config=json.loads((checks.ROOT/'docs/obtainium.json').read_text())
