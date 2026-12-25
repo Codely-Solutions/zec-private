@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * Transfer Plan screen and the Keystone sign/scan screens — a Keystone account can't sign
  * in-process, so the schedule built in MigrationReviewVM has to survive the navigation to those
  * screens without round-tripping through nav args. Not persisted: if the process dies mid-flow,
- * the user re-enters from Confirm Transfer Plan and a fresh schedule is proposed.
+ * an active plan needs explicit restart before a fresh schedule can be proposed.
  *
  * The schedule is stored together with the [accountKeyId] of the account that set it. [get]
  * returns `null` and clears the stored value when the caller's key id does not match the stored

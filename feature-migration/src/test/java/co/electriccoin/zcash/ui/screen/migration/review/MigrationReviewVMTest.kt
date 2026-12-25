@@ -31,6 +31,12 @@ import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProv
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
+import kotlin.test.assertTrue
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
+import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
+import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
+import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
@@ -584,11 +590,17 @@ class MigrationReviewVMTest {
     @Test
     fun onlyTheSameKeystonePlanAndRouteCanResume() = runTest {
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1)
+        verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, complete = true)
         verifyRecovery(storedTor = true, changeAmount = false, expectedRoutes = 0)
         verifyRecovery(storedTor = false, changeAmount = true, expectedRoutes = 0)
     }
 
-    private suspend fun TestScope.verifyRecovery(storedTor: Boolean, changeAmount: Boolean, expectedRoutes: Int) {
+    private suspend fun TestScope.verifyRecovery(
+        storedTor: Boolean,
+        changeAmount: Boolean,
+        expectedRoutes: Int,
+        complete: Boolean = false,
+    ) {
         val router = FakeNavigationRouter()
         val account = spendable<KeystoneAccount>()
         val schedule = MigrationSchedule(
@@ -608,6 +620,7 @@ class MigrationReviewVMTest {
             proposalHandle = 42L,
         )
         val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
+        val rounds = retainedRounds(complete)
         val tor = mockk<IsMigrationTorEnabledStorageProvider> {
             coEvery { this@mockk.get("reviewed-account") } returns storedTor
         }
@@ -627,10 +640,12 @@ class MigrationReviewVMTest {
                 )
                 MigrationTransferStates(transfers = listOf(row, split), tipHeight = 50L)
             }
+            coEvery { estimatedChainTip() } returns 101L
             coEvery { estimatedSecondsPerBlock() } returns 75L
         }
         val vm = vm(
-            router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor, pending = pending,
+            router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor,
+            pending = pending, rounds = rounds,
             getSelectedWalletAccount = mockk {
                 coEvery { this@mockk() } returns account
                 every { observe() } returns flowOf(account)
@@ -644,10 +659,18 @@ class MigrationReviewVMTest {
             assertNotNull(vm.state.value.error)
         } else {
             if (changeAmount) amount++
-            assertNotNull(vm.state.value.content).onConfirm()
+            val review = assertNotNull(vm.state.value.content)
+            assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+            assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+            review.onConfirm()
             advanceUntilIdle()
         }
         assertEquals(expectedRoutes, router.forwardedRoutes.size)
+        if (expectedRoutes == 1) {
+            val destination = router.forwardedRoutes.single()
+            if (complete) assertEquals(MigrationScheduledArgs, destination)
+            else assertTrue(destination is MigrationKeystoneSignArgs)
+        }
         coVerify(exactly = 0) { tor.store(any(), any()) }
         coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
         collection.cancel()
@@ -685,13 +708,14 @@ private fun vm(
         coEvery { this@mockk.get("reviewed-account") } returns (useTor == true)
     },
     pending: PendingMigrationScheduleRepository = mockk(relaxed = true),
+    rounds: PendingKeystoneMigrationPcztsRepository = PendingKeystoneMigrationPcztsRepositoryImpl(),
     restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
         mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
 ) = MigrationReviewVM(
     args = MigrationReviewArgs(mode, reviewOwner, useTor),
     migrationTor = tor,
     getOrchardMigrationSdk = getOrchardMigrationSdk,
-    pendingKeystonePczts = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true),
+    pendingKeystonePczts = rounds,
     pendingMigrationScheduleRepository = pending,
     restartMigrationScheduleRepository = restartMigrationScheduleRepository,
     finalizeMigrationSchedule = finalizeMigrationSchedule,
@@ -743,3 +767,18 @@ private class FakeNavigationRouter : NavigationRouter {
 
 private inline fun <reified T : WalletAccount> spendable(): T =
     mockk<T>(relaxed = true) { every { isSpendable } returns true }
+
+private fun retainedRounds(complete: Boolean): PendingKeystoneMigrationPcztsRepository {
+    val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+    val transfer = listOf(1L to byteArrayOf(1))
+    val batch = PendingKeystoneMigrationPczts(
+        requestId = byteArrayOf(3),
+        splitUnsignedPczt = byteArrayOf(4),
+        transferUnsignedPczts = transfer,
+        roundIndex = if (complete) 2 else 1,
+        accumulatedSplitSigned = byteArrayOf(5),
+        accumulatedTransferSigned = if (complete) listOf(1L to byteArrayOf(2)) else emptyList(),
+    )
+    rounds.set("reviewed-account", batch)
+    return rounds
+}

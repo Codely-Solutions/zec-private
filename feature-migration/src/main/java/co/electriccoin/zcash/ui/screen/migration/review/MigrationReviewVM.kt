@@ -48,6 +48,7 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.approveKeystonePlan
+import co.electriccoin.zcash.ui.common.repository.hasAllSignatures
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -282,16 +283,9 @@ class MigrationReviewVM(
     ): MigrationReviewState {
         val sched = proposal.schedule
         val total = sched.transfers.sumOf { it.amountZatoshi }
-        // From the plan's "now" reference (anchorHeight — every transfer shares the same plan-time
-        // tip) to the LAST transfer's height, matching scheduledLabel()'s per-transfer calculation
-        // below and MigrationScheduledVM/MigrationProgressVM's createdAt-to-last-scheduled span —
-        // NOT firstAtHeight-to-lastAtHeight, which omits the wait before the first transfer and
-        // previously made this summary disagree with the per-transfer rows and the other two
-        // migration screens (confirmed live: header claimed a shorter span than the last
-        // transfer's own "due in ~Nh" label showed).
         val anchorHeight = sched.transfers.minOfOrNull { it.anchorHeight } ?: 0L
         val lastAtHeight = sched.transfers.maxOfOrNull { it.nextExecutableAfterHeight } ?: 0L
-        val spanSeconds = secondsBetween(anchorHeight, lastAtHeight)
+        val spanSeconds = remainingSeconds(anchorHeight, lastAtHeight)
         val totalAmount = stringRes(Zatoshi(total))
         return MigrationReviewState(
             mode = args.mode,
@@ -455,8 +449,17 @@ class MigrationReviewVM(
             }
         }
         if (finished == true && migrationWrites.currentAccount(owner) != null) {
-            if (account is KeystoneAccount) navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
+            if (account is KeystoneAccount) resumeSigning(owner.accountKey, schedule)
             else navigationRouter.forward(MigrationScheduledArgs)
+        }
+    }
+
+    private fun resumeSigning(key: String, schedule: MigrationSchedule) {
+        if (pendingMigrationScheduleRepository.peek(key) !== schedule) return
+        if (pendingKeystonePczts.get(key)?.hasAllSignatures() == true) {
+            navigationRouter.forward(MigrationScheduledArgs)
+        } else {
+            navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
         }
     }
 
@@ -600,8 +603,14 @@ class MigrationReviewVM(
         )
     }
 
+    // A retained plan may be several blocks older than the review the signer just opened.
+    private fun remainingSeconds(anchor: Long, target: Long): Long {
+        val start = if (resuming != null) rateReferenceTip ?: anchor else anchor
+        return secondsBetween(start, target).coerceAtLeast(0L)
+    }
+
     private fun scheduledLabel(t: TransferProposal): StringResource {
-        val secondsUntil = secondsBetween(t.anchorHeight, t.nextExecutableAfterHeight)
+        val secondsUntil = remainingSeconds(t.anchorHeight, t.nextExecutableAfterHeight)
         return when {
             secondsUntil <= 0 -> stringRes(DesignR.string.migrationTimeline_ready)
 
@@ -617,7 +626,7 @@ class MigrationReviewVM(
         sched: MigrationSchedule,
     ): StringResource {
         val baseline = sched.transfers.minOfOrNull { it.anchorHeight } ?: p.broadcastHeight
-        val secondsUntil = secondsBetween(baseline, p.broadcastHeight)
+        val secondsUntil = remainingSeconds(baseline, p.broadcastHeight)
         return if (secondsUntil <= 0) {
             stringRes(DesignR.string.migrationTimeline_ready)
         } else {
@@ -634,7 +643,7 @@ class MigrationReviewVM(
         if (preparations.size <= 1) return null
         val first = preparations.minByOrNull { it.broadcastHeight } ?: return null
         val baseline = sched.transfers.minOfOrNull { it.anchorHeight } ?: first.broadcastHeight
-        val secondsUntil = secondsBetween(baseline, first.broadcastHeight)
+        val secondsUntil = remainingSeconds(baseline, first.broadcastHeight)
         return stringRes(
             DesignR.string.migrationTimeline_stepCount,
             preparationStepTimeLabel(secondsUntil),
@@ -660,7 +669,7 @@ class MigrationReviewVM(
             steps =
                 preparations.mapIndexed { i, p ->
                     val dependsOnNumbers = p.dependsOn.mapNotNull { numberById[it] }.sorted()
-                    val secondsUntil = secondsBetween(baseline, p.broadcastHeight)
+                    val secondsUntil = remainingSeconds(baseline, p.broadcastHeight)
                     MigrationPreparationStepDetail(
                         title = preparationStepTitle(i + 1, preparations.size),
                         timeLabel = preparationStepTimeLabel(secondsUntil),
