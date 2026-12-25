@@ -41,4 +41,5 @@ data class MigrationHomeMessageData(
      */
     val isInterruptedByNetworkUpgrade: Boolean = false,
     val accountKey: String? = null,
+    val confirmedCount: Int = 0,
 ) : MigrationHomeMessage()

@@ -55,7 +55,7 @@ private data class BannerCopy(
 /**
  * The home-banner source, fully LIVE off the engine — no plan cache anywhere (see
  * `spec/2026-07-30-plan-cache-elimination-proposal.md`): counts come from the engine's transfer
- * states (crossings-only, sent = done), phase decisions from the engine's [MigrationState] × the
+ * states (sent and mined crossings), phase decisions from the engine's [MigrationState] × the
  * live Orchard balance. The only persisted inputs are genuine UX flags (hasSeenComplete).
  */
 class MigrationHomeMessageSourceImpl(
@@ -109,7 +109,7 @@ class MigrationHomeMessageSourceImpl(
                             nu7ActivationHeight = readout.nu7ActivationHeight,
                         )
                     }
-                // UNPROVABLE ANCHOR → immediate, deterministic "Update migration plan" attention
+                // UNPROVABLE ANCHOR → immediate, deterministic null attention
                 // banner (decision 2026-07-30: user-driven — the user must SEE the bad state as
                 // soon as it is known). The SDK synthesizes MigrationBlocker.UNPROVABLE_ANCHOR
                 // from the engine's late-dependency guard.
@@ -161,28 +161,40 @@ class MigrationHomeMessageSourceImpl(
             }
         }
 
+    private fun progressLabel(data: MigrationHomeMessageData): String = with(data) {
+        when {
+            totalCount == 0 -> context.getString(DesignR.string.migrationHome_details)
+            confirmedCount == totalCount ->
+                context.getString(DesignR.string.migrationProgress_subtitleComplete, totalCount)
+            completedCount == totalCount -> context.getString(DesignR.string.migrationTimeline_allSent, totalCount)
+            else -> context.getString(DesignR.string.migration_notification_transferSent, completedCount, totalCount)
+        }
+    }
+
     override fun createMessageState(data: MigrationHomeMessage): HomeMessageState {
         data as MigrationHomeMessageData
         val percent =
             if (data.totalCount > 0) {
-                (data.completedCount * PERCENT_MULTIPLIER) / data.totalCount
+                (data.confirmedCount * PERCENT_MULTIPLIER) / data.totalCount
             } else {
                 0
             }
         // Spec §6.2/§6.3 — takes priority over the ordinary phases below: a plan needing
         // re-confirmation is more actionable than its last-known progress/completion state.
+        val details = context.getString(DesignR.string.migrationHome_details)
         val bannerCopy =
             when (data.attentionKind) {
                 MigrationAttentionKind.PLAN_UPDATE -> {
-                    BannerCopy(MigrationBannerPhase.ATTENTION, "Update migration plan", "Tap to review the details")
+                    BannerCopy(MigrationBannerPhase.ATTENTION, null, details)
                 }
 
                 MigrationAttentionKind.TRANSFER_EXPIRED -> {
                     val range = data.attentionRangeText
                     BannerCopy(
                         phase = MigrationBannerPhase.ATTENTION,
-                        title = if (range != null) "Transfer $range expired" else "A transfer expired",
-                        subtitle = "Tap to review the details",
+                        title = range?.let { context.getString(DesignR.string.migrationHome_expiredRange, it) }
+                            ?: context.getString(DesignR.string.migrationHome_expired),
+                        subtitle = details,
                     )
                 }
 
@@ -210,7 +222,7 @@ class MigrationHomeMessageSourceImpl(
                         }
 
                         data.isComplete -> {
-                            BannerCopy(MigrationBannerPhase.COMPLETE, null, "Tap to review the details")
+                            BannerCopy(MigrationBannerPhase.COMPLETE, null, details)
                         }
 
                         // Spec §6.4: numbered per the due transfer, matching the convention used
@@ -219,7 +231,8 @@ class MigrationHomeMessageSourceImpl(
                             BannerCopy(
                                 phase = MigrationBannerPhase.READY_TO_SEND,
                                 title = null,
-                                subtitle = "Transfer ${data.completedCount + 1} is ready to send",
+                                subtitle =
+                                    context.getString(DesignR.string.migrationHome_ready, data.completedCount + 1),
                             )
                         }
 
@@ -227,19 +240,7 @@ class MigrationHomeMessageSourceImpl(
                             BannerCopy(MigrationBannerPhase.REQUIRED, null, null)
                         }
 
-                        // MOB-1620: always the numeric count, including the 0-of-N case right
-                        // after the first transfer starts sending — the earlier "First transfer
-                        // sending…" copy read as vaguer/stuck to Harry, and 0-based counts render
-                        // fine ("0 of 5 transfers done ~0% complete").
-                        else -> {
-                            BannerCopy(
-                                phase = MigrationBannerPhase.IN_PROGRESS,
-                                title = null,
-                                subtitle =
-                                    "${data.completedCount} of ${data.totalCount} transfers done" +
-                                        " ~ $percent% complete",
-                            )
-                        }
+                        else -> BannerCopy(MigrationBannerPhase.IN_PROGRESS, null, progressLabel(data))
                     }
                 }
             }
@@ -361,7 +362,7 @@ class MigrationHomeMessageSourceImpl(
  *
  * The one-time notice that the NU7 upgrade stopped a run (and the SDK cancelled it) comes first, ahead of the
  * attention branch: the cancelled run stays persisted as failed, so that branch would otherwise hide the notice
- * behind "Update migration plan". A new run in progress still wins.
+ * behind null. A new run in progress still wins.
  */
 @Suppress("CyclomaticComplexMethod")
 internal fun migrationMessageFor(
@@ -439,6 +440,7 @@ internal fun migrationMessageFor(
         sdkState is MigrationState.InProgress -> {
             MigrationHomeMessageData(
                 isRunActive = !hasSignatureBlock,
+                confirmedCount = snapshot?.transfers?.count { it.isSent && it.minedHeight != null } ?: 0,
                 completedCount = snapshot?.completedCount ?: 0,
                 totalCount = snapshot?.totalCount ?: 0,
             )

@@ -80,12 +80,19 @@ class MigrationReviewVMTest {
     }
 
     @Test
-    fun restoredImmediateReviewWithoutTorChoiceReturnsToPrivacyBeforeProposing() = runTest {
+    fun restoredReviewWithoutTorChoiceReturnsBeforeProposing() = runTest {
+        for (mode in listOf(MigrationMode.IMMEDIATE, MigrationMode.AUTOMATIC)) {
+            verifyMissingRoute(mode)
+        }
+    }
+
+    private suspend fun TestScope.verifyMissingRoute(mode: MigrationMode) {
         val router = mockk<NavigationRouter>(relaxed = true)
         val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
         val vm = vm(
             router = router,
             getOrchardMigrationSdk = lookup,
+            mode = mode,
             useTor = null,
             mapper = ErrorMapperUseCase(mockk(), mockk()),
         )

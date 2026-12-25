@@ -135,8 +135,8 @@ class MigrationReviewVM(
 
     private val proposeLce = mutableLce<ReviewProposal>()
     private val confirmLce = mutableLce<Unit>()
-    // Older immediate reviews do not carry a transfer-specific privacy choice.
-    private var expiredPlan = args.mode == MigrationMode.IMMEDIATE && args.useTor == null
+    // Older saved reviews can lack a migration privacy choice.
+    private var expiredPlan = args.useTor == null
     private val failure = MutableStateFlow<TransferResult?>(null)
     private var ownerOfAutomaticReview: MigrationWriteOwner? = null
     private var committedSchedule: MigrationSchedule? = null
@@ -339,6 +339,7 @@ class MigrationReviewVM(
                     )
                 },
             isKeystone = isKeystone,
+            requireTor = checkNotNull(args.useTor),
             keystoneRound =
                 proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
             isConfirming = isConfirming,

@@ -306,6 +306,16 @@ private fun ScheduleHeader(state: MigrationReviewState) {
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textTertiary,
         )
+        state.requireTor?.let { tor ->
+            Spacer(Modifier.height(8.dp))
+            val route = if (tor) DesignR.string.migrationReview_scheduledTor else DesignR.string.migrationReview_noTor
+            Text(
+                text = stringRes(route).getValue(),
+                style = ZashiTypography.textSm,
+                fontWeight = FontWeight.Medium,
+                color = ZashiColors.Text.textPrimary,
+            )
+        }
         Spacer(Modifier.height(24.dp))
         state.keystoneRound?.let { round ->
             Text(

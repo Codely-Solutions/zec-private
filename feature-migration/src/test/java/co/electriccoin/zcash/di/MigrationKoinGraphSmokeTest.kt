@@ -67,6 +67,7 @@ import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryVM
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteVM
+import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartVM
 import co.electriccoin.zcash.ui.screen.migration.customservertor.MigrationCustomServerTorArgs
 import co.electriccoin.zcash.ui.screen.migration.customservertor.MigrationCustomServerTorVM
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksVM
@@ -264,6 +265,7 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationCompleteVM_resolvesFromKoin() {
+        koin.koin.get<MigrationRestartVM> { parametersOf("migration-restart") }
         koin.koin.get<MigrationCompleteVM> { parametersOf(MigrationCompleteArgs(), "migration-complete") }
     }
 

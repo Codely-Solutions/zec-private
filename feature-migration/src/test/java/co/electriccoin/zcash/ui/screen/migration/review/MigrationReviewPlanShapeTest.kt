@@ -144,6 +144,7 @@ class MigrationReviewPlanShapeTest {
             advanceUntilIdle()
 
             val state = assertNotNull(vm.state.value.content, "state must be loaded")
+            assertEquals(true, state.requireTor)
 
             // ── preparations collapse into a single "Split Balance" summary + sheet ──────────────────
 

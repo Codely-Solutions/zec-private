@@ -8,6 +8,13 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessageData
+import co.electriccoin.zcash.ui.screen.home.migration.MigrationBannerPhase
+import co.electriccoin.zcash.ui.screen.home.migration.MigrationMessageState
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -25,6 +32,8 @@ import kotlin.test.assertEquals
  * A view-only account cannot migrate its funds, so the migration home banner stays empty for it and
  * the source never reads the engine's migration state on its behalf.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationHomeMessageSourceViewOnlyTest {
     private val sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { it.toByte() }))
@@ -48,6 +57,32 @@ class MigrationHomeMessageSourceViewOnlyTest {
             verify(exactly = 1) { observeMigrationLiveReadout(any()) }
         }
 
+    @Test
+    fun onlyTheEngineCanDeclareCompletion() {
+        val home = source(zodl())
+        fun banner(data: MigrationHomeMessageData) = home.createMessageState(data) as MigrationMessageState
+        val unknown = MigrationHomeMessageData(isRunActive = true)
+        assertEquals("Tap to review the details", banner(unknown).progressLabel)
+        val partial = unknown.copy(completedCount = 1, totalCount = 2)
+        assertEquals("Sent 1 of 2 transfers", banner(partial).progressLabel)
+        val sent = partial.copy(completedCount = 2, confirmedCount = 1)
+        val pending = banner(sent)
+        assertEquals(MigrationBannerPhase.IN_PROGRESS, pending.phase)
+        assertEquals("All transfers sent (2) · Waiting for confirmation", pending.progressLabel)
+        assertEquals(50f, pending.progressPercent)
+        val mined = sent.copy(confirmedCount = 2)
+        assertEquals("All transfers confirmed (2)", banner(mined).progressLabel)
+        assertEquals(MigrationBannerPhase.COMPLETE, banner(mined.copy(isComplete = true)).phase)
+    }
+
+    @Test
+    @Config(qualifiers = "es")
+    fun pendingTransfersAreLocalized() {
+        val sent = MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 1)
+        val banner = source(zodl()).createMessageState(sent) as MigrationMessageState
+        assertEquals("Transferencias enviadas (1) · Esperando confirmación", banner.progressLabel)
+    }
+
     private fun TestScope.collectEmissions(source: MigrationHomeMessageSourceImpl): List<MigrationHomeMessage?> {
         val emissions = mutableListOf<MigrationHomeMessage?>()
         backgroundScope.launch { source.observe().toList(emissions) }
@@ -57,7 +92,7 @@ class MigrationHomeMessageSourceViewOnlyTest {
 
     private fun source(account: WalletAccount) =
         MigrationHomeMessageSourceImpl(
-            context = mockk(relaxed = true),
+            context = RuntimeEnvironment.getApplication(),
             accountDataSource =
                 mockk<AccountDataSource> {
                     every { selectedAccount } returns MutableStateFlow(account)

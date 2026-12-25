@@ -1356,7 +1356,7 @@
     <string name="migrationTransferInvalid_expiredStepLabelSingular">Expired transfer is discarded</string>
     <string name="migrationTransferInvalid_whatHappensNextTitle">What Happens Next</string>
     <string name="migrationTransferInvalid_remainingBalanceReproposed">Remaining balance is re-proposed</string>
-    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
+    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers. Migration will continue.</string>
 
     <string name="migrationHowItWorks_title">How This Works</string>
     <string name="migrationHowItWorks_subtitle">Moving funds between Zcash pools reveals the amount of each transfer. Here\'s how we protect your privacy during migration.</string>
@@ -1397,6 +1397,8 @@
     <string name="migrationTimeline_remaining">%1$d of %2$d left · %3$s remaining</string>
     <string name="migrationTimeline_finishing">Finishing up… %1$d of %2$d left</string>
     <string name="migrationReview_connection">Connection</string>
+    <string name="migrationReview_scheduledTor">Scheduled transfers require Tor.</string>
+    <string name="migrationReview_noTor">Scheduled transfers can be sent without Tor.</string>
     <string name="migrationReview_torRequired">Tor required</string>
     <string name="migrationReview_usual">Wallet setting</string>
     <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
@@ -1437,6 +1439,10 @@
     <string name="migrationScheduled_backgroundActivityHint">Transfers run when you open the app — enable background activity in Settings for automatic sending.</string>
     <string name="migrationScheduled_transfersProgressPending">0 of %1$d</string>
 
+    <string name="migrationHome_details">Tap to review the details</string>
+    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
+    <string name="migrationHome_expired">A transfer expired</string>
+    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
     <string name="migrationHome_completeTitle">Migration complete</string>
     <string name="migrationHome_requiredTitle">Migration Required</string>
     <string name="migrationHome_readyToSendTitle">Transfer Ready</string>

@@ -1217,7 +1217,7 @@
     <string name="migrationTransferInvalid_expiredStepLabelSingular">Se descarta la transferencia caducada</string>
     <string name="migrationTransferInvalid_whatHappensNextTitle">Qué sucede a continuación</string>
     <string name="migrationTransferInvalid_remainingBalanceReproposed">El saldo restante se vuelve a proponer</string>
-    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
+    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d). La migración continuará.</string>
 
     <string name="migrationHowItWorks_title">Cómo funciona</string>
     <string name="migrationHowItWorks_subtitle">Mover fondos entre pools de Zcash revela el monto de cada transferencia. Así protegemos tu privacidad durante la migración.</string>
@@ -1258,6 +1258,8 @@
     <string name="migrationTimeline_remaining">Quedan %1$d de %2$d · %3$s restantes</string>
     <string name="migrationTimeline_finishing">Finalizando… Quedan %1$d de %2$d</string>
     <string name="migrationReview_connection">Conexión</string>
+    <string name="migrationReview_scheduledTor">Las transferencias programadas requieren Tor.</string>
+    <string name="migrationReview_noTor">Las transferencias programadas se pueden enviar sin Tor.</string>
     <string name="migrationReview_torRequired">Tor obligatorio</string>
     <string name="migrationReview_usual">Según la billetera</string>
     <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
@@ -1298,6 +1300,10 @@
     <string name="migrationScheduled_backgroundActivityHint">Las transferencias se ejecutan cuando abres la app. Activa la actividad en segundo plano en Configuración para el envío automático.</string>
     <string name="migrationScheduled_transfersProgressPending">0 de %1$d</string>
 
+    <string name="migrationHome_details">Toca para ver los detalles</string>
+    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
+    <string name="migrationHome_expired">Una transferencia ha caducado</string>
+    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
     <string name="migrationHome_completeTitle">Migración completa</string>
     <string name="migrationHome_requiredTitle">Migración necesaria</string>
     <string name="migrationHome_readyToSendTitle">Transferencia lista</string>

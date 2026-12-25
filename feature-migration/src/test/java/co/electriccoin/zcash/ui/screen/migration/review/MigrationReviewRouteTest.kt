@@ -49,7 +49,12 @@ class MigrationReviewRouteTest {
         compose.runOnIdle { state.value = immediate.copy(requireTor = false) }
         compose.onNodeWithText("Wallet setting").assertExists()
         compose.onNodeWithText("Tor required").assertDoesNotExist()
-        compose.runOnIdle { state.value = immediate.copy(mode = MigrationMode.AUTOMATIC, requireTor = null) }
+        val scheduled = immediate.copy(mode = MigrationMode.AUTOMATIC)
+        compose.runOnIdle { state.value = scheduled }
+        compose.onNodeWithText("Scheduled transfers require Tor.").assertExists()
+        compose.runOnIdle { state.value = scheduled.copy(requireTor = false) }
+        compose.onNodeWithText("Scheduled transfers can be sent without Tor.").assertExists()
+        compose.onNodeWithText("Scheduled transfers require Tor.").assertDoesNotExist()
         compose.onNodeWithText("Sign with Keystone", substring = true).assertExists()
         compose.onNodeWithText("Approve once", substring = true).assertDoesNotExist()
     }
@@ -60,6 +65,7 @@ class MigrationReviewRouteTest {
         val amount = stringRes("1234.56789012 ZEC")
         val schedule = MigrationReviewState(
             mode = MigrationMode.AUTOMATIC,
+            requireTor = true,
             totalAmount = amount,
             estimatedDuration = stringRes("1 hour"),
             transfers = listOf(MigrationReviewTransferState(1, 1, amount, null, stringRes("In 1 hour"))),

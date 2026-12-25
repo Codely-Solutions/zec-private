@@ -16,8 +16,8 @@ import kotlin.time.Instant
  *   the 1-based position in this list, permanently different from the engine's tx id (ZIP 318
  *   shuffles the two orderings apart).
  * - [preparations] are the note-split plumbing rows, same sort.
- * - Counts ([completedCount]/[totalCount]/[isComplete]) are crossings-only and count SENT
- *   (broadcast) as done, matching the banner/notification copy users already know.
+ * - Counts ([completedCount]/[totalCount]/[isComplete]) are crossings-only and count broadcasts.
+ *   Check mined heights separately for confirmations.
  */
 data class LiveMigrationSnapshot(
     val transfers: List<LiveMigrationTransfer>,
