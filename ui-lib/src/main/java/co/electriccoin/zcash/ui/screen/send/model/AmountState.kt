@@ -142,6 +142,7 @@ sealed interface AmountState {
         private const val KEY_VALUE = "value" // $NON-NLS
         private const val KEY_FIAT_CODE = "fiat_code"
         private const val KEY_FIAT_VALUE = "fiat_value" // $NON-NLS
+        private const val KEY_ROUNDED = "rounded"
         private const val KEY_ZATOSHI = "zatoshi" // $NON-NLS
         private const val KEY_LAST_FIELD_CHANGED_BY_USER = "last_field_changed_by_user" // $NON-NLS
 
@@ -166,6 +167,7 @@ sealed interface AmountState {
                                         value = stringRes(amountString),
                                         fiatValue = restoredFiat,
                                         zatoshi = Zatoshi(it[KEY_ZATOSHI] as Long),
+                                        rounded = it[KEY_ROUNDED] == true,
                                         lastFieldChangedByUser = lastFieldChangedByUser,
                                         fiatCode = it[KEY_FIAT_CODE] as? String,
                                     )
@@ -195,6 +197,7 @@ sealed interface AmountState {
                 is Valid -> {
                     saverMap[KEY_TYPE] = TYPE_VALID
                     saverMap[KEY_ZATOSHI] = this.zatoshi.value
+                    saverMap[KEY_ROUNDED] = rounded
                 }
 
                 is Invalid -> {
@@ -251,5 +254,14 @@ internal fun AmountState.refreshSend(
         val matches = this is AmountState.Valid && refreshed is AmountState.Valid && zatoshi == refreshed.zatoshi
         if (zec.isBlank() || matches) return refreshed
     }
-    return AmountState.newFromZec(zec, fiat, publicRecipient, rate, lastFieldChangedByUser, fiatCode)
+    val next = AmountState.newFromZec(zec, fiat, publicRecipient, rate, lastFieldChangedByUser, fiatCode)
+    return next.retainRounding(this, rate)
+}
+
+private fun AmountState.retainRounding(original: AmountState, rate: ExchangeRateState): AmountState {
+    val wasRounded = original is AmountState.Valid && original.rounded
+    val retained = !fiatValue.isEmpty() && rate.usableConversion() == null
+    return if (wasRounded && this is AmountState.Valid && retained) {
+        copy(rounded = true)
+    } else this
 }

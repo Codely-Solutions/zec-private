@@ -22,6 +22,15 @@ class ZashiNumberTextFieldParserTest {
     // region normalizeInput
 
     @Test
+    fun longPastedSeparatorRunsAreHandledInOnePass() {
+        val suffix = ".,".repeat(20_000)
+        assertEquals(".", ZashiNumberTextFieldParser.normalizeInput(suffix))
+        assertEquals("1.25", ZashiNumberTextFieldParser.normalizeInput("1.25" + suffix))
+        assertEquals("1234567.", ZashiNumberTextFieldParser.normalizeInput("1,234,567" + suffix))
+    }
+
+
+    @Test
     fun normalizeInput_convertsTypedCommaToPeriod() {
         // Deceptive keyboard: the user types a comma as the decimal separator.
         assertEquals("1.5", ZashiNumberTextFieldParser.normalizeInput("1,5"))

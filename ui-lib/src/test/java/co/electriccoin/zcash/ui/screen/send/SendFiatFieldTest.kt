@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -46,6 +48,31 @@ class SendFiatFieldTest {
     val compose = createComposeRule()
 
     @Test
+    fun movingTheCursorInTheOtherCurrencyCannotEditAPayment() {
+        val rate = ExchangeRateState.Data(
+            isLoading = false,
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 400.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        val exact = AmountState.newFromZec("0.000075", "", true, rate)
+        val typed = AmountState.newFromFiat("0.03", true, rate)
+        val amount = mutableStateOf(exact)
+        compose.setContent {
+            ZcashTheme {
+                SendFormAmountTextField(amount.value, ImeAction.Done, true, rate, { amount.value = it }, null)
+            }
+        }
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[1].performTextInputSelection(TextRange(1))
+        compose.runOnIdle {
+            assertEquals(exact, amount.value)
+            amount.value = typed
+        }
+        fields[0].performTextInputSelection(TextRange(1))
+        compose.runOnIdle { assertEquals(typed, amount.value) }
+    }
+
+    @Test
     fun restoredRoundedPaymentKeepsTypedFiatAndDisclosesRounding() {
         val context = RuntimeEnvironment.getApplication()
         val rate = ExchangeRateState.Data(
@@ -57,6 +84,11 @@ class SendFiatFieldTest {
         val saver = AmountState.getSaver(context)
         val saved = with(saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(typed) }
         val restored = requireNotNull(saver.restore(requireNotNull(saved)))
+        val stale = rate.copy(isStale = true)
+        val expired = assertIs<AmountState.Valid>(restored.refreshSend(context, true, stale))
+        assertEquals(true, expired.rounded)
+        assertEquals("0.03", expired.fiatValue.getString(context))
+        assertEquals(Zatoshi(5_000), expired.zatoshi)
         val refreshed = restored.refreshSend(context, true, rate)
         assertEquals(typed, refreshed)
         assertEquals(Zatoshi(5_000), assertIs<AmountState.Valid>(refreshed).zatoshi)

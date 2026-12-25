@@ -208,8 +208,11 @@ fun ZashiTextField(
         state =
             enhancedValueState.copy(
                 onValueChange = { newInnerState ->
+                    val previous = enhancedValueState.innerState.value.getString(context, locale)
+                    val next = newInnerState.value.getString(context, locale)
                     enhancedValueState = enhancedValueState.copy(innerState = newInnerState)
-                    state.onValueChange(newInnerState.value.getString(context, locale))
+                    // A cursor move updates local selection, but must not reprice a payment.
+                    if (previous != next) state.onValueChange(next)
                 }
             ),
         textStyle = textStyle,

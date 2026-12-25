@@ -31162,7 +31162,7 @@ index 6742c1802..59d7d81e9 100644
 -    if (hazeState.blurEnabled) {
 +    if (isZashiFrostBlurEnabled()) {
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
-index f3f682346..78d365877 100644
+index f3f682346..b955b0332 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
 @@ -67,23 +67,21 @@ fun ZashiNumberTextField(
@@ -31210,6 +31210,9 @@ index f3f682346..78d365877 100644
 +        contentPadding = contentPadding,
 +        colors = colors,
 +    )
+@@ -250 +248 @@ object ZashiNumberTextFieldParser {
+-            val normalizedHead = normalizeInput(cleaned.substring(0, lastSeparatorIndex))
++            val normalizedHead = normalizeInput(cleaned.trimEnd { it in separators })
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
 index 016405668..701f4f35c 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
@@ -31430,10 +31433,17 @@ index 0a1ee696f..e3bcdaf3c 100644
 -        contentColor: Color = ZashiColors.Text.textPrimary,
 +        contentColor: Color = ZashiColors.Text.textLink,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
-index 930560c21..abfae4373 100644
+index 930560c21..c101196a3 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
-@@ -306,19 +306,20 @@ private fun TextFieldInternal(
+@@ -210,0 +211,2 @@ fun ZashiTextField(
++                    val previous = enhancedValueState.innerState.value.getString(context, locale)
++                    val next = newInnerState.value.getString(context, locale)
+@@ -212 +214,2 @@ fun ZashiTextField(
+-                    state.onValueChange(newInnerState.value.getString(context, locale))
++                    // A cursor move updates local selection, but must not reprice a payment.
++                    if (previous != next) state.onValueChange(next)
+@@ -306,19 +309,20 @@ private fun TextFieldInternal(
 -    CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
 -        Column(
 -            modifier = modifier,
@@ -31473,12 +31483,12 @@ index 930560c21..abfae4373 100644
 +                            },
 +                    onValueChange = { newTextFieldValueState ->
 +                        textFieldValueState = newTextFieldValueState
-@@ -326,2 +327,2 @@ private fun TextFieldInternal(
+@@ -326,2 +330,2 @@ private fun TextFieldInternal(
 -                    val stringChanged = value != newTextFieldValueState.text
 -                    val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
 +                        val stringChanged = value != newTextFieldValueState.text
 +                        val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
-@@ -329,5 +330,5 @@ private fun TextFieldInternal(
+@@ -329,5 +333,5 @@ private fun TextFieldInternal(
 -                    lastInnerState =
 -                        InnerTextFieldState(
 -                            value = stringRes(newTextFieldValueState.text),
@@ -31489,7 +31499,7 @@ index 930560c21..abfae4373 100644
 +                                value = stringRes(newTextFieldValueState.text),
 +                                selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
 +                            )
-@@ -335,22 +336,3 @@ private fun TextFieldInternal(
+@@ -335,22 +339,3 @@ private fun TextFieldInternal(
 -                    if (stringChanged || selectionChanged) {
 -                        state.onValueChange(lastInnerState)
 -                    }
@@ -31515,7 +31525,7 @@ index 930560c21..abfae4373 100644
 +                        if (stringChanged || selectionChanged) {
 +                            state.onValueChange(lastInnerState)
 +                        }
-@@ -358,16 +339,0 @@ private fun TextFieldInternal(
+@@ -358,16 +342,0 @@ private fun TextFieldInternal(
 -                    placeholder =
 -                        if (placeholder != null) {
 -                            {
@@ -31532,7 +31542,7 @@ index 930560c21..abfae4373 100644
 -                    supportingText = null,
 -                    shape = shape,
 -                    singleLine = singleLine,
-@@ -375 +341,6 @@ private fun TextFieldInternal(
+@@ -375 +344,6 @@ private fun TextFieldInternal(
 -                    isError = state.isError,
 +                    readOnly = false,
 +                    textStyle = mergedTextStyle,
@@ -31540,7 +31550,7 @@ index 930560c21..abfae4373 100644
 +                    visualTransformation = visualTransformation,
 +                    keyboardOptions = keyboardOptions,
 +                    keyboardActions = keyboardActions,
-@@ -377,4 +348,34 @@ private fun TextFieldInternal(
+@@ -377,4 +351,34 @@ private fun TextFieldInternal(
 -                    colors = androidColors,
 -                    contentPadding = contentPadding
 -                )
@@ -31579,7 +31589,7 @@ index 930560c21..abfae4373 100644
 +                        contentPadding = contentPadding
 +                    )
 +                }
-@@ -382,7 +383,8 @@ private fun TextFieldInternal(
+@@ -382,7 +386,8 @@ private fun TextFieldInternal(
 -            if (state.error != null && state.error.getValue().isNotEmpty()) {
 -                Spacer(modifier = Modifier.height(6.dp))
 -                Text(
@@ -37305,6 +37315,20 @@ index 000000000..64f0d503e
 +        )
 +    }
 +}
+diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextFieldParserTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextFieldParserTest.kt
+index b326ef50b..546c29db3 100644
+--- a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextFieldParserTest.kt
++++ b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextFieldParserTest.kt
+@@ -23,0 +24,9 @@ class ZashiNumberTextFieldParserTest {
++    @Test
++    fun longPastedSeparatorRunsAreHandledInOnePass() {
++        val suffix = ".,".repeat(20_000)
++        assertEquals(".", ZashiNumberTextFieldParser.normalizeInput(suffix))
++        assertEquals("1.25", ZashiNumberTextFieldParser.normalizeInput("1.25" + suffix))
++        assertEquals("1234567.", ZashiNumberTextFieldParser.normalizeInput("1,234,567" + suffix))
++    }
++
++
 diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt
 index 43c17b0ae..328af8100 100644
 --- a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt
@@ -65457,7 +65481,7 @@ index fb69233f2..00702d247 100644
 +                } catch (_: Exception) {
 +                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
-index 8efabf05c..caf5666af 100644
+index 8efabf05c..ad56a2417 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
 @@ -8,0 +9 @@ import cash.z.ecc.android.sdk.model.toZatoshi
@@ -65541,8 +65565,14 @@ index 8efabf05c..caf5666af 100644
 -            value: String,
 @@ -109,0 +109 @@ sealed interface AmountState {
 +            roundForSend: Boolean = true,
-@@ -112,37 +112,24 @@ sealed interface AmountState {
--
+@@ -111,0 +112,6 @@ sealed interface AmountState {
++            val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
++            val conversion = exchangeRateState.usableConversion()
++            val code = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
++            val converted = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
++            val zatoshi = if (roundForSend) converted?.floor() else converted
++            val invalidZero = zatoshi?.value == 0L && (isTransparentOrTextRecipient || fiatAmount?.signum() == 1)
+@@ -113,36 +119,17 @@ sealed interface AmountState {
 -            val fiatAmount =
 -                ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
 -                    ?: return Invalid(
@@ -65579,13 +65609,6 @@ index 8efabf05c..caf5666af 100644
 -                        lastFieldChangedByUser = AmountField.FIAT
 -                    )
 -                }
-+            val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
-+            val conversion = exchangeRateState.usableConversion()
-+            val code = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
-+            val converted = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
-+            val zatoshi = if (roundForSend) converted?.floor() else converted
-+            val invalidZero = zatoshi?.value == 0L && (isTransparentOrTextRecipient || fiatAmount?.signum() == 1)
-+
 +            // A later recipient or rate change must not revive a previous ZEC amount.
 +            return if (zatoshi == null || invalidZero) {
 +                Invalid(
@@ -65605,17 +65628,20 @@ index 8efabf05c..caf5666af 100644
 +                )
 @@ -155,0 +143 @@ sealed interface AmountState {
 +        private const val KEY_FIAT_CODE = "fiat_code"
-@@ -172,0 +161,2 @@ sealed interface AmountState {
+@@ -156,0 +145 @@ sealed interface AmountState {
++        private const val KEY_ROUNDED = "rounded"
+@@ -172,0 +162,2 @@ sealed interface AmountState {
 +                            val restoredFiat =
 +                                stringRes(if (lastFieldChangedByUser == AmountField.FIAT) fiatAmountString else "")
-@@ -177 +167 @@ sealed interface AmountState {
+@@ -177 +168 @@ sealed interface AmountState {
 -                                        fiatValue = stringRes(fiatAmountString),
 +                                        fiatValue = restoredFiat,
-@@ -179 +169,2 @@ sealed interface AmountState {
+@@ -179 +170,3 @@ sealed interface AmountState {
 -                                        lastFieldChangedByUser = lastFieldChangedByUser
++                                        rounded = it[KEY_ROUNDED] == true,
 +                                        lastFieldChangedByUser = lastFieldChangedByUser,
 +                                        fiatCode = it[KEY_FIAT_CODE] as? String,
-@@ -185,3 +176,4 @@ sealed interface AmountState {
+@@ -185,3 +178,4 @@ sealed interface AmountState {
 -                                        value = stringRes(amountString),
 -                                        fiatValue = stringRes(fiatAmountString),
 -                                        lastFieldChangedByUser = lastFieldChangedByUser
@@ -65623,9 +65649,11 @@ index 8efabf05c..caf5666af 100644
 +                                        fiatValue = restoredFiat,
 +                                        lastFieldChangedByUser = lastFieldChangedByUser,
 +                                        fiatCode = it[KEY_FIAT_CODE] as? String,
-@@ -211,0 +204 @@ sealed interface AmountState {
+@@ -205,0 +200 @@ sealed interface AmountState {
++                    saverMap[KEY_ROUNDED] = rounded
+@@ -211,0 +207 @@ sealed interface AmountState {
 +            fiatCode?.let { saverMap[KEY_FIAT_CODE] = it }
-@@ -221,0 +215,41 @@ enum class AmountField { ZEC, FIAT }
+@@ -221,0 +218,50 @@ enum class AmountField { ZEC, FIAT }
 +
 +internal fun AmountState.hasInvalidFiatInput(rate: ExchangeRateState.Data): Boolean {
 +    val editable = rate.usableConversion() != null
@@ -65665,7 +65693,16 @@ index 8efabf05c..caf5666af 100644
 +        val matches = this is AmountState.Valid && refreshed is AmountState.Valid && zatoshi == refreshed.zatoshi
 +        if (zec.isBlank() || matches) return refreshed
 +    }
-+    return AmountState.newFromZec(zec, fiat, publicRecipient, rate, lastFieldChangedByUser, fiatCode)
++    val next = AmountState.newFromZec(zec, fiat, publicRecipient, rate, lastFieldChangedByUser, fiatCode)
++    return next.retainRounding(this, rate)
++}
++
++private fun AmountState.retainRounding(original: AmountState, rate: ExchangeRateState): AmountState {
++    val wasRounded = original is AmountState.Valid && original.rounded
++    val retained = !fiatValue.isEmpty() && rate.usableConversion() == null
++    return if (wasRounded && this is AmountState.Valid && retained) {
++        copy(rounded = true)
++    } else this
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 index 35a4fc25e..7283d6a8a 100644
@@ -96341,10 +96378,10 @@ index 000000000..019d7e6b9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
 new file mode 100644
-index 000000000..529d3c158
+index 000000000..ecf531c67
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,193 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -96355,6 +96392,8 @@ index 000000000..529d3c158
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performTextReplacement
++import androidx.compose.ui.test.performTextInputSelection
++import androidx.compose.ui.text.TextRange
 +import androidx.compose.ui.text.input.ImeAction
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -96393,6 +96432,31 @@ index 000000000..529d3c158
 +    val compose = createComposeRule()
 +
 +    @Test
++    fun movingTheCursorInTheOtherCurrencyCannotEditAPayment() {
++        val rate = ExchangeRateState.Data(
++            isLoading = false,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 400.0, FiatCurrency.USD),
++            onRefresh = {},
++        )
++        val exact = AmountState.newFromZec("0.000075", "", true, rate)
++        val typed = AmountState.newFromFiat("0.03", true, rate)
++        val amount = mutableStateOf(exact)
++        compose.setContent {
++            ZcashTheme {
++                SendFormAmountTextField(amount.value, ImeAction.Done, true, rate, { amount.value = it }, null)
++            }
++        }
++        val fields = compose.onAllNodes(hasSetTextAction())
++        fields[1].performTextInputSelection(TextRange(1))
++        compose.runOnIdle {
++            assertEquals(exact, amount.value)
++            amount.value = typed
++        }
++        fields[0].performTextInputSelection(TextRange(1))
++        compose.runOnIdle { assertEquals(typed, amount.value) }
++    }
++
++    @Test
 +    fun restoredRoundedPaymentKeepsTypedFiatAndDisclosesRounding() {
 +        val context = RuntimeEnvironment.getApplication()
 +        val rate = ExchangeRateState.Data(
@@ -96404,6 +96468,11 @@ index 000000000..529d3c158
 +        val saver = AmountState.getSaver(context)
 +        val saved = with(saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(typed) }
 +        val restored = requireNotNull(saver.restore(requireNotNull(saved)))
++        val stale = rate.copy(isStale = true)
++        val expired = assertIs<AmountState.Valid>(restored.refreshSend(context, true, stale))
++        assertEquals(true, expired.rounded)
++        assertEquals("0.03", expired.fiatValue.getString(context))
++        assertEquals(Zatoshi(5_000), expired.zatoshi)
 +        val refreshed = restored.refreshSend(context, true, rate)
 +        assertEquals(typed, refreshed)
 +        assertEquals(Zatoshi(5_000), assertIs<AmountState.Valid>(refreshed).zatoshi)

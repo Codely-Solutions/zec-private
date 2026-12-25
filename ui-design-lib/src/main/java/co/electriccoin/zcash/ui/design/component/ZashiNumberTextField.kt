@@ -245,7 +245,7 @@ object ZashiNumberTextFieldParser {
 
         if (lastSeparatorIndex == cleaned.lastIndex) {
             // Trailing separator: only the decimal point when the rest isn't already a decimal.
-            val normalizedHead = normalizeInput(cleaned.substring(0, lastSeparatorIndex))
+            val normalizedHead = normalizeInput(cleaned.trimEnd { it in separators })
             return if (normalizedHead.contains(decimalSeparator)) {
                 normalizedHead
             } else {
