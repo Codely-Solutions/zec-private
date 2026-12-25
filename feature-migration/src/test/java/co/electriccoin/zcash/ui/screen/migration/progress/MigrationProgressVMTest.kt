@@ -5,7 +5,11 @@ import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationPreparation
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
-import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.design.util.getString
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,7 +19,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
- * Pure-logic coverage for the Migration Progress row rendering and header subtitle.
+ * Resource-backed coverage for the Migration Progress row rendering and header subtitle.
  *
  * Finalized 2026-08-03 (decision with the product owner) against 4 Figma reference screens: no debug-only
  * raw engine word is shown anywhere anymore, "Overdue" stays gone (decision 2026-07-31, reaffirmed
@@ -27,7 +31,11 @@ import kotlin.time.Instant
  *
  * Uses top-level internal functions only — no Koin, no Android, no ViewModel required.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
 class MigrationProgressVMTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+
     private val now: Instant = Instant.fromEpochSeconds(1_000_000L)
 
     private fun transfer(
@@ -79,14 +87,14 @@ class MigrationProgressVMTest {
     fun transferRowDisplay_expired_blocker_wins_regardless_of_schedule() {
         val t = transfer(blocker = MigrationTransferBlocker.EXPIRED, scheduledAt = now - 5.minutes)
         val display = transferRowDisplay(t, now, isLastRowOverall = false)
-        assertEquals("Expired", display.label.asString())
+        assertEquals("Expired", display.label.getString(context))
         assertFalse(display.isReadyNow)
     }
 
     @Test
     fun transferRowDisplay_unprovable_anchor_shows_needs_reschedule() {
         val t = transfer(blocker = MigrationTransferBlocker.UNPROVABLE_ANCHOR)
-        assertEquals("Needs reschedule", transferRowDisplay(t, now, false).label.asString())
+        assertEquals("Needs reschedule", transferRowDisplay(t, now, false).label.getString(context))
     }
 
     @Test
@@ -95,22 +103,22 @@ class MigrationProgressVMTest {
         // NOT painted "Ready now" while a signature is still owed.
         val t = transfer(blocker = MigrationTransferBlocker.SIGNATURE, scheduledAt = now - 1.minutes)
         val display = transferRowDisplay(t, now, false)
-        assertEquals("Awaiting signature", display.label.asString())
+        assertEquals("Awaiting signature", display.label.getString(context))
         assertFalse(display.isReadyNow)
     }
 
     @Test
     fun transferRowDisplay_sent_without_mined_time_shows_plain_sent() {
         val t = transfer(isSent = true, minedAt = null)
-        assertEquals("Sent", transferRowDisplay(t, now, false).label.asString())
+        assertEquals("Sent", transferRowDisplay(t, now, false).label.getString(context))
     }
 
     @Test
     fun transferRowDisplay_sent_with_mined_time_shows_relative_ago() {
         val t = transfer(isSent = true, minedAt = now - 20.minutes)
         val display = transferRowDisplay(t, now, false)
-        assertTrue(display.label.asString().startsWith("Sent "), display.label.asString())
-        assertTrue(display.label.asString().endsWith(" ago"), display.label.asString())
+        assertTrue(display.label.getString(context).startsWith("Sent "), display.label.getString(context))
+        assertTrue(display.label.getString(context).endsWith(" ago"), display.label.getString(context))
         assertFalse(display.isReadyNow)
     }
 
@@ -120,7 +128,7 @@ class MigrationProgressVMTest {
         // on-chain, so "Sent X ago" shows the real elapsed time even below the 10 min testnet /
         // 1 h mainnet privacy floor that still applies to UPCOMING (not-yet-sent) estimates.
         val t = transfer(isSent = true, minedAt = now - 1.minutes)
-        assertEquals("Sent ~1 min ago", transferRowDisplay(t, now, false).label.asString())
+        assertEquals("Sent ~1 min ago", transferRowDisplay(t, now, false).label.getString(context))
     }
 
     @Test
@@ -129,17 +137,17 @@ class MigrationProgressVMTest {
         // ("Sent"). Figma never shows "Confirmed" — both collapse to "Sent {relative} ago"/"Sent".
         val sentOnly = transferRowDisplay(transfer(isSent = true, minedAt = null), now, false)
         val sentAndMined = transferRowDisplay(transfer(isSent = true, minedAt = now - 20.minutes), now, false)
-        assertTrue(sentOnly.label.asString().startsWith("Sent"))
-        assertTrue(sentAndMined.label.asString().startsWith("Sent"))
-        assertFalse(sentOnly.label.asString().contains("Confirmed"))
-        assertFalse(sentAndMined.label.asString().contains("Confirmed"))
+        assertTrue(sentOnly.label.getString(context).startsWith("Sent"))
+        assertTrue(sentAndMined.label.getString(context).startsWith("Sent"))
+        assertFalse(sentOnly.label.getString(context).contains("Confirmed"))
+        assertFalse(sentAndMined.label.getString(context).contains("Confirmed"))
     }
 
     @Test
     fun transferRowDisplay_not_sent_past_due_no_blocker_shows_ready_now_in_primary_color() {
         val t = transfer(scheduledAt = now - 1.minutes)
         val display = transferRowDisplay(t, now, false)
-        assertEquals("Ready now", display.label.asString())
+        assertEquals("Ready now", display.label.getString(context))
         assertTrue(display.isReadyNow)
     }
 
@@ -156,7 +164,7 @@ class MigrationProgressVMTest {
         for (blocker in selfResolvingBlockers) {
             val t = transfer(blocker = blocker, scheduledAt = now - 1.minutes)
             val display = transferRowDisplay(t, now, false)
-            assertEquals("Ready now", display.label.asString(), "blocker=$blocker")
+            assertEquals("Ready now", display.label.getString(context), "blocker=$blocker")
             assertTrue(display.isReadyNow, "blocker=$blocker")
         }
     }
@@ -166,7 +174,7 @@ class MigrationProgressVMTest {
         // Regardless of how late a healthy, unblocked transfer runs, the word "Overdue" must never
         // appear (decision 2026-07-31, reaffirmed 2026-08-03) — it reads "Ready now" instead.
         val t = transfer(scheduledAt = now - 10.minutes)
-        assertFalse(transferRowDisplay(t, now, false).label.asString().contains("Overdue", ignoreCase = true))
+        assertFalse(transferRowDisplay(t, now, false).label.getString(context).contains("Overdue", ignoreCase = true))
     }
 
     @Test
@@ -179,7 +187,7 @@ class MigrationProgressVMTest {
         val t = transfer(scheduledAt = now + 2.hours)
         assertEquals(
             "~2 h",
-            transferRowDisplay(t, now, isLastRowOverall = false, fineGrained = true).label.asString()
+            transferRowDisplay(t, now, isLastRowOverall = false, fineGrained = true).label.getString(context)
         )
     }
 
@@ -188,7 +196,7 @@ class MigrationProgressVMTest {
         val t = transfer(scheduledAt = now + 2.hours)
         assertEquals(
             "in ~2 h",
-            transferRowDisplay(t, now, isLastRowOverall = true, fineGrained = true).label.asString()
+            transferRowDisplay(t, now, isLastRowOverall = true, fineGrained = true).label.getString(context)
         )
     }
 
@@ -197,26 +205,26 @@ class MigrationProgressVMTest {
     @Test
     fun preparationRowDisplay_sent_shows_done_not_sent() {
         val display = preparationRowDisplay(prep(isSent = true), now, false)
-        assertEquals("Done", display.label.asString())
+        assertEquals("Done", display.label.getString(context))
         assertFalse(display.isReadyNow)
     }
 
     @Test
     fun preparationRowDisplay_signature_blocker_shows_awaiting_signature() {
         val display = preparationRowDisplay(prep(blocker = MigrationTransferBlocker.SIGNATURE), now, false)
-        assertEquals("Awaiting signature", display.label.asString())
+        assertEquals("Awaiting signature", display.label.getString(context))
     }
 
     @Test
     fun preparationRowDisplay_dependencies_blocker_shows_waiting_for_previous_split() {
         val display = preparationRowDisplay(prep(blocker = MigrationTransferBlocker.DEPENDENCIES), now, false)
-        assertEquals("Waiting for previous split", display.label.asString())
+        assertEquals("Waiting for previous split", display.label.getString(context))
     }
 
     @Test
     fun preparationRowDisplay_not_sent_past_due_no_blocker_shows_ready_now() {
         val display = preparationRowDisplay(prep(scheduledAt = now - 1.minutes), now, false)
-        assertEquals("Ready now", display.label.asString())
+        assertEquals("Ready now", display.label.getString(context))
         assertTrue(display.isReadyNow)
     }
 
@@ -232,7 +240,7 @@ class MigrationProgressVMTest {
                 isLastRowOverall = true,
                 fineGrained = true,
             )
-        assertEquals("in ~10 min", display.label.asString())
+        assertEquals("in ~10 min", display.label.getString(context))
     }
 
     @Test
@@ -244,34 +252,33 @@ class MigrationProgressVMTest {
                 isLastRowOverall = false,
                 fineGrained = true,
             )
-        assertEquals("~10 min", display.label.asString())
+        assertEquals("~10 min", display.label.getString(context))
     }
 
     // ── sentRowDisplay directly ────────────────────────────────────────────────
 
     @Test
     fun sentRowDisplay_no_mined_time_is_plain_sent() {
-        assertEquals("Sent", sentRowDisplay(minedAt = null, now = now).label.asString())
+        assertEquals("Sent", sentRowDisplay(minedAt = null, now = now).label.getString(context))
     }
 
     @Test
     fun sentRowDisplay_with_mined_time_appends_relative_ago() {
         val display = sentRowDisplay(minedAt = now - 2.minutes, now = now)
-        assertTrue(display.label.asString().startsWith("Sent "))
-        assertTrue(display.label.asString().endsWith(" ago"))
+        assertTrue(display.label.getString(context).startsWith("Sent "))
+        assertTrue(display.label.getString(context).endsWith(" ago"))
     }
 
     @Test
     fun sentRowDisplay_ago_is_not_floored_by_the_privacy_minimum() {
-        assertEquals("Sent ~2 min ago", sentRowDisplay(minedAt = now - 2.minutes, now = now).label.asString())
+        assertEquals("Sent ~2 min ago", sentRowDisplay(minedAt = now - 2.minutes, now = now).label.getString(context))
     }
 
     // ── isAttention: unchanged, explicitly out of scope for this finalization ────────────────
 
     @Test
-    fun isAttention_only_for_expired_and_unprovable_anchor() {
-        fun isAttention(blocker: MigrationTransferBlocker?) =
-            blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR || blocker == MigrationTransferBlocker.EXPIRED
+    fun attentionMarksOnlyTransfersThatNeedIntervention() {
+        assertTrue(isAttention(MigrationTransferBlocker.UNSATISFIABLE))
         assertTrue(isAttention(MigrationTransferBlocker.EXPIRED))
         assertTrue(isAttention(MigrationTransferBlocker.UNPROVABLE_ANCHOR))
         assertFalse(isAttention(MigrationTransferBlocker.SIGNATURE))
@@ -343,9 +350,9 @@ class MigrationProgressVMTest {
         // fineGrained pinned explicitly (MOB-1669 test-flakiness follow-up, 2026-08-09) — the
         // 10-minute span here sits below the 1-hour mainnet floor, so this must not depend on
         // which Gradle flavor variant compiled this test.
-        val subtitle = migrationProgressSubtitle(snapshot, now, fineGrained = true)
+        val subtitle = migrationProgressSubtitle(snapshot, now, fineGrained = true).getString(context)
         assertTrue(subtitle.contains("over ~10 min"), subtitle)
-        assertTrue(subtitle.contains("2 remaining transfers"), subtitle)
+        assertTrue(subtitle.contains("2 pending"), subtitle)
     }
 
     @Test
@@ -360,7 +367,7 @@ class MigrationProgressVMTest {
         val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
         // fineGrained pinned explicitly (MOB-1669 test-flakiness follow-up, 2026-08-09) — see the
         // "not started" test above for why.
-        val subtitle = migrationProgressSubtitle(snapshot, now, fineGrained = true)
+        val subtitle = migrationProgressSubtitle(snapshot, now, fineGrained = true).getString(context)
         assertTrue(subtitle.contains("~25 min remaining"), subtitle)
         assertFalse(subtitle.contains("over ~"), subtitle)
     }
@@ -379,7 +386,7 @@ class MigrationProgressVMTest {
                 transfer(index = 1, id = 2).copy(scheduledAt = now - 1.minutes),
             )
         val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
-        val subtitle = migrationProgressSubtitle(snapshot, now)
+        val subtitle = migrationProgressSubtitle(snapshot, now).getString(context)
         assertFalse(subtitle.contains("min remaining"), "must not claim a duration once running late: $subtitle")
         assertFalse(subtitle.contains("Overdue", ignoreCase = true), subtitle)
         assertTrue(subtitle.contains("Finishing up"), subtitle)
@@ -389,20 +396,24 @@ class MigrationProgressVMTest {
     fun migrationProgressSubtitle_complete_shows_all_complete() {
         val transfers = listOf(transfer(index = 0, id = 1, isSent = true))
         val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
-        assertEquals("All 1 transfers are complete.", migrationProgressSubtitle(snapshot, now))
+        assertEquals("All transfers complete (1)", migrationProgressSubtitle(snapshot, now).getString(context))
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun StringResource.asString(): String =
-        when (this) {
-            is StringResource.ByString -> {
-                value
-            }
+    @Test
+    @Config(qualifiers = "es")
+    fun spanishTimelineDistinguishesExpiredTransfersFromPendingSignatures() {
+        fun label(blocker: MigrationTransferBlocker) =
+            transferRowDisplay(transfer(blocker = blocker), now, false).label.getString(context)
 
-            else -> {
-                val resourcesField = this::class.java.getDeclaredField("resources").also { it.isAccessible = true }
-                val parts = resourcesField.get(this) as List<StringResource>
-                parts.joinToString(separator = "") { it.asString() }
-            }
-        }
+        assertEquals("Pendiente de firma", label(MigrationTransferBlocker.SIGNATURE))
+        assertEquals("Caducada", label(MigrationTransferBlocker.EXPIRED))
+        assertEquals("Hay que reprogramar", label(MigrationTransferBlocker.UNSATISFIABLE))
+        val snapshot = LiveMigrationSnapshot(
+            transfers = listOf(transfer().copy(scheduledAt = now)),
+            preparations = emptyList(),
+            tipHeight = 1_000L,
+        )
+        val subtitle = migrationProgressSubtitle(snapshot, now, false).getString(context)
+        assertEquals("En espera (1) · Duración prevista ~1 h", subtitle)
+    }
 }

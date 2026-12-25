@@ -1,19 +1,27 @@
 package co.electriccoin.zcash.ui.common.model.migration
 
-import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.design.util.getString
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Pure-logic coverage for the "Prepare Your Balance" detail-sheet helpers shared by
+ * Resource-backed coverage for the "Prepare Your Balance" detail-sheet helpers shared by
  * MigrationReviewScreen and MigrationProgressScreen (Figma "PR App Designs Q3'26" node
  * 5207:16023, 2026-08-03).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
 class MigrationPreparationDetailsTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+
     @Test
     fun preparationStepTitle_formats_transaction_n_of_m() {
-        assertEquals("Transaction 1 of 4", preparationStepTitle(1, 4).asString())
-        assertEquals("Transaction 4 of 4", preparationStepTitle(4, 4).asString())
+        assertEquals("Transaction 1 of 4", preparationStepTitle(1, 4).getString(context))
+        assertEquals("Transaction 4 of 4", preparationStepTitle(4, 4).getString(context))
     }
 
     @Test
@@ -25,8 +33,8 @@ class MigrationPreparationDetailsTest {
         // testnet-floor expectation must not depend on which Gradle flavor variant compiled this
         // JVM test (isTestnetBuildFlavor()'s ambient BuildConfig.FLAVOR default resolves
         // differently under testZcashmainnetStoreDebugUnitTest vs testZcashtestnetStoreDebugUnitTest).
-        assertEquals("in ~10 min", preparationStepTimeLabel(0L, fineGrained = true).asString())
-        assertEquals("in ~10 min", preparationStepTimeLabel(-100L, fineGrained = true).asString())
+        assertEquals("in ~10 min", preparationStepTimeLabel(0L, fineGrained = true).getString(context))
+        assertEquals("in ~10 min", preparationStepTimeLabel(-100L, fineGrained = true).getString(context))
     }
 
     @Test
@@ -38,7 +46,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = listOf(1, 2),
                 isDueNow = false,
             )
-        assertEquals("Done", status.asString())
+        assertEquals("Done", status.getString(context))
     }
 
     @Test
@@ -50,7 +58,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = emptyList(),
                 isDueNow = true,
             )
-        assertEquals("Awaiting signature", status.asString())
+        assertEquals("Awaiting signature", status.getString(context))
     }
 
     @Test
@@ -63,7 +71,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = listOf(1, 2),
                 isDueNow = true,
             )
-        assertEquals("Waits on steps 1 & 2", status.asString())
+        assertEquals("Waits on steps 1 & 2", status.getString(context))
     }
 
     @Test
@@ -75,7 +83,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = listOf(3),
                 isDueNow = false,
             )
-        assertEquals("Waits on step 3", status.asString())
+        assertEquals("Waits on step 3", status.getString(context))
     }
 
     @Test
@@ -87,7 +95,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = listOf(1, 2, 3),
                 isDueNow = false,
             )
-        assertEquals("Waits on steps 1, 2 & 3", status.asString())
+        assertEquals("Waits on steps 1, 2 & 3", status.getString(context))
     }
 
     @Test
@@ -99,7 +107,7 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = emptyList(),
                 isDueNow = true,
             )
-        assertEquals("Ready to send", status.asString())
+        assertEquals("Ready to send", status.getString(context))
     }
 
     @Test
@@ -111,20 +119,6 @@ class MigrationPreparationDetailsTest {
                 dependsOnNumbers = emptyList(),
                 isDueNow = false,
             )
-        assertEquals("Preparing", status.asString())
+        assertEquals("Preparing", status.getString(context))
     }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun StringResource.asString(): String =
-        when (this) {
-            is StringResource.ByString -> {
-                value
-            }
-
-            else -> {
-                val resourcesField = this::class.java.getDeclaredField("resources").also { it.isAccessible = true }
-                val parts = resourcesField.get(this) as List<StringResource>
-                parts.joinToString(separator = "") { it.asString() }
-            }
-        }
 }

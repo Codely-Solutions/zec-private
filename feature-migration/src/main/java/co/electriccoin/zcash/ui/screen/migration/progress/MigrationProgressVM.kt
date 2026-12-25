@@ -115,7 +115,7 @@ class MigrationProgressVM(
         exchangeRateState: ExchangeRateState,
     ): MigrationProgressState {
         val now = Clock.System.now()
-        val subtitle = stringRes(migrationProgressSubtitle(snapshot, now))
+        val subtitle = migrationProgressSubtitle(snapshot, now)
 
         val totalZatoshi = snapshot.transfers.sumOf { it.amountZatoshi }
         val totalAmount = stringRes(Zatoshi(totalZatoshi))
@@ -187,14 +187,7 @@ class MigrationProgressVM(
                         fiatAmount = fiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
                         statusLabel = display.label,
                         isReadyNow = display.isReadyNow,
-                        // Attention paint (orange) ONLY for genuine, cannot-heal-on-its-own states —
-                        // never for a merely-late-but-healthy transfer (the old "overdue" false
-                        // alarm). Expired, the synthetic unprovable-anchor, and the engine-native
-                        // unsatisfiable verdict (2026-08-05: same "can never mine" category).
-                        isAttention =
-                            t.blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR ||
-                                t.blocker == MigrationTransferBlocker.EXPIRED ||
-                                t.blocker == MigrationTransferBlocker.UNSATISFIABLE,
+                        isAttention = isAttention(t.blocker),
                         isSent = t.isSent,
                     )
                 },
@@ -215,7 +208,11 @@ class MigrationProgressVM(
         if (preparations.size <= 1) return null
         val active = preparations.firstOrNull { !it.isSent }
         return if (active == null) {
-            MigrationProgressPreparationSummary(statusLabel = stringRes("Done"), isReadyNow = false, isSent = true)
+            MigrationProgressPreparationSummary(
+                statusLabel = stringRes(DesignR.string.migrationTimeline_done),
+                isReadyNow = false,
+                isSent = true,
+            )
         } else {
             val isLastRowOverall = active.id == preparations.last().id && snapshot.transfers.isEmpty()
             val display = preparationRowDisplay(active, now, isLastRowOverall)
@@ -338,40 +335,28 @@ internal fun migrationProgressSubtitle(
     snapshot: LiveMigrationSnapshot,
     now: Instant,
     fineGrained: Boolean = isTestnetBuildFlavor(),
-): String {
+): StringResource {
     // Scheduled moments across preparations AND transfers, used for both the pre-start static
     // total-span estimate and the in-progress remaining-time countdown below.
     val allScheduled = (snapshot.transfers.map { it.scheduledAt } + snapshot.preparations.map { it.scheduledAt })
     val firstScheduled = allScheduled.minOrNull() ?: now
     val lastScheduled = allScheduled.maxOrNull() ?: now
-    val remainingCount = snapshot.totalCount - snapshot.completedCount
+    val count = snapshot.totalCount
+    val left = count - snapshot.completedCount
+    val remaining = (lastScheduled - now).inWholeSeconds
     return when {
-        snapshot.isComplete -> {
-            "All ${snapshot.totalCount} transfers are complete."
-        }
-
-        // Not yet started (no transfer has completed): keep today's existing static total-span
-        // framing unchanged — this task only changes the in-progress copy.
+        snapshot.isComplete -> stringRes(DesignR.string.migrationTimeline_allDone, count)
         snapshot.completedCount <= 0 -> {
             val span = (lastScheduled - firstScheduled).inWholeSeconds
-            "Your balance splits into ${snapshot.totalCount} transfers over " +
-                "${formatMigrationDuration(span, fineGrained = fineGrained)}. There are " +
-                "$remainingCount remaining transfers."
+            stringRes(DesignR.string.migrationTimeline_planned, count, formatMigrationDuration(span, fineGrained))
         }
-
-        // In progress: the header now counts down remaining time instead of showing a static total.
-        else -> {
-            val remaining = (lastScheduled - now).inWholeSeconds
-            if (remaining > 0) {
-                "Your balance splits into ${snapshot.totalCount} transfers. About " +
-                    "${formatMigrationDuration(remaining, fineGrained = fineGrained)} remaining. There are " +
-                    "$remainingCount remaining transfers."
-            } else {
-                // Running late but healthy — never claim a duration here (see doc above).
-                "Your balance splits into ${snapshot.totalCount} transfers. Finishing up… " +
-                    "There are $remainingCount remaining transfers."
-            }
-        }
+        remaining > 0 -> stringRes(
+            DesignR.string.migrationTimeline_remaining,
+            left,
+            count,
+            formatMigrationDuration(remaining, fineGrained),
+        )
+        else -> stringRes(DesignR.string.migrationTimeline_finishing, left, count)
     }
 }
 
@@ -384,6 +369,11 @@ internal data class MigrationRowDisplay(
     val label: StringResource,
     val isReadyNow: Boolean,
 )
+
+internal fun isAttention(blocker: MigrationTransferBlocker?): Boolean =
+    blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR ||
+        blocker == MigrationTransferBlocker.EXPIRED ||
+        blocker == MigrationTransferBlocker.UNSATISFIABLE
 
 /**
  * Row state for a crossing transfer, in Figma's priority order (2026-08-03 finalization, decision
@@ -420,19 +410,16 @@ internal fun transferRowDisplay(
 ): MigrationRowDisplay =
     when {
         t.blocker == MigrationTransferBlocker.EXPIRED -> {
-            MigrationRowDisplay(stringRes("Expired"), isReadyNow = false)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_expired), isReadyNow = false)
         }
 
-        t.blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR -> {
-            MigrationRowDisplay(stringRes("Needs reschedule"), isReadyNow = false)
-        }
-
-        t.blocker == MigrationTransferBlocker.UNSATISFIABLE -> {
-            MigrationRowDisplay(stringRes("Needs reschedule"), isReadyNow = false)
+        t.blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR ||
+            t.blocker == MigrationTransferBlocker.UNSATISFIABLE -> {
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_reschedule), isReadyNow = false)
         }
 
         t.blocker == MigrationTransferBlocker.SIGNATURE -> {
-            MigrationRowDisplay(stringRes("Awaiting signature"), isReadyNow = false)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_signature), isReadyNow = false)
         }
 
         t.isSent -> {
@@ -440,7 +427,7 @@ internal fun transferRowDisplay(
         }
 
         t.scheduledAt <= now -> {
-            MigrationRowDisplay(stringRes("Ready now"), isReadyNow = true)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_ready), isReadyNow = true)
         }
 
         else -> {
@@ -463,19 +450,19 @@ internal fun preparationRowDisplay(
 ): MigrationRowDisplay =
     when {
         p.isSent -> {
-            MigrationRowDisplay(stringRes("Done"), isReadyNow = false)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_done), isReadyNow = false)
         }
 
         p.blocker == MigrationTransferBlocker.SIGNATURE -> {
-            MigrationRowDisplay(stringRes("Awaiting signature"), isReadyNow = false)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_signature), isReadyNow = false)
         }
 
         p.blocker == MigrationTransferBlocker.DEPENDENCIES -> {
-            MigrationRowDisplay(stringRes("Waiting for previous split"), isReadyNow = false)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_waiting), isReadyNow = false)
         }
 
         p.scheduledAt <= now -> {
-            MigrationRowDisplay(stringRes("Ready now"), isReadyNow = true)
+            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_ready), isReadyNow = true)
         }
 
         else -> {
@@ -501,14 +488,13 @@ internal fun sentRowDisplay(
         // this specific label has no privacy benefit left, only less-informative copy.
         MigrationRowDisplay(
             stringRes(
-                "Sent ${
-                    formatMigrationDuration(secondsAgo, fineGrained = fineGrained, applyPrivacyFloor = false)
-                } ago"
+                DesignR.string.migrationTimeline_sentAgo,
+                formatMigrationDuration(secondsAgo, fineGrained = fineGrained, applyPrivacyFloor = false)
             ),
             isReadyNow = false
         )
     } else {
-        MigrationRowDisplay(stringRes("Sent"), isReadyNow = false)
+        MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_sent), isReadyNow = false)
     }
 
 /**
@@ -524,6 +510,10 @@ private fun futureRowDisplay(
 ): MigrationRowDisplay {
     val secondsLeft = (scheduledAt - now).inWholeSeconds
     val relative = formatMigrationDuration(secondsLeft, fineGrained = fineGrained)
-    val label = if (isLastRowOverall) "in $relative" else relative
-    return MigrationRowDisplay(stringRes(label), isReadyNow = false)
+    val label = if (isLastRowOverall) {
+        stringRes(DesignR.string.migrationTimeline_inTime, relative)
+    } else {
+        stringRes(relative)
+    }
+    return MigrationRowDisplay(label, isReadyNow = false)
 }

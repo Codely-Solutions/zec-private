@@ -379,7 +379,7 @@ private fun PrivacyReviewContent(
                 item {
                     TransferTimelineRow(
                         title = stringRes(DesignR.string.migration_common_splitBalanceTitle).getValue(),
-                        subtitle = stringRes("Ready now"),
+                        subtitle = stringRes(DesignR.string.migrationTimeline_ready),
                         amount = state.totalAmount,
                         fiatAmount = state.totalFiatAmount,
                         icon = R.drawable.ic_migration_coins_swap,
@@ -731,8 +731,8 @@ private fun PreviewPrivacyWithPreparations() =
                     estimatedDuration = stringRes("~8 min"),
                     preparations =
                         listOf(
-                            MigrationReviewPreparationState(1, stringRes("Ready now")),
-                            MigrationReviewPreparationState(2, stringRes("Ready now")),
+                            MigrationReviewPreparationState(1, stringRes(DesignR.string.migrationTimeline_ready)),
+                            MigrationReviewPreparationState(2, stringRes(DesignR.string.migrationTimeline_ready)),
                         ),
                     transfers =
                         listOf(
@@ -803,12 +803,12 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 1 of 3"),
                                         timeLabel = stringRes("in ~0 hours"),
-                                        statusLabel = stringRes("Ready to send"),
+                                        statusLabel = stringRes(DesignR.string.migrationTimeline_readyToSend),
                                     ),
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 2 of 3"),
                                         timeLabel = stringRes("in ~1 hours"),
-                                        statusLabel = stringRes("Preparing"),
+                                        statusLabel = stringRes(DesignR.string.migrationTimeline_preparing),
                                     ),
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 3 of 3"),

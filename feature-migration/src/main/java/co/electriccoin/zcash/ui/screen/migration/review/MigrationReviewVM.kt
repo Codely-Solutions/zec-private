@@ -584,7 +584,7 @@ class MigrationReviewVM(
     private fun scheduledLabel(t: TransferProposal): StringResource {
         val secondsUntil = secondsBetween(t.anchorHeight, t.nextExecutableAfterHeight)
         return when {
-            secondsUntil <= 0 -> stringRes("Ready now")
+            secondsUntil <= 0 -> stringRes(DesignR.string.migrationTimeline_ready)
 
             // Shares formatMigrationDuration's resolution rules (minute-level on testnet).
             else -> stringRes(formatMigrationDuration(secondsUntil))
@@ -599,7 +599,11 @@ class MigrationReviewVM(
     ): StringResource {
         val baseline = sched.transfers.minOfOrNull { it.anchorHeight } ?: p.broadcastHeight
         val secondsUntil = secondsBetween(baseline, p.broadcastHeight)
-        return if (secondsUntil <= 0) stringRes("Ready now") else stringRes(formatMigrationDuration(secondsUntil))
+        return if (secondsUntil <= 0) {
+            stringRes(DesignR.string.migrationTimeline_ready)
+        } else {
+            stringRes(formatMigrationDuration(secondsUntil))
+        }
     }
 
     // "in ~X hours · N steps" — the collapsed "Split Balance" row's subtitle (Figma "PR App
@@ -612,7 +616,11 @@ class MigrationReviewVM(
         val first = preparations.minByOrNull { it.broadcastHeight } ?: return null
         val baseline = sched.transfers.minOfOrNull { it.anchorHeight } ?: first.broadcastHeight
         val secondsUntil = secondsBetween(baseline, first.broadcastHeight)
-        return preparationStepTimeLabel(secondsUntil) + stringRes(" · ${preparations.size} steps")
+        return stringRes(
+            DesignR.string.migrationTimeline_stepCount,
+            preparationStepTimeLabel(secondsUntil),
+            preparations.size,
+        )
     }
 
     // The "Show details" sheet's full per-step breakdown — see MigrationPreparationDetails' doc.

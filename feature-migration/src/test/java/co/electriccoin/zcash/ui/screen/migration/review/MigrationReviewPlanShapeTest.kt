@@ -23,7 +23,11 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.design.util.getString
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -63,7 +67,11 @@ import kotlin.test.assertTrue
  *    "no split needed" and "multi-split" rendering.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
 class MigrationReviewPlanShapeTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -147,8 +155,8 @@ class MigrationReviewPlanShapeTest {
             val subtitle =
                 assertNotNull(state.preparationsSummarySubtitle, "summary subtitle must be present for >1 preparations")
             assertTrue(
-                subtitle.asString().contains("4 steps"),
-                "summary subtitle must mention the step count, got ${subtitle.asString()}",
+                subtitle.getString(context).contains("4 steps"),
+                "summary subtitle must mention the step count, got ${subtitle.getString(context)}",
             )
 
             val details =
@@ -159,24 +167,24 @@ class MigrationReviewPlanShapeTest {
             // Titles must be 1-indexed and monotonically increasing (iteration order = list order).
             assertEquals(
                 (1..4).map { "Transaction $it of 4" },
-                details.steps.map { it.title.asString() },
+                details.steps.map { it.title.getString(context) },
             )
 
             // Every step must carry a non-null, non-empty time label and status label.
             details.steps.forEach { step ->
                 assertTrue(
-                    step.timeLabel.asString().isNotEmpty(),
-                    "step '${step.title.asString()}' must have a non-empty timeLabel",
+                    step.timeLabel.getString(context).isNotEmpty(),
+                    "step '${step.title.getString(context)}' must have a non-empty timeLabel",
                 )
                 assertTrue(
-                    step.statusLabel.asString().isNotEmpty(),
-                    "step '${step.title.asString()}' must have a non-empty statusLabel",
+                    step.statusLabel.getString(context).isNotEmpty(),
+                    "step '${step.title.getString(context)}' must have a non-empty statusLabel",
                 )
             }
 
             // The two layer-0 splits (steps 1 & 2) have no dependency, so they must NOT read "Waits
             // on" — only step 3 (depends on 1 & 2) and step 4 (depends on 3) should.
-            val statuses = details.steps.map { it.statusLabel.asString() }
+            val statuses = details.steps.map { it.statusLabel.getString(context) }
             assertTrue(!statuses[0].contains("Waits"), "step 1 has no dependency, got '${statuses[0]}'")
             assertTrue(!statuses[1].contains("Waits"), "step 2 has no dependency, got '${statuses[1]}'")
             assertEquals("Waits on steps 1 & 2", statuses[2], "step 3 depends on steps 1 & 2")
@@ -332,8 +340,8 @@ class MigrationReviewPlanShapeTest {
             val prep = state.preparations.single()
             assertEquals(1, prep.number, "the single preparation must be numbered 1")
             assertTrue(
-                prep.scheduledLabel is StringResource.ByString && prep.scheduledLabel.value.isNotEmpty(),
-                "preparation scheduledLabel must be a non-empty ByString, got ${prep.scheduledLabel}",
+                prep.scheduledLabel.getString(context).isNotEmpty(),
+                "preparation scheduledLabel must be non-empty, got ${prep.scheduledLabel}",
             )
 
             // ── transfers ─────────────────────────────────────────────────────────────────────────────
@@ -399,21 +407,4 @@ class MigrationReviewPlanShapeTest {
             },
         )
     }
-
-    // preparationsSummarySubtitle/preparationDetails are built by concatenating StringResources
-    // (see MigrationReviewVM's `+` usage), which produces a CompositeStringResource rather than a
-    // plain ByString — this walks that composite via reflection to flatten it back to text.
-    @Suppress("UNCHECKED_CAST")
-    private fun StringResource.asString(): String =
-        when (this) {
-            is StringResource.ByString -> {
-                value
-            }
-
-            else -> {
-                val resourcesField = this::class.java.getDeclaredField("resources").also { it.isAccessible = true }
-                val parts = resourcesField.get(this) as List<StringResource>
-                parts.joinToString(separator = "") { it.asString() }
-            }
-        }
 }
