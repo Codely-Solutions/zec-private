@@ -1252,6 +1252,7 @@
          Localizing them needs that test harness reworked first; tracked as a known gap. -->
     <string name="migration_status_done">Done</string>
 
+    <string name="migrationReview_planUnavailable">This wallet already has a migration plan. Check its progress and Tor setting. To cancel the plan, use Restart Migration in Advanced Settings.</string>
     <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
     <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
     <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>

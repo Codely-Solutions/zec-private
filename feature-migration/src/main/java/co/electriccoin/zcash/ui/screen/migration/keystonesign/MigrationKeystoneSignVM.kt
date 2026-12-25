@@ -12,20 +12,24 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanUnavailable
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.hasCommittedMigration
 import co.electriccoin.zcash.ui.common.usecase.isMigrationPausedUntilNetworkUpgrade
 import co.electriccoin.zcash.ui.common.usecase.isMigrationWalletTipUnavailable
+import co.electriccoin.zcash.ui.common.usecase.requireReviewedMigration
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.addressbook.ADDRESS_MAX_LENGTH
 import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneScanArgs
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionState
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.ZashiAccountInfoListItemState
+import java.nio.ByteBuffer
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,9 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import java.nio.ByteBuffer
-import java.util.UUID
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationKeystoneSignVM(
@@ -96,6 +99,10 @@ class MigrationKeystoneSignVM(
                     MigrationTransferFailureState(
                         message =
                             when {
+                                error is MigrationPlanUnavailable -> {
+                                    stringRes(DesignR.string.migrationReview_planUnavailable)
+                                }
+
                                 error.isMigrationPausedUntilNetworkUpgrade() -> {
                                     stringRes(DesignR.string.migrationUpgradePaused_message)
                                 }
@@ -229,6 +236,8 @@ class MigrationKeystoneSignVM(
         fun requireCurrentRound() {
             if (!caller.isActive || !isCurrent(round)) throw CancellationException("Migration signing round changed")
         }
+        requireCurrentRound()
+        if (sdk.hasCommittedMigration()) sdk.requireReviewedMigration(sched)
         requireCurrentRound()
         val splitUnsignedPczt: ByteArray?
         val prepUnsignedPczts: List<Pair<Long, ByteArray>>

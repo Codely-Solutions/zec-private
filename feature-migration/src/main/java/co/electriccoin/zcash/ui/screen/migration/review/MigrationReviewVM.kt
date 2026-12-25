@@ -4,15 +4,14 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.MigrationPlanStaleException
 import cash.z.ecc.android.sdk.MigrationSchedule
-import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
-import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Proposal
+import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -47,27 +46,30 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.approveKeystonePlan
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
+import co.electriccoin.zcash.ui.common.repository.approveKeystonePlan
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanUnavailable
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
+import co.electriccoin.zcash.ui.common.usecase.hasCommittedMigration
+import co.electriccoin.zcash.ui.common.usecase.requireReviewedMigration
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
+import java.math.BigDecimal
+import java.math.MathContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import java.math.BigDecimal
-import java.math.MathContext
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 // Protocol target block interval in seconds, used as the fallback until a measured rate is
@@ -140,6 +142,7 @@ class MigrationReviewVM(
     private val failure = MutableStateFlow<TransferResult?>(null)
     private var ownerOfAutomaticReview: MigrationWriteOwner? = null
     private var committedSchedule: MigrationSchedule? = null
+    private var resuming: MigrationSchedule? = null
 
     init {
         proposeLce.execute {
@@ -176,30 +179,9 @@ class MigrationReviewVM(
                     }
 
                     MigrationMode.AUTOMATIC -> {
-                        // If MigrationTransferInvalidVM.onContinue() already obtained a fresh schedule
-                        // via restartCurrentMigrationStep() — whose own doc requires that returned
-                        // schedule to go through this normal confirmation flow rather than being
-                        // silently re-proposed — reuse that exact schedule instead of calling
-                        // proposeMigrationTransfers() again (see RestartMigrationScheduleRepository's
-                        // doc: the two calls compute independent guesses over the same balance that
-                        // aren't guaranteed to agree). Falls back to a fresh proposal for every
-                        // ordinary, non-recovery entry into this screen.
                         val owner = checkNotNull(ownerOfAutomaticReview)
-                        checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
-                        val accountKeyId = owner.accountKey
-                        val reused = restartMigrationScheduleRepository.consume(accountKeyId)
-                        val keystone = getSelectedWalletAccount() is KeystoneAccount
-                        val allowSplit = reused == null && (keystone || args.useTor == false)
-                        val split = if (allowSplit && sdk.isNoteSplitNeeded()) {
-                            sdk.prepareNoteSplit()
-                        } else {
-                            null
-                        }
-                        val schedule = when {
-                            reused != null -> reused
-                            split != null -> sdk.proposeMigrationTransfersFromSplit(split)
-                            else -> sdk.proposeMigrationTransfers()
-                        }
+                        val keystone = checkNotNull(migrationWrites.currentAccount(owner)) is KeystoneAccount
+                        val (schedule, split) = scheduledPlan(sdk, owner.accountKey, keystone)
                         // Only a scheduled campaign can need multiple Keystone rounds.
                         val keystoneRunCount =
                             if (keystone) {
@@ -265,6 +247,7 @@ class MigrationReviewVM(
             LceState(content, lce.loading || confirmState.loading, error?.let {
                 val message = when {
                     stale || expiredPlan -> stringRes(DesignR.string.migrationReview_reviewAgain)
+                    it.cause is MigrationPlanUnavailable -> stringRes(DesignR.string.migrationReview_planUnavailable)
                     it.cause is PrivateNoteSplitUnavailable ->
                         stringRes(DesignR.string.migrationReview_privateSplitUnavailable)
                     else -> null
@@ -405,6 +388,32 @@ class MigrationReviewVM(
         )
     }
 
+    private suspend fun scheduledPlan(
+        sdk: OrchardMigrationSdk,
+        key: String,
+        keystone: Boolean,
+    ): Pair<MigrationSchedule, NoteSplitProposal?> {
+        resuming = null
+        if (sdk.hasCommittedMigration()) {
+            val stored = pendingMigrationScheduleRepository.peek(key)
+            if (!keystone || stored == null || migrationTor.get(key) != args.useTor) throw MigrationPlanUnavailable()
+            sdk.requireReviewedMigration(stored)
+            resuming = stored
+            return stored to pendingMigrationScheduleRepository.reviewedSplit(key, stored)
+        }
+
+        // A replan has already been proposed by the SDK. Never replace it during review.
+        val reused = restartMigrationScheduleRepository.consume(key)
+        val allowSplit = reused == null && (keystone || args.useTor == false)
+        val split = if (allowSplit && sdk.isNoteSplitNeeded()) sdk.prepareNoteSplit() else null
+        val schedule = when {
+            reused != null -> reused
+            split != null -> sdk.proposeMigrationTransfersFromSplit(split)
+            else -> sdk.proposeMigrationTransfers()
+        }
+        return schedule to split
+    }
+
     private fun onConfirmAutomatic(sched: MigrationSchedule) =
         confirmLce.execute {
             if (expiredPlan || failure.value != null) return@execute
@@ -435,7 +444,7 @@ class MigrationReviewVM(
         if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
         val anchorEngine = if (account is KeystoneAccount) null else finalizeMigrationSchedule.awaitAnchorEngine()
         val finished = migrationWrites.mutate(owner) { sdk ->
-            if (!verifyPlanRoute(sdk, owner)) return@mutate false
+            if (!verifyPlanRoute(sdk, owner, schedule)) return@mutate false
             if (account is KeystoneAccount) {
                 pendingMigrationScheduleRepository.approveKeystonePlan(
                     owner.accountKey, schedule, reviewedSplit(schedule), pendingKeystonePczts
@@ -451,15 +460,24 @@ class MigrationReviewVM(
         }
     }
 
-    private suspend fun verifyPlanRoute(sdk: OrchardMigrationSdk, owner: MigrationWriteOwner): Boolean {
+    private suspend fun verifyPlanRoute(
+        sdk: OrchardMigrationSdk,
+        owner: MigrationWriteOwner,
+        schedule: MigrationSchedule,
+    ): Boolean {
         val useTor = checkNotNull(args.useTor) { "Review migration privacy again" }
         // Retrying finalization must neither change the stored route nor replace a committed plan.
         if (committedSchedule == null) {
-            check(useTor || sdk.getMigrationStateUnreconciled() !is MigrationState.InProgress) {
-                "An existing migration must keep its reviewed route"
+            val active = sdk.hasCommittedMigration()
+            if (resuming != null) {
+                val stored = pendingMigrationScheduleRepository.peek(owner.accountKey)
+                if (!active || schedule !== resuming || stored !== schedule) throw MigrationPlanUnavailable()
+                sdk.requireReviewedMigration(schedule)
+            } else {
+                if (active) throw MigrationPlanUnavailable()
+                if (migrationWrites.currentAccount(owner) == null) return false
+                migrationTor.store(owner.accountKey, useTor)
             }
-            if (migrationWrites.currentAccount(owner) == null) return false
-            migrationTor.store(owner.accountKey, useTor)
         }
         check(migrationTor.get(owner.accountKey) == useTor) { "Migration privacy does not match the reviewed route" }
         return migrationWrites.currentAccount(owner) != null
