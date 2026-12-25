@@ -24,7 +24,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,15 +46,9 @@ class MigrationPrivacyVMTest {
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            // Default is true; toggle off, then confirm.
-            vm.state.value
-                ?.checkbox
-                ?.onClick
-                ?.invoke()
+            assertNotNull(vm.state.value).checkbox.onClick()
             advanceUntilIdle()
-            vm.state.value
-                ?.onConfirm
-                ?.invoke()
+            assertNotNull(vm.state.value).onConfirm()
             advanceUntilIdle()
 
             verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, useTor = false)) }
@@ -70,9 +63,9 @@ class MigrationPrivacyVMTest {
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            vm.state.value
-                ?.onConfirm
-                ?.invoke()
+            val state = assertNotNull(vm.state.value)
+            assertEquals(true, state.checkbox.isChecked)
+            state.onConfirm()
             advanceUntilIdle()
 
             verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, useTor = true)) }
@@ -80,36 +73,25 @@ class MigrationPrivacyVMTest {
         }
 
     @Test
-    fun checkboxDefaultsToCheckedRegardlessOfProviderState() =
-        runTest {
-            val vm = vm()
-            val collectJob = launch { vm.state.collect {} }
-            advanceUntilIdle()
-
-            assertEquals(
-                true,
-                vm.state.value
-                    ?.checkbox
-                    ?.isChecked
-            )
-            collectJob.cancel()
-        }
-
-    @Test
-    fun immediateDirectReviewDisclosesWalletTorAndLeavesMigrationPreferenceAlone() = runTest {
+    fun immediateCarriesOnlyTheDisplayedChoiceIntoReview() = runTest {
         val router = mockk<NavigationRouter>(relaxed = true)
         val vm = vm(mode = MigrationMode.IMMEDIATE, router = router)
         val observer = launch { vm.state.collect {} }
         advanceUntilIdle()
         val state = assertNotNull(vm.state.value)
 
-        assertNull(state.checkbox)
-        assertEquals(stringRes(DesignR.string.migrationPrivacy_walletTorOff), state.heading)
-        assertEquals(stringRes(DesignR.string.migration_common_continueWithoutTor), state.confirmLabel)
+        assertEquals(true, state.checkbox.isChecked)
         state.onConfirm()
+        verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner, true)) }
+        state.checkbox.onClick()
+        state.onConfirm()
+        verify(exactly = 0) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner, false)) }
         advanceUntilIdle()
-
-        verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner)) }
+        val optedOut = assertNotNull(vm.state.value)
+        assertEquals(false, optedOut.checkbox.isChecked)
+        assertEquals(stringRes(DesignR.string.migration_common_continueWithoutTor), optedOut.confirmLabel)
+        optedOut.onConfirm()
+        verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner, false)) }
         observer.cancel()
     }
 

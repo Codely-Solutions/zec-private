@@ -32,9 +32,9 @@ class GetMigrationPrivacyOrReviewDestinationUseCaseTest {
     }
 
     @Test
-    fun immediateUsesWalletRoute() = runTest {
+    fun immediateRequiresWalletTorOrPromptsForTheTransfer() = runTest {
         val mode = MigrationMode.IMMEDIATE
-        assertEquals(MigrationReviewArgs(mode, owner), route(true)(mode))
+        assertEquals(MigrationReviewArgs(mode, owner, useTor = true), route(true)(mode))
         assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode))
     }
 

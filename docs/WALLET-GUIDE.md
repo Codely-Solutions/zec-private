@@ -60,7 +60,9 @@ Keep your recovery phrase and wallet birthday secure. Never enter a hardware-wal
 
 ### Ironwood migration
 
-New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
+New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. For immediate migration, wallet Tor stays on if enabled. Otherwise, you can use Tor for just this submission and its retries. This choice leaves sync and scheduled plans unchanged.
+
+Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
 
 Hardware firmware may call its companion app “Zodl”; that label is used in pairing instructions.
 

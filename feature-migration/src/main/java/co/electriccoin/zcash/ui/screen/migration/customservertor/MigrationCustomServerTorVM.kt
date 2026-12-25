@@ -46,7 +46,7 @@ class MigrationCustomServerTorVM(
     private fun onContinueWithoutTor() {
         navigationRouter.forward(
             when (args.mode) {
-                MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId)
+                MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId, useTor = false)
                 MigrationMode.AUTOMATIC ->
                     MigrationBatteryArgs(args.accountKeyId, useTor = false)
             }

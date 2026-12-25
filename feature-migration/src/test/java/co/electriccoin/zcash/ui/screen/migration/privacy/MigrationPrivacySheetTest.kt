@@ -1,7 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.privacy
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -10,9 +10,12 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
-import co.electriccoin.zcash.ui.design.component.CheckboxState
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
+import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
+import io.mockk.mockk
+import io.mockk.verify
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.design.util.stringRes
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,27 +31,20 @@ class MigrationPrivacySheetTest {
 
     @Test
     fun torChoiceExposesItsLabelRoleAndCurrentState() {
-        val useTor = mutableStateOf(true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val vm = MigrationPrivacyVM(MigrationPrivacyArgs(MigrationMode.IMMEDIATE, "owner"), router)
         compose.setContent {
             ZcashTheme {
-                MigrationPrivacyView(
-                    MigrationPrivacyState(
-                        body = stringRes("Choose the migration connection."),
-                        checkbox = CheckboxState(
-                            title = stringRes("Use migration Tor"),
-                            isChecked = useTor.value,
-                            onClick = { useTor.value = !useTor.value },
-                        ),
-                        onConfirm = {},
-                        onBack = {},
-                    )
-                )
+                MigrationPrivacyView(vm.state.collectAsState().value)
             }
         }
         val toggle = compose.onNode(
-            hasText("Use migration Tor") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+            hasText("Enable Tor Protection") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
         )
         toggle.assertIsOn().performClick()
         toggle.assertIsOff()
+        compose.onNode(hasText("Continue without Tor", ignoreCase = true)).performClick()
+        compose.waitForIdle()
+        verify { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, "owner", false)) }
     }
 }

@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
@@ -159,7 +160,11 @@ class MigrationReviewVM(
                         val available = getOrchardBalance()
                         val t0 = SystemClock.elapsedRealtime()
                         migrationLog("MIGRATION_DIAG ReviewVM: proposeImmediateMigration start")
-                        val proposal = sdk.proposeImmediateMigration()
+                        val proposal = sdk.proposeImmediateMigration(
+                            TransactionPool.ORCHARD,
+                            TransactionPool.IRONWOOD,
+                            requireTor = checkNotNull(args.useTor) { "Review migration privacy again" },
+                        )
                         migrationLog(
                             "MIGRATION_DIAG ReviewVM: proposeImmediateMigration done in " +
                                 "${SystemClock.elapsedRealtime() - t0}ms"

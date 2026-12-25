@@ -21,10 +21,6 @@ class MigrationPrivacyVM(
     private val args: MigrationPrivacyArgs,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    // Always shown with Tor defaulted ON, independent of the global setting's actual current
-    // value — the sheet is only ever reached when the global setting is off, but the migration's
-    // own choice still starts from the privacy-preferred default rather than mirroring that off
-    // state.
     private val useTor = MutableStateFlow(true)
 
     val state: StateFlow<MigrationPrivacyState?> =
@@ -36,19 +32,22 @@ class MigrationPrivacyVM(
                             MigrationMode.IMMEDIATE -> stringRes(DesignR.string.migrationPrivacy_bodyImmediate)
                             MigrationMode.AUTOMATIC -> stringRes(DesignR.string.migrationPrivacy_bodyAutomatic)
                         },
-                    checkbox =
-                        if (args.mode == MigrationMode.AUTOMATIC) CheckboxState(
-                            title = stringRes(DesignR.string.migration_common_enableTorProtectionTitle),
-                            subtitle = stringRes(DesignR.string.migration_common_torCheckboxSubtitle),
-                            isChecked = tor,
-                            onClick = { onTorToggle(!tor) },
-                        ) else null,
-                    confirmLabel = if (args.mode == MigrationMode.IMMEDIATE) {
-                        stringRes(DesignR.string.migration_common_continueWithoutTor)
-                    } else {
-                        null
+                    checkbox = CheckboxState(
+                        title = stringRes(DesignR.string.migration_common_enableTorProtectionTitle),
+                        subtitle = if (args.mode == MigrationMode.AUTOMATIC) {
+                            stringRes(DesignR.string.migration_common_torCheckboxSubtitle)
+                        } else {
+                            null
+                        },
+                        isChecked = tor,
+                        onClick = { useTor.compareAndSet(tor, !tor) },
+                    ),
+                    confirmLabel = when {
+                        args.mode == MigrationMode.AUTOMATIC -> null
+                        tor -> stringRes(DesignR.string.migration_common_continue)
+                        else -> stringRes(DesignR.string.migration_common_continueWithoutTor)
                     },
-                    onConfirm = ::onConfirm,
+                    onConfirm = { if (tor == useTor.value) onConfirm(tor) },
                     onBack = ::onBack,
                 )
             }.stateIn(
@@ -57,15 +56,11 @@ class MigrationPrivacyVM(
                 initialValue = null,
             )
 
-    private fun onTorToggle(enabled: Boolean) {
-        useTor.value = enabled
-    }
-
-    private fun onConfirm() {
+    private fun onConfirm(tor: Boolean) {
         navigationRouter.forward(
             when (args.mode) {
-                MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId)
-                MigrationMode.AUTOMATIC -> MigrationBatteryArgs(args.accountKeyId, useTor.value)
+                MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId, tor)
+                MigrationMode.AUTOMATIC -> MigrationBatteryArgs(args.accountKeyId, tor)
             }
         )
     }

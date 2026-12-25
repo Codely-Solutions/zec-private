@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -86,7 +87,10 @@ class MigrationReviewVMTest {
 
     private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount) {
         val proposal = sweepFixture()
-        val sdk = mockk<OrchardMigrationSdk> { coEvery { proposeImmediateMigration() } returns proposal }
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, true) } returns
+                proposal
+        }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
         val vm = vm(
             router = FakeNavigationRouter(),
@@ -97,6 +101,7 @@ class MigrationReviewVMTest {
             },
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
             submitProposal = submit,
+            useTor = true,
         )
         val collection = launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -469,7 +474,9 @@ class MigrationReviewVMTest {
             val selected = MutableStateFlow<WalletAccount?>(account)
             val proposal = sweepFixture()
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-                coEvery { proposeImmediateMigration() } returns proposal
+                coEvery {
+                    proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, false)
+                } returns proposal
                 coEvery { proposeMigrationTransfers(any()) } returns
                     MigrationSchedule(
                         transfers = listOf(
