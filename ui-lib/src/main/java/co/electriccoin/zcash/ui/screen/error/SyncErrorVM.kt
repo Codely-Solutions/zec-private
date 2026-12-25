@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
@@ -25,6 +29,7 @@ class SyncErrorVM(
     private val navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
     private val synchronizerProvider: SynchronizerProvider,
+    private val entryId: String,
     isTorEnabledUseCase: IsTorEnabledUseCase
 ) : ViewModel() {
     val state: StateFlow<SyncErrorState> =
@@ -39,7 +44,20 @@ class SyncErrorVM(
                 initialValue = createState(false)
             )
 
-    private fun onBack() = navigationRouter.back()
+    private var report: Job? = null
+    private var visit: Any? = null
+
+    fun beginVisit() { visit = Any() }
+
+    fun endVisit() {
+        visit = null
+        report?.cancel()
+    }
+
+    private fun onBack() {
+        endVisit()
+        navigationRouter.back()
+    }
 
     private fun createState(isTorEnabled: Boolean) =
         SyncErrorState(
@@ -77,17 +95,31 @@ class SyncErrorVM(
         )
 
     private fun onTryAgainClick() {
+        endVisit()
         synchronizerProvider.resetSynchronizer()
         navigationRouter.back()
     }
 
-    private fun onSwitchServerClick() = navigationRouter.forward(ChooseServerArgs)
+    private fun onSwitchServerClick() {
+        endVisit()
+        navigationRouter.forward(ChooseServerArgs)
+    }
 
-    private fun onDisableTorClick() = navigationRouter.forward(TorSettingsArgs)
+    private fun onDisableTorClick() {
+        endVisit()
+        navigationRouter.forward(TorSettingsArgs)
+    }
 
-    private fun sendReportClick() =
-        viewModelScope.launch {
-            navigationRouter.back()
-            sendEmailUseCase(args.synchronizerError)
+    private fun sendReportClick() {
+        val owner = visit ?: return
+        if (report?.isActive == true) return
+        val current = { visit === owner }
+        report = viewModelScope.launch {
+            val handedOff = runCatching { sendEmailUseCase(args.synchronizerError, current) }
+                .getOrElse { if (it is CancellationException) throw it else false }
+            if (handedOff) {
+                navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
+            }
         }
+    }
 }

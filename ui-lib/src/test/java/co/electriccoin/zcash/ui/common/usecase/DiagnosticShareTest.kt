@@ -1,6 +1,17 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Intent
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+import co.electriccoin.zcash.ui.screen.error.SyncErrorVM
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.Dispatchers
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.mockk
 import io.mockk.coEvery
@@ -24,6 +35,60 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DiagnosticShareTest {
+    @Test
+    fun reportOmitsExceptionMessagesCausesAndSourceFileNames() {
+        val problem = IllegalStateException("sensitive", IllegalArgumentException("nested"))
+        problem.stackTrace = Array(100) { StackTraceElement("Wallet", "sync", "private-file", it) }
+        val frames = problem.reportFrames()
+        assertEquals("java.lang.IllegalStateException", frames.lineSequence().first())
+        assertEquals("Wallet.sync:0", frames.lines()[1])
+        assertFalse(frames.contains("sensitive") || frames.contains("nested") || frames.contains("private-file"))
+        assertFalse(frames.contains("Wallet.sync:12"))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun syncDialogWaitsForHandoffAndCancelsIfDismissed() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val reports = mockk<SendEmailUseCase>()
+            val error = SynchronizerError.Setup(IllegalStateException("fixture"))
+            val gate = CompletableDeferred<Unit>()
+            coEvery { reports(error, any()) } coAnswers {
+                gate.await()
+                secondArg<() -> Boolean>().invoke()
+            }
+            val vm = SyncErrorVM(
+                ErrorArgs.SyncError(error), router, reports, mockk(), "sync",
+                mockk { every { observe() } returns flowOf(false) },
+            )
+            vm.beginVisit()
+            vm.state.value.support.onClick()
+            vm.state.value.support.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { reports(error, any()) }
+            verify(exactly = 0) { router.back() }
+            verify(exactly = 0) { router.custom(any()) }
+            vm.state.value.onBack()
+            gate.complete(Unit)
+            runCurrent()
+            verify(exactly = 0) { router.custom(any()) }
+            vm.beginVisit()
+            coEvery { reports(error, any()) } throws IllegalStateException("diagnostics unavailable")
+            vm.state.value.support.onClick()
+            runCurrent()
+            verify(exactly = 0) { router.custom(any()) }
+            coEvery { reports(error, any()) } returns true
+            vm.state.value.support.onClick()
+            runCurrent()
+            verify(exactly = 1) { router.custom(any()) }
+            vm.endVisit()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun genericAndSyncReportsCheckAccessAfterDiagnostics() = runTest {
         val context = RuntimeEnvironment.getApplication()

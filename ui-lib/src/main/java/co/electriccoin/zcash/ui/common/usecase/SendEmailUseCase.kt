@@ -62,7 +62,7 @@ class SendEmailUseCase(
     }
 
     /**
-     * Sends a support email for an exception with full stack trace and support info.
+     * Share diagnostic frame names without exception messages or nested provider responses.
      */
     suspend operator fun invoke(exception: Exception, isAllowed: () -> Boolean = { true }) {
         if (!isAllowed()) return
@@ -72,7 +72,7 @@ class SendEmailUseCase(
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(
-                    body = exception.stackTraceToString(),
+                    body = exception.reportFrames(),
                     supportInfo = getSupport().toSupportString(SupportInfoType.entries.toSet())
                 )
         )
@@ -81,14 +81,17 @@ class SendEmailUseCase(
     /**
      * Sends a support email for a synchronizer error.
      */
-    suspend operator fun invoke(synchronizerError: SynchronizerError) {
-        val permitted = reportPermission() ?: return
-        sendSupportEmail(
-            isAllowed = permitted,
+    suspend operator fun invoke(
+        synchronizerError: SynchronizerError,
+        isAllowed: () -> Boolean = { true },
+    ): Boolean {
+        val permitted = reportPermission()?.takeIf { isAllowed() } ?: return false
+        return sendSupportEmail(
+            isAllowed = { permitted() && isAllowed() },
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(
-                    body = synchronizerError.getStackTrace(null),
+                    body = synchronizerError.cause?.reportFrames() ?: synchronizerError.javaClass.simpleName,
                     supportInfo = getSupport().toSupportString(SupportInfoType.entries.toSet())
                 )
         )
@@ -421,3 +424,13 @@ private fun swapQuoteMismatchAssetLabel(
     } else {
         stringRes(R.string.swap_mismatch_asset_format, stringRes(tokenTicker.uppercase()), chainName(chainTicker))
     }
+
+private const val DIAGNOSTIC_FRAMES = 12
+private const val DIAGNOSTIC_FRAME_LENGTH = 160
+
+internal fun Throwable.reportFrames(): String = buildString {
+    appendLine(this@reportFrames.javaClass.name.take(DIAGNOSTIC_FRAME_LENGTH))
+    stackTrace.take(DIAGNOSTIC_FRAMES).forEach { frame ->
+        appendLine("${frame.className}.${frame.methodName}:${frame.lineNumber}".take(DIAGNOSTIC_FRAME_LENGTH))
+    }
+}

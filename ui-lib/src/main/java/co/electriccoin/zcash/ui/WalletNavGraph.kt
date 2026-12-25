@@ -358,7 +358,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<ErrorDialog> { AndroidErrorDialog() }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
         dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen() }
-        dialogComposable<SyncErrorArgs> { SyncErrorScreen() }
+        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.id) }
         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen() }
         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }
