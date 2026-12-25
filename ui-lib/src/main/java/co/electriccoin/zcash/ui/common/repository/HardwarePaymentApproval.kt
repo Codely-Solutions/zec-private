@@ -28,6 +28,7 @@ class PreparedHardwarePayment(
     val account: WalletAccount,
     val pczt: Pczt,
     internal val proofs: Deferred<Pczt>,
+    internal val reviewOwned: Boolean,
     internal val permits: () -> Boolean,
 ) {
     suspend fun awaitProofs(): Pczt = proofs.await()
@@ -89,7 +90,9 @@ class HardwarePaymentApprovals(
                     synchronized(slot) {
                         synchronized(this@HardwarePaymentApprovals) {
                             if (prepared?.permits?.invoke() == false) {
-                                val abandoned = approval?.takeIf { unsignedApprovalId == it.id }
+                                val abandoned = prepared?.takeIf {
+                                    (it.reviewOwned || approval != null) && unsignedApprovalId != null
+                                }
                                 clear()
                                 if (abandoned != null && slot.value === abandoned.proposal) slot.value = null
                             }
@@ -101,7 +104,12 @@ class HardwarePaymentApprovals(
     }
 
     @Synchronized
-    fun prepare(proposal: TransactionProposal, account: WalletAccount, pczt: Pczt) {
+    fun prepare(
+        proposal: TransactionProposal,
+        account: WalletAccount,
+        pczt: Pczt,
+        reviewOwned: Boolean = false,
+    ) {
         check(slot.value === proposal) { "The prepared payment changed." }
         prepared?.proofs?.cancel()
         approval = null
@@ -116,7 +124,7 @@ class HardwarePaymentApprovals(
             if (!permits()) throw CancellationException("The wallet changed before proof preparation.")
             proposals.addProofsToPczt(Pczt(pczt.toByteArray().copyOf()))
         }
-        prepared = PreparedHardwarePayment(proposal, account, pczt, proof, permits)
+        prepared = PreparedHardwarePayment(proposal, account, pczt, proof, reviewOwned, permits)
     }
 
     @Synchronized

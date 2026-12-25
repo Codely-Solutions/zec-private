@@ -132,5 +132,33 @@ class HardwarePaymentApprovalsTest {
         assertTrue(payments.hasSignature(retry))
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun lockAfterLedgerCancelRetiresTheReviewWithoutClearingLegacySigning() = runTest {
+        val access = AppAccessSession()
+        val slot = MutableStateFlow<TransactionProposal?>(null)
+        val account = EditAccountFixtures.ledger()
+        val source = mockk<ProposalDataSource>()
+        coEvery { source.addProofsToPczt(any()) } returns pczt(2)
+        val payments = HardwarePaymentApprovals(backgroundScope, source, access, slot = slot)
+        val proposal = mockk<TransactionProposal>()
+        access.unlock()
+        slot.value = proposal
+        payments.prepare(proposal, account, pczt(1), reviewOwned = true)
+        val review = payments.approve(proposal, account, null) { true }
+        assertTrue(payments.cancelLedgerApproval(review.id))
+        assertSame(proposal, slot.value)
+        access.lock()
+        runCurrent()
+        assertNull(slot.value)
+
+        access.unlock()
+        slot.value = proposal
+        payments.prepare(proposal, account, pczt(2))
+        access.lock()
+        runCurrent()
+        assertSame(proposal, slot.value)
+    }
+
     private fun pczt(id: Int) = Pczt(byteArrayOf(id.toByte()))
 }

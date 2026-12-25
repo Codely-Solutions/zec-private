@@ -38,7 +38,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 
-interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission, ProposalStateSource {
+interface MigrationSweepRepository : OwnedPaymentDraftRepository, ProposalStateSource {
+    /** Publish the reviewed immediate migration through the ordinary signing and payment progress flow. */
+    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
+}
+
+interface ZashiProposalRepository : MigrationSweepRepository, SoftwarePaymentSubmission {
     val isShielding: Boolean
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
@@ -57,13 +62,6 @@ interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePayment
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult
-
-    /**
-     * Adopt an already-built IMMEDIATE send-max migration [proposal] as the current transaction, so
-     * the migration sweep goes through the shared submit + Transaction Progress pipeline exactly
-     * like a regular send (mirrors [KeystoneProposalRepository.setMigrationSweepProposal]).
-     */
-    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 
     suspend fun getTransactionProposal(): TransactionProposal
 

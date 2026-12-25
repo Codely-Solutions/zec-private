@@ -244,7 +244,7 @@ class LedgerProposalRepositoryImpl(
         transactionProposal.requireOwnedPaymentSlot(owner, previous)
         val pczt = createReviewPczt(prepared, owner.account)
         transactionProposal.publishOwnedPayment(owner, previous, prepared) {
-            installPczt(prepared, owner.account, pczt)
+            installPczt(prepared, owner.account, pczt, reviewOwned = true)
         }
         return prepared
     }
@@ -266,8 +266,13 @@ class LedgerProposalRepositoryImpl(
             if (proposal.paysTexAddress()) throw TexUnsupportedOnKSException() else throw error
         }
 
-    private fun installPczt(proposal: TransactionProposal, account: WalletAccount, result: Pczt) {
-        hardwarePayments.prepare(proposal, account, result)
+    private fun installPczt(
+        proposal: TransactionProposal,
+        account: WalletAccount,
+        result: Pczt,
+        reviewOwned: Boolean = false,
+    ) {
+        hardwarePayments.prepare(proposal, account, result, reviewOwned)
         cancelSigning()
         submitState.value = null
         pcztWithSignatures = null

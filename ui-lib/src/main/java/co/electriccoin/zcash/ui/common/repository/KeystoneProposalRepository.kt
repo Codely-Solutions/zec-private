@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 @Suppress("TooManyFunctions")
-interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, ProposalStateSource {
+interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, MigrationSweepRepository {
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend)
 
@@ -64,13 +64,6 @@ interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, Propos
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createZip321Proposal(zip321Uri: String): Zip321TransactionProposal
-
-    /**
-     * Adopts an already-built migration send-max [Proposal] (see
-     * [cash.z.ecc.android.sdk.OrchardMigrationSdk.proposeImmediateMigration]) so [createPCZTFromProposal]
-     * can build a Keystone PCZT from it exactly as it would from any other proposal.
-     */
-    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 
     /**
      * The SDK rejects any multi-step proposal for PCZT generation. That rejection is surfaced as
@@ -214,7 +207,7 @@ class KeystoneProposalRepositoryImpl(
         transactionProposal.requireOwnedPaymentSlot(owner, previous)
         val pczt = createReviewPczt(prepared, owner.account)
         transactionProposal.publishOwnedPayment(owner, previous, prepared) {
-            installPczt(prepared, owner.account, pczt)
+            installPczt(prepared, owner.account, pczt, reviewOwned = true)
         }
         return prepared
     }
@@ -236,8 +229,13 @@ class KeystoneProposalRepositoryImpl(
             if (proposal.paysTexAddress()) throw TexUnsupportedOnKSException() else throw error
         }
 
-    private fun installPczt(proposal: TransactionProposal, account: WalletAccount, result: Pczt) {
-        hardwarePayments.prepare(proposal, account, result)
+    private fun installPczt(
+        proposal: TransactionProposal,
+        account: WalletAccount,
+        result: Pczt,
+        reviewOwned: Boolean = false,
+    ) {
+        hardwarePayments.prepare(proposal, account, result, reviewOwned)
         pcztWithSignatures = null
     }
 

@@ -55,11 +55,11 @@ fun NavigationRouter.navigateFromVisit(
 suspend fun NavigationRouter.deliverFromVisit(
     entryId: String,
     isCurrent: () -> Boolean,
-    command: () -> NavigationCommand,
+    command: () -> NavigationCommand?,
 ): Boolean {
     val receipt = CompletableDeferred<Boolean>()
     navigateFromVisit(entryId, { receipt.isActive && isCurrent() }) {
-        command().also { receipt.complete(true) }
+        command().also { receipt.complete(it != null) }
     }
     return try {
         withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) { receipt.await() } == true

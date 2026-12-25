@@ -1,6 +1,18 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.WalletAddress
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import io.mockk.slot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -203,6 +215,74 @@ class SubmitProposalUseCaseTest {
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
         }
 
+    @Test
+    fun failedKeystonePreparationReleasesTheOriginalSweepOnly() = runTest {
+        val fx = useCase()
+        val original = fx.sweep()
+        val replacement = MigrationSweepTransactionProposal(Zatoshi(2), mockk())
+        val published = MutableStateFlow<TransactionProposal?>(original)
+        every { fx.keystoneProposalRepository.transactionProposal } returns published
+        coEvery { fx.keystoneProposalRepository.createPCZTFromProposal() } coAnswers {
+            published.value = replacement
+            error("Signing could not start")
+        }
+        assertFailsWith<IllegalStateException> { fx.submitSweep(original) }
+        verify { fx.keystoneProposalRepository.clear(refEq(original)) }
+        verify(exactly = 0) { fx.keystoneProposalRepository.clear(refEq(replacement)) }
+    }
+
+    @Test
+    fun expiredNavigationCannotReviveACancelledSweep() = runTest {
+        val fx = useCase()
+        val original = fx.sweep()
+        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { fx.navigationRouter.custom(capture(pending)) } returns Unit
+        fx.submitSweep(original)
+        verify { fx.keystoneProposalRepository.clear(refEq(original)) }
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        assertNull(pending.captured(entry))
+    }
+
+    @Test
+    fun deliveredKeystoneSweepKeepsTheProposalForTheScanner() = runTest {
+        val fx = useCase()
+        val original = fx.sweep()
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        every { fx.navigationRouter.custom(any()) } answers {
+            val action = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            val delivery = assertIs<NavigationCommand.FromEntry>(action(entry))
+            assertIs<NavigationCommand.Forward>(delivery.resolve(entry))
+        }
+        fx.submitSweep(original)
+        verify(exactly = 0) { fx.keystoneProposalRepository.clear(any()) }
+    }
+
+    @Test
+    fun declinedSoftwareHandoffReleasesItsProposal() = runTest {
+        val fx = useCase()
+        val original = fx.sweep()
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        every { fx.navigationRouter.custom(any()) } answers {
+            val action = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            assertNull(assertIs<NavigationCommand.FromEntry>(action(entry)).resolve(entry))
+        }
+        fx.submitSweep(original, EditAccountFixtures.zodl())
+        verify { fx.zashiProposalRepository.clear(refEq(original)) }
+    }
+
+    private fun Fixtures.sweep(): MigrationSweepTransactionProposal {
+        val original = MigrationSweepTransactionProposal(Zatoshi(1), mockk<Proposal>())
+        every { keystoneProposalRepository.transactionProposal } returns MutableStateFlow(original)
+        every { zashiProposalRepository.transactionProposal } returns MutableStateFlow(original)
+        coEvery { accountDataSource.confirmSelection(any()) } returns ConfirmedAccountSelection { true }
+        return original
+    }
+
+    private suspend fun Fixtures.submitSweep(
+        sweep: MigrationSweepTransactionProposal,
+        account: WalletAccount = EditAccountFixtures.keystone(),
+    ) = useCase.submitMigrationSweep(sweep.proposal, sweep.amount, account, "review", { true }, { true })
+
     private suspend fun swapProposal(
         tokenTicker: String,
         chainTicker: String
@@ -274,6 +354,7 @@ class SubmitProposalUseCaseTest {
                 processSwapTransaction = processSwapTransaction,
                 prefillSend = prefillSend,
                 navigateToError = mockk(relaxed = true),
+                appAccess = AppAccessSession().apply { unlock() },
             )
     }
 

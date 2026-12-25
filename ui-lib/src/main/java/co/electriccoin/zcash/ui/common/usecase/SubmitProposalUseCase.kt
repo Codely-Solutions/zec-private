@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.deliverFromVisit
+import co.electriccoin.zcash.ui.common.repository.MigrationSweepRepository
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
@@ -209,32 +211,35 @@ class SubmitProposalUseCase(
         inReview: () -> Boolean,
         permitted: () -> Boolean,
     ) {
-        when (account) {
-            is ZodlAccount -> {
-                zashiProposalRepository.setMigrationSweepProposal(proposal, amount)
-                val expected = zashiProposalRepository.transactionProposal.value as? MigrationSweepTransactionProposal
-                if (expected?.proposal !== proposal) return
-                val current = { permitted() && zashiProposalRepository.transactionProposal.value === expected }
-                navigationRouter.navigateFromVisit(entryId, { inReview() && current() }) {
+        val repository: MigrationSweepRepository = when (account) {
+            is ZodlAccount -> zashiProposalRepository
+            is KeystoneAccount -> keystoneProposalRepository
+            is LedgerAccount -> throw AccountOperationUnsupportedException.ledger()
+            is ViewOnlyAccount -> throw AccountOperationUnsupportedException.viewOnly()
+        }
+        repository.setMigrationSweepProposal(proposal, amount)
+        val expected = repository.transactionProposal.value
+        if (expected !is MigrationSweepTransactionProposal || expected.proposal !== proposal) return
+        val current = { permitted() && repository.transactionProposal.value === expected }
+        val active = { inReview() && current() }
+        var handedOff = false
+        try {
+            if (!active()) return
+            if (account is KeystoneAccount) keystoneProposalRepository.createPCZTFromProposal()
+            navigationRouter.deliverFromVisit(entryId, active) {
+                val route = if (account is KeystoneAccount) {
+                    val approval = keystoneProposalRepository.hardwarePayments.approve(expected, account, null, current)
+                    NavigationCommand.Forward(listOf(BoundKeystoneSignArgs(approval.id)))
+                } else {
                     reviewedPayments?.queue(expected, account, null, current) { admission ->
                         zashiProposalRepository.submitApproved(expected, admission)
                     }?.let { NavigationCommand.Replace(listOf(it)) }
                 }
+                handedOff = route != null
+                route
             }
-            is KeystoneAccount -> {
-                keystoneProposalRepository.setMigrationSweepProposal(proposal, amount)
-                val expected =
-                    keystoneProposalRepository.transactionProposal.value as? MigrationSweepTransactionProposal
-                if (expected?.proposal !== proposal || !inReview() || !permitted()) return
-                keystoneProposalRepository.createPCZTFromProposal()
-                val current = { permitted() && keystoneProposalRepository.transactionProposal.value === expected }
-                navigationRouter.navigateFromVisit(entryId, { inReview() && current() }) {
-                    val approval = keystoneProposalRepository.hardwarePayments.approve(expected, account, null, current)
-                    NavigationCommand.Forward(listOf(BoundKeystoneSignArgs(approval.id)))
-                }
-            }
-            is LedgerAccount -> throw AccountOperationUnsupportedException.ledger()
-            is ViewOnlyAccount -> throw AccountOperationUnsupportedException.viewOnly()
+        } finally {
+            if (!handedOff) repository.clear(expected)
         }
     }
 
