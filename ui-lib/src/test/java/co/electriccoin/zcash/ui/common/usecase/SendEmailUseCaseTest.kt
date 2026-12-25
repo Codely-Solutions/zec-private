@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 /**
  * gRPC-failure support email content (MOB-1145): a timeout uses dedicated copy, a non-timeout failure
@@ -114,17 +115,20 @@ class SendEmailUseCaseTest {
 
     /**
      * A pre-submission failure -- e.g. an [IOException] thrown while downloading Sapling params,
-     * before any gRPC call was made -- is reported with its real exception type and detail, never
+     * before any gRPC call was made -- is reported with its exception type and sanitized frames, never
      * as a fake gRPC status (MOB-1744).
      */
     @Test
-    fun preSubmissionFailureReportsRealExceptionTypeAndDetail() {
-        val cause = IOException("Failed to download Sapling parameters")
+    fun preSubmissionFailureKeepsFramesWithoutMessagesOrFileNames() {
+        val cause = IOException("private memo", IllegalStateException("private recipient")).apply {
+            stackTrace = arrayOf(StackTraceElement("Payment", "prepare", "private-file.kt", 42))
+        }
 
         val detail = submitErrorPreSubmissionDetail(cause)
 
         assertEquals("IOException", detail.exceptionType)
-        assertTrue(detail.description.contains("Failed to download Sapling parameters"))
+        assertTrue(detail.description.contains("Payment.prepare:42"))
+        assertFalse(detail.description.contains("private"))
     }
 
     @Test
@@ -132,7 +136,7 @@ class SendEmailUseCaseTest {
         val illegalStateDetail = submitErrorPreSubmissionDetail(IllegalStateException("Transaction proposal is null"))
 
         assertEquals("IllegalStateException", illegalStateDetail.exceptionType)
-        assertTrue(illegalStateDetail.description.contains("Transaction proposal is null"))
+        assertFalse(illegalStateDetail.description.contains("Transaction proposal is null"))
     }
 
     /**

@@ -10,7 +10,11 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import kotlin.test.assertSame
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -24,7 +28,7 @@ class HardwarePaymentApprovalsTest {
         val proposal = mockk<TransactionProposal>()
         val account = EditAccountFixtures.zodl()
         coEvery { dataSource.addProofsToPczt(any()) } returns pczt(2)
-        val approvals = HardwarePaymentApprovals(backgroundScope, dataSource) { proposal }
+        val approvals = HardwarePaymentApprovals(backgroundScope, dataSource, slot = MutableStateFlow(proposal))
         approvals.prepare(proposal, account, pczt(1))
 
         val first = approvals.approve(proposal, account, null) { true }
@@ -45,7 +49,7 @@ class HardwarePaymentApprovalsTest {
         val dataSource = mockk<ProposalDataSource>()
         val proposal = mockk<TransactionProposal>()
         val account = EditAccountFixtures.zodl()
-        val approvals = HardwarePaymentApprovals(this, dataSource) { proposal }
+        val approvals = HardwarePaymentApprovals(this, dataSource, slot = MutableStateFlow(proposal))
         var allowed = true
         coEvery { dataSource.addProofsToPczt(any()) } returns proof
         coEvery { dataSource.submitApprovedTransaction(any(), any()) } coAnswers {
@@ -64,6 +68,47 @@ class HardwarePaymentApprovalsTest {
             dataSource.submitApprovedTransaction(ApprovedSdkPayment.Hardware(proof, signature), any())
         }
         assertNull(approvals.find(approval.id))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun relockingReleasesOnlyAnAbandonedUnsignedProposal() = runTest {
+        val access = AppAccessSession()
+        val slot = MutableStateFlow<TransactionProposal?>(null)
+        val source = mockk<ProposalDataSource>()
+        val account = EditAccountFixtures.keystone()
+        coEvery { source.addProofsToPczt(any()) } returns pczt(2)
+        val payments = HardwarePaymentApprovals(backgroundScope, source, access, slot = slot)
+        fun prepare(): HardwarePaymentApproval {
+            access.unlock()
+            val proposal = mockk<TransactionProposal>()
+            slot.value = proposal
+            payments.prepare(proposal, account, pczt(1))
+            return payments.approve(proposal, account, null) { true }
+        }
+
+        val abandoned = prepare()
+        runCurrent()
+        access.lock()
+        runCurrent()
+        assertNull(slot.value)
+        assertNull(payments.find(abandoned.id))
+
+        val old = prepare()
+        access.lock()
+        val replacement = prepare()
+        runCurrent()
+        payments.discardUnsigned(old.id)
+        assertSame(replacement.proposal, slot.value)
+        payments.discardUnsigned(replacement.id)
+        assertNull(slot.value)
+
+        val signed = prepare()
+        assertTrue(payments.acceptSignature(signed, pczt(3)))
+        access.lock()
+        runCurrent()
+        assertSame(signed.proposal, slot.value)
+        assertNull(payments.find(signed.id))
     }
 
     private fun pczt(id: Int) = Pczt(byteArrayOf(id.toByte()))

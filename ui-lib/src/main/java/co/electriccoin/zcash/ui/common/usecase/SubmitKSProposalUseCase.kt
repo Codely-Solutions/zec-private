@@ -51,13 +51,13 @@ class SubmitKSProposalUseCase(
                 val permits = { hardware.find(approval.id) === approval }
                 val route = reviewedPayments?.queue(
                     approval.proposal, approval.account, approval.reviewedQuote, permits,
-                    onFinished = { hardware.finish(approval) },
+                    onFinished = { hardware.clear(approval) },
                 ) { admission ->
                     keystoneProposalRepository.submitHardwarePayment(approval, admission)
                 }
                 queued = route != null
                 if (route == null) {
-                    if (approval.reviewedQuote?.canFund() == false) hardware.finish(approval)
+                    if (approval.reviewedQuote?.canFund() == false) hardware.clear(approval)
                     NavigationCommand.Back
                 } else {
                     approval.retirePrefillAfterHandoff()

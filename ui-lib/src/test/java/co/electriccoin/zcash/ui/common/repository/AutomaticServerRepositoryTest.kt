@@ -339,7 +339,7 @@ class AutomaticServerRepositoryTest {
 
     private fun checkHardwareShield(ledger: Boolean) = runTest {
         stubSwitchDecision(balances = emptyMap())
-        val payments = HardwarePaymentApprovals(backgroundScope, mockk()) { null }
+        val payments = HardwarePaymentApprovals(backgroundScope, mockk(), slot = MutableStateFlow(null))
         if (ledger) {
             every { ledgerProposalPipeline.hardwarePayments } returns payments
         } else {

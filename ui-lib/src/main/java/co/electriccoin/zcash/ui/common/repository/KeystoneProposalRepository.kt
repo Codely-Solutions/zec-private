@@ -150,9 +150,8 @@ class KeystoneProposalRepositoryImpl(
     override val transactionProposal = MutableStateFlow<TransactionProposal?>(null)
 
     override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-    override val hardwarePayments = HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites) {
-        transactionProposal.value
-    }
+    override val hardwarePayments =
+        HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites, transactionProposal)
 
     private var pcztWithSignatures: Pczt? = null
 
@@ -355,7 +354,7 @@ class KeystoneProposalRepositoryImpl(
             }
             throw error
         } finally {
-            hardwarePayments.finish(approval)
+            hardwarePayments.clear(approval)
         }
     }
 

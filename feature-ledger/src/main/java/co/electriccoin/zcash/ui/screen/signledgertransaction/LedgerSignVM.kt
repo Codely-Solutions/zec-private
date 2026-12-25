@@ -195,6 +195,8 @@ class LedgerSignVM(
             cancelLedgerSigning()
         } else {
             navigationRouter.navigateFromVisit(entryId, current) {
+                if (observeLedgerSigningState().value == LedgerSigningState.Signed) return@navigateFromVisit null
+                ledger?.hardwarePayments?.discardUnsigned(approvalId)
                 ledger?.stopApprovedSigning(approvalId)
                 NavigationCommand.Back
             }

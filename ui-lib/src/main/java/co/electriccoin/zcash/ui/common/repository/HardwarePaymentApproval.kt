@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,7 +72,7 @@ class HardwarePaymentApprovals(
     private val proposals: ProposalDataSource,
     private val appAccess: AppAccessSession? = null,
     private val walletWriteAccess: WalletWriteAccess? = null,
-    private val current: () -> TransactionProposal?,
+    private val slot: MutableStateFlow<TransactionProposal?>,
 ) {
     val shielding = ShieldPreparation()
 
@@ -84,8 +85,15 @@ class HardwarePaymentApprovals(
             val walletChanges = walletWriteAccess?.admissionChanges ?: flowOf(Unit)
             scope.launch {
                 combine(grantChanges, walletChanges) { _, _ -> Unit }.collect {
-                    synchronized(this@HardwarePaymentApprovals) {
-                        if (prepared?.permits?.invoke() == false) clear()
+                    // Match publication order. Release a revoked unsigned slot before losing its owner.
+                    synchronized(slot) {
+                        synchronized(this@HardwarePaymentApprovals) {
+                            if (prepared?.permits?.invoke() == false) {
+                                val abandoned = approval?.takeIf { unsignedApprovalId == it.id }
+                                clear()
+                                if (abandoned != null && slot.value === abandoned.proposal) slot.value = null
+                            }
+                        }
                     }
                 }
             }
@@ -94,7 +102,7 @@ class HardwarePaymentApprovals(
 
     @Synchronized
     fun prepare(proposal: TransactionProposal, account: WalletAccount, pczt: Pczt) {
-        check(current() === proposal) { "The prepared payment changed." }
+        check(slot.value === proposal) { "The prepared payment changed." }
         prepared?.proofs?.cancel()
         approval = null
         val grant = appAccess?.capture()
@@ -105,7 +113,7 @@ class HardwarePaymentApprovals(
         }
         check(permits()) { "The wallet changed before signing preparation." }
         val proof = scope.async {
-            check(permits()) { "The wallet changed before proof preparation." }
+            if (!permits()) throw CancellationException("The wallet changed before proof preparation.")
             proposals.addProofsToPczt(Pczt(pczt.toByteArray().copyOf()))
         }
         prepared = PreparedHardwarePayment(proposal, account, pczt, proof, permits)
@@ -119,7 +127,7 @@ class HardwarePaymentApprovals(
         permits: () -> Boolean,
     ): HardwarePaymentApproval {
         val artifact = checkNotNull(preparedPayment()) { "The payment has no signing preparation." }
-        check(artifact.proposal === expected && current() === expected &&
+        check(artifact.proposal === expected && slot.value === expected &&
             artifact.account.sdkAccount.accountUuid == account.sdkAccount.accountUuid && permits()) {
             "The reviewed payment changed before signing."
         }
@@ -128,11 +136,11 @@ class HardwarePaymentApprovals(
 
     @Synchronized
     fun preparedPayment(): PreparedHardwarePayment? =
-        prepared?.takeIf { current() === it.proposal && it.permits() }
+        prepared?.takeIf { slot.value === it.proposal && it.permits() }
 
     @Synchronized
     fun find(id: String): HardwarePaymentApproval? =
-        approval?.takeIf { it.id == id && it.prepared.permits() && it.permits(current()) }
+        approval?.takeIf { it.id == id && it.prepared.permits() && it.permits(slot.value) }
 
     // Empty identifies an unbound preparation. A signed or submitted approval cannot be discarded here.
     internal val unsignedApprovalId: String?
@@ -183,14 +191,20 @@ class HardwarePaymentApprovals(
         )
     }
 
-    @Synchronized
-    fun finish(expected: HardwarePaymentApproval) {
-        if (approval === expected) clear(expected.proposal)
+    fun discardUnsigned(id: String) {
+        synchronized(slot) {
+            synchronized(this) {
+                if (id.isNotEmpty() && unsignedApprovalId == id && slot.value === approval?.proposal) {
+                    clear()
+                    slot.value = null
+                }
+            }
+        }
     }
 
     @Synchronized
-    fun clear(expected: TransactionProposal? = null) {
-        if (expected != null && prepared?.proposal !== expected) return
+    fun clear(expected: HardwarePaymentApproval? = null) {
+        if (expected != null && approval !== expected) return
         approval = null
         prepared?.proofs?.cancel()
         prepared = null

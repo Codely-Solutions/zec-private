@@ -184,7 +184,7 @@ class SendEmailUseCase(
      * Sapling parameter download timeout -- never from an actual gRPC/mempool response. It used to
      * be reported with a hardcoded fake `gRPC: false, code: -1` status, which misled support into
      * thinking a real protocol status was involved when gRPC was never reached (MOB-1744). Report it
-     * as a distinct pre-submission category instead, carrying the real exception type and detail.
+     * as a distinct pre-submission category instead, carrying the exception type and sanitized frames.
      */
     operator fun invoke(submitResult: SubmitResult.Error) {
         val detail = submitErrorPreSubmissionDetail(submitResult.cause)
@@ -281,16 +281,6 @@ class SendEmailUseCase(
     private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
 }
 
-private fun Throwable.stackTraceToLimitedString(limit: Int) =
-    if (stackTraceToString().isNotEmpty()) {
-        stackTraceToString()
-            .substring(
-                0..(stackTraceToString().length - 1).coerceAtMost(limit)
-            )
-    } else {
-        null
-    }
-
 /**
  * The human-readable detail attached to a gRPC-failure support email: dedicated timeout copy for a
  * timeout, otherwise the failure's own description. [timeoutCopy] is lazy so the localized string is
@@ -346,7 +336,7 @@ internal fun submitFailureReportStatus(submitResult: SubmitResult.Failure): Subm
     )
 
 /**
- * The real exception type and detail behind a [SubmitResult.Error] -- a failure that happened
+ * The exception type and sanitized frames behind a [SubmitResult.Error] -- a failure that happened
  * before any gRPC call was made. Kept separate from the gRPC-status reporting above so a
  * pre-submission failure is never rendered with a fake gRPC status (MOB-1744).
  */
@@ -360,7 +350,7 @@ private const val PRE_SUBMISSION_STACK_TRACE_LIMIT = 250
 internal fun submitErrorPreSubmissionDetail(cause: Exception): SubmitErrorPreSubmissionDetail =
     SubmitErrorPreSubmissionDetail(
         exceptionType = cause::class.java.simpleName.ifEmpty { cause::class.java.name },
-        description = cause.stackTraceToLimitedString(PRE_SUBMISSION_STACK_TRACE_LIMIT) ?: "Unknown error"
+        description = cause.reportFrames().take(PRE_SUBMISSION_STACK_TRACE_LIMIT)
     )
 
 /**

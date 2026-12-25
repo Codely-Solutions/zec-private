@@ -1,6 +1,11 @@
 package co.electriccoin.zcash.ui.screen.signledgertransaction
 
 import android.app.Application
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.common.repository.LedgerProposalRepository
+import io.mockk.slot
+import kotlin.test.assertIs
 import cash.z.ecc.android.sdk.exception.LedgerException
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ledger.R
@@ -59,19 +64,7 @@ import kotlin.test.assertTrue
  * layered on top of the signing state, and the single Signed -> submit transition.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class LedgerSignVMTest {
-    private val dispatcher = StandardTestDispatcher()
-
-    @BeforeTest
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-    }
-
-    @AfterTest
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
+class LedgerSignVMTest : LedgerSignFixture() {
     @Test
     fun contentFollowsThePhase() =
         runTest(dispatcher) {
@@ -244,128 +237,6 @@ class LedgerSignVMTest {
             runCurrent()
 
             coVerify(exactly = 1) { submitAlreadySigned.invoke() }
-        }
-
-    @Test
-    fun cancelIsDisabledOnlyOnceSigned() =
-        runTest(dispatcher) {
-            val signingState = MutableStateFlow<LedgerSigningState?>(LedgerSigningState.Signing)
-            val vm = vm(signingState = signingState)
-            collect(vm)
-            runCurrent()
-
-            assertTrue(
-                vm.state.value
-                    ?.cancelButton
-                    ?.isEnabled == true
-            )
-
-            signingState.value = LedgerSigningState.Signed
-            runCurrent()
-
-            assertFalse(
-                vm.state.value
-                    ?.cancelButton
-                    ?.isEnabled ?: true
-            )
-        }
-
-    @Test
-    fun cancelInvokesTheCancelUseCase() =
-        runTest(dispatcher) {
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
-            collect(vm)
-            runCurrent()
-
-            vm.state.value
-                ?.cancelButton
-                ?.onClick
-                ?.invoke()
-            runCurrent()
-
-            verify(exactly = 1) { cancelLedgerSigning.invoke() }
-        }
-
-    @Test
-    fun aClearedSheetStopsItsSessionWithoutNavigating() =
-        runTest(dispatcher) {
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
-            runCurrent()
-
-            LedgerSignVM::class.java
-                .getDeclaredMethod("onCleared")
-                .apply { isAccessible = true }
-                .invoke(vm)
-
-            verify(exactly = 1) { cancelLedgerSigning.stopSession() }
-            verify(exactly = 0) { cancelLedgerSigning.invoke() }
-        }
-
-    @Test
-    fun onBackIsANoOpWhileTheSessionIsUnderWay() =
-        runTest(dispatcher) {
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-            val vm =
-                vm(
-                    signingState = MutableStateFlow(LedgerSigningState.Signing),
-                    cancelLedgerSigning = cancelLedgerSigning,
-                    navigationRouter = navigationRouter,
-                )
-            collect(vm)
-            runCurrent()
-
-            vm.state.value
-                ?.onBack
-                ?.invoke()
-            runCurrent()
-
-            verify(exactly = 0) { cancelLedgerSigning.invoke() }
-            verify(exactly = 0) { navigationRouter.back() }
-            verify(exactly = 0) { navigationRouter.backToRoot() }
-        }
-
-    @Test
-    fun onBackCancelsTheTransactionOnceTheSessionHasFailed() =
-        runTest(dispatcher) {
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val vm =
-                vm(
-                    signingState =
-                        MutableStateFlow(
-                            LedgerSigningState.Failed(issue(LedgerIssueKind.PAIRING_FAILED, LedgerIssueRetry.RECONNECT))
-                        ),
-                    cancelLedgerSigning = cancelLedgerSigning,
-                )
-            collect(vm)
-            runCurrent()
-
-            vm.state.value
-                ?.onBack
-                ?.invoke()
-            runCurrent()
-
-            verify(exactly = 1) { cancelLedgerSigning.invoke() }
-        }
-
-    @Test
-    fun onBackCancelsTheTransactionOnAPermissionDenial() =
-        runTest(dispatcher) {
-            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
-            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
-            collect(vm)
-            runCurrent()
-
-            vm.onPermissionsDenied(canRequestAgain = true)
-            runCurrent()
-            vm.state.value
-                ?.onBack
-                ?.invoke()
-            runCurrent()
-
-            verify(exactly = 1) { cancelLedgerSigning.invoke() }
         }
 
     @Test
@@ -730,25 +601,10 @@ class LedgerSignVMTest {
             else -> R.string.ledger_sign_body_beforeReview
         }
 
-    private fun issue(
-        kind: LedgerIssueKind,
-        retry: LedgerIssueRetry,
-    ) = LedgerIssue(
-        kind = kind,
-        retry = retry,
-        title = stringRes("issue title"),
-        message = stringRes("issue message"),
-    )
-
     private fun signingDevice(identifier: String) =
         LedgerSigningDevice(identifier = identifier, name = "Ledger Device $identifier")
 
     private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
-
-    private fun TestScope.collect(vm: LedgerSignVM) {
-        vm.beginVisit()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-    }
 }
 
 private fun vm(
@@ -761,7 +617,12 @@ private fun vm(
     submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
     navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
     navigationRouter: NavigationRouter = mockk(relaxed = true),
+    ledger: LedgerProposalRepository? = null,
+    approvalId: String = "",
 ) = LedgerSignVM(
+    ledger = ledger,
+    approvalId = approvalId,
+    entryId = "sign",
     application = mockk<Application>(relaxed = true),
     observeLedgerSigningState =
         mockk {
@@ -780,3 +641,178 @@ private fun vm(
     navigateToLedgerRepair = navigateToLedgerRepair,
     navigationRouter = navigationRouter,
 )
+
+@OptIn(ExperimentalCoroutinesApi::class)
+abstract class LedgerSignFixture {
+    protected val dispatcher = StandardTestDispatcher()
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    protected fun issue(
+        kind: LedgerIssueKind,
+        retry: LedgerIssueRetry,
+    ) = LedgerIssue(
+        kind = kind,
+        retry = retry,
+        title = stringRes("issue title"),
+        message = stringRes("issue message"),
+    )
+
+    protected fun TestScope.collect(vm: LedgerSignVM) {
+        vm.beginVisit()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LedgerSigningCancellationTest : LedgerSignFixture() {
+    @Test
+    fun cancelIsDisabledOnlyOnceSigned() =
+        runTest(dispatcher) {
+            val signingState = MutableStateFlow<LedgerSigningState?>(LedgerSigningState.Signing)
+            val vm = vm(signingState = signingState)
+            collect(vm)
+            runCurrent()
+
+            assertTrue(
+                vm.state.value
+                    ?.cancelButton
+                    ?.isEnabled == true
+            )
+
+            signingState.value = LedgerSigningState.Signed
+            runCurrent()
+
+            assertFalse(
+                vm.state.value
+                    ?.cancelButton
+                    ?.isEnabled ?: true
+            )
+        }
+
+    @Test
+    fun cancellingBeforePermissionReleasesTheBoundProposalOnlyAtTheActiveEntry() =
+        runTest(dispatcher) {
+            val ledger = mockk<LedgerProposalRepository>(relaxed = true)
+            val payments = ledger.hardwarePayments
+            val router = mockk<NavigationRouter>()
+            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            every { router.custom(capture(pending)) } returns Unit
+            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
+            val vm = vm(navigationRouter = router, ledger = ledger, approvalId = "owner")
+            collect(vm)
+            runCurrent()
+            assertNotNull(vm.state.value).cancelButton.onClick()
+            val cancel = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+            verify(exactly = 0) { payments.discardUnsigned(any()) }
+            assertEquals(NavigationCommand.Back, cancel.resolve(entry))
+            verify(exactly = 1) { payments.discardUnsigned("owner") }
+            verify(exactly = 1) { ledger.stopApprovedSigning("owner") }
+        }
+
+    @Test
+    fun cancelInvokesTheCancelUseCase() =
+        runTest(dispatcher) {
+            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
+            collect(vm)
+            runCurrent()
+
+            vm.state.value
+                ?.cancelButton
+                ?.onClick
+                ?.invoke()
+            runCurrent()
+
+            verify(exactly = 1) { cancelLedgerSigning.invoke() }
+        }
+
+    @Test
+    fun aClearedSheetStopsItsSessionWithoutNavigating() =
+        runTest(dispatcher) {
+            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
+            runCurrent()
+
+            LedgerSignVM::class.java
+                .getDeclaredMethod("onCleared")
+                .apply { isAccessible = true }
+                .invoke(vm)
+
+            verify(exactly = 1) { cancelLedgerSigning.stopSession() }
+            verify(exactly = 0) { cancelLedgerSigning.invoke() }
+        }
+
+    @Test
+    fun onBackIsANoOpWhileTheSessionIsUnderWay() =
+        runTest(dispatcher) {
+            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val vm =
+                vm(
+                    signingState = MutableStateFlow(LedgerSigningState.Signing),
+                    cancelLedgerSigning = cancelLedgerSigning,
+                    navigationRouter = navigationRouter,
+                )
+            collect(vm)
+            runCurrent()
+
+            vm.state.value
+                ?.onBack
+                ?.invoke()
+            runCurrent()
+
+            verify(exactly = 0) { cancelLedgerSigning.invoke() }
+            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.backToRoot() }
+        }
+
+    @Test
+    fun onBackCancelsTheTransactionOnceTheSessionHasFailed() =
+        runTest(dispatcher) {
+            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val vm =
+                vm(
+                    signingState =
+                        MutableStateFlow(
+                            LedgerSigningState.Failed(issue(LedgerIssueKind.PAIRING_FAILED, LedgerIssueRetry.RECONNECT))
+                        ),
+                    cancelLedgerSigning = cancelLedgerSigning,
+                )
+            collect(vm)
+            runCurrent()
+
+            vm.state.value
+                ?.onBack
+                ?.invoke()
+            runCurrent()
+
+            verify(exactly = 1) { cancelLedgerSigning.invoke() }
+        }
+
+    @Test
+    fun onBackCancelsTheTransactionOnAPermissionDenial() =
+        runTest(dispatcher) {
+            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+            val vm = vm(cancelLedgerSigning = cancelLedgerSigning)
+            collect(vm)
+            runCurrent()
+
+            vm.onPermissionsDenied(canRequestAgain = true)
+            runCurrent()
+            vm.state.value
+                ?.onBack
+                ?.invoke()
+            runCurrent()
+
+            verify(exactly = 1) { cancelLedgerSigning.invoke() }
+        }
+}

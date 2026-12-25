@@ -149,9 +149,8 @@ class LedgerProposalRepositoryImpl(
     override val transactionProposal = MutableStateFlow<TransactionProposal?>(null)
 
     override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-    override val hardwarePayments = HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites) {
-        transactionProposal.value
-    }
+    override val hardwarePayments =
+        HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites, transactionProposal)
 
     override val signingState = MutableStateFlow<LedgerSigningState?>(null)
 
@@ -722,7 +721,7 @@ class LedgerProposalRepositoryImpl(
     }
 
     override fun finishApprovedSubmission(approval: HardwarePaymentApproval) {
-        hardwarePayments.finish(approval)
+        hardwarePayments.clear(approval)
         synchronized(lock) {
             if (sessionApprovalId == approval.id) cancelSigning()
         }
