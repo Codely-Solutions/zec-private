@@ -50,6 +50,9 @@ class ChooseServerRefreshViewTest {
             ),
         )
         compose.setContent { ZcashTheme { ChooseServerView(state.copy(connectionMode = modes)) } }
+        val notice = RuntimeEnvironment.getApplication().getString(R.string.choose_server_multi_server_info)
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsDisplayed()
         compose.onNodeWithText(title).assertIsDisplayed().performClick()
         compose.onNodeWithText(refreshLabel).assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, clicks) }

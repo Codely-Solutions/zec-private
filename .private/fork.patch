@@ -2040,7 +2040,7 @@ index 000000000..f7accb18e
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..c600acd9b
+index 000000000..858a9e419
 --- /dev/null
 +++ b/docs/PRIVACY.md
 @@ -0,0 +1,21 @@
@@ -2054,7 +2054,7 @@ index 000000000..c600acd9b
 +
 +With Tor enabled, the wallet sync engine uses Tor for compact blocks, including initial sync. Sensitive wallet metadata, transaction and swap-provider requests use Tor and fail if it is unavailable. Normal DNS can use direct connections. Tor is not a device-wide tunnel.
 +
-+On mainnet, choose OHTTP via Zodl in server settings to send wallet server requests through an independent relay. With Tor off, the relay sees your IP address and forwards encrypted requests. The gateway reads the request and sees the relay’s IP. This separation depends on the relay and gateway operating independently. With Tor on, the sync engine connects to the relay through Tor. OHTTP alone does not hide your IP from swap providers.
++On mainnet, choose OHTTP via Zodl in server settings to send wallet server requests through an independent relay. With Tor off, the relay sees your IP address and forwards encrypted requests. The gateway reads the request and sees the relay’s IP. This separation depends on the relay and gateway operating independently. With Tor on, the sync engine connects to the relay through Tor. OHTTP alone does not hide your IP from swap providers. Changing servers does not rewrite earlier broadcast plans. A pending transaction can still be retried through its original servers, even after you select OHTTP.
 +
 +NEAR receives swap assets, amounts, recipient/refund addresses and timing. Public-chain transactions and amounts can be correlated. Incoming swaps use fresh shielded recipients, and outgoing swaps use fresh shielded refund addresses. Tor and fresh addresses reduce exposure but cannot erase provider records or guarantee anonymity.
 +
@@ -2103,7 +2103,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..66a983aeb
+index 000000000..1796bfe7f
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,83 @@
@@ -2135,7 +2135,7 @@ index 000000000..66a983aeb
 +
 +Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. Ledger signing requires the Zcash device app version 3.12.0 or later. Check the payment on the device before signing.
 +
-+To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Finish active payments and close any open gift before changing servers.
++To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Finish active payments and close any open gift before changing servers. Wait for payments to confirm if you want to avoid further contact with previous servers. The wallet can retry pending payments through those servers after you switch.
 +
 +After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 +
@@ -28030,6 +28030,12 @@ index 44513890c..588794b88 100644
 +++ b/test-lib/build.gradle.kts
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
+diff --git a/tools/detekt-baseline.xml b/tools/detekt-baseline.xml
+index 9e9960668..3471fb395 100644
+--- a/tools/detekt-baseline.xml
++++ b/tools/detekt-baseline.xml
+@@ -6 +5,0 @@
+-    <ID>ComplexCondition:MigrationSendingVM.kt$MigrationSendingVM$( outcome == null || outcome is TransferAttemptOutcome.NothingDue || outcome is TransferAttemptOutcome.AwaitingProof ) &amp;&amp; attempt &lt; SEND_MAX_ATTEMPTS</ID>
 diff --git a/ui-benchmark-test/build.gradle.kts b/ui-benchmark-test/build.gradle.kts
 index ff47a24f9..86b150878 100644
 --- a/ui-benchmark-test/build.gradle.kts
@@ -33023,7 +33029,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..eecd7c998 100644
+index 7b9af8bf7..98d94138a 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -33086,7 +33092,7 @@ index 7b9af8bf7..eecd7c998 100644
 +    <string name="choose_server_relay_detail">Un intermediario independiente oculta tu IP al servidor de la billetera. Sin Tor, los proveedores de intercambio pueden ver tu IP.</string>
 @@ -226 +221 @@
 -    <string name="choose_server_multi_server_info">Podemos usar varios servidores para optimizar el rendimiento. Para reducir la exposición de metadatos, selecciona el modo de conexión Manual para elegir un único servidor de tu preferencia y asegúrate de que Tor esté habilitado en Configuración Avanzada.</string>
-+    <string name="choose_server_multi_server_info">El modo automático puede difundir una transacción a varios servidores. El modo manual la difunde a uno. Las pruebas de velocidad pueden contactar con otros.</string>
++    <string name="choose_server_multi_server_info">Los pagos pendientes pueden volver a enviarse por servidores anteriores. El modo automático puede enviar pagos nuevos a varios servidores y el manual a uno. Las pruebas de velocidad pueden contactar con otros.</string>
 @@ -238 +233 @@
 -    <string name="keystone_addHWWallet_deviceDesc">Conectarte a un hardware wallet que ya estuvo vinculado a Zodl requerirá sincronización para descubrir tu historial de transacciones. Te guiaremos en el proceso.</string>
 +    <string name="keystone_addHWWallet_deviceDesc">Conectarte a un hardware wallet que ya estuvo vinculado a ZEC Private requerirá sincronización para descubrir tu historial de transacciones. Te guiaremos en el proceso.</string>
@@ -33489,7 +33495,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..f5d5d7984 100644
+index f41234151..987782d5f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -33553,7 +33559,7 @@ index f41234151..f5d5d7984 100644
 +    <string name="choose_server_relay_detail">An independent relay hides your IP from the wallet server. Swap providers can still see your IP when Tor is off.</string>
 @@ -232 +228 @@
 -    <string name="choose_server_multi_server_info">We may use multiple servers to optimize performance. To reduce metadata exposure, choose Manual connection mode to select your single server of choice, and ensure Tor is enabled in Advanced Settings.</string>
-+    <string name="choose_server_multi_server_info">Automatic can broadcast a transaction to several servers. Manual broadcasts to one. Speed tests may contact other servers.</string>
++    <string name="choose_server_multi_server_info">Pending payments may retry through previous servers. Automatic can send new payments to several servers, Manual to one. Speed tests may contact others.</string>
 @@ -244 +240 @@
 -    <string name="keystone_addHWWallet_deviceDesc">Connecting to a hardware wallet that was previously connected to Zodl will require synchronization to discover your transaction history. We\'ll guide you through it.</string>
 +    <string name="keystone_addHWWallet_deviceDesc">Connecting to a hardware wallet that was previously connected to ZEC Private will require synchronization to discover your transaction history. We\'ll guide you through it.</string>
@@ -86865,10 +86871,10 @@ index 000000000..6875c80c9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt
 new file mode 100644
-index 000000000..8373e8479
+index 000000000..33ff3104a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,126 @@
 +package co.electriccoin.zcash.ui.screen.chooseserver
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -86921,6 +86927,9 @@ index 000000000..8373e8479
 +            ),
 +        )
 +        compose.setContent { ZcashTheme { ChooseServerView(state.copy(connectionMode = modes)) } }
++        val notice = RuntimeEnvironment.getApplication().getString(R.string.choose_server_multi_server_info)
++        compose.onNodeWithText(notice).assertIsDisplayed()
++        compose.onNodeWithText("Save").assertIsDisplayed()
 +        compose.onNodeWithText(title).assertIsDisplayed().performClick()
 +        compose.onNodeWithText(refreshLabel).assertDoesNotExist()
 +        compose.runOnIdle { assertEquals(1, clicks) }

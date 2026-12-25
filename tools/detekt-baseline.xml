@@ -3,7 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>ComplexCondition:KeystoneBatchRoundSlice.kt$preps == 0 &amp;&amp; transfers == 0 &amp;&amp; (prepsLeft &gt; 0 || transfersLeft &gt; 0)</ID>
-    <ID>ComplexCondition:MigrationSendingVM.kt$MigrationSendingVM$( outcome == null || outcome is TransferAttemptOutcome.NothingDue || outcome is TransferAttemptOutcome.AwaitingProof ) &amp;&amp; attempt &lt; SEND_MAX_ATTEMPTS</ID>
     <ID>ComplexCondition:TransactionRepository.kt$(transaction.sentNoteCount == 0 &amp;&amp; transaction.receivedNoteCount == 0) || ( transaction.raw == null &amp;&amp; transaction.minedHeight == null &amp;&amp; (transaction.zip318Kind == Zip318Kind.PREPARATION || transaction.zip318Kind == Zip318Kind.TRANSFER) )</ID>
     <ID>CyclomaticComplexMethod:MigrationDriveOnce.kt$MigrationDriveOnce$@Suppress("ReturnCount") private suspend fun handleExecuted( sdk: OrchardMigrationSdk, accountKeyId: String, result: TransferResult, snapshotBefore: LiveMigrationSnapshot?, sentWasPrep: Boolean, ): DriveOnceResult</ID>
     <ID>CyclomaticComplexMethod:MigrationKeystoneScanVM.kt$MigrationKeystoneScanVM$fun onScanned(result: String)</ID>
