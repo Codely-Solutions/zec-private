@@ -1,3 +1,4 @@
+import base64
 import unittest
 from unittest.mock import patch
 from xml.etree.ElementTree import fromstring
@@ -75,6 +76,29 @@ class NetworkWatch(unittest.TestCase):
         report['chain'] = {'status': 'pending'}
         self.assertEqual(watch.coverage(report)[0], 'partial')
         self.assertEqual(watch.coverage({'triage': {}}), ('complete', []))
+
+    def test_stable_recovers_the_same_commit_on_raw_service_failure(self):
+        tag, sha = '3.24.0-4530', 'f' * 40
+        raw = b'ZCASH_SDK_VERSION=9.1.0-SNAPSHOT\n'
+        file = dict(type='file', path='gradle.properties', size=len(raw), encoding='base64',
+                    content=base64.encodebytes(raw).decode())
+        for status, change, ok in [(503, {}, True), (502, {'size': 1}, False),
+                                   (504, {'content': '!'}, False), (503, {'path': 'other'}, False),
+                                   (503, {'size': watch.LIMIT + 1}, False), (404, {}, False),
+                                   (429, {}, False)]:
+            responses = [dict(tag_name=tag), dict(sha=sha), {**file, **change}]
+            with self.subTest(status=status, change=change), patch.object(
+                    watch, 'api', side_effect=responses) as api, patch.object(
+                    watch, 'read', side_effect=HTTPError('', status, '', {}, None)):
+                result = watch.check(watch.stable_target)
+                if ok:
+                    self.assertEqual(result, dict(tag=tag, sha=sha, sdk='9.1.0-SNAPSHOT'))
+                else:
+                    self.assertIn('unavailable', result)
+                if status in (404, 429):
+                    self.assertEqual(api.call_count, 2)
+                else:
+                    api.assert_called_with(f'{watch.APP}/contents/gradle.properties?ref={sha}')
 
     def test_properties(self):
         props = 'ZCASH_SDK_VERSION=8.2.1-SNAPSHOT\n'
