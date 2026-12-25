@@ -155,9 +155,17 @@ class MigrationReviewVMTest {
         assertEquals(useTor, review.requireTor)
         review.onConfirm()
         advanceUntilIdle()
+        val active = io.mockk.slot<() -> Boolean>()
+        val owner = io.mockk.slot<() -> Boolean>()
         coVerify(exactly = 1) {
-            submit.submitMigrationSweep(refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", any())
+            submit.submitMigrationSweep(
+                refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", capture(active), capture(owner)
+            )
         }
+        assertTrue(active.captured())
+        vm.endVisit()
+        assertEquals(false, active.captured())
+        assertTrue(owner.captured())
         collection.cancel()
     }
 
@@ -351,7 +359,7 @@ class MigrationReviewVMTest {
             advanceUntilIdle()
 
             assertRefusedAsViewOnly(vm, "proposeLce")
-            coVerify(exactly = 0) { submitProposal.submitMigrationSweep(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { submitProposal.submitMigrationSweep(any(), any(), any(), any(), any(), any()) }
             assertEquals(emptyList(), router.forwardedRoutes)
         }
 
@@ -466,6 +474,10 @@ class MigrationReviewVMTest {
         advanceUntilIdle()
         assertEquals(1, attempts)
         coEvery { sdk.getMigrationStateUnreconciled() } returns mockk<MigrationState.InProgress>()
+        invokeOnConfirmAutomatic(vm, schedule)
+        advanceUntilIdle()
+        vm.endVisit()
+        vm.beginVisit()
         invokeOnConfirmAutomatic(vm, schedule)
         advanceUntilIdle()
         assertEquals(2, attempts)
@@ -629,88 +641,89 @@ class MigrationReviewVMTest {
         verifyRecovery(storedTor = true, changeAmount = false, expectedRoutes = 0)
         verifyRecovery(storedTor = false, changeAmount = true, expectedRoutes = 0)
     }
+}
 
-    private suspend fun TestScope.verifyRecovery(
-        storedTor: Boolean,
-        changeAmount: Boolean,
-        expectedRoutes: Int,
-        complete: Boolean = false,
-    ) {
-        val router = FakeNavigationRouter()
-        val account = spendable<KeystoneAccount>()
-        val schedule = MigrationSchedule(
-            transfers = listOf(
-                TransferProposal(
-                    id = 1L,
-                    amountZatoshi = 100_000L,
-                    anchorHeight = 10L,
-                    nextExecutableAfterHeight = 100L,
-                    expiryHeight = 200L,
-                ),
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun TestScope.verifyRecovery(
+    storedTor: Boolean,
+    changeAmount: Boolean,
+    expectedRoutes: Int,
+    complete: Boolean = false,
+) {
+    val router = FakeNavigationRouter()
+    val account = spendable<KeystoneAccount>()
+    val schedule = MigrationSchedule(
+        transfers = listOf(
+            TransferProposal(
+                id = 1L,
+                amountZatoshi = 100_000L,
+                anchorHeight = 10L,
+                nextExecutableAfterHeight = 100L,
+                expiryHeight = 200L,
             ),
-            preparations = listOf(
-                PreparationStep(id = 0L, layer = 0, index = 0, broadcastHeight = 10L, dependsOn = emptyList())
-            ),
-            estimatedDurationHours = 1,
-            proposalHandle = 42L,
-        )
-        val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
-        val rounds = retainedRounds(complete)
-        val tor = mockk<IsMigrationTorEnabledStorageProvider> {
-            coEvery { this@mockk.get("reviewed-account") } returns storedTor
-        }
-        var amount = 100_000L
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(
-                MigrationProgress(completedTransfers = 0, totalTransfers = 1, nextTransferReadyAtHeight = null)
-            )
-            coEvery { getMigrationTransferStates() } coAnswers {
-                val row = MigrationTransferState(
-                    id = 1L, isTransfer = true, isSent = false, isProved = false, scheduledHeight = 100L,
-                    anchorBoundaryHeight = 10L, amountZatoshi = amount, expiryHeight = 200L,
-                )
-                val split = MigrationTransferState(
-                    id = 0L, isTransfer = false, isSent = false, isProved = false, scheduledHeight = 10L,
-                    anchorBoundaryHeight = null, prepLayer = 0, prepIndex = 0, dependsOn = emptyList(),
-                )
-                MigrationTransferStates(transfers = listOf(row, split), tipHeight = if (complete) 101L else 50L)
-            }
-            coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
-            coEvery { estimatedSecondsPerBlock() } returns 75L
-        }
-        val vm = vm(
-            router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor,
-            pending = pending, rounds = rounds,
-            getSelectedWalletAccount = mockk {
-                coEvery { this@mockk() } returns account
-                every { observe() } returns flowOf(account)
-            },
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
-        )
-        val collection = launch { vm.state.collect {} }
-        advanceUntilIdle()
-        if (storedTor) {
-            assertEquals(null, vm.state.value.content)
-            assertNotNull(vm.state.value.error)
-        } else {
-            if (changeAmount) amount++
-            val review = assertNotNull(vm.state.value.content)
-            assertEquals(complete, review.alreadySigned)
-            assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
-            assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
-            review.onConfirm()
-            advanceUntilIdle()
-        }
-        assertEquals(expectedRoutes, router.forwardedRoutes.size)
-        if (expectedRoutes == 1) {
-            val destination = router.forwardedRoutes.single()
-            if (complete) assertEquals(MigrationScheduledArgs, destination)
-            else assertTrue(destination is MigrationKeystoneSignArgs)
-        }
-        coVerify(exactly = 0) { tor.store(any(), any()) }
-        coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
-        collection.cancel()
+        ),
+        preparations = listOf(
+            PreparationStep(id = 0L, layer = 0, index = 0, broadcastHeight = 10L, dependsOn = emptyList())
+        ),
+        estimatedDurationHours = 1,
+        proposalHandle = 42L,
+    )
+    val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
+    val rounds = retainedRounds(complete)
+    val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+        coEvery { this@mockk.get("reviewed-account") } returns storedTor
     }
+    var amount = 100_000L
+    val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+        coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(
+            MigrationProgress(completedTransfers = 0, totalTransfers = 1, nextTransferReadyAtHeight = null)
+        )
+        coEvery { getMigrationTransferStates() } coAnswers {
+            val row = MigrationTransferState(
+                id = 1L, isTransfer = true, isSent = false, isProved = false, scheduledHeight = 100L,
+                anchorBoundaryHeight = 10L, amountZatoshi = amount, expiryHeight = 200L,
+            )
+            val split = MigrationTransferState(
+                id = 0L, isTransfer = false, isSent = false, isProved = false, scheduledHeight = 10L,
+                anchorBoundaryHeight = null, prepLayer = 0, prepIndex = 0, dependsOn = emptyList(),
+            )
+            MigrationTransferStates(transfers = listOf(row, split), tipHeight = if (complete) 101L else 50L)
+        }
+        coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
+        coEvery { estimatedSecondsPerBlock() } returns 75L
+    }
+    val vm = vm(
+        router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor,
+        pending = pending, rounds = rounds,
+        getSelectedWalletAccount = mockk {
+            coEvery { this@mockk() } returns account
+            every { observe() } returns flowOf(account)
+        },
+        getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+    )
+    val collection = launch { vm.state.collect {} }
+    advanceUntilIdle()
+    if (storedTor) {
+        assertEquals(null, vm.state.value.content)
+        assertNotNull(vm.state.value.error)
+    } else {
+        if (changeAmount) amount++
+        val review = assertNotNull(vm.state.value.content)
+        assertEquals(complete, review.alreadySigned)
+        assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+        assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        review.onConfirm()
+        advanceUntilIdle()
+    }
+    assertEquals(expectedRoutes, router.forwardedRoutes.size)
+    if (expectedRoutes == 1) {
+        val destination = router.forwardedRoutes.single()
+        if (complete) assertEquals(MigrationScheduledArgs, destination)
+        else assertTrue(destination is MigrationKeystoneSignArgs)
+    }
+    coVerify(exactly = 0) { tor.store(any(), any()) }
+    coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+    collection.cancel()
 }
 
 private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {

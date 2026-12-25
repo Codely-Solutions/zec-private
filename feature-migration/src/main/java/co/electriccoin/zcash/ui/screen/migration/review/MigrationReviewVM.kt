@@ -159,6 +159,7 @@ class MigrationReviewVM(
     private val failure = MutableStateFlow<TransferResult?>(null)
     private var ownerOfAutomaticReview: MigrationWriteOwner? = null
     private var committedSchedule: MigrationSchedule? = null
+    @Volatile private var finalized = false
     private data class Recovery(
         val schedule: MigrationSchedule,
         val tip: Long,
@@ -339,11 +340,15 @@ class MigrationReviewVM(
                 },
             isKeystone = isKeystone,
             alreadySigned = resuming?.batch?.hasAllSignatures() == true,
+            completed = finalized,
             requireTor = checkNotNull(args.useTor),
             keystoneRound =
                 proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
             isConfirming = isConfirming,
-            onConfirm = { proposeLce.guardLoading { onConfirmAutomatic(sched) } },
+            onConfirm = {
+                if (finalized) navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
+                else proposeLce.guardLoading { onConfirmAutomatic(sched) }
+            },
             onBack = ::onBack,
             failureSheet =
                 failureResult?.let {
@@ -421,7 +426,7 @@ class MigrationReviewVM(
 
     private fun onConfirmAutomatic(sched: MigrationSchedule) =
         whileApproved { current ->
-            if (expiredPlan || failure.value != null) return@whileApproved
+            if (expiredPlan || finalized || failure.value != null) return@whileApproved
             val owner = checkNotNull(ownerOfAutomaticReview) { "Review a migration plan before confirming" }
             val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
             account.requireSpendable()
@@ -521,6 +526,7 @@ class MigrationReviewVM(
         val canFinish = ownsPlan()
         if (canFinish) {
             finalizeMigrationSchedule.finalizeCommittedSchedule(ready, sdk, owner.accountKey, engine, false, ownsPlan)
+            finalized = true
         }
         return canFinish
     }
@@ -578,8 +584,8 @@ class MigrationReviewVM(
     private fun onConfirmImmediate(reviewed: ReviewProposal.Immediate) =
         whileApproved { current ->
             val account = checkNotNull(migrationWrites.currentAccount(reviewed.owner)) { "Migration wallet changed" }
-            submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId) {
-                current() && migrationWrites.currentAccount(reviewed.owner) != null
+            submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId, current) {
+                migrationWrites.currentAccount(reviewed.owner) != null
             }
         }
 

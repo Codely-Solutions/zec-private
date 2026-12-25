@@ -1,6 +1,12 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.mockk.mockk
+import io.mockk.verify
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +35,29 @@ import kotlin.test.assertTrue
 @Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
 class MigrationReviewRouteTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun reviewSurvivesAuthenticationPauseButEndsOnDisposal() {
+        val vm = mockk<MigrationReviewVM>(relaxed = true)
+        val visible = mutableStateOf(true)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                if (visible.value) BindReviewVisit(vm)
+            }
+        }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.runOnIdle {
+            verify(exactly = 1) { vm.beginVisit() }
+            verify(exactly = 0) { vm.endVisit() }
+            visible.value = false
+        }
+        compose.runOnIdle { verify(exactly = 1) { vm.endVisit() } }
+    }
 
     @Test
     fun reviewShowsTheConnectionAndKeystoneSigningSteps() {
@@ -61,6 +90,10 @@ class MigrationReviewRouteTest {
         compose.onNodeWithText("Already signed", substring = true).assertExists()
         compose.onNodeWithText("Sign with Keystone", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Resume migration", ignoreCase = true).assertIsDisplayed()
+        compose.runOnIdle { state.value = scheduled.copy(completed = true, isKeystone = false) }
+        compose.onNodeWithText("Migration Scheduled").assertExists()
+        compose.onNodeWithText("Start Migration", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Done", ignoreCase = true).assertIsDisplayed()
     }
 
     @Test

@@ -178,15 +178,18 @@ class SubmitProposalUseCase(
         amount: Zatoshi,
         account: WalletAccount,
         entryId: String,
+        inReview: () -> Boolean,
         ownsReview: () -> Boolean,
     ) {
         val grant = appAccess?.capture()?.takeIf { ownsReview() } ?: return
         val selection = accountDataSource.confirmSelection(account) ?: return
         val permitted = { grant() && ownsReview() && selection.canOperate() }
-        if (permitted() && submissionMutex.tryLock()) {
+        if (inReview() && permitted() && submissionMutex.tryLock()) {
             try {
                 authenticate()
-                if (permitted()) prepareMigrationSweep(proposal, amount, account, entryId, permitted)
+                if (inReview() && permitted()) {
+                    prepareMigrationSweep(proposal, amount, account, entryId, inReview, permitted)
+                }
             } catch (_: BiometricsFailureException) {
                 // Keep the current review open.
             } catch (_: BiometricsCancelledException) {
@@ -203,6 +206,7 @@ class SubmitProposalUseCase(
         amount: Zatoshi,
         account: WalletAccount,
         entryId: String,
+        inReview: () -> Boolean,
         permitted: () -> Boolean,
     ) {
         when (account) {
@@ -211,7 +215,7 @@ class SubmitProposalUseCase(
                 val expected = zashiProposalRepository.transactionProposal.value as? MigrationSweepTransactionProposal
                 if (expected?.proposal !== proposal) return
                 val current = { permitted() && zashiProposalRepository.transactionProposal.value === expected }
-                navigationRouter.navigateFromVisit(entryId, current) {
+                navigationRouter.navigateFromVisit(entryId, { inReview() && current() }) {
                     reviewedPayments?.queue(expected, account, null, current) { admission ->
                         zashiProposalRepository.submitApproved(expected, admission)
                     }?.let { NavigationCommand.Replace(listOf(it)) }
@@ -221,10 +225,10 @@ class SubmitProposalUseCase(
                 keystoneProposalRepository.setMigrationSweepProposal(proposal, amount)
                 val expected =
                     keystoneProposalRepository.transactionProposal.value as? MigrationSweepTransactionProposal
-                if (expected?.proposal !== proposal) return
+                if (expected?.proposal !== proposal || !inReview() || !permitted()) return
                 keystoneProposalRepository.createPCZTFromProposal()
                 val current = { permitted() && keystoneProposalRepository.transactionProposal.value === expected }
-                navigationRouter.navigateFromVisit(entryId, current) {
+                navigationRouter.navigateFromVisit(entryId, { inReview() && current() }) {
                     val approval = keystoneProposalRepository.hardwarePayments.approve(expected, account, null, current)
                     NavigationCommand.Forward(listOf(BoundKeystoneSignArgs(approval.id)))
                 }

@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.migration.MigrationKeystoneRound
@@ -78,10 +78,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 @Composable
 fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
     val vm = koinViewModel<MigrationReviewVM> { parametersOf(args, entryId) }
-    LifecycleResumeEffect(vm) {
-        vm.beginVisit()
-        onPauseOrDispose { vm.endVisit() }
-    }
+    BindReviewVisit(vm)
     val state by vm.state.collectAsStateWithLifecycle()
     // Hoisted outside LceRenderer (matching MigrationProgressScreen) so back-navigation is always
     // available, even when state.content is permanently null (e.g. NothingToMigrate on propose —
@@ -96,6 +93,15 @@ fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
         loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
     ) { s ->
         MigrationReviewView(s)
+    }
+}
+
+// BiometricActivity pauses the entry while authenticating. Only disposal or Back ends this review.
+@Composable
+internal fun BindReviewVisit(vm: MigrationReviewVM) {
+    DisposableEffect(vm) {
+        vm.beginVisit()
+        onDispose { vm.endVisit() }
     }
 }
 
@@ -291,7 +297,10 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
 private fun ScheduleHeader(state: MigrationReviewState) {
     Column {
         Text(
-            text = stringRes(DesignR.string.migrationReview_confirmTransferPlanTitle).getValue(),
+            text = stringRes(
+                if (state.completed) DesignR.string.migrationScheduled_doneTitle
+                else DesignR.string.migrationReview_confirmTransferPlanTitle
+            ).getValue(),
             style = ZashiTypography.header6,
             fontWeight = FontWeight.SemiBold,
             color = ZashiColors.Text.textPrimary,
@@ -301,6 +310,7 @@ private fun ScheduleHeader(state: MigrationReviewState) {
             text =
                 stringRes(
                     when {
+                        state.completed -> DesignR.string.migrationScheduled_doneSubtitle
                         state.alreadySigned -> DesignR.string.migrationReview_alreadySigned
                         state.isKeystone -> DesignR.string.migrationReview_keystoneBody
                         else -> DesignR.string.migrationReview_privacyBody
@@ -421,6 +431,7 @@ private fun PrivacyReviewContent(
                 ButtonState(
                     text = stringRes(
                         when {
+                            state.completed -> DesignR.string.migration_status_done
                             state.alreadySigned -> DesignR.string.migrationReview_resume
                             state.isConfirming -> DesignR.string.migrationReview_signing
                             else -> DesignR.string.migrationReview_startMigration
