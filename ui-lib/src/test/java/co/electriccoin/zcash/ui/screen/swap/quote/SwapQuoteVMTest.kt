@@ -244,9 +244,21 @@ class SwapQuoteVMTest {
         val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
         val proposals = MutableStateFlow<TransactionProposal?>(reviews.prepareFunding(first, account).proposal)
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
-        val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
+        val router = mockk<NavigationRouter>()
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(pending)) } returns Unit
+        val swaps = mockk<SwapRepository>()
+        every { swaps.clearQuoteIfCurrent(any()) } answers { firstArg<SwapQuoteData.Success>() === quotes.value }
+        val cancel = CancelSwapQuoteUseCase(
+            swaps, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), router
+        )
+        val vm = vm(account, cancelQuote = cancel, quotes = quotes, submit = submit,
+            proposals = proposals, reviews = reviews)
         collect(vm)
         val old = vm.state.value as SwapQuoteState.Success
+        old.onBack()
+        val delayed = pending.captured(entry) as NavigationCommand.FromEntry
         val replacement = SwapQuoteData.Success(
             FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
         )
@@ -254,10 +266,14 @@ class SwapQuoteVMTest {
         proposals.value = current.proposal
         quotes.value = replacement
 
+        assertEquals(null, delayed.resolve(entry))
         old.primaryButton.onClick()
         coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
         (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
         coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any()) }
+        (vm.state.value as SwapQuoteState.Success).onBack()
+        val back = pending.captured(entry) as NavigationCommand.FromEntry
+        assertEquals(NavigationCommand.Back, back.resolve(entry))
     }
 
     @Test

@@ -74,11 +74,12 @@ internal class SwapQuoteVM(
         const val PRICE_REVIEW_BUDGET_MILLIS = 8_000L
     }
 
-    private var isClosing = false
+    private class Dismissal(val quote: SwapQuoteData?)
+    private var closing: Dismissal? = null
     private var visit: ScreenVisit? = null
 
     internal fun onVisit(current: ScreenVisit?) {
-        if (current !== visit) isClosing = false
+        if (current !== visit) closing = null
         visit = current
     }
     private val priceCheck = MutableStateFlow<BoundPriceCheck?>(null)
@@ -174,9 +175,8 @@ internal class SwapQuoteVM(
             .convertZatoshiToZec()
         val assessment = check.current(quote.quote, fee, nowMillis)
         fun reviewedAction(action: () -> Unit) {
-            val currentQuote = (swapRepository.quote.value as? SwapQuoteData.Success)?.quote
             val now = Clock.System.now()
-            if (isClosing || currentQuote !== quote.quote || now >= quote.quote.deadline) return
+            if (closing?.quote === quote || swapRepository.quote.value !== quote || now >= quote.quote.deadline) return
             val current = priceCheck.value.current(quote.quote, fee, now.toEpochMilliseconds())
             if (current != assessment || current == IndependentPriceCheck.Checking) return
             action()
@@ -274,8 +274,9 @@ internal class SwapQuoteVM(
     private fun onBack() = closeQuote { cancelSwapQuote() }
 
     private fun closeQuote(action: () -> Unit) {
-        if (isClosing) return
-        isClosing = true
+        val displayed = swapRepository.quote.value
+        if (closing?.let { it.quote === displayed } == true) return
+        closing = Dismissal(displayed)
         action()
     }
 
