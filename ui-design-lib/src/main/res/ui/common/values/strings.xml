@@ -1364,8 +1364,8 @@
     <string name="migrationHowItWorks_subtitle">Moving funds between Zcash pools reveals the amount of each transfer. Here\'s how we protect your privacy during migration.</string>
     <string name="migrationHowItWorks_splitScheduleTitle">Split and schedule</string>
     <string name="migrationHowItWorks_splitScheduleDescription">Your balance is divided into smaller amounts and spaced out over time, so they’re harder to link together.</string>
-    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
-    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
+    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
+    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
     <string name="migrationHowItWorks_ifSomethingFailsTitle">If something fails</string>
     <string name="migrationHowItWorks_ifSomethingFailsDescription">We’ll notify you so you can complete it manually.</string>
     <string name="migrationHowItWorks_largeBalanceTitle">Large balance</string>
@@ -1379,6 +1379,10 @@
     <string name="migrationReview_signing">Signing...</string>
     <string name="migrationReview_confirm">Confirm</string>
     <string name="migrationReview_confirmTransferPlanTitle">Confirm Transfer Plan</string>
+    <string name="migrationReview_connection">Connection</string>
+    <string name="migrationReview_torRequired">Tor required</string>
+    <string name="migrationReview_usual">Wallet setting</string>
+    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
     <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
     <string name="migrationReview_roundOfTotal">Round %1$d of %2$d</string>
     <string name="migrationReview_startMigration">Start Migration</string>

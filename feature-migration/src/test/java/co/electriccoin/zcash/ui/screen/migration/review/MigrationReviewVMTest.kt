@@ -103,18 +103,18 @@ class MigrationReviewVMTest {
 
     @Test
     fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<ZodlAccount>())
+        verifyReviewedSweep(spendable<ZodlAccount>(), useTor = true)
     }
 
     @Test
     fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<KeystoneAccount>())
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = false)
     }
 
-    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount) {
+    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount, useTor: Boolean) {
         val proposal = sweepFixture()
         val sdk = mockk<OrchardMigrationSdk> {
-            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, true) } returns
+            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, useTor) } returns
                 proposal
         }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
@@ -127,11 +127,14 @@ class MigrationReviewVMTest {
             },
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
             submitProposal = submit,
-            useTor = true,
+            useTor = useTor,
         )
         val collection = launch { vm.state.collect {} }
         advanceUntilIdle()
-        assertNotNull(vm.state.value.content).onConfirm()
+        val review = assertNotNull(vm.state.value.content)
+        assertEquals(account is KeystoneAccount, review.isKeystone)
+        assertEquals(useTor, review.requireTor)
+        review.onConfirm()
         advanceUntilIdle()
         coVerify(exactly = 1) {
             submit.submitMigrationSweep(refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", any())

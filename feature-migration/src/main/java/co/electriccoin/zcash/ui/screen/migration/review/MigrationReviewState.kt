@@ -37,6 +37,7 @@ data class MigrationReviewState(
     // Only populated for MigrationMode.IMMEDIATE — the single-transfer flow shows a fee line on
     // its Details card. AUTOMATIC's PrivacyReviewContent doesn't use this field.
     val fee: StringResource? = null,
+    val requireTor: Boolean? = null,
     val isConfirming: Boolean = false,
     val onConfirm: () -> Unit,
     val onBack: () -> Unit,

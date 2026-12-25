@@ -200,10 +200,7 @@ class MigrationReviewVM(
                             split != null -> sdk.proposeMigrationTransfersFromSplit(split)
                             else -> sdk.proposeMigrationTransfers()
                         }
-                        // IMMEDIATE has no Keystone branch at all (a documented pre-existing gap —
-                        // see MigrationReviewVM.confirmAutomatic()'s Keystone check below), so round
-                        // display is AUTOMATIC-only. Stateless preview, called fresh on every Review
-                        // entry — never cached.
+                        // Only a scheduled campaign can need multiple Keystone rounds.
                         val keystoneRunCount =
                             if (keystone) {
                                 val t0 = SystemClock.elapsedRealtime()
@@ -289,7 +286,7 @@ class MigrationReviewVM(
             }
 
             is ReviewProposal.Immediate -> {
-                createImmediateState(proposal, isConfirming, exchangeRateState)
+                createImmediateState(proposal, isConfirming, exchangeRateState, isKeystone)
             }
         }
 
@@ -367,6 +364,7 @@ class MigrationReviewVM(
         proposal: ReviewProposal.Immediate,
         isConfirming: Boolean,
         exchangeRateState: ExchangeRateState,
+        isKeystone: Boolean,
     ): MigrationReviewState {
         val fee = proposal.proposal.totalFeeRequired()
         return MigrationReviewState(
@@ -385,11 +383,11 @@ class MigrationReviewVM(
                     )
                 ),
             fee = stringRes(fee),
+            isKeystone = isKeystone,
+            requireTor = checkNotNull(args.useTor),
             isConfirming = isConfirming,
             onConfirm = { onConfirmImmediate(proposal) },
             onBack = ::onBack,
-            // Submit failures now surface on the Sending screen (which owns the broadcast) rather
-            // than here — this screen only hands the signed proposal off after biometric auth.
             failureSheet = null,
         )
     }

@@ -196,7 +196,7 @@ private fun ImmediateReviewContent(
                 color = ZashiColors.Text.textTertiary,
             )
             Spacer(Modifier.height(24.dp))
-            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee)
+            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee, requireTor = state.requireTor)
         }
         Spacer(Modifier.height(28.dp))
         ZashiButton(
@@ -223,6 +223,7 @@ private fun ImmediateReviewContent(
 internal fun ImmediateDetailsCard(
     amount: StringResource,
     fee: StringResource?,
+    requireTor: Boolean? = null,
     // Overridable so callers whose [fee] is a placeholder (no real per-transfer fee field exists
     // on TransferProposal — see MigrationTransferReviewVM) can be honest that it's an estimate,
     // without relabeling the real, exact fee IMMEDIATE mode shows (Proposal.totalFeeRequired()).
@@ -246,6 +247,13 @@ internal fun ImmediateDetailsCard(
                     .background(ZashiColors.Surfaces.bgPrimary),
         )
         ImmediateDetailsRow(label = feeLabel, value = fee?.getValue().orEmpty())
+        requireTor?.let { tor ->
+            val route = if (tor) DesignR.string.migrationReview_torRequired else DesignR.string.migrationReview_usual
+            ImmediateDetailsRow(
+                label = stringRes(DesignR.string.migrationReview_connection).getValue(),
+                value = stringRes(route).getValue(),
+            )
+        }
     }
 }
 
@@ -298,7 +306,11 @@ private fun PrivacyReviewContent(
         Text(
             text =
                 stringRes(
-                    DesignR.string.migrationReview_privacyBody,
+                    if (state.isKeystone) {
+                        DesignR.string.migrationReview_keystoneBody
+                    } else {
+                        DesignR.string.migrationReview_privacyBody
+                    },
                     state.transfers.size,
                     state.estimatedDuration.getValue()
                 ).getValue(),

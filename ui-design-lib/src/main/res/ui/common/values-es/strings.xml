@@ -1225,8 +1225,8 @@
     <string name="migrationHowItWorks_subtitle">Mover fondos entre pools de Zcash revela el monto de cada transferencia. Así protegemos tu privacidad durante la migración.</string>
     <string name="migrationHowItWorks_splitScheduleTitle">Dividir y programar</string>
     <string name="migrationHowItWorks_splitScheduleDescription">Tu saldo se divide en montos más pequeños y se distribuye en el tiempo, lo que dificulta vincularlos entre sí.</string>
-    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
-    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
+    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
+    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
     <string name="migrationHowItWorks_ifSomethingFailsTitle">Si algo falla</string>
     <string name="migrationHowItWorks_ifSomethingFailsDescription">Te avisaremos para que puedas completarla manualmente.</string>
     <string name="migrationHowItWorks_largeBalanceTitle">Saldo grande</string>
@@ -1240,6 +1240,10 @@
     <string name="migrationReview_signing">Firmando...</string>
     <string name="migrationReview_confirm">Confirmar</string>
     <string name="migrationReview_confirmTransferPlanTitle">Confirmar plan de transferencias</string>
+    <string name="migrationReview_connection">Conexión</string>
+    <string name="migrationReview_torRequired">Tor obligatorio</string>
+    <string name="migrationReview_usual">Según la billetera</string>
+    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
     <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
     <string name="migrationReview_roundOfTotal">Ronda %1$d de %2$d</string>
     <string name="migrationReview_startMigration">Iniciar migración</string>
