@@ -63407,7 +63407,7 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..e7ea259a0 100644
+index 7f73faf20..841260343 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -63606,13 +63606,16 @@ index 7f73faf20..e7ea259a0 100644
 +    private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
 +        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
 +        onConfirmClickJob = viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, displayedVisit) }
-@@ -360,0 +362,12 @@ internal fun orchardWarningSheetState(
+@@ -360,0 +362,15 @@ internal fun orchardWarningSheetState(
 +
-+internal fun unavailableReview(onBack: () -> Unit) = ReviewTransactionState(
++internal fun unavailableReview(
++    @androidx.annotation.StringRes reason: Int = R.string.private_review_unavailable_title,
++    onBack: () -> Unit,
++) = ReviewTransactionState(
 +    title = stringRes(R.string.send_review),
 +    items = listOf(
 +        MessageState(
-+            title = stringRes(R.string.private_review_unavailable_title),
++            title = stringRes(reason),
 +            message = stringRes(R.string.private_review_unavailable_message),
 +        )
 +    ),
@@ -66400,7 +66403,7 @@ index 4e17a4f74..f4e7b716c 100644
 +                color = ZcashTheme.colors.textPrimary,
 +            )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt
-index 5969920d1..9e503f51e 100644
+index 5969920d1..f75ad1e51 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt
 @@ -5,0 +6,6 @@ import androidx.compose.runtime.Composable
@@ -66417,20 +66420,34 @@ index 5969920d1..9e503f51e 100644
 +    val vm = koinViewModel<SignKeystoneTransactionVM> { parametersOf(approvalId, entry.id) }
 +    val visit = rememberScreenVisit(entry)
 +    SideEffect { vm.onVisit(visit) }
-@@ -18 +26,6 @@ fun SignKeystoneTransactionScreen() {
+@@ -17,3 +25,10 @@ fun SignKeystoneTransactionScreen() {
+-    BackHandler(state != null) { state?.onBack?.invoke() }
 -    state?.let { SignKeystoneTransactionView(it) }
+-    SignKeystoneTransactionBottomSheet(state = bottomSheetState)
 +    val refusedSigning by vm.refusedSigning.collectAsStateWithLifecycle()
-+    if (refusedSigning || vm.isUnavailable()) {
-+        ReviewTransactionView(unavailableReview(vm::closeUnavailable))
++    val encodingFailed by vm.encodingFailed.collectAsStateWithLifecycle()
++    if (encodingFailed || refusedSigning || vm.isUnavailable()) {
++        BackHandler { vm.closeUnavailable() }
++        ReviewTransactionView(signingUnavailable(encodingFailed, vm::closeUnavailable))
 +    } else {
++        BackHandler(state != null) { state?.onBack?.invoke() }
 +        state?.let { SignKeystoneTransactionView(it) }
++        SignKeystoneTransactionBottomSheet(state = bottomSheetState)
 +    }
-@@ -23,0 +37,3 @@ object SignKeystoneTransactionArgs
+@@ -21,0 +37,7 @@ fun SignKeystoneTransactionScreen() {
++internal fun signingUnavailable(encodingFailed: Boolean, back: () -> Unit) =
++    if (encodingFailed) {
++        unavailableReview(co.electriccoin.zcash.ui.design.R.string.sign_keystone_voting_error_title, back)
++    } else {
++        unavailableReview(onBack = back)
++    }
++
+@@ -23,0 +46,3 @@ object SignKeystoneTransactionArgs
 +
 +@Serializable
 +data class BoundKeystoneSignArgs(val approvalId: String)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
-index 285d9d850..a779e9c16 100644
+index 285d9d850..1ad5e7e1f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 @@ -6,0 +7,5 @@ import co.electriccoin.zcash.ui.BuildConfig
@@ -66441,13 +66458,15 @@ index 285d9d850..a779e9c16 100644
 +import co.electriccoin.zcash.ui.screen.scankeystone.BoundKeystoneScanArgs
 @@ -9,0 +15 @@ import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 +import co.electriccoin.zcash.ui.common.model.KeystoneAccount
-@@ -38 +44,4 @@ class SignKeystoneTransactionVM(
+@@ -19,0 +26 @@ import com.sparrowwallet.hummingbird.UREncoder
++import kotlinx.coroutines.ensureActive
+@@ -38 +45,4 @@ class SignKeystoneTransactionVM(
 -    private val sharePCZT: SharePCZTUseCase
 +    private val sharePCZT: SharePCZTUseCase,
 +    private val keystone: KeystoneProposalRepository? = null,
 +    private val approvalId: String = "",
 +    private val entryId: String = "",
-@@ -40,0 +50,17 @@ class SignKeystoneTransactionVM(
+@@ -40,0 +51,18 @@ class SignKeystoneTransactionVM(
 +    private var visit: ScreenVisit? = null
 +
 +    internal fun onVisit(current: ScreenVisit?) {
@@ -66457,6 +66476,7 @@ index 285d9d850..a779e9c16 100644
 +    private fun approval() = keystone?.hardwarePayments?.find(approvalId)
 +        ?.takeIf { it.reviewedQuote?.canFund() != false }
 +
++    internal val encodingFailed = MutableStateFlow(false)
 +    internal val refusedSigning = MutableStateFlow(false)
 +
 +    internal fun isUnavailable() = approvalId.isNotEmpty() && approval() == null
@@ -66465,18 +66485,48 @@ index 285d9d850..a779e9c16 100644
 +        val opened = visit ?: return
 +        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) { NavigationCommand.Back }
 +    }
-@@ -77,0 +104 @@ class SignKeystoneTransactionVM(
+@@ -77,0 +106 @@ class SignKeystoneTransactionVM(
 +            if (wallet !is KeystoneAccount || isUnavailable()) return@combine null
-@@ -110 +137 @@ class SignKeystoneTransactionVM(
+@@ -94 +123 @@ class SignKeystoneTransactionVM(
+-                generateNextQrCode = { currentQrPart.update { encoder?.nextPart() } },
++                generateNextQrCode = ::nextFrame,
+@@ -98,0 +128 @@ class SignKeystoneTransactionVM(
++                        isEnabled = qrData != null,
+@@ -104 +134 @@ class SignKeystoneTransactionVM(
+-                        onClick = ::onRejectClick
++                        onClick = ::onBack
+@@ -110 +140 @@ class SignKeystoneTransactionVM(
 -                    ).takeIf { BuildConfig.DEBUG },
 +                    ).takeIf { BuildConfig.DEBUG && approvalId.isEmpty() },
-@@ -122 +149,4 @@ class SignKeystoneTransactionVM(
+@@ -122,2 +152,5 @@ class SignKeystoneTransactionVM(
 -                encoder = createKeystoneProposalPCZTEncoder()
+-                currentQrPart.update { encoder?.nextPart() }
 +                val approved = approval()
 +                if (approvalId.isNotEmpty() && approved == null) return@launch
 +                encoder = if (approved == null) createKeystoneProposalPCZTEncoder()
 +                else keystone?.createPCZTEncoder(approved)
-@@ -134 +164,10 @@ class SignKeystoneTransactionVM(
++                nextFrame()
+@@ -125 +158,2 @@ class SignKeystoneTransactionVM(
+-                // do nothing
++                ensureActive()
++                encodingFailed.value = true
+@@ -129,0 +164,15 @@ class SignKeystoneTransactionVM(
++    private fun nextFrame() {
++        if (encodingFailed.value) return
++        if (isUnavailable()) {
++            refusedSigning.value = true
++            currentQrPart.value = null
++            return
++        }
++        try {
++            currentQrPart.value = checkNotNull(encoder).nextPart().also { check(it.isNotBlank()) }
++        } catch (_: Exception) {
++            encodingFailed.value = true
++            currentQrPart.value = null
++        }
++    }
++
+@@ -134 +183,10 @@ class SignKeystoneTransactionVM(
 -            cancelKeystoneProposalFlow()
 +            if (approvalId.isEmpty()) {
 +                cancelKeystoneProposalFlow()
@@ -66488,8 +66538,14 @@ index 285d9d850..a779e9c16 100644
 +                    NavigationCommand.Back
 +                }
 +            }
-@@ -156 +195,13 @@ class SignKeystoneTransactionVM(
+@@ -151,4 +208,0 @@ class SignKeystoneTransactionVM(
+-    private fun onRejectClick() {
+-        isBottomSheetVisible.update { true }
+-    }
+-
+@@ -156 +210,14 @@ class SignKeystoneTransactionVM(
 -        navigationRouter.forward(ScanKeystonePCZTRequest)
++        if (currentQrPart.value == null || encodingFailed.value) return
 +        if (approvalId.isEmpty()) {
 +            navigationRouter.forward(ScanKeystonePCZTRequest)
 +        } else {
@@ -66497,10 +66553,10 @@ index 285d9d850..a779e9c16 100644
 +            val approved = approval()
 +            if (approved == null) {
 +                refusedSigning.value = true
-+                return
-+            }
-+            navigationRouter.navigateFromVisit(entryId, { opened.isCurrent() && approval() === approved }) {
-+                NavigationCommand.Forward(listOf(BoundKeystoneScanArgs(approved.id)))
++            } else {
++                navigationRouter.navigateFromVisit(entryId, { opened.isCurrent() && approval() === approved }) {
++                    NavigationCommand.Forward(listOf(BoundKeystoneScanArgs(approved.id)))
++                }
 +            }
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
@@ -97546,6 +97602,134 @@ index 57fcc6f0e..6287dfbee 100644
 -            navigationRouter = mockk<NavigationRouter>(relaxed = true),
 +            validateAddress = mockk(relaxed = true),
 +            savedStateHandle = SavedStateHandle(),
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
+index 4970e1ee1..6b3d793a5 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
+@@ -7,0 +8,5 @@ import co.electriccoin.zcash.ui.design.R
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
++import com.sparrowwallet.hummingbird.UREncoder
++import io.mockk.Called
++import io.mockk.coEvery
+@@ -8,0 +14,5 @@ import io.mockk.every
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.test.runCurrent
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
+@@ -24 +33,0 @@ import kotlin.test.assertEquals
+-/** The signing account's row shows the Keystone account's own icon, not the generic info icon. */
+@@ -40,16 +49 @@ class SignKeystoneTransactionVMTest {
+-            val vm =
+-                SignKeystoneTransactionVM(
+-                    observeSelectedWalletAccount =
+-                        mockk<ObserveSelectedWalletAccountUseCase> {
+-                            every { require() } returns flowOf(EditAccountFixtures.keystone(isSelected = true))
+-                        },
+-                    observeProposalUseCase =
+-                        mockk<ObserveProposalUseCase> {
+-                            every { this@mockk() } returns flowOf(ShieldTransactionProposal(proposal = mockk()))
+-                        },
+-                    navigationRouter = mockk(),
+-                    createKeystoneProposalPCZTEncoder = mockk(relaxed = true),
+-                    cancelKeystoneProposalFlow = mockk(),
+-                    sharePCZT = mockk(),
+-                )
+-
++            val vm = signer()
+@@ -63,0 +58,51 @@ class SignKeystoneTransactionVMTest {
++
++    @Test
++    fun failedPreparationStopsWaitingAndCannotOpenTheScanner() =
++        runTest {
++            val router = mockk<NavigationRouter>(relaxed = true)
++            val pending = CompletableDeferred<UREncoder>()
++            val vm = signer(router, mockk { coEvery { this@mockk() } coAnswers { pending.await() } })
++            val waiting = vm.state.filterNotNull().first()
++            assertFalse(waiting.positiveButton.isEnabled)
++            waiting.positiveButton.onClick()
++            pending.completeExceptionally(IllegalStateException("Cannot encode"))
++            runCurrent()
++            assertTrue(vm.encodingFailed.value)
++            waiting.positiveButton.onClick()
++            verify { router wasNot Called }
++        }
++
++    @Test
++    fun laterFrameFailureRetiresTheDisplayedCodeAndItsScanAction() =
++        runTest {
++            val router = mockk<NavigationRouter>(relaxed = true)
++            val encoder = mockk<UREncoder> {
++                every { nextPart() } returns "first" andThenThrows IllegalStateException("Cannot continue")
++            }
++            val vm = signer(router, mockk { coEvery { this@mockk() } returns encoder })
++            val ready = vm.state.filterNotNull().first { it.qrData == "first" }
++            assertTrue(ready.positiveButton.isEnabled)
++            ready.generateNextQrCode()
++            assertTrue(vm.encodingFailed.value)
++            ready.positiveButton.onClick()
++            verify { router wasNot Called }
++        }
++
++    private fun signer(
++        router: NavigationRouter = mockk(),
++        create: CreateKeystoneProposalPCZTEncoderUseCase = mockk(relaxed = true),
++    ) =
++        SignKeystoneTransactionVM(
++            observeSelectedWalletAccount =
++                mockk<ObserveSelectedWalletAccountUseCase> {
++                    every { require() } returns flowOf(EditAccountFixtures.keystone(isSelected = true))
++                },
++            observeProposalUseCase =
++                mockk<ObserveProposalUseCase> {
++                    every { this@mockk() } returns flowOf(ShieldTransactionProposal(proposal = mockk()))
++                },
++            navigationRouter = router,
++            createKeystoneProposalPCZTEncoder = create,
++            cancelKeystoneProposalFlow = mockk(),
++            sharePCZT = mockk(),
++        )
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SigningUnavailableTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SigningUnavailableTest.kt
+new file mode 100644
+index 000000000..0c716de28
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SigningUnavailableTest.kt
+@@ -0,0 +1,34 @@
++package co.electriccoin.zcash.ui.screen.signkeystonetransaction
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en")
++class SigningUnavailableTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun signingFailureExplainsHowToRecoverAndProvidesAWayBack() {
++        var closed = false
++        compose.setContent {
++            ZcashTheme {
++                ReviewTransactionView(signingUnavailable(encodingFailed = true) { closed = true })
++            }
++        }
++        compose.onNodeWithText("Unable to prepare Keystone signing").assertIsDisplayed()
++        compose.onNodeWithText("Go back to prepare the payment again.").assertIsDisplayed()
++        compose.onNodeWithText("Back").assertIsDisplayed().performClick()
++        compose.runOnIdle { assertTrue(closed) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt
 new file mode 100644
 index 000000000..5ea41a2da

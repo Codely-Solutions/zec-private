@@ -360,11 +360,14 @@ internal fun orchardWarningSheetState(
         onBack = onCancel,
     ).takeIf { usesOrchardInputs }
 
-internal fun unavailableReview(onBack: () -> Unit) = ReviewTransactionState(
+internal fun unavailableReview(
+    @androidx.annotation.StringRes reason: Int = R.string.private_review_unavailable_title,
+    onBack: () -> Unit,
+) = ReviewTransactionState(
     title = stringRes(R.string.send_review),
     items = listOf(
         MessageState(
-            title = stringRes(R.string.private_review_unavailable_title),
+            title = stringRes(reason),
             message = stringRes(R.string.private_review_unavailable_message),
         )
     ),

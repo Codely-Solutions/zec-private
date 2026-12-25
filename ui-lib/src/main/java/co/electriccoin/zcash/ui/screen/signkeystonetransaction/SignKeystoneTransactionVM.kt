@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.addressbook.ADDRESS_MAX_LENGTH
 import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
 import com.sparrowwallet.hummingbird.UREncoder
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +57,7 @@ class SignKeystoneTransactionVM(
     private fun approval() = keystone?.hardwarePayments?.find(approvalId)
         ?.takeIf { it.reviewedQuote?.canFund() != false }
 
+    internal val encodingFailed = MutableStateFlow(false)
     internal val refusedSigning = MutableStateFlow(false)
 
     internal fun isUnavailable() = approvalId.isNotEmpty() && approval() == null
@@ -118,17 +120,18 @@ class SignKeystoneTransactionVM(
                             }
                     ),
                 badgeText = stringRes(R.string.keystone_signWith_hardware),
-                generateNextQrCode = { currentQrPart.update { encoder?.nextPart() } },
+                generateNextQrCode = ::nextFrame,
                 qrData = qrData,
                 positiveButton =
                     ButtonState(
                         text = stringRes(R.string.keystone_signWith_getSignature),
+                        isEnabled = qrData != null,
                         onClick = ::onSignTransactionClick
                     ),
                 negativeButton =
                     ButtonState(
                         text = stringRes(R.string.keystone_signWith_reject),
-                        onClick = ::onRejectClick
+                        onClick = ::onBack
                     ),
                 secondaryButton =
                     ButtonState(
@@ -150,10 +153,26 @@ class SignKeystoneTransactionVM(
                 if (approvalId.isNotEmpty() && approved == null) return@launch
                 encoder = if (approved == null) createKeystoneProposalPCZTEncoder()
                 else keystone?.createPCZTEncoder(approved)
-                currentQrPart.update { encoder?.nextPart() }
+                nextFrame()
             } catch (_: Exception) {
-                // do nothing
+                ensureActive()
+                encodingFailed.value = true
             }
+        }
+    }
+
+    private fun nextFrame() {
+        if (encodingFailed.value) return
+        if (isUnavailable()) {
+            refusedSigning.value = true
+            currentQrPart.value = null
+            return
+        }
+        try {
+            currentQrPart.value = checkNotNull(encoder).nextPart().also { check(it.isNotBlank()) }
+        } catch (_: Exception) {
+            encodingFailed.value = true
+            currentQrPart.value = null
         }
     }
 
@@ -187,11 +206,8 @@ class SignKeystoneTransactionVM(
         isBottomSheetVisible.update { !it }
     }
 
-    private fun onRejectClick() {
-        isBottomSheetVisible.update { true }
-    }
-
     private fun onSignTransactionClick() {
+        if (currentQrPart.value == null || encodingFailed.value) return
         if (approvalId.isEmpty()) {
             navigationRouter.forward(ScanKeystonePCZTRequest)
         } else {
@@ -199,10 +215,10 @@ class SignKeystoneTransactionVM(
             val approved = approval()
             if (approved == null) {
                 refusedSigning.value = true
-                return
-            }
-            navigationRouter.navigateFromVisit(entryId, { opened.isCurrent() && approval() === approved }) {
-                NavigationCommand.Forward(listOf(BoundKeystoneScanArgs(approved.id)))
+            } else {
+                navigationRouter.navigateFromVisit(entryId, { opened.isCurrent() && approval() === approved }) {
+                    NavigationCommand.Forward(listOf(BoundKeystoneScanArgs(approved.id)))
+                }
             }
         }
     }
