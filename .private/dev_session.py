@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 GUARDS = Path(r'C:\Users\User\.codex\workflow-guards')
 JDK = Path(r'C:\Users\User\.codex\cache\jdks\temurin-25.0.5+8')
@@ -49,6 +50,46 @@ def pin(source, commit):
 def is_jvm_test_task(task):
     return (isinstance(task, str) and bool(re.fullmatch(r':[\w:-]+', task)) and
             (task.endswith('UnitTest') or task == ':wallet-foundation-lib:test'))
+
+
+def test_reports(root, tasks):
+    for task in dict.fromkeys(tasks):
+        if is_jvm_test_task(task):
+            parts = task.lstrip(':').split(':')
+            module = Path(*parts[:-1]) if len(parts) > 1 else Path('root')
+            results = root/'builds'/module/'test-results'/parts[-1]
+            for report in sorted(results.glob('TEST-*.xml')):
+                yield task, report
+
+
+def diagnostic_xml(root, report):
+    if not report.resolve().is_relative_to((root/'builds').resolve()) or not report.is_file():
+        return b''
+    with report.open('rb') as stream:
+        data = stream.read(1048577)
+    return data if len(data) <= 1048576 and b'<!DOCTYPE' not in data and b'\0' not in data else b''
+
+
+def failure_diagnostics(root, tasks, previous, outcomes):
+    """Local hints only. Never attribute cached XML to a failed invocation."""
+    failures = []
+    for task, report in test_reports(root, tasks):
+        if f'> Task {task} FAILED' not in outcomes:
+            continue
+        try:
+            data = diagnostic_xml(root, report)
+            if not data or previous.get(report) == hashlib.sha256(data).digest():
+                continue
+            for case in ET.fromstring(data).iter('testcase'):
+                for error in case:
+                    if error.tag in ('failure', 'error'):
+                        failures.append(dict(task=task, suite=report.stem[:256], test=case.get('name', '')[:256],
+                                             message=error.get('message', '')[:1024]))
+                        if len(failures) == 8:
+                            return failures
+        except (OSError, ET.ParseError, ValueError, LookupError, RuntimeError):
+            continue
+    return failures
 
 
 def gradle(root, config, jdk):
@@ -173,6 +214,7 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                        accepted=False)
         timing = None
         report_tasks = ()
+        previous_reports = None
         began = clock()
         try:
             commit = pin(source, operation['source'])
@@ -206,6 +248,11 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             destination.unlink(missing_ok=True)
             timing = destination
             try:
+                previous_reports = {p: hashlib.sha256(diagnostic_xml(root, p)).digest()
+                                    for _, p in test_reports(root, config['tasks'])}
+            except (OSError, RuntimeError):
+                pass  # Missing diagnostic provenance must not affect the build.
+            try:
                 result = runner(command, src, seconds, root, name, environment=env, monitor=check_log,
                                 memory_bytes=6*1024**3, process_limit=32)
                 receipt['process'] = result
@@ -232,19 +279,18 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             # Keep other modules/variants' retained reports out of this operation's evidence.
             # Requested reports may be cached/up-to-date; task_outcomes records that distinction.
             receipt['reports'] = []
-            for task in dict.fromkeys(report_tasks):
-                if not is_jvm_test_task(task):
-                    continue
-                parts = task.lstrip(':').split(':')
-                module = Path(*parts[:-1]) if len(parts) > 1 else Path('root')
-                results = root/'builds'/module/'test-results'/parts[-1]
-                for report in sorted(results.glob('TEST-*.xml')):
-                    relative = report.relative_to(root/'builds')
-                    target = evidence/name/'reports'/relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(report, target)
-                    receipt['reports'].append(dict(task=task, file=str(target.relative_to(evidence)),
-                        sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
+            for task, report in test_reports(root, report_tasks):
+                relative = report.relative_to(root/'builds')
+                target = evidence/name/'reports'/relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(report, target)
+                receipt['reports'].append(dict(task=task, file=str(target.relative_to(evidence)),
+                    sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
+            process = receipt.get('process', {})
+            if (previous_reports is not None and process.get('exitCode') and
+                    not any(process.get(k) for k in ('error', 'timedOut', 'ownedSurvivors', 'cleanupErrors'))):
+                receipt['test_failures'] = failure_diagnostics(
+                    root, config['tasks'], previous_reports, receipt.get('task_outcomes', []))
             if timing is not None and timing.is_file():
                 shutil.copyfile(timing, evidence/(name+'-'+timing.name))
             write_once(evidence/(name+'.json'), receipt)
