@@ -57,29 +57,27 @@ fun ZashiAddressTextField(
             if (isFocused) VisualTransformation.None else ellipsisVisualTransformation()
         }
 
-    WithoutPersonalizedLearning {
-        ZashiTextField(
-            state = state,
-            modifier = modifier,
-            innerModifier = innerModifier,
-            textStyle = textStyle,
-            placeholder = placeholder,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            prefix = prefix,
-            suffix = suffix,
-            visualTransformation = visualTransformation,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            maxLines = 1,
-            minLines = 1,
-            singleLine = true,
-            interactionSource = interactionSource,
-            shape = shape,
-            contentPadding = contentPadding,
-            colors = colors,
-        )
-    }
+    ZashiTextField(
+        state = state,
+        modifier = modifier,
+        innerModifier = innerModifier,
+        textStyle = textStyle,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        prefix = prefix,
+        suffix = suffix,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        maxLines = 1,
+        minLines = 1,
+        singleLine = true,
+        interactionSource = interactionSource,
+        shape = shape,
+        contentPadding = contentPadding,
+        colors = colors,
+    )
 }
 
 @Suppress("MagicNumber")

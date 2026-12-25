@@ -28703,6 +28703,55 @@ index 000000000..df00165fa
 +
 +    fun permits(selection: YearMonth): Boolean = reader?.invoke(selection) == true
 +}
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt
+index c084feebb..5b07a3a5a 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt
+@@ -60,23 +60,21 @@ fun ZashiAddressTextField(
+-    WithoutPersonalizedLearning {
+-        ZashiTextField(
+-            state = state,
+-            modifier = modifier,
+-            innerModifier = innerModifier,
+-            textStyle = textStyle,
+-            placeholder = placeholder,
+-            leadingIcon = leadingIcon,
+-            trailingIcon = trailingIcon,
+-            prefix = prefix,
+-            suffix = suffix,
+-            visualTransformation = visualTransformation,
+-            keyboardOptions = keyboardOptions,
+-            keyboardActions = keyboardActions,
+-            maxLines = 1,
+-            minLines = 1,
+-            singleLine = true,
+-            interactionSource = interactionSource,
+-            shape = shape,
+-            contentPadding = contentPadding,
+-            colors = colors,
+-        )
+-    }
++    ZashiTextField(
++        state = state,
++        modifier = modifier,
++        innerModifier = innerModifier,
++        textStyle = textStyle,
++        placeholder = placeholder,
++        leadingIcon = leadingIcon,
++        trailingIcon = trailingIcon,
++        prefix = prefix,
++        suffix = suffix,
++        visualTransformation = visualTransformation,
++        keyboardOptions = keyboardOptions,
++        keyboardActions = keyboardActions,
++        maxLines = 1,
++        minLines = 1,
++        singleLine = true,
++        interactionSource = interactionSource,
++        shape = shape,
++        contentPadding = contentPadding,
++        colors = colors,
++    )
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiBigIconButton.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiBigIconButton.kt
 index 8427cce2e..dfb9eee52 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiBigIconButton.kt
@@ -28905,6 +28954,55 @@ index 6742c1802..59d7d81e9 100644
 @@ -209 +215 @@ fun Modifier.zashiFrostSource(hazeState: HazeState): Modifier =
 -    if (hazeState.blurEnabled) {
 +    if (isZashiFrostBlurEnabled()) {
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
+index f3f682346..78d365877 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
+@@ -67,23 +67,21 @@ fun ZashiNumberTextField(
+-    WithoutPersonalizedLearning {
+-        ZashiTextField(
+-            state = textFieldState,
+-            modifier = modifier,
+-            innerModifier = innerModifier,
+-            textStyle = textStyle,
+-            placeholder = placeholder,
+-            leadingIcon = leadingIcon,
+-            trailingIcon = null,
+-            prefix = prefix,
+-            suffix = suffix,
+-            visualTransformation = visualTransformation,
+-            keyboardOptions = keyboardOptions,
+-            keyboardActions = keyboardActions,
+-            singleLine = true,
+-            maxLines = 1,
+-            minLines = 1,
+-            interactionSource = interactionSource,
+-            shape = shape,
+-            contentPadding = contentPadding,
+-            colors = colors,
+-        )
+-    }
++    ZashiTextField(
++        state = textFieldState,
++        modifier = modifier,
++        innerModifier = innerModifier,
++        textStyle = textStyle,
++        placeholder = placeholder,
++        leadingIcon = leadingIcon,
++        trailingIcon = null,
++        prefix = prefix,
++        suffix = suffix,
++        visualTransformation = visualTransformation,
++        keyboardOptions = keyboardOptions,
++        keyboardActions = keyboardActions,
++        singleLine = true,
++        maxLines = 1,
++        minLines = 1,
++        interactionSource = interactionSource,
++        shape = shape,
++        contentPadding = contentPadding,
++        colors = colors,
++    )
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
 index 016405668..701f4f35c 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
@@ -29124,6 +29222,172 @@ index 0a1ee696f..e3bcdaf3c 100644
 @@ -42 +40 @@ object ZashiTextButtonDefaults {
 -        contentColor: Color = ZashiColors.Text.textPrimary,
 +        contentColor: Color = ZashiColors.Text.textLink,
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
+index 930560c21..abfae4373 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
+@@ -306,19 +306,20 @@ private fun TextFieldInternal(
+-    CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
+-        Column(
+-            modifier = modifier,
+-        ) {
+-            BasicTextField(
+-                value = textFieldValue,
+-                modifier =
+-                    innerModifier then
+-                        if (borderColor == Color.Unspecified) {
+-                            Modifier
+-                        } else {
+-                            Modifier.border(
+-                                width = 1.dp,
+-                                color = borderColor,
+-                                shape = shape
+-                            )
+-                        },
+-                onValueChange = { newTextFieldValueState ->
+-                    textFieldValueState = newTextFieldValueState
++    WithoutPersonalizedLearning {
++        CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
++            Column(
++                modifier = modifier,
++            ) {
++                BasicTextField(
++                    value = textFieldValue,
++                    modifier =
++                        innerModifier then
++                            if (borderColor == Color.Unspecified) {
++                                Modifier
++                            } else {
++                                Modifier.border(
++                                    width = 1.dp,
++                                    color = borderColor,
++                                    shape = shape
++                                )
++                            },
++                    onValueChange = { newTextFieldValueState ->
++                        textFieldValueState = newTextFieldValueState
+@@ -326,2 +327,2 @@ private fun TextFieldInternal(
+-                    val stringChanged = value != newTextFieldValueState.text
+-                    val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
++                        val stringChanged = value != newTextFieldValueState.text
++                        val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
+@@ -329,5 +330,5 @@ private fun TextFieldInternal(
+-                    lastInnerState =
+-                        InnerTextFieldState(
+-                            value = stringRes(newTextFieldValueState.text),
+-                            selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
+-                        )
++                        lastInnerState =
++                            InnerTextFieldState(
++                                value = stringRes(newTextFieldValueState.text),
++                                selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
++                            )
+@@ -335,22 +336,3 @@ private fun TextFieldInternal(
+-                    if (stringChanged || selectionChanged) {
+-                        state.onValueChange(lastInnerState)
+-                    }
+-                },
+-                enabled = state.isEnabled,
+-                readOnly = false,
+-                textStyle = mergedTextStyle,
+-                cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
+-                visualTransformation = visualTransformation,
+-                keyboardOptions = keyboardOptions,
+-                keyboardActions = keyboardActions,
+-                interactionSource = interactionSource,
+-                singleLine = singleLine,
+-                maxLines = maxLines,
+-                minLines = minLines,
+-            ) { innerTextField: @Composable () -> Unit ->
+-                // places leading icon, text field with label and placeholder, trailing icon
+-                TextFieldDefaults.DecorationBox(
+-                    value = state.innerState.value.getValue(),
+-                    visualTransformation = visualTransformation,
+-                    innerTextField = {
+-                        DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
++                        if (stringChanged || selectionChanged) {
++                            state.onValueChange(lastInnerState)
++                        }
+@@ -358,16 +339,0 @@ private fun TextFieldInternal(
+-                    placeholder =
+-                        if (placeholder != null) {
+-                            {
+-                                DecorationBox(prefix, suffix, placeholder)
+-                            }
+-                        } else {
+-                            null
+-                        },
+-                    label = null,
+-                    leadingIcon = leadingIcon,
+-                    trailingIcon = trailingIcon,
+-                    prefix = prefix,
+-                    suffix = suffix,
+-                    supportingText = null,
+-                    shape = shape,
+-                    singleLine = singleLine,
+@@ -375 +341,6 @@ private fun TextFieldInternal(
+-                    isError = state.isError,
++                    readOnly = false,
++                    textStyle = mergedTextStyle,
++                    cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
++                    visualTransformation = visualTransformation,
++                    keyboardOptions = keyboardOptions,
++                    keyboardActions = keyboardActions,
+@@ -377,4 +348,34 @@ private fun TextFieldInternal(
+-                    colors = androidColors,
+-                    contentPadding = contentPadding
+-                )
+-            }
++                    singleLine = singleLine,
++                    maxLines = maxLines,
++                    minLines = minLines,
++                ) { innerTextField: @Composable () -> Unit ->
++                    // places leading icon, text field with label and placeholder, trailing icon
++                    TextFieldDefaults.DecorationBox(
++                        value = state.innerState.value.getValue(),
++                        visualTransformation = visualTransformation,
++                        innerTextField = {
++                            DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
++                        },
++                        placeholder =
++                            if (placeholder != null) {
++                                {
++                                    DecorationBox(prefix, suffix, placeholder)
++                                }
++                            } else {
++                                null
++                            },
++                        label = null,
++                        leadingIcon = leadingIcon,
++                        trailingIcon = trailingIcon,
++                        prefix = prefix,
++                        suffix = suffix,
++                        supportingText = null,
++                        shape = shape,
++                        singleLine = singleLine,
++                        enabled = state.isEnabled,
++                        isError = state.isError,
++                        interactionSource = interactionSource,
++                        colors = androidColors,
++                        contentPadding = contentPadding
++                    )
++                }
+@@ -382,7 +383,8 @@ private fun TextFieldInternal(
+-            if (state.error != null && state.error.getValue().isNotEmpty()) {
+-                Spacer(modifier = Modifier.height(6.dp))
+-                Text(
+-                    text = state.error.getValue(),
+-                    style = ZashiTypography.textSm,
+-                    color = colors.hintColor(state).value
+-                )
++                if (state.error != null && state.error.getValue().isNotEmpty()) {
++                    Spacer(modifier = Modifier.height(6.dp))
++                    Text(
++                        text = state.error.getValue(),
++                        style = ZashiTypography.textSm,
++                        color = colors.hintColor(state).value
++                    )
++                }
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 index 89bb46240..e68897802 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
@@ -34646,6 +34910,66 @@ index f41234151..950b9142f 100644
 +    <string name="rejected_multiple">Transactions rejected</string>
 +    <string name="rejected_check_activity">Check Activity before sending again. Funds may remain unavailable until the transactions expire.</string>
 +    <string name="private_swap_status_unavailable">Unavailable</string>
+diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/WalletKeyboardPrivacyTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/WalletKeyboardPrivacyTest.kt
+new file mode 100644
+index 000000000..64f0d503e
+--- /dev/null
++++ b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/WalletKeyboardPrivacyTest.kt
+@@ -0,0 +1,54 @@
++package co.electriccoin.zcash.ui.design.component
++
++import android.view.View
++import android.view.inputmethod.EditorInfo
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.ui.platform.LocalView
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.text.input.ImeAction
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNotNull
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class WalletKeyboardPrivacyTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun sharedFieldRequestsNoLearningAndRetainsTheChosenAction() {
++        lateinit var view: View
++        compose.setContent {
++            view = LocalView.current
++            ZcashTheme {
++                ZashiTextField(
++                    state = TextFieldState(value = stringRes("Private note"), onValueChange = {}),
++                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
++                    singleLine = true
++                )
++            }
++        }
++        compose.onNode(hasSetTextAction()).performClick()
++        compose.waitForIdle()
++        val info = EditorInfo()
++        compose.runOnUiThread {
++            assertNotNull(assertNotNull(view.findFocus()).onCreateInputConnection(info))
++        }
++        assertEquals(EditorInfo.IME_ACTION_DONE, info.imeOptions and EditorInfo.IME_MASK_ACTION)
++        assertEquals(
++            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
++            info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
++        )
++    }
++}
 diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt
 index 43c17b0ae..328af8100 100644
 --- a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatarTest.kt
@@ -59270,6 +59594,85 @@ index e3623fc9a..c64e31c6b 100644
 +        val owner = pasteOwner ?: return
 +        pasteOwner = null
 +        clearClipboard(owner)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
+index 9c47b604d..d8cc5bb33 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
+@@ -29 +28,0 @@ import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
+-import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
+@@ -139,37 +138,35 @@ private fun LinkField(state: PasteGiftCardLinkState) {
+-        WithoutPersonalizedLearning {
+-            ZashiTextField(
+-                state = state.field,
+-                modifier =
+-                    Modifier
+-                        .fillMaxWidth()
+-                        .testTag(PasteGiftCardLinkTag.FIELD),
+-                innerModifier =
+-                    if (invalidHint == null) {
+-                        ZashiTextFieldDefaults.innerModifier
+-                    } else {
+-                        ZashiTextFieldDefaults.innerModifier.semantics { error(invalidHint) }
+-                    },
+-                singleLine = true,
+-                placeholder = { ZashiTextFieldPlaceholder(state.placeholder) },
+-                keyboardOptions =
+-                    KeyboardOptions(
+-                        keyboardType = KeyboardType.Uri,
+-                        imeAction = ImeAction.Done,
+-                        autoCorrectEnabled = false
+-                    ),
+-                keyboardActions =
+-                    KeyboardActions(
+-                        onDone = { if (state.continueButton.isEnabled) state.continueButton.onClick() }
+-                    ),
+-                trailingIcon = {
+-                    ZashiButton(
+-                        state = state.fieldButton,
+-                        modifier = Modifier.testTag(PasteGiftCardLinkTag.FIELD_BUTTON),
+-                        style = ZashiTypography.textSm,
+-                        contentPadding = PaddingValues(horizontal = ZashiDimensions.Spacing.spacingXl),
+-                        defaultSecondaryColors =
+-                            ZashiButtonDefaults.secondaryColors(containerColor = Color.Transparent),
+-                    )
+-                }
+-            )
+-        }
++        ZashiTextField(
++            state = state.field,
++            modifier =
++                Modifier
++                    .fillMaxWidth()
++                    .testTag(PasteGiftCardLinkTag.FIELD),
++            innerModifier =
++                if (invalidHint == null) {
++                    ZashiTextFieldDefaults.innerModifier
++                } else {
++                    ZashiTextFieldDefaults.innerModifier.semantics { error(invalidHint) }
++                },
++            singleLine = true,
++            placeholder = { ZashiTextFieldPlaceholder(state.placeholder) },
++            keyboardOptions =
++                KeyboardOptions(
++                    keyboardType = KeyboardType.Uri,
++                    imeAction = ImeAction.Done,
++                    autoCorrectEnabled = false
++                ),
++            keyboardActions =
++                KeyboardActions(
++                    onDone = { if (state.continueButton.isEnabled) state.continueButton.onClick() }
++                ),
++            trailingIcon = {
++                ZashiButton(
++                    state = state.fieldButton,
++                    modifier = Modifier.testTag(PasteGiftCardLinkTag.FIELD_BUTTON),
++                    style = ZashiTypography.textSm,
++                    contentPadding = PaddingValues(horizontal = ZashiDimensions.Spacing.spacingXl),
++                    defaultSecondaryColors =
++                        ZashiButtonDefaults.secondaryColors(containerColor = Color.Transparent),
++                )
++            }
++        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt
 index 09793ccec..50647ae89 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt
@@ -62644,50 +63047,87 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..9a036c6e1 100644
+index 4e17a4f74..84d94b5f7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
 -import androidx.compose.ui.text.font.FontStyle
 @@ -55,0 +55 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -93,0 +94,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+@@ -70 +69,0 @@ import co.electriccoin.zcash.ui.design.component.Spacer
+-import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
+@@ -93,0 +93,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 +import co.electriccoin.zcash.ui.screen.send.model.memoForReview
-@@ -216 +218,0 @@ private fun SendMainContent(
+@@ -195,18 +197,16 @@ private fun SendMainContent(
+-    WithoutPersonalizedLearning {
+-        SendForm(
+-            balanceWidgetState = balanceWidgetState,
+-            selectedAccount = selectedAccount,
+-            recipientAddressState = recipientAddressState,
+-            exchangeRateState = exchangeRateState,
+-            onRecipientAddressChange = onRecipientAddressChange,
+-            amountState = amountState,
+-            setAmountState = setAmountState,
+-            memoState = memoState,
+-            setMemoState = setMemoState,
+-            onCreateZecSend = onCreateZecSend,
+-            onQrScannerOpen = onQrScannerOpen,
+-            hasCameraFeature = hasCameraFeature,
+-            sendState = sendState,
+-            modifier = modifier
+-        )
+-    }
++    SendForm(
++        balanceWidgetState = balanceWidgetState,
++        selectedAccount = selectedAccount,
++        recipientAddressState = recipientAddressState,
++        exchangeRateState = exchangeRateState,
++        onRecipientAddressChange = onRecipientAddressChange,
++        amountState = amountState,
++        setAmountState = setAmountState,
++        memoState = memoState,
++        setMemoState = setMemoState,
++        onCreateZecSend = onCreateZecSend,
++        onQrScannerOpen = onQrScannerOpen,
++        hasCameraFeature = hasCameraFeature,
++        sendState = sendState,
++        modifier = modifier
++    )
+@@ -216 +215,0 @@ private fun SendMainContent(
 -            reason = sendStage.error,
-@@ -285,5 +287 @@ private fun SendForm(
+@@ -285,5 +284 @@ private fun SendForm(
 -                (
 -                    recipientAddressState.type is AddressType.Valid &&
 -                        recipientAddressState.type !is AddressType.Transparent &&
 -                        recipientAddressState.type !is AddressType.Tex
 -                )
 +                (recipientAddressState.type is AddressType.Valid && !recipientAddressState.type.isPublicRecipient)
-@@ -294 +292 @@ private fun SendForm(
+@@ -294 +289 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
 +                if (!isMemoFieldAvailable) {
-@@ -299,4 +297 @@ private fun SendForm(
+@@ -299,4 +294 @@ private fun SendForm(
 -            isTransparentOrTextRecipient =
 -                recipientAddressState.type?.let {
 -                    it == AddressType.Transparent || it == AddressType.Tex
 -                } ?: false,
 +            isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -305 +300 @@ private fun SendForm(
+@@ -305 +297 @@ private fun SendForm(
 -            selectedAccount = selectedAccount
 +            spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -345 +340,2 @@ fun SendButton(
+@@ -345 +337,2 @@ fun SendButton(
 -    // Common conditions continuously checked for validity
 +    val reviewMemo =
 +        recipientAddressState.type.memoForReview((amountState as? AmountState.Valid)?.zatoshi, memoState)
-@@ -347 +343 @@ fun SendButton(
+@@ -347 +340 @@ fun SendButton(
 -        recipientAddressState.type !is AddressType.Invalid &&
 +        recipientAddressState.type is AddressType.Valid &&
-@@ -352,2 +348 @@ fun SendButton(
+@@ -352,2 +345 @@ fun SendButton(
 -            // A valid memo is necessary only for non-transparent recipient
 -            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
 +            reviewMemo != null
-@@ -364,7 +359 @@ fun SendButton(
+@@ -364,7 +356 @@ fun SendButton(
 -                        // Take memo for a valid non-transparent receiver only
 -                        memoString =
 -                            if (recipientAddressState.type == AddressType.Transparent) {
@@ -62696,7 +63136,7 @@ index 4e17a4f74..9a036c6e1 100644
 -                                memoState.text
 -                            },
 +                        memoString = reviewMemo ?: return@launch,
-@@ -491,38 +480,15 @@ fun SendFormAddressTextField(
+@@ -491,38 +477,15 @@ fun SendFormAddressTextField(
 -            suffix =
 -                if (hasCameraFeature) {
 -                    {
@@ -62750,7 +63190,7 @@ index 4e17a4f74..9a036c6e1 100644
 +                        painter = painterResource(sendAddressBookState.mode.icon),
 +                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
 +                    )
-@@ -530,2 +496,15 @@ fun SendFormAddressTextField(
+@@ -530,2 +493,15 @@ fun SendFormAddressTextField(
 -                            // Spacer(modifier = Modifier.width(6.dp))
 -                        }
 +                    if (hasCameraFeature) {
@@ -62768,51 +63208,51 @@ index 4e17a4f74..9a036c6e1 100644
 +                            painter = painterResource(R.drawable.qr_code_icon),
 +                            contentDescription = stringResource(R.string.send_scan_content_description),
 +                        )
-@@ -533,3 +512,2 @@ fun SendFormAddressTextField(
+@@ -533,3 +509,2 @@ fun SendFormAddressTextField(
 -                } else {
 -                    null
 -                },
 +                }
 +            },
-@@ -560 +538,2 @@ fun SendFormAmountTextField(
+@@ -560 +535,2 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
-@@ -579 +557,0 @@ fun SendFormAmountTextField(
+@@ -579 +554,0 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -610,0 +589 @@ fun SendFormAmountTextField(
+@@ -610,0 +586 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -675 +654 @@ fun SendFormAmountTextField(
+@@ -675 +651 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
-@@ -676,0 +656,6 @@ fun SendFormAmountTextField(
+@@ -676,0 +653,6 @@ fun SendFormAmountTextField(
 +                    error =
 +                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
 +                            stringResource(id = R.string.send_error_invalidAmount)
 +                        } else {
 +                            null
 +                        },
-@@ -680 +664,0 @@ fun SendFormAmountTextField(
+@@ -680 +661,0 @@ fun SendFormAmountTextField(
 -                                value = amountState.value.getString(context),
-@@ -736,0 +721 @@ fun SendFormMemoTextField(
+@@ -736,0 +718 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +743 @@ fun SendFormMemoTextField(
+@@ -758 +740 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -813,0 +799 @@ fun SendFormMemoTextField(
+@@ -813,0 +796 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-@@ -848,2 +834 @@ private fun PreviewSendFailure() {
+@@ -848,2 +831 @@ private fun PreviewSendFailure() {
 -                onConfirm = {},
 -                reason = "Insufficient balance"
 +                onConfirm = {}
-@@ -858 +842,0 @@ private fun SendFailure(
+@@ -858 +839,0 @@ private fun SendFailure(
 -    reason: String,
-@@ -861,4 +844,0 @@ private fun SendFailure(
+@@ -861,4 +841,0 @@ private fun SendFailure(
 -    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
 -    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
 -    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
 -
-@@ -868,16 +848,4 @@ private fun SendFailure(
+@@ -868,16 +845,4 @@ private fun SendFailure(
 -            Column(
 -                Modifier.verticalScroll(rememberScrollState())
 -            ) {

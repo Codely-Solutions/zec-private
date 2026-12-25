@@ -303,89 +303,91 @@ private fun TextFieldInternal(
 
     var lastInnerState by remember(state.innerState) { mutableStateOf(state.innerState) }
 
-    CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
-        Column(
-            modifier = modifier,
-        ) {
-            BasicTextField(
-                value = textFieldValue,
-                modifier =
-                    innerModifier then
-                        if (borderColor == Color.Unspecified) {
-                            Modifier
-                        } else {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = borderColor,
-                                shape = shape
+    WithoutPersonalizedLearning {
+        CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
+            Column(
+                modifier = modifier,
+            ) {
+                BasicTextField(
+                    value = textFieldValue,
+                    modifier =
+                        innerModifier then
+                            if (borderColor == Color.Unspecified) {
+                                Modifier
+                            } else {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = borderColor,
+                                    shape = shape
+                                )
+                            },
+                    onValueChange = { newTextFieldValueState ->
+                        textFieldValueState = newTextFieldValueState
+
+                        val stringChanged = value != newTextFieldValueState.text
+                        val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
+
+                        lastInnerState =
+                            InnerTextFieldState(
+                                value = stringRes(newTextFieldValueState.text),
+                                selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
                             )
-                        },
-                onValueChange = { newTextFieldValueState ->
-                    textFieldValueState = newTextFieldValueState
 
-                    val stringChanged = value != newTextFieldValueState.text
-                    val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
-
-                    lastInnerState =
-                        InnerTextFieldState(
-                            value = stringRes(newTextFieldValueState.text),
-                            selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
-                        )
-
-                    if (stringChanged || selectionChanged) {
-                        state.onValueChange(lastInnerState)
-                    }
-                },
-                enabled = state.isEnabled,
-                readOnly = false,
-                textStyle = mergedTextStyle,
-                cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
-                visualTransformation = visualTransformation,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                interactionSource = interactionSource,
-                singleLine = singleLine,
-                maxLines = maxLines,
-                minLines = minLines,
-            ) { innerTextField: @Composable () -> Unit ->
-                // places leading icon, text field with label and placeholder, trailing icon
-                TextFieldDefaults.DecorationBox(
-                    value = state.innerState.value.getValue(),
-                    visualTransformation = visualTransformation,
-                    innerTextField = {
-                        DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
+                        if (stringChanged || selectionChanged) {
+                            state.onValueChange(lastInnerState)
+                        }
                     },
-                    placeholder =
-                        if (placeholder != null) {
-                            {
-                                DecorationBox(prefix, suffix, placeholder)
-                            }
-                        } else {
-                            null
-                        },
-                    label = null,
-                    leadingIcon = leadingIcon,
-                    trailingIcon = trailingIcon,
-                    prefix = prefix,
-                    suffix = suffix,
-                    supportingText = null,
-                    shape = shape,
-                    singleLine = singleLine,
                     enabled = state.isEnabled,
-                    isError = state.isError,
+                    readOnly = false,
+                    textStyle = mergedTextStyle,
+                    cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
                     interactionSource = interactionSource,
-                    colors = androidColors,
-                    contentPadding = contentPadding
-                )
-            }
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    minLines = minLines,
+                ) { innerTextField: @Composable () -> Unit ->
+                    // places leading icon, text field with label and placeholder, trailing icon
+                    TextFieldDefaults.DecorationBox(
+                        value = state.innerState.value.getValue(),
+                        visualTransformation = visualTransformation,
+                        innerTextField = {
+                            DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
+                        },
+                        placeholder =
+                            if (placeholder != null) {
+                                {
+                                    DecorationBox(prefix, suffix, placeholder)
+                                }
+                            } else {
+                                null
+                            },
+                        label = null,
+                        leadingIcon = leadingIcon,
+                        trailingIcon = trailingIcon,
+                        prefix = prefix,
+                        suffix = suffix,
+                        supportingText = null,
+                        shape = shape,
+                        singleLine = singleLine,
+                        enabled = state.isEnabled,
+                        isError = state.isError,
+                        interactionSource = interactionSource,
+                        colors = androidColors,
+                        contentPadding = contentPadding
+                    )
+                }
 
-            if (state.error != null && state.error.getValue().isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = state.error.getValue(),
-                    style = ZashiTypography.textSm,
-                    color = colors.hintColor(state).value
-                )
+                if (state.error != null && state.error.getValue().isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = state.error.getValue(),
+                        style = ZashiTypography.textSm,
+                        color = colors.hintColor(state).value
+                    )
+                }
             }
         }
     }

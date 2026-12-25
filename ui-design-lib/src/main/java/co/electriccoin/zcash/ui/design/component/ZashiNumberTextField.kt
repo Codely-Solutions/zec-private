@@ -64,29 +64,27 @@ fun ZashiNumberTextField(
     colors: ZashiTextFieldColors = ZashiTextFieldDefaults.defaultColors()
 ) {
     val textFieldState = createTextFieldState(state)
-    WithoutPersonalizedLearning {
-        ZashiTextField(
-            state = textFieldState,
-            modifier = modifier,
-            innerModifier = innerModifier,
-            textStyle = textStyle,
-            placeholder = placeholder,
-            leadingIcon = leadingIcon,
-            trailingIcon = null,
-            prefix = prefix,
-            suffix = suffix,
-            visualTransformation = visualTransformation,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            singleLine = true,
-            maxLines = 1,
-            minLines = 1,
-            interactionSource = interactionSource,
-            shape = shape,
-            contentPadding = contentPadding,
-            colors = colors,
-        )
-    }
+    ZashiTextField(
+        state = textFieldState,
+        modifier = modifier,
+        innerModifier = innerModifier,
+        textStyle = textStyle,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = null,
+        prefix = prefix,
+        suffix = suffix,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        singleLine = true,
+        maxLines = 1,
+        minLines = 1,
+        interactionSource = interactionSource,
+        shape = shape,
+        contentPadding = contentPadding,
+        colors = colors,
+    )
 }
 
 @Composable
