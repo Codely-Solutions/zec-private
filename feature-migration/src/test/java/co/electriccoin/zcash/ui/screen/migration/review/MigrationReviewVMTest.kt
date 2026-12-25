@@ -108,6 +108,7 @@ class MigrationReviewVMTest {
 
     @Test
     fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = true)
         verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = false)
     }
 

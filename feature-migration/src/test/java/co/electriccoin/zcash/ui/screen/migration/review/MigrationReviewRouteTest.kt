@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -12,8 +19,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
 class MigrationReviewRouteTest {
     @get:Rule val compose = createComposeRule()
@@ -40,5 +52,34 @@ class MigrationReviewRouteTest {
         compose.runOnIdle { state.value = immediate.copy(mode = MigrationMode.AUTOMATIC, requireTor = null) }
         compose.onNodeWithText("Sign with Keystone", substring = true).assertExists()
         compose.onNodeWithText("Approve once", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h520dp")
+    fun largeTextKeepsTheScheduleAndApprovalReachable() {
+        val amount = stringRes("1234.56789012 ZEC")
+        val schedule = MigrationReviewState(
+            mode = MigrationMode.AUTOMATIC,
+            totalAmount = amount,
+            estimatedDuration = stringRes("1 hour"),
+            transfers = listOf(MigrationReviewTransferState(1, 1, amount, null, stringRes("In 1 hour"))),
+            onConfirm = {},
+            onBack = {},
+        )
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                ZcashTheme { MigrationReviewView(schedule) }
+            }
+        }
+        compose.onNodeWithText("Start Migration", ignoreCase = true).assertIsDisplayed()
+        val timeline = compose.onNode(hasScrollToIndexAction())
+        val bounds = timeline.getUnclippedBoundsInRoot()
+        assertTrue(bounds.bottom - bounds.top >= 48.dp, "Schedule viewport: $bounds")
+        timeline.performScrollToNode(hasText("Transfer 1"))
+        compose.onNodeWithText("Transfer 1").assertIsDisplayed()
+        timeline.performScrollToNode(hasText("In 1 hour"))
+        compose.onNodeWithText("In 1 hour").assertIsDisplayed()
+        compose.onNodeWithText("Start Migration", ignoreCase = true).assertIsDisplayed()
     }
 }

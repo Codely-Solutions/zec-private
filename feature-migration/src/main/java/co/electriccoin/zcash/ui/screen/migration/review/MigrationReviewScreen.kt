@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -282,20 +283,8 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
 }
 
 @Composable
-private fun PrivacyReviewContent(
-    state: MigrationReviewState,
-    paddingValues: PaddingValues,
-    onShowPreparationDetails: () -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(
-                    top = paddingValues.calculateTopPadding() + ZashiDimensions.Spacing.spacingLg,
-                    bottom = paddingValues.calculateBottomPadding() + ZashiDimensions.Spacing.spacing3xl
-                ),
-    ) {
+private fun ScheduleHeader(state: MigrationReviewState) {
+    Column {
         Text(
             text = stringRes(DesignR.string.migrationReview_confirmTransferPlanTitle).getValue(),
             style = ZashiTypography.header6,
@@ -327,8 +316,27 @@ private fun PrivacyReviewContent(
             )
             Spacer(Modifier.height(16.dp))
         }
-        // Only this list scrolls when it doesn't fit — header and Confirm button stay pinned.
+    }
+}
+
+@Composable
+private fun PrivacyReviewContent(
+    state: MigrationReviewState,
+    paddingValues: PaddingValues,
+    onShowPreparationDetails: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(
+                    top = paddingValues.calculateTopPadding() + ZashiDimensions.Spacing.spacingLg,
+                    bottom = paddingValues.calculateBottomPadding() + ZashiDimensions.Spacing.spacing3xl
+                ),
+    ) {
+        // The explanation scrolls with the schedule so enlarged text cannot hide the transfers.
         LazyColumn(modifier = Modifier.weight(1f)) {
+            item { ScheduleHeader(state) }
             if (state.preparationDetails != null) {
                 // Multi-note wallet: collapse the per-preparation "Split balance N" rows into a
                 // single "Split Balance" summary row with a "Show details" sheet (Figma "PR App
@@ -512,57 +520,62 @@ private fun TransferTimelineRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = ZashiTypography.textSm,
-                fontWeight = FontWeight.Medium,
-                color = ZashiColors.Text.textPrimary,
-            )
-            Text(
-                text = subtitle.getValue(),
-                style = ZashiTypography.textXs,
-                color = ZashiColors.Text.textTertiary,
-            )
-            onShowDetails?.let { onClick ->
-                Row(
-                    modifier =
-                        Modifier
-                            .clickable(onClick = onClick)
-                            .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringRes(DesignR.string.migration_common_showDetails).getValue(),
-                        style = ZashiTypography.textXs,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ZashiColors.Text.textPrimary,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down),
-                        contentDescription = null,
-                        tint = ZashiColors.Text.textPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            amount?.let {
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.padding(end = 8.dp)) {
                 Text(
-                    text = it.getValue(),
+                    text = title,
                     style = ZashiTypography.textSm,
                     fontWeight = FontWeight.Medium,
                     color = ZashiColors.Text.textPrimary,
                 )
-            }
-            fiatAmount?.let { fiat ->
                 Text(
-                    text = fiat.getValue(),
+                    text = subtitle.getValue(),
                     style = ZashiTypography.textXs,
                     color = ZashiColors.Text.textTertiary,
                 )
+                onShowDetails?.let { onClick ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .clickable(onClick = onClick)
+                                .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringRes(DesignR.string.migration_common_showDetails).getValue(),
+                            style = ZashiTypography.textXs,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ZashiColors.Text.textPrimary,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down),
+                            contentDescription = null,
+                            tint = ZashiColors.Text.textPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                amount?.let {
+                    Text(
+                        text = it.getValue(),
+                        style = ZashiTypography.textSm,
+                        fontWeight = FontWeight.Medium,
+                        color = ZashiColors.Text.textPrimary,
+                    )
+                }
+                fiatAmount?.let { fiat ->
+                    Text(
+                        text = fiat.getValue(),
+                        style = ZashiTypography.textXs,
+                        color = ZashiColors.Text.textTertiary,
+                    )
+                }
             }
         }
     }
