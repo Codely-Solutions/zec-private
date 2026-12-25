@@ -1,6 +1,14 @@
 package co.electriccoin.zcash.ui.screen.reviewtransaction
 
 import androidx.compose.ui.graphics.Color
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
+import io.mockk.slot
+import io.mockk.verify
+import kotlin.test.assertIs
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Proposal
@@ -53,6 +61,10 @@ import kotlin.test.assertNotNull
 class ReviewTransactionVMTest {
     private val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
     private val zodl = EditAccountFixtures.zodl()
+    private val access = AppAccessSession().apply { unlock() }
+    private val reviews = ReviewedPaymentStore(mockk(), access, WalletWriteAccess())
+    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val preparation = mockk<PreparePaymentReviewUseCase>(relaxed = true)
 
     private val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, EditAccountFixtures.viewOnly()))
 
@@ -113,13 +125,39 @@ class ReviewTransactionVMTest {
         assertEquals(ExchangeRateState.OptedOut, amount().exchangeRate)
     }
 
+    @Test
+    fun expiredSoftwareReviewDiscardsOnlyItsOwnPaymentOnBack() = runTest {
+        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(pending)) } returns Unit
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        val vm = vm(emptyMap())
+        vm.onVisit(ScreenVisit())
+        collect(vm)
+        val original = assertNotNull(reviews.current.value)
+        sender(vm)
+        access.lock()
+        access.unlock()
+        runCurrent()
+        val expired = assertNotNull(vm.state.value)
+        assertIs<MessageState>(expired.items.single())
+        expired.onBack()
+        val back = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        assertEquals(NavigationCommand.Back, back.resolve(entry))
+        verify(exactly = 1) { preparation.discard(original) }
+
+        expired.onBack()
+        val delayed = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        reviews.bind(proposal(), PaymentDraftOwner(zodl, "send", checkNotNull(access.capture())) { true })
+        assertEquals(NavigationCommand.Back, delayed.resolve(entry))
+        verify(exactly = 1) { preparation.discard(any()) }
+    }
+
     private fun sender(vm: ReviewTransactionVM) =
         assertNotNull(assertNotNull(vm.state.value).items.filterIsInstance<SenderState>().singleOrNull())
 
     private suspend fun vm(metadata: Map<AccountUuid, MetadataV3>): ReviewTransactionVM {
         val proposal = proposal()
-        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
-        val prepared = reviews.bind(proposal, PaymentDraftOwner(zodl, "send", { true }, { true }))
+        val prepared = reviews.bind(proposal, PaymentDraftOwner(zodl, "send", checkNotNull(access.capture())) { true })
         return ReviewTransactionVM(
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
             observeContactByAddress =
@@ -128,10 +166,10 @@ class ReviewTransactionVMTest {
                 mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(proposal) },
             observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(metadata)),
             rates = mockk { every { state } returns rates },
-            navigationRouter = mockk(relaxed = true),
+            navigationRouter = router,
             submitProposal = mockk(relaxed = true),
             reviews = reviews,
-            preparation = mockk(relaxed = true),
+            preparation = preparation,
             args = ReviewTransactionArgs(prepared.id),
             entryId = "review",
         )

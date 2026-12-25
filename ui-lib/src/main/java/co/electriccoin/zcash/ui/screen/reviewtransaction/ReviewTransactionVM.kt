@@ -72,7 +72,7 @@ class ReviewTransactionVM(
         visit.value = current
     }
 
-    private val reviewed = combine(reviews.current, observeProposal.observeNullable()) { expected, published ->
+    private val reviewed = combine(reviews.active, observeProposal.observeNullable()) { expected, published ->
         expected?.takeIf { it.id == args.reviewId && it.proposal === published && reviews.permits(it) }
     }
 
@@ -299,7 +299,10 @@ class ReviewTransactionVM(
     private fun onBack(displayedVisit: ScreenVisit?, expected: ReviewedPayment?) {
         if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
         navigationRouter.navigateFromVisit(entryId, displayedVisit::isCurrent) {
-            expected?.let(preparation::discard)
+            val original = reviews.current.value?.takeIf { it.id == args.reviewId }
+            if (original != null && (original === expected || original.owner.account is ZodlAccount)) {
+                preparation.discard(original)
+            }
             orchardWarningSheet.value = null
             NavigationCommand.Back
         }

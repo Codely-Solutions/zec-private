@@ -52916,10 +52916,10 @@ index 0917427ce..660564c21 100644
 +        check(result != WalletInitializationState.FAILED) { "Wallet initialization failed" }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt
 new file mode 100644
-index 000000000..66b76a8cd
+index 000000000..384254999
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentStore.kt
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,79 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -52932,6 +52932,7 @@ index 000000000..66b76a8cd
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.combine
 +import java.util.UUID
 +
 +/** Binds the prepared payment to the account, engine and wallet that owned the initiating action. */
@@ -52942,6 +52943,10 @@ index 000000000..66b76a8cd
 +) {
 +    private val review = MutableStateFlow<ReviewedPayment?>(null)
 +    internal val current = review.asStateFlow()
++    internal val active =
++        combine(current, appAccess.grantChanges(), walletWriteAccess.admissionChanges) { value, _, _ ->
++            value?.takeIf(::permits)
++        }
 +
 +    internal suspend fun capture(
 +        displayed: WalletAccount,
@@ -63855,7 +63860,7 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..841260343 100644
+index 7f73faf20..59842d9de 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -63900,7 +63905,7 @@ index 7f73faf20..841260343 100644
 +        visit.value = current
 +    }
 +
-+    private val reviewed = combine(reviews.current, observeProposal.observeNullable()) { expected, published ->
++    private val reviewed = combine(reviews.active, observeProposal.observeNullable()) { expected, published ->
 +        expected?.takeIf { it.id == args.reviewId && it.proposal === published && reviews.permits(it) }
 +    }
 +
@@ -64026,7 +64031,7 @@ index 7f73faf20..841260343 100644
 @@ -291 +294 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = {},
-@@ -296,6 +299,7 @@ class ReviewTransactionVM(
+@@ -296,6 +299,10 @@ class ReviewTransactionVM(
 -    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
 -
 -    // "Continue anyway": dismiss the sheet and stay on the review screen; the user still has to tap
@@ -64036,25 +64041,28 @@ index 7f73faf20..841260343 100644
 +    private fun onBack(displayedVisit: ScreenVisit?, expected: ReviewedPayment?) {
 +        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
 +        navigationRouter.navigateFromVisit(entryId, displayedVisit::isCurrent) {
-+            expected?.let(preparation::discard)
++            val original = reviews.current.value?.takeIf { it.id == args.reviewId }
++            if (original != null && (original === expected || original.owner.account is ZodlAccount)) {
++                preparation.discard(original)
++            }
 +            orchardWarningSheet.value = null
 +            NavigationCommand.Back
 +        }
-@@ -304,3 +308 @@ class ReviewTransactionVM(
+@@ -304,3 +311 @@ class ReviewTransactionVM(
 -    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
 -    // Send, reusing the screen's existing cancel-proposal-flow action.
 -    private fun onOrchardWarningCancel() {
 +    private fun onOrchardWarningContinue() {
-@@ -308 +309,0 @@ class ReviewTransactionVM(
+@@ -308 +312,0 @@ class ReviewTransactionVM(
 -        onBack()
-@@ -311,3 +312,3 @@ class ReviewTransactionVM(
+@@ -311,3 +315,3 @@ class ReviewTransactionVM(
 -    private fun onConfirmClick() {
 -        if (onConfirmClickJob?.isActive == true) return
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
 +    private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
 +        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
 +        onConfirmClickJob = viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, displayedVisit) }
-@@ -360,0 +362,15 @@ internal fun orchardWarningSheetState(
+@@ -360,0 +365,15 @@ internal fun orchardWarningSheetState(
 +
 +internal fun unavailableReview(
 +    @androidx.annotation.StringRes reason: Int = R.string.private_review_unavailable_title,
@@ -96621,23 +96629,37 @@ index 000000000..9d025beda
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
-index 8ad312da8..e02246a9e 100644
+index 8ad312da8..b74eaf7df 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
-@@ -8,0 +9,4 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -3,0 +4,8 @@ import androidx.compose.ui.graphics.Color
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
++import io.mockk.slot
++import io.mockk.verify
++import kotlin.test.assertIs
+@@ -8,0 +17,4 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import kotlin.time.Clock
-@@ -17 +21,4 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
+@@ -17 +29,4 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
-@@ -46,0 +54 @@ class ReviewTransactionVMTest {
+@@ -46,0 +62 @@ class ReviewTransactionVMTest {
 +    private val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
-@@ -84,0 +93,23 @@ class ReviewTransactionVMTest {
+@@ -47,0 +64,4 @@ class ReviewTransactionVMTest {
++    private val access = AppAccessSession().apply { unlock() }
++    private val reviews = ReviewedPaymentStore(mockk(), access, WalletWriteAccess())
++    private val router = mockk<NavigationRouter>(relaxed = true)
++    private val preparation = mockk<PreparePaymentReviewUseCase>(relaxed = true)
+@@ -84,0 +105,50 @@ class ReviewTransactionVMTest {
 +    @Test
 +    fun anOpenReviewDropsExpiredOrMismatchedQuotesWithoutChangingZec() = runTest {
 +        val quote = ExchangeRateState.Data(
@@ -96661,22 +96683,50 @@ index 8ad312da8..e02246a9e 100644
 +        assertEquals(ExchangeRateState.OptedOut, amount().exchangeRate)
 +    }
 +
-@@ -89,0 +121,2 @@ class ReviewTransactionVMTest {
-+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
-+        val prepared = reviews.bind(proposal, PaymentDraftOwner(zodl, "send", { true }, { true }))
-@@ -94,2 +126,0 @@ class ReviewTransactionVMTest {
++    @Test
++    fun expiredSoftwareReviewDiscardsOnlyItsOwnPaymentOnBack() = runTest {
++        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { router.custom(capture(pending)) } returns Unit
++        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
++        val vm = vm(emptyMap())
++        vm.onVisit(ScreenVisit())
++        collect(vm)
++        val original = assertNotNull(reviews.current.value)
++        sender(vm)
++        access.lock()
++        access.unlock()
++        runCurrent()
++        val expired = assertNotNull(vm.state.value)
++        assertIs<MessageState>(expired.items.single())
++        expired.onBack()
++        val back = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
++        assertEquals(NavigationCommand.Back, back.resolve(entry))
++        verify(exactly = 1) { preparation.discard(original) }
++
++        expired.onBack()
++        val delayed = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
++        reviews.bind(proposal(), PaymentDraftOwner(zodl, "send", checkNotNull(access.capture())) { true })
++        assertEquals(NavigationCommand.Back, delayed.resolve(entry))
++        verify(exactly = 1) { preparation.discard(any()) }
++    }
++
+@@ -89,0 +160 @@ class ReviewTransactionVMTest {
++        val prepared = reviews.bind(proposal, PaymentDraftOwner(zodl, "send", checkNotNull(access.capture())) { true })
+@@ -94,2 +164,0 @@ class ReviewTransactionVMTest {
 -            observeSelectedWalletAccount =
 -                mockk<ObserveSelectedWalletAccountUseCase> { every { require() } returns flowOf(zodl) },
-@@ -97 +128 @@ class ReviewTransactionVMTest {
+@@ -97 +166 @@ class ReviewTransactionVMTest {
 -                mockk<ObserveProposalUseCase> { every { filterSend() } returns MutableStateFlow(proposal) },
 +                mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(proposal) },
-@@ -99,2 +130 @@ class ReviewTransactionVMTest {
+@@ -99,3 +168,2 @@ class ReviewTransactionVMTest {
 -            cancelProposalFlow = mockk(relaxed = true),
 -            getExchangeRate = mockk(relaxed = true),
+-            navigationRouter = mockk(relaxed = true),
 +            rates = mockk { every { state } returns rates },
-@@ -102,0 +133,4 @@ class ReviewTransactionVMTest {
++            navigationRouter = router,
+@@ -102,0 +171,4 @@ class ReviewTransactionVMTest {
 +            reviews = reviews,
-+            preparation = mockk(relaxed = true),
++            preparation = preparation,
 +            args = ReviewTransactionArgs(prepared.id),
 +            entryId = "review",
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt
