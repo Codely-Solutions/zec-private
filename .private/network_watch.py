@@ -1,6 +1,7 @@
 """Read-only maintenance evidence. Never load or execute upstream code."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import base64
 import json
 import os
 from pathlib import Path
@@ -114,7 +115,20 @@ def stable_target():
     sha = api(APP + '/commits/' + tag)['sha']
     if not re.fullmatch('[0-9a-f]{40}', sha):
         raise ValueError('unexpected revision')
-    requirement = sdk(read(f'https://raw.githubusercontent.com/{APP}/{sha}/gradle.properties').decode())
+    try:
+        raw = read(f'https://raw.githubusercontent.com/{APP}/{sha}/gradle.properties')
+    except HTTPError as error:
+        if error.code not in (502, 503, 504):
+            raise
+        # Raw delivery can be unavailable while the exact commit is readable via Contents.
+        file = api(f'{APP}/contents/gradle.properties?ref={sha}')
+        if (file.get('type') != 'file' or file.get('path') != 'gradle.properties'
+                or file.get('encoding') != 'base64' or not 0 < file['size'] <= LIMIT):
+            raise ValueError('unexpected Gradle properties metadata')
+        raw = base64.b64decode(''.join(file['content'].splitlines()), validate=True)
+        if len(raw) != file['size']:
+            raise ValueError('incomplete Gradle properties')
+    requirement = sdk(raw.decode())
     return dict(tag=tag, sha=sha, sdk=requirement)
 
 
