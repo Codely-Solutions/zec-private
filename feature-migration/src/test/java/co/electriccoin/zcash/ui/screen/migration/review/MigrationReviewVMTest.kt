@@ -500,6 +500,41 @@ class MigrationReviewVMTest {
     }
 
     @Test
+    fun leavingOrLockingDuringRouteStoragePreventsFreshSigning() = runTest {
+        for (back in listOf(true, false)) {
+            var unlocked = true
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+                coEvery { store("reviewed-account", true) } coAnswers { gate.await() }
+                coEvery { this@mockk.get("reviewed-account") } returns true
+            }
+            val router = FakeNavigationRouter()
+            val vm = vm(
+                router = router,
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                mode = MigrationMode.AUTOMATIC,
+                useTor = true,
+                tor = tor,
+                unlocked = { unlocked },
+            )
+            advanceUntilIdle()
+            val plan = mockk<MigrationSchedule>(relaxed = true)
+            invokeOnConfirmAutomatic(vm, plan)
+            advanceUntilIdle()
+            invokeOnConfirmAutomatic(vm, plan)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { tor.store("reviewed-account", true) }
+            if (back) vm.navigateBack() else unlocked = false
+            gate.complete(Unit)
+            advanceUntilIdle()
+            coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
+            coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+            assertTrue(router.forwardedRoutes.isEmpty())
+        }
+    }
+
+    @Test
     fun changedAccountCannotInheritDirectConsent() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val vm = vm(
@@ -676,13 +711,13 @@ class MigrationReviewVMTest {
         coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
         collection.cancel()
     }
+}
 
-    private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
-        val method =
-            MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
-        method.isAccessible = true
-        method.invoke(vm, sched)
-    }
+private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
+    val method =
+        MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
+    method.isAccessible = true
+    method.invoke(vm, sched)
 }
 
 private fun vm(
@@ -708,11 +743,13 @@ private fun vm(
     tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
         coEvery { this@mockk.get("reviewed-account") } returns (useTor == true)
     },
+    unlocked: () -> Boolean = { true },
     pending: PendingMigrationScheduleRepository = mockk(relaxed = true),
     rounds: PendingKeystoneMigrationPcztsRepository = PendingKeystoneMigrationPcztsRepositoryImpl(),
     restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
         mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
 ) = MigrationReviewVM(
+    access = mockk { every { this@mockk.capture() } returns unlocked },
     args = MigrationReviewArgs(mode, reviewOwner, useTor),
     migrationTor = tor,
     getOrchardMigrationSdk = getOrchardMigrationSdk,
@@ -740,7 +777,7 @@ private fun vm(
             secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
         }
     },
-)
+).also { it.beginVisit() }
 
 private class FakeNavigationRouter : NavigationRouter {
     val forwardedRoutes = mutableListOf<Any>()
@@ -759,7 +796,12 @@ private class FakeNavigationRouter : NavigationRouter {
 
     override fun backTo(route: KClass<*>) = Unit
 
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        val entry = mockk<NavBackStackEntry> { every { id } returns "migration-review" }
+        val command = block(entry) as? NavigationCommand.FromEntry ?: return
+        val forward = command.resolve(entry) as? NavigationCommand.Forward ?: return
+        forwardedRoutes.addAll(forward.routes)
+    }
 
     override fun backToRoot() = Unit
 

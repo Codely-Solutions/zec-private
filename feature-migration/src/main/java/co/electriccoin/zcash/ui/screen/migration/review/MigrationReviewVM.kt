@@ -14,6 +14,9 @@ import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -92,6 +95,7 @@ class MigrationReviewVM(
     private val submitProposal: SubmitProposalUseCase,
     private val migrationWrites: MigrationWalletWrites,
     private val migrationTor: IsMigrationTorEnabledStorageProvider,
+    private val access: AppAccessSession,
     private val entryId: String = "",
 ) : ViewModel() {
     private sealed class ReviewProposal {
@@ -136,6 +140,20 @@ class MigrationReviewVM(
 
     private val proposeLce = mutableLce<ReviewProposal>()
     private val confirmLce = mutableLce<Unit>()
+    @Volatile private var visit: Any? = null
+
+    fun beginVisit() { visit = Any() }
+
+    fun endVisit() { visit = null }
+
+    private fun whileApproved(block: suspend (current: () -> Boolean) -> Unit) {
+        val active = visit ?: return
+        val grant = access.capture() ?: return
+        val current = { visit === active && grant() }
+        confirmLce.guardLoading {
+            confirmLce.execute { if (current()) block(current) }
+        }
+    }
     // Older saved reviews can lack a migration privacy choice.
     private var expiredPlan = args.useTor == null
     private val failure = MutableStateFlow<TransferResult?>(null)
@@ -402,8 +420,8 @@ class MigrationReviewVM(
     }
 
     private fun onConfirmAutomatic(sched: MigrationSchedule) =
-        confirmLce.execute {
-            if (expiredPlan || failure.value != null) return@execute
+        whileApproved { current ->
+            if (expiredPlan || failure.value != null) return@whileApproved
             val owner = checkNotNull(ownerOfAutomaticReview) { "Review a migration plan before confirming" }
             val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
             account.requireSpendable()
@@ -419,49 +437,55 @@ class MigrationReviewVM(
                         )
                 )
             } catch (_: BiometricsFailureException) {
-                return@execute
+                return@whileApproved
             } catch (_: BiometricsCancelledException) {
-                return@execute
+                return@whileApproved
             }
-            confirmAutomatic(sched, owner)
+            if (current()) confirmAutomatic(sched, owner, current)
         }
 
-    private suspend fun confirmAutomatic(schedule: MigrationSchedule, owner: MigrationWriteOwner) {
+    private suspend fun confirmAutomatic(
+        schedule: MigrationSchedule,
+        owner: MigrationWriteOwner,
+        current: () -> Boolean,
+    ) {
         val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
         if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
         val anchorEngine = if (account is KeystoneAccount) null else finalizeMigrationSchedule.awaitAnchorEngine()
+        val permits = { current() && migrationWrites.currentAccount(owner) != null }
         val finished = migrationWrites.mutate(owner) { sdk ->
-            if (!verifyPlanRoute(sdk, owner, schedule)) return@mutate false
+            if (!permits()) return@mutate false
+            if (!verifyPlanRoute(sdk, owner, schedule, permits)) return@mutate false
             if (account is KeystoneAccount) {
                 pendingMigrationScheduleRepository.approveKeystonePlan(
                     owner.accountKey, schedule, reviewedSplit(schedule), pendingKeystonePczts
                 )
                 true
             } else {
-                confirmSoftwarePlan(sdk, schedule, owner, checkNotNull(anchorEngine))
+                confirmSoftwarePlan(sdk, schedule, owner, checkNotNull(anchorEngine), permits)
             }
         }
-        if (finished == true && migrationWrites.currentAccount(owner) != null) {
-            if (account is KeystoneAccount) resumeSigning(owner.accountKey, schedule)
-            else navigationRouter.forward(MigrationScheduledArgs)
+        if (finished == true && permits()) {
+            val route = if (account is KeystoneAccount) signingDestination(owner.accountKey, schedule)
+                else MigrationScheduledArgs
+            navigationRouter.navigateFromVisit(entryId, permits) { NavigationCommand.Forward(listOf(route)) }
         }
     }
 
-    private fun resumeSigning(key: String, schedule: MigrationSchedule) {
-        if (pendingMigrationScheduleRepository.peek(key) !== schedule) return
+    private fun signingDestination(key: String, schedule: MigrationSchedule): Any {
         val batch = pendingKeystonePczts.get(key)
-        if (batch !== resuming?.batch) throw MigrationPlanUnavailable()
-        if (batch?.hasAllSignatures() == true) {
-            navigationRouter.forward(MigrationScheduledArgs)
-        } else {
-            navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
+        if (pendingMigrationScheduleRepository.peek(key) !== schedule || batch !== resuming?.batch) {
+            throw MigrationPlanUnavailable()
         }
+        return if (batch?.hasAllSignatures() == true) MigrationScheduledArgs
+        else MigrationKeystoneSignArgs(mode = args.mode)
     }
 
     private suspend fun verifyPlanRoute(
         sdk: OrchardMigrationSdk,
         owner: MigrationWriteOwner,
         schedule: MigrationSchedule,
+        permits: () -> Boolean,
     ): Boolean {
         val useTor = checkNotNull(args.useTor) { "Review migration privacy again" }
         // Retrying finalization must neither change the stored route nor replace a committed plan.
@@ -476,12 +500,12 @@ class MigrationReviewVM(
                 sdk.requireReviewedMigration(schedule)
             } else {
                 if (active) throw MigrationPlanUnavailable()
-                if (migrationWrites.currentAccount(owner) == null) return false
+                if (!permits()) return false
                 migrationTor.store(owner.accountKey, useTor)
             }
         }
         check(migrationTor.get(owner.accountKey) == useTor) { "Migration privacy does not match the reviewed route" }
-        return migrationWrites.currentAccount(owner) != null
+        return permits()
     }
 
     private suspend fun confirmSoftwarePlan(
@@ -489,8 +513,9 @@ class MigrationReviewVM(
         reviewed: MigrationSchedule,
         owner: MigrationWriteOwner,
         engine: Synchronizer,
+        permits: () -> Boolean,
     ): Boolean {
-        val ready = committedSchedule ?: commitSoftwarePlan(sdk, reviewed, owner, engine) ?: return false
+        val ready = committedSchedule ?: commitSoftwarePlan(sdk, reviewed, owner, engine, permits) ?: return false
         committedSchedule = ready
         val ownsPlan = { migrationWrites.currentAccount(owner) != null }
         val canFinish = ownsPlan()
@@ -510,6 +535,7 @@ class MigrationReviewVM(
         reviewed: MigrationSchedule,
         owner: MigrationWriteOwner,
         engine: Synchronizer,
+        permits: () -> Boolean,
     ): MigrationSchedule? {
         val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
         val requiresSplit = sdk.isNoteSplitNeeded()
@@ -518,7 +544,7 @@ class MigrationReviewVM(
             // The pinned SDK submits this preparation transaction directly.
             if (args.useTor != false) throw PrivateNoteSplitUnavailable()
             val split = checkNotNull(reviewedSplit(reviewed)) { "Review the new split before signing" }
-            if (migrationWrites.currentAccount(owner) == null) return null
+            if (!permits()) return null
             finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
             val result = runCatching { sdk.submitNoteSplit(split, spendingKey) }
                 .onFailure { expiredPlan = true }
@@ -533,7 +559,9 @@ class MigrationReviewVM(
             check(reviewedSplit(reviewed) == null) { "Review the migration again without a split" }
             reviewed
         }
-        return schedule?.takeIf { migrationWrites.currentAccount(owner) != null }?.also { plan ->
+        // Once a split has been submitted, finish its admitted schedule under the original wallet lock.
+        val admitted = if (requiresSplit) migrationWrites.currentAccount(owner) != null else permits()
+        return schedule?.takeIf { admitted }?.also { plan ->
             // A replacement can change amounts and timing. Require a new review before signing.
             runCatching { sdk.signAndStoreMigrationSchedule(plan, spendingKey) }
                 .onFailure { error ->
@@ -548,14 +576,14 @@ class MigrationReviewVM(
     }
 
     private fun onConfirmImmediate(reviewed: ReviewProposal.Immediate) =
-        confirmLce.execute {
+        whileApproved { current ->
             val account = checkNotNull(migrationWrites.currentAccount(reviewed.owner)) { "Migration wallet changed" }
             submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId) {
-                migrationWrites.currentAccount(reviewed.owner) != null
+                current() && migrationWrites.currentAccount(reviewed.owner) != null
             }
         }
 
-    private fun onBack() = proposeLce.guardLoading { navigationRouter.back() }
+    private fun onBack() = proposeLce.guardLoading { navigateBack() }
 
     // Public, always-reachable fallback for the screen's hoisted BackHandler — unlike onBack()
     // above, this is NOT gated behind proposeLce.guardLoading. onBack() is only reachable via
@@ -563,7 +591,10 @@ class MigrationReviewVM(
     // once migration is already complete — see the 2026-08-02 stale-banner/dead-end bug) content
     // stays null forever and there is no in-flight propose operation left to guard, so this must
     // navigate back unconditionally.
-    fun navigateBack() = navigationRouter.back()
+    fun navigateBack() {
+        endVisit()
+        navigationRouter.back()
+    }
 
     // Only ever called for AUTOMATIC (createImmediateState hardcodes its own single-row label
     // instead — a raw send-max Proposal carries no per-transfer schedule to derive one from).

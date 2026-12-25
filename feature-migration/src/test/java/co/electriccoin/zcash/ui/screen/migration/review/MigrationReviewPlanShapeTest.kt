@@ -389,6 +389,7 @@ class MigrationReviewPlanShapeTest {
                 coEvery { estimatedSecondsPerBlock() } returns 75L
             }
         return MigrationReviewVM(
+            access = co.electriccoin.zcash.ui.common.model.AppAccessSession(),
             args = MigrationReviewArgs(MigrationMode.AUTOMATIC, "reviewed-account", true),
             migrationTor = mockk(relaxed = true),
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },

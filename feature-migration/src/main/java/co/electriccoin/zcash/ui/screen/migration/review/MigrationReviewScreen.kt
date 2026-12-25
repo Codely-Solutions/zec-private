@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.migration.MigrationKeystoneRound
@@ -77,6 +78,10 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 @Composable
 fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
     val vm = koinViewModel<MigrationReviewVM> { parametersOf(args, entryId) }
+    LifecycleResumeEffect(vm) {
+        vm.beginVisit()
+        onPauseOrDispose { vm.endVisit() }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     // Hoisted outside LceRenderer (matching MigrationProgressScreen) so back-navigation is always
     // available, even when state.content is permanently null (e.g. NothingToMigrate on propose —
