@@ -6,7 +6,11 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
+import io.mockk.slot
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
@@ -132,7 +136,7 @@ class SwapQuoteVMTest {
             state.onBack()
             state.onBack()
 
-            verify(exactly = 1) { cancelQuote() }
+            verify(exactly = 1) { cancelQuote.cancelDisplayedFrom("review", any(), any(), null) }
         }
 
     @Test
@@ -283,7 +287,15 @@ class SwapQuoteVMTest {
         var permits = true
         val funding = reviews.prepareFunding(quote, account) { permits }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
-        val vm = vm(account, quoteData = quote, proposals = MutableStateFlow(funding.proposal),
+        val router = mockk<NavigationRouter>()
+        val entry = mockk<NavBackStackEntry> { every { id } returns "review" }
+        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(pending)) } returns Unit
+        val swaps = mockk<SwapRepository>()
+        val software = mockk<ZashiProposalRepository>(relaxed = true)
+        every { swaps.clearQuoteIfCurrent(quote) } returns true
+        val cancel = CancelSwapQuoteUseCase(swaps, software, mockk(relaxed = true), mockk(relaxed = true), router)
+        val vm = vm(account, cancelQuote = cancel, quoteData = quote, proposals = MutableStateFlow(funding.proposal),
             reviews = reviews, submit = submit)
         collect(vm)
         val original = vm.state.value as SwapQuoteState.Success
@@ -295,6 +307,17 @@ class SwapQuoteVMTest {
         val unavailable = vm.state.value as SwapQuoteState.Error
         assertEquals(R.string.private_review_unavailable_title, unavailable.title.resourceId())
         coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
+        unavailable.onBack()
+        val back = pending.captured(entry) as NavigationCommand.FromEntry
+        assertEquals(NavigationCommand.Back, back.resolve(entry))
+        verify(exactly = 1) { software.clear(refEq(funding.proposal)) }
+        verify(exactly = 0) { software.clear() }
+
+        unavailable.positiveButton.onClick()
+        val stale = pending.captured(entry) as NavigationCommand.FromEntry
+        reviews.prepareFunding(quote, account)
+        assertEquals(null, stale.resolve(entry))
+        verify(exactly = 1) { swaps.clearQuoteIfCurrent(quote) }
     }
 
     @Test
