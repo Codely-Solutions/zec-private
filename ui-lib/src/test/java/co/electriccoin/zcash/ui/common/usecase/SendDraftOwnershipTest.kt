@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SendDraftOwnershipTest {
     private val access = AppAccessSession().apply { unlock() }
@@ -33,7 +34,10 @@ class SendDraftOwnershipTest {
         drafts.request(null, "declined", first)
         assertNull(withTimeoutOrNull(50) { drafts.observe("scanned", null).first() })
         drafts.request("scanned", null, later)
-        assertEquals(later, drafts.observe("scanned", null).first().data)
+        val delivered = drafts.observe("scanned", null).first()
+        assertEquals(later, delivered.data)
+        assertTrue(delivered.consume())
+        assertFalse(delivered.consume())
         assertNull(withTimeoutOrNull(50) { drafts.observe("scanned", null).first() })
     }
 
@@ -43,8 +47,25 @@ class SendDraftOwnershipTest {
         drafts.request(null, "new", PrefillSendData.FromAddressScan("initial"))
         drafts.request("owner", null, scan)
         assertNull(withTimeoutOrNull(50) { drafts.observe("different", null).first() })
-        assertEquals(scan, drafts.observe("owner", "new").first().data)
+        val delivered = drafts.observe("owner", "new").first()
+        assertEquals(scan, delivered.data)
+        assertTrue(delivered.consume())
+        assertFalse(delivered.consume())
         assertNull(withTimeoutOrNull(50) { drafts.observe("owner", "new").first() })
+    }
+
+    @Test
+    fun rotationKeepsOnlyTheLatestDraftOnTheOriginalForm() = runTest {
+        val data = PrefillSendData.FromAddressScan("address")
+        drafts.request(null, "token", data)
+        val pending = drafts.observe("form", "token").first()
+        assertNull(withTimeoutOrNull(50) { drafts.observe("other", "token").first() })
+        assertTrue(drafts.observe("form", "token").first() === pending)
+        drafts.request("form", null, PrefillSendData.FromAddressScan("replacement"))
+        assertFalse(pending.consume())
+        val replacement = drafts.observe("form", "token").first()
+        drafts.clear()
+        assertFalse(replacement.consume())
     }
 
     @Test

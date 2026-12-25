@@ -1,26 +1,37 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
-import co.electriccoin.zcash.ui.screen.addressbook.returnRecipient
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+import co.electriccoin.zcash.ui.screen.addressbook.returnRecipient
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -28,9 +39,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SendRecipientActionTest {
@@ -55,6 +64,42 @@ class SendRecipientActionTest {
         returnRecipient(controller, picker, owner, "selected") { delivered += it }
         returnRecipient(controller, picker, owner, "stale") { delivered += it }
         assertEquals(listOf("selected"), delivered)
+    }
+
+    @Test
+    fun rotationDuringValidationRetriesOnTheSameFormOnce() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val selected = MutableStateFlow(listOf(EditAccountFixtures.zodl()))
+        val drafts = PrefillSendUseCase(
+            mockk {
+                every { allAccounts } returns selected
+                every { selectionRevision } returns 1L
+            },
+            AppAccessSession().apply { unlock() },
+            WalletWriteAccess(),
+        )
+        val validation = CompletableDeferred<AddressType>()
+        val vm = SendViewModel(
+            mockk(relaxed = true), mockk(relaxed = true), mockk(), mockk(relaxed = true), mockk(),
+            mockk { coEvery { this@mockk.invoke("scan") } coAnswers { validation.await() } },
+            SavedStateHandle(),
+        )
+        try {
+            drafts.request(null, "token", PrefillSendData.FromAddressScan("scan"))
+            val suspended = launch { vm.acceptPrefill(drafts.observe("form", "token").first()) }
+            runCurrent()
+            suspended.cancelAndJoin()
+            assertEquals("", vm.recipientAddressState.value.address)
+            val resumed = async { vm.acceptPrefill(drafts.observe("form", "token").first()) }
+            runCurrent()
+            validation.complete(AddressType.Unified)
+            assertEquals(AddressType.Unified, resumed.await())
+            assertEquals("scan", vm.recipientAddressState.value.address)
+            assertNull(withTimeoutOrNull(50) { drafts.observe("form", "token").first() })
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

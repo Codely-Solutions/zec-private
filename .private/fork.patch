@@ -50435,10 +50435,10 @@ index 000000000..a6c495e14
 +    fun guard(action: () -> Unit): () -> Unit = { if (current()) action() }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
-index 37853a3b4..3c99423bb 100644
+index 37853a3b4..5fa97c6ea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
-@@ -5,6 +5,6 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -5,6 +5,9 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 -import kotlinx.coroutines.CoroutineScope
 -import kotlinx.coroutines.Dispatchers
 -import kotlinx.coroutines.SupervisorJob
@@ -50448,12 +50448,13 @@ index 37853a3b4..3c99423bb 100644
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import java.util.UUID
++import kotlinx.coroutines.CompletableJob
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.mapNotNull
-@@ -11,0 +12 @@ import org.zecdev.zip321.model.PaymentRequest
-+import java.util.UUID
-@@ -13,2 +14,6 @@ import org.zecdev.zip321.model.PaymentRequest
+@@ -13,2 +16,8 @@ import org.zecdev.zip321.model.PaymentRequest
 -class PrefillSendUseCase {
 -    private val bus = Channel<PrefillSendData>()
 +class PrefillSendUseCase(
@@ -50461,29 +50462,37 @@ index 37853a3b4..3c99423bb 100644
 +    private val access: AppAccessSession,
 +    private val wallet: WalletWriteAccess,
 +) {
-+    internal class Draft(val data: PrefillSendData, val job: Job, val permits: () -> Boolean)
-@@ -16 +21,2 @@ class PrefillSendUseCase {
++    internal class Draft(val data: PrefillSendData, val job: CompletableJob, val permits: () -> Boolean) {
++        fun consume(): Boolean = permits() && job.complete()
++    }
+@@ -16 +25,2 @@ class PrefillSendUseCase {
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 +    private val lock = Any()
 +    private val pending = MutableStateFlow<Map<String, Draft>>(emptyMap())
-@@ -18 +24,9 @@ class PrefillSendUseCase {
+@@ -18 +28,15 @@ class PrefillSendUseCase {
 -    operator fun invoke() = bus.receiveAsFlow()
 +    internal fun observe(entryId: String, routeToken: String?) = pending.mapNotNull {
 +        synchronized(lock) {
 +            val entry = "entry/$entryId"
 +            val route = routeToken?.let { "route/$it" }
-+            val draft = pending.value[entry] ?: route?.let { pending.value[it] } ?: return@synchronized null
-+            pending.value -= listOfNotNull(entry, route).toSet()
++            val scanned = pending.value[entry]
++            val initial = route?.let { pending.value[it] }
++            val draft = scanned ?: initial ?: return@synchronized null
++            // Bind to this form across recreation. Only successful validation consumes the draft.
++            if (route != null && initial != null) {
++                pending.value = pending.value - route + (entry to draft)
++                if (initial !== draft) initial.job.cancel()
++            }
 +            draft.takeIf { it.permits() }
 +        }
-+    }
-@@ -21,2 +35,3 @@ class PrefillSendUseCase {
++    }.distinctUntilChanged()
+@@ -21,2 +45,3 @@ class PrefillSendUseCase {
 -        while (bus.tryReceive().isSuccess) {
 -            // Drain the channel
 +        synchronized(lock) {
 +            pending.value.values.forEach { it.job.cancel() }
 +            pending.value = emptyMap()
-@@ -26,9 +41,9 @@ class PrefillSendUseCase {
+@@ -26,9 +51,9 @@ class PrefillSendUseCase {
 -    fun requestFromTransactionDetail(value: DetailedTransactionData) =
 -        scope.launch {
 -            bus.send(
@@ -50502,12 +50511,12 @@ index 37853a3b4..3c99423bb 100644
 +                address = value.recipient?.address,
 +                fee = value.transaction.fee,
 +                memos = value.memos
-@@ -36 +51,3 @@ class PrefillSendUseCase {
+@@ -36 +61,3 @@ class PrefillSendUseCase {
 -        }
 +        )
 +        return token
 +    }
-@@ -38,22 +55,18 @@ class PrefillSendUseCase {
+@@ -38,22 +65,16 @@ class PrefillSendUseCase {
 -    fun requestFromZip321(value: PaymentRequest) =
 -        scope.launch {
 -            val request = value.payments.firstOrNull()
@@ -50542,13 +50551,18 @@ index 37853a3b4..3c99423bb 100644
 +            job.isActive && grant?.invoke() == true && wallet.permits(token) &&
 +                owner != null && accounts.selectionRevision == revision && selectedId() == owner
 +        }
++        job.invokeOnCompletion {
++            synchronized(lock) {
++                pending.value = pending.value.filterValues { it !== draft }
++            }
+@@ -60,0 +82,16 @@ class PrefillSendUseCase {
 +        synchronized(lock) {
 +            val retained = pending.value.filterValues { it.permits() }.toMutableMap()
 +            retained.remove(key)?.job?.cancel()
 +            if (retained.size >= MAX_DRAFTS) retained.remove(retained.keys.first())?.job?.cancel()
 +            if (draft.permits()) retained[key] = draft else job.cancel()
 +            pending.value = retained
-@@ -60,0 +74,9 @@ class PrefillSendUseCase {
++        }
 +        return job
 +    }
 +
@@ -50558,7 +50572,7 @@ index 37853a3b4..3c99423bb 100644
 +        const val MAX_DRAFTS = 8
 +    }
 +}
-@@ -62 +84,8 @@ class PrefillSendUseCase {
+@@ -62 +99,8 @@ class PrefillSendUseCase {
 -    fun request(value: PrefillSendData) = scope.launch { bus.send(value) }
 +internal fun PaymentRequest.editableDraft(): PrefillSendData.All {
 +    val request = payments.single()
@@ -64122,7 +64136,7 @@ index 02557c26e..e9a36c83c 100644
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..1cb0783e9 100644
+index ab537808f..9c1ca1c29 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -5 +4,0 @@ package co.electriccoin.zcash.ui.screen.send
@@ -64147,27 +64161,28 @@ index ab537808f..1cb0783e9 100644
 -import co.electriccoin.zcash.ui.screen.scan.ScanFlow
 +import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 +import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
-@@ -45,0 +45 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+@@ -46,0 +46 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
-@@ -48,2 +47,0 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
+@@ -48,2 +48 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
 -import kotlinx.coroutines.Job
 -import kotlinx.coroutines.launch
-@@ -55 +53,4 @@ import org.koin.core.parameter.parametersOf
++import kotlinx.coroutines.flow.collectLatest
+@@ -55 +54,4 @@ import org.koin.core.parameter.parametersOf
 -internal fun WrapSend(args: Send) {
 +internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
 +    val visit = rememberScreenVisit(entry)
 +    val access = koinInject<AppAccessSession>()
 +
-@@ -75 +76 @@ internal fun WrapSend(args: Send) {
+@@ -75 +77 @@ internal fun WrapSend(args: Send) {
 -    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 +    val hasCameraFeature = activity.packageManager.hasScanCamera()
-@@ -83 +84,4 @@ internal fun WrapSend(args: Send) {
+@@ -83 +85,4 @@ internal fun WrapSend(args: Send) {
 -    BackHandler { navigationRouter.back() }
 +    val actions = PaymentScanActions(
 +        navigationRouter, entry.id, visit, access, access.grant.collectAsStateWithLifecycle().value
 +    )
 +    BackHandler(onBack = actions::back)
-@@ -88,9 +92,2 @@ internal fun WrapSend(args: Send) {
+@@ -88,9 +93,2 @@ internal fun WrapSend(args: Send) {
 -        goToQrScanner = {
 -            navigationRouter.forward(
 -                ScanArgs(
@@ -64179,7 +64194,7 @@ index ab537808f..1cb0783e9 100644
 -        goBack = { navigationRouter.back() },
 +        goToQrScanner = { actions.open(args.isScanZip321Enabled) },
 +        goBack = actions::back,
-@@ -99 +96,7 @@ internal fun WrapSend(args: Send) {
+@@ -99 +97,7 @@ internal fun WrapSend(args: Send) {
 -        selectedAccount = selectedAccount
 +        sendEntryId = entry.id,
 +        selectedAccount = selectedAccount,
@@ -64188,20 +64203,20 @@ index ab537808f..1cb0783e9 100644
 +            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
 +            PaymentReviewOrigin(entry.id, displayed, permits).takeIf { permits() }
 +        },
-@@ -112,0 +116 @@ internal fun WrapSend(
+@@ -112,0 +117 @@ internal fun WrapSend(
 +    sendEntryId: String,
-@@ -113,0 +118 @@ internal fun WrapSend(
+@@ -113,0 +119 @@ internal fun WrapSend(
 +    capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
-@@ -115,2 +119,0 @@ internal fun WrapSend(
+@@ -115,2 +120,0 @@ internal fun WrapSend(
 -    val scope = rememberCoroutineScope()
 -
-@@ -119 +122 @@ internal fun WrapSend(
+@@ -119 +123 @@ internal fun WrapSend(
 -    val validateAddress = koinInject<ValidateAddressUseCase>()
 +    viewModel.initializeRecipient(sendArguments)
-@@ -134 +137 @@ internal fun WrapSend(
+@@ -134 +138 @@ internal fun WrapSend(
 -    val recipientAddressState by viewModel.recipientAddressState.collectAsStateWithLifecycle()
 +    val recipientAddressState = viewModel.recipientAddressState.collectAsStateWithLifecycle().value
-@@ -139,14 +141,0 @@ internal fun WrapSend(
+@@ -139,14 +142,0 @@ internal fun WrapSend(
 -    if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
 -        viewModel.onRecipientAddressChanged(
 -            RecipientAddressState.new(
@@ -64216,34 +64231,33 @@ index ab537808f..1cb0783e9 100644
 -        )
 -    }
 -
-@@ -161,3 +150 @@ internal fun WrapSend(
+@@ -161,3 +151 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type?.let { it == AddressType.Transparent }
 -                            ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -178,3 +165 @@ internal fun WrapSend(
+@@ -178,3 +166 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type
 -                            ?.let { it == AddressType.Transparent } ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -186 +170,0 @@ internal fun WrapSend(
+@@ -186 +171,0 @@ internal fun WrapSend(
 -                    value = amountState.value.getString(context),
-@@ -188,3 +172 @@ internal fun WrapSend(
+@@ -188,3 +173 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type
 -                            ?.let { it == AddressType.Transparent } ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -220,3 +202,3 @@ internal fun WrapSend(
+@@ -220,3 +203,4 @@ internal fun WrapSend(
 -    LaunchedEffect(Unit) {
 -        prefillSend().collect {
 -            when (it) {
 +    LaunchedEffect(sendEntryId, sendArguments.prefillToken) {
-+        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collect { draft ->
++        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collectLatest { draft ->
++            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
 +            when (val it = draft.data) {
-@@ -224 +206,2 @@ internal fun WrapSend(
+@@ -224 +207,0 @@ internal fun WrapSend(
 -                    val type = validateAddress(it.address.orEmpty())
-+                    val type = viewModel.acceptPrefill(it.address.orEmpty(), draft.permits, wholeDraft = true)
-+                        ?: return@collect
 @@ -227,6 +209,0 @@ internal fun WrapSend(
 -                    viewModel.onRecipientAddressChanged(
 -                        RecipientAddressState.new(
@@ -64254,22 +64268,21 @@ index ab537808f..1cb0783e9 100644
 @@ -246 +223 @@ internal fun WrapSend(
 -                            isTransparentOrTextRecipient = type == AddressType.Transparent,
 +                            isTransparentOrTextRecipient = type.isPublicRecipient,
-@@ -254 +231 @@ internal fun WrapSend(
+@@ -254 +230,0 @@ internal fun WrapSend(
 -                    val type = validateAddress(it.address)
-+                    viewModel.acceptPrefill(it.address, draft.permits) ?: return@collect
-@@ -257,6 +233,0 @@ internal fun WrapSend(
+@@ -257,6 +232,0 @@ internal fun WrapSend(
 -                    viewModel.onRecipientAddressChanged(
 -                        RecipientAddressState.new(
 -                            address = it.address,
 -                            type = type
 -                        )
 -                    )
-@@ -284,2 +254,0 @@ internal fun WrapSend(
+@@ -284,2 +253,0 @@ internal fun WrapSend(
 -    val recipientValidationJob = remember { mutableStateOf<Job?>(null) }
 -
-@@ -291,0 +261 @@ internal fun WrapSend(
+@@ -291,0 +260 @@ internal fun WrapSend(
 +        val renderedForm = viewModel.formRevision
-@@ -296,5 +266,5 @@ internal fun WrapSend(
+@@ -296,5 +265,5 @@ internal fun WrapSend(
 -                viewModel.onCreateZecSendClick(
 -                    newZecSend = newZecSend,
 -                    amountState = amountState,
@@ -64280,7 +64293,7 @@ index ab537808f..1cb0783e9 100644
 +                        newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
 +                    )
 +                }
-@@ -306,13 +276,4 @@ internal fun WrapSend(
+@@ -306,13 +275,4 @@ internal fun WrapSend(
 -            onRecipientAddressChange = { newAddress ->
 -                recipientValidationJob.value?.cancel()
 -                recipientValidationJob.value =
@@ -64298,15 +64311,15 @@ index ab537808f..1cb0783e9 100644
 +            setAmountState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setAmountState(it)
-@@ -320 +280,0 @@ internal fun WrapSend(
+@@ -320 +279,0 @@ internal fun WrapSend(
 -            setAmountState = setAmountState,
-@@ -322 +282,4 @@ internal fun WrapSend(
+@@ -322 +281,4 @@ internal fun WrapSend(
 -            setMemoState = setMemoState,
 +            setMemoState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setMemoState(it)
 +            },
-@@ -326 +289,3 @@ internal fun WrapSend(
+@@ -326 +288,3 @@ internal fun WrapSend(
 -            sendAddressBookState = sendAddressBookState,
 +            sendAddressBookState = viewModel.bindAddressBook(sendAddressBookState) {
 +                capturePaymentOrigin(selectedAccount)
@@ -64326,38 +64339,47 @@ index fd16f97b7..4177cec48 100644
 @@ -7,0 +8 @@ object SendTag {
 +    const val SEND_MEMO_FIELD = "SEND_MEMO_FIELD"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..e18bb5e65 100644
+index fb69233f2..feda41a08 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.send
++import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
-+import androidx.compose.runtime.getValue
 +import androidx.lifecycle.SavedStateHandle
-@@ -7,2 +11 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -5,0 +10 @@ import cash.z.ecc.android.sdk.model.ZecSend
++import cash.z.ecc.android.sdk.type.AddressType
+@@ -7,2 +11,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 -import co.electriccoin.zcash.spackle.Twig
 -import co.electriccoin.zcash.ui.NavigationRouter
-+import cash.z.ecc.android.sdk.type.AddressType
-@@ -9,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
-+import kotlinx.coroutines.CancellationException
-@@ -13 +17,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
+@@ -13 +15,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
-@@ -15 +19 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+@@ -15 +17,4 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 -import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
++import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -22,0 +27 @@ import kotlinx.coroutines.Job
+@@ -20,0 +26,2 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
++import kotlin.time.Duration.Companion.seconds
++import kotlinx.coroutines.CancellationException
+@@ -22,0 +30 @@ import kotlinx.coroutines.Job
++import kotlinx.coroutines.currentCoroutineContext
+@@ -23,0 +32 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -31 +36 @@ import kotlinx.coroutines.flow.stateIn
--import kotlinx.coroutines.flow.update
+@@ -26,0 +36 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -38 +42,0 @@ class SendViewModel(
+@@ -31 +40,0 @@ import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.update
+@@ -33 +41,0 @@ import kotlinx.coroutines.launch
+-import kotlin.time.Duration.Companion.seconds
+@@ -38 +45,0 @@ class SendViewModel(
 -    private val observeContactPicked: ObserveABContactPickedUseCase,
-@@ -42 +46,2 @@ class SendViewModel(
+@@ -42 +49,2 @@ class SendViewModel(
 -    private val navigationRouter: NavigationRouter,
 +    private val validateAddress: ValidateAddressUseCase,
 +    private val savedStateHandle: SavedStateHandle,
-@@ -44 +49,37 @@ class SendViewModel(
+@@ -44 +52,52 @@ class SendViewModel(
 -    val recipientAddressState = MutableStateFlow(RecipientAddressState.new("", null))
 +    internal data class AddressBookAction(
 +        val recipient: RecipientAddressState,
@@ -64375,9 +64397,23 @@ index fb69233f2..e18bb5e65 100644
 +    internal var formRevision by mutableStateOf(Any())
 +        private set
 +
++    private var validatingDraft: Job? = null
++    private var includesAmount = false
++
 +    internal fun onAmountOrMemoEdited() {
++        if (includesAmount) validatingDraft?.cancel()
 +        formRevision = Any()
 +        onCreateZecSendClickJob?.cancel()
++    }
++
++    internal suspend fun acceptPrefill(draft: PrefillSendUseCase.Draft): AddressType? {
++        validatingDraft = draft.job
++        includesAmount = draft.data is PrefillSendData.All
++        val address = when (val data = draft.data) {
++            is PrefillSendData.All -> data.address.orEmpty()
++            is PrefillSendData.FromAddressScan -> data.address
++        }
++        return acceptPrefill(address, draft::consume, wholeDraft = includesAmount)
 +    }
 +
 +    internal suspend fun acceptPrefill(
@@ -64388,6 +64424,7 @@ index fb69233f2..e18bb5e65 100644
 +        val form = formRevision
 +        val expected = revision
 +        val type = validateAddress(address)
++        currentCoroutineContext().ensureActive()
 +        val draftEdited = wholeDraft && form !== formRevision
 +        if (revision !== expected || draftEdited || !permits()) return null
 +        onRecipientAddressChanged(RecipientAddressState.new(address, type))
@@ -64396,10 +64433,10 @@ index fb69233f2..e18bb5e65 100644
 +
 +    private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
 +    val recipientAddressState = recipient.asStateFlow()
-@@ -49 +90 @@ class SendViewModel(
+@@ -49 +108 @@ class SendViewModel(
 -    val sendAddressBookState =
 +    internal val sendAddressBookState =
-@@ -74,8 +115,2 @@ class SendViewModel(
+@@ -74,8 +133,2 @@ class SendViewModel(
 -                            emit(
 -                                SendAddressBookState(
 -                                    mode = mode,
@@ -64410,7 +64447,7 @@ index fb69233f2..e18bb5e65 100644
 -
 +                            val action = AddressBookAction(recipientAddressState, mode, isHintVisible)
 +                            emit(action)
-@@ -84,7 +119 @@ class SendViewModel(
+@@ -84,7 +137 @@ class SendViewModel(
 -                                emit(
 -                                    SendAddressBookState(
 -                                        mode = mode,
@@ -64419,7 +64456,7 @@ index fb69233f2..e18bb5e65 100644
 -                                    )
 -                                )
 +                                emit(action.copy(isHintVisible = false))
-@@ -97,10 +126 @@ class SendViewModel(
+@@ -97,10 +144 @@ class SendViewModel(
 -                SendAddressBookState(
 -                    mode = SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK,
 -                    isHintVisible = false,
@@ -64431,14 +64468,14 @@ index fb69233f2..e18bb5e65 100644
 -                    }
 -                )
 +                AddressBookAction(recipientAddressState.value, SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false)
-@@ -110,5 +130 @@ class SendViewModel(
+@@ -110,5 +148 @@ class SendViewModel(
 -        viewModelScope.launch {
 -            observeContactPicked().collect {
 -                onRecipientAddressChanged(it)
 -            }
 -        }
 +        savedStateHandle.get<String>(RECIPIENT)?.let(::editRecipient)
-@@ -118,4 +134,13 @@ class SendViewModel(
+@@ -118,4 +152,13 @@ class SendViewModel(
 -    private fun onAddressBookButtonClicked(mode: SendAddressBookState.Mode, recipient: RecipientAddressState) {
 -        when (mode) {
 -            SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK -> {
@@ -64456,9 +64493,9 @@ index fb69233f2..e18bb5e65 100644
 +                    }
 +                    navigateToSelectRecipient(origin.entryId, current, add)
 +                }
-@@ -122,0 +148 @@ class SendViewModel(
+@@ -122,0 +166 @@ class SendViewModel(
 +        }
-@@ -124,3 +150,24 @@ class SendViewModel(
+@@ -124,3 +168,24 @@ class SendViewModel(
 -            SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
 -                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
 -            }
@@ -64486,8 +64523,10 @@ index fb69233f2..e18bb5e65 100644
 +            val type = validateAddress(address)
 +            ensureActive()
 +            recipient.value = RecipientAddressState.new(address, type)
-@@ -131 +178,7 @@ class SendViewModel(
+@@ -131 +196,9 @@ class SendViewModel(
 -        recipientAddressState.update { state }
++        validatingDraft?.cancel()
++        validatingDraft = null
 +        revision = Any()
 +        formRevision = Any()
 +        // Bound the saved draft, never truncate a destination or revive an older route address.
@@ -64495,14 +64534,14 @@ index fb69233f2..e18bb5e65 100644
 +        onCreateZecSendClickJob?.cancel()
 +        validation?.cancel()
 +        recipient.value = state
-@@ -135 +188 @@ class SendViewModel(
+@@ -135 +208 @@ class SendViewModel(
 -    fun onCreateZecSendClick(
 +    internal fun onCreateZecSendClick(
-@@ -137,0 +191,3 @@ class SendViewModel(
+@@ -137,0 +211,3 @@ class SendViewModel(
 +        renderedRecipient: RecipientAddressState,
 +        origin: PaymentReviewOrigin,
 +        renderedForm: Any,
-@@ -140 +196,7 @@ class SendViewModel(
+@@ -140 +216,7 @@ class SendViewModel(
 -        if (onCreateZecSendClickJob?.isActive == true) return
 +        val request = PaymentReviewOrigin(origin.entryId, origin.account) {
 +            renderedForm === formRevision && origin.isCurrent()
@@ -64511,7 +64550,7 @@ index fb69233f2..e18bb5e65 100644
 +        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value ||
 +            newZecSend.destination.address != renderedRecipient.address
 +        ) return
-@@ -144,4 +206,5 @@ class SendViewModel(
+@@ -144,4 +226,5 @@ class SendViewModel(
 -                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
 -                } catch (e: Exception) {
 -                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
@@ -87547,10 +87586,10 @@ index 000000000..88c1d457a
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendDraftOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendDraftOwnershipTest.kt
 new file mode 100644
-index 000000000..aa6b36533
+index 000000000..6db461205
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendDraftOwnershipTest.kt
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,84 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -87565,6 +87604,7 @@ index 000000000..aa6b36533
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
++import kotlin.test.assertTrue
 +
 +class SendDraftOwnershipTest {
 +    private val access = AppAccessSession().apply { unlock() }
@@ -87586,7 +87626,10 @@ index 000000000..aa6b36533
 +        drafts.request(null, "declined", first)
 +        assertNull(withTimeoutOrNull(50) { drafts.observe("scanned", null).first() })
 +        drafts.request("scanned", null, later)
-+        assertEquals(later, drafts.observe("scanned", null).first().data)
++        val delivered = drafts.observe("scanned", null).first()
++        assertEquals(later, delivered.data)
++        assertTrue(delivered.consume())
++        assertFalse(delivered.consume())
 +        assertNull(withTimeoutOrNull(50) { drafts.observe("scanned", null).first() })
 +    }
 +
@@ -87596,8 +87639,25 @@ index 000000000..aa6b36533
 +        drafts.request(null, "new", PrefillSendData.FromAddressScan("initial"))
 +        drafts.request("owner", null, scan)
 +        assertNull(withTimeoutOrNull(50) { drafts.observe("different", null).first() })
-+        assertEquals(scan, drafts.observe("owner", "new").first().data)
++        val delivered = drafts.observe("owner", "new").first()
++        assertEquals(scan, delivered.data)
++        assertTrue(delivered.consume())
++        assertFalse(delivered.consume())
 +        assertNull(withTimeoutOrNull(50) { drafts.observe("owner", "new").first() })
++    }
++
++    @Test
++    fun rotationKeepsOnlyTheLatestDraftOnTheOriginalForm() = runTest {
++        val data = PrefillSendData.FromAddressScan("address")
++        drafts.request(null, "token", data)
++        val pending = drafts.observe("form", "token").first()
++        assertNull(withTimeoutOrNull(50) { drafts.observe("other", "token").first() })
++        assertTrue(drafts.observe("form", "token").first() === pending)
++        drafts.request("form", null, PrefillSendData.FromAddressScan("replacement"))
++        assertFalse(pending.consume())
++        val replacement = drafts.observe("form", "token").first()
++        drafts.clear()
++        assertFalse(replacement.consume())
 +    }
 +
 +    @Test
@@ -95145,6 +95205,65 @@ index 000000000..e11532aef
 +        assertEquals(Zatoshi(50_000_000), recovered.zatoshi)
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
+new file mode 100644
+index 000000000..f3fcd3973
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
+@@ -0,0 +1,53 @@
++package co.electriccoin.zcash.ui.screen.send
++
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performTextReplacement
++import androidx.compose.ui.text.input.ImeAction
++import cash.z.ecc.android.sdk.model.FiatCurrency
++import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
++import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.send.model.AmountState
++import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertIs
++import kotlin.time.Clock
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS")
++class SendFiatFieldTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun correctingAnInvalidPublicFiatAmountRemovesTheError() {
++        val rate = ExchangeRateState.Data(
++            isLoading = false,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
++            onRefresh = {},
++        )
++        val amount = mutableStateOf(AmountState.newFromFiat("100", true, rate))
++        compose.setContent {
++            ZcashTheme {
++                SendFormAmountTextField(
++                    amount.value, ImeAction.Done, true, rate, { amount.value = it }, null,
++                )
++            }
++        }
++        val fiat = compose.onAllNodes(hasSetTextAction())[1]
++        fiat.performTextReplacement("0")
++        compose.onNodeWithText("Invalid amount").assertIsDisplayed()
++        compose.runOnIdle { assertIs<AmountState.Invalid>(amount.value) }
++        fiat.performTextReplacement("50")
++        compose.onNodeWithText("Invalid amount").assertDoesNotExist()
++        compose.runOnIdle { assertIs<AmountState.Valid>(amount.value) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendMemoReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendMemoReviewTest.kt
 new file mode 100644
 index 000000000..4688012dc
@@ -95183,33 +95302,44 @@ index 000000000..4688012dc
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientActionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientActionTest.kt
 new file mode 100644
-index 000000000..8561a350b
+index 000000000..2589635cd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientActionTest.kt
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,184 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.lifecycle.SavedStateHandle
++import androidx.lifecycle.viewModelScope
 +import androidx.navigation.NavBackStackEntry
 +import androidx.navigation.NavController
-+import co.electriccoin.zcash.ui.screen.addressbook.returnRecipient
-+import kotlinx.coroutines.CompletableDeferred
-+import kotlinx.coroutines.async
-+import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.type.AddressType
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
++import co.electriccoin.zcash.ui.screen.addressbook.returnRecipient
 +import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.cancel
++import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.emptyFlow
++import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -95217,9 +95347,7 @@ index 000000000..8561a350b
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertNull
++import kotlinx.coroutines.withTimeoutOrNull
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class SendRecipientActionTest {
@@ -95244,6 +95372,42 @@ index 000000000..8561a350b
 +        returnRecipient(controller, picker, owner, "selected") { delivered += it }
 +        returnRecipient(controller, picker, owner, "stale") { delivered += it }
 +        assertEquals(listOf("selected"), delivered)
++    }
++
++    @Test
++    fun rotationDuringValidationRetriesOnTheSameFormOnce() = runTest {
++        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
++        val selected = MutableStateFlow(listOf(EditAccountFixtures.zodl()))
++        val drafts = PrefillSendUseCase(
++            mockk {
++                every { allAccounts } returns selected
++                every { selectionRevision } returns 1L
++            },
++            AppAccessSession().apply { unlock() },
++            WalletWriteAccess(),
++        )
++        val validation = CompletableDeferred<AddressType>()
++        val vm = SendViewModel(
++            mockk(relaxed = true), mockk(relaxed = true), mockk(), mockk(relaxed = true), mockk(),
++            mockk { coEvery { this@mockk.invoke("scan") } coAnswers { validation.await() } },
++            SavedStateHandle(),
++        )
++        try {
++            drafts.request(null, "token", PrefillSendData.FromAddressScan("scan"))
++            val suspended = launch { vm.acceptPrefill(drafts.observe("form", "token").first()) }
++            runCurrent()
++            suspended.cancelAndJoin()
++            assertEquals("", vm.recipientAddressState.value.address)
++            val resumed = async { vm.acceptPrefill(drafts.observe("form", "token").first()) }
++            runCurrent()
++            validation.complete(AddressType.Unified)
++            assertEquals(AddressType.Unified, resumed.await())
++            assertEquals("scan", vm.recipientAddressState.value.address)
++            assertNull(withTimeoutOrNull(50) { drafts.observe("form", "token").first() })
++        } finally {
++            vm.viewModelScope.cancel()
++            Dispatchers.resetMain()
++        }
 +    }
 +
 +    @Test

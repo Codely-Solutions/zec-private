@@ -1,41 +1,44 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.ZecSend
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import cash.z.ecc.android.sdk.type.AddressType
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
-import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 
 class SendViewModel(
     exchangeRateRepository: ExchangeRateRepository,
@@ -62,9 +65,23 @@ class SendViewModel(
     internal var formRevision by mutableStateOf(Any())
         private set
 
+    private var validatingDraft: Job? = null
+    private var includesAmount = false
+
     internal fun onAmountOrMemoEdited() {
+        if (includesAmount) validatingDraft?.cancel()
         formRevision = Any()
         onCreateZecSendClickJob?.cancel()
+    }
+
+    internal suspend fun acceptPrefill(draft: PrefillSendUseCase.Draft): AddressType? {
+        validatingDraft = draft.job
+        includesAmount = draft.data is PrefillSendData.All
+        val address = when (val data = draft.data) {
+            is PrefillSendData.All -> data.address.orEmpty()
+            is PrefillSendData.FromAddressScan -> data.address
+        }
+        return acceptPrefill(address, draft::consume, wholeDraft = includesAmount)
     }
 
     internal suspend fun acceptPrefill(
@@ -75,6 +92,7 @@ class SendViewModel(
         val form = formRevision
         val expected = revision
         val type = validateAddress(address)
+        currentCoroutineContext().ensureActive()
         val draftEdited = wholeDraft && form !== formRevision
         if (revision !== expected || draftEdited || !permits()) return null
         onRecipientAddressChanged(RecipientAddressState.new(address, type))
@@ -175,6 +193,8 @@ class SendViewModel(
     }
 
     fun onRecipientAddressChanged(state: RecipientAddressState) {
+        validatingDraft?.cancel()
+        validatingDraft = null
         revision = Any()
         formRevision = Any()
         // Bound the saved draft, never truncate a destination or revive an older route address.

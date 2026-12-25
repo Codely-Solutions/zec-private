@@ -42,9 +42,10 @@ import co.electriccoin.zcash.ui.screen.send.ext.Saver
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
-import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
+import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 import co.electriccoin.zcash.ui.screen.send.view.Send
+import kotlinx.coroutines.flow.collectLatest
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -200,11 +201,10 @@ internal fun WrapSend(
     }
 
     LaunchedEffect(sendEntryId, sendArguments.prefillToken) {
-        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collect { draft ->
+        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collectLatest { draft ->
+            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
             when (val it = draft.data) {
                 is PrefillSendData.All -> {
-                    val type = viewModel.acceptPrefill(it.address.orEmpty(), draft.permits, wholeDraft = true)
-                        ?: return@collect
                     setSendStage(SendStage.Form)
                     setZecSend(null)
 
@@ -228,7 +228,6 @@ internal fun WrapSend(
                 }
 
                 is PrefillSendData.FromAddressScan -> {
-                    viewModel.acceptPrefill(it.address, draft.permits) ?: return@collect
                     setSendStage(SendStage.Form)
                     setZecSend(null)
                 }

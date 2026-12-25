@@ -5,18 +5,22 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import java.util.UUID
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
 import org.zecdev.zip321.model.PaymentRequest
-import java.util.UUID
 
 class PrefillSendUseCase(
     private val accounts: AccountDataSource,
     private val access: AppAccessSession,
     private val wallet: WalletWriteAccess,
 ) {
-    internal class Draft(val data: PrefillSendData, val job: Job, val permits: () -> Boolean)
+    internal class Draft(val data: PrefillSendData, val job: CompletableJob, val permits: () -> Boolean) {
+        fun consume(): Boolean = permits() && job.complete()
+    }
 
     private val lock = Any()
     private val pending = MutableStateFlow<Map<String, Draft>>(emptyMap())
@@ -25,11 +29,17 @@ class PrefillSendUseCase(
         synchronized(lock) {
             val entry = "entry/$entryId"
             val route = routeToken?.let { "route/$it" }
-            val draft = pending.value[entry] ?: route?.let { pending.value[it] } ?: return@synchronized null
-            pending.value -= listOfNotNull(entry, route).toSet()
+            val scanned = pending.value[entry]
+            val initial = route?.let { pending.value[it] }
+            val draft = scanned ?: initial ?: return@synchronized null
+            // Bind to this form across recreation. Only successful validation consumes the draft.
+            if (route != null && initial != null) {
+                pending.value = pending.value - route + (entry to draft)
+                if (initial !== draft) initial.job.cancel()
+            }
             draft.takeIf { it.permits() }
         }
-    }
+    }.distinctUntilChanged()
 
     fun clear() {
         synchronized(lock) {
@@ -63,6 +73,11 @@ class PrefillSendUseCase(
         val draft = Draft(data, job) {
             job.isActive && grant?.invoke() == true && wallet.permits(token) &&
                 owner != null && accounts.selectionRevision == revision && selectedId() == owner
+        }
+        job.invokeOnCompletion {
+            synchronized(lock) {
+                pending.value = pending.value.filterValues { it !== draft }
+            }
         }
         synchronized(lock) {
             val retained = pending.value.filterValues { it.permits() }.toMutableMap()
