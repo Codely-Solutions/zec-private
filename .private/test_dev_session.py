@@ -212,6 +212,41 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(json.loads((self.evidence/'0002.json').read_text())['reports'])
         self.assertEqual(json.loads((self.evidence/'0003.json').read_text())['reports'], [])
 
+    def test_failed_tests_keep_only_fresh_bounded_diagnostics(self):
+        operation = self.operation(self.first)
+        task = ':ui-lib:testReleaseUnitTest'
+        operation['config']['tasks'] = [task, ':other:testReleaseUnitTest']
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            results = root/'builds/ui-lib/test-results/testReleaseUnitTest'
+            results.mkdir(parents=True, exist_ok=True)
+            def report(path, message):
+                path.write_text('<testsuite><testcase name="screen"><failure message="' + message +
+                                '">trace</failure></testcase><system-out>ignored</system-out></testsuite>')
+            if name == '0001':
+                report(results/'TEST-stale.xml', 'old')
+                return dict(exitCode=0)
+            (results/'TEST-stale.xml').touch()
+            (results/'TEST-huge.xml').write_text('<testsuite>' + ' '*1048576 + '</testsuite>')
+            report(results/'TEST-new.xml', 'clipped ' + 'x'*5000)
+            (results/'TEST-broken.xml').write_text('<testsuite>')
+            (results/'TEST-empty.xml').write_text('<testsuite/>')
+            other = root/'builds/other/test-results/testReleaseUnitTest'
+            other.mkdir(parents=True)
+            report(other/'TEST-unrelated.xml', 'unrelated')
+            (root/(name+'.log')).write_text('> Task '+task+' FAILED\n')
+            return dict(exitCode=1)
+        with self.assertRaisesRegex(RuntimeError, 'Operation failed'):
+            self.run_session([operation, operation], runner)
+        receipt = json.loads((self.evidence/'0002.json').read_text())
+        self.assertFalse(receipt['accepted'])
+        self.assertEqual(receipt['reports'], [])
+        diagnostic, = receipt['test_failures']
+        self.assertEqual(diagnostic['task'], task)
+        self.assertEqual(diagnostic['test'], 'screen')
+        self.assertTrue(diagnostic['message'].startswith('clipped '))
+        self.assertLessEqual(len(diagnostic['message']), 1024)
+        self.assertNotIn('ignored', json.dumps(diagnostic))
+
     def test_initial_pin_failure_records_original_error(self):
         with self.assertRaisesRegex(ValueError, 'full commit hash'):
             self.run_session([self.operation('HEAD')], self.fail)
