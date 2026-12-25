@@ -6,9 +6,10 @@ import com.google.crypto.tink.InsecureSecretKeyAccess
 import com.google.crypto.tink.util.SecretBytes
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import org.junit.Assume.assumeNoException
-import org.junit.Assume.assumeTrue
 import java.io.File
+import java.io.FileFilter
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -39,7 +40,6 @@ class MetadataStorageProviderTest {
 
     @AfterTest
     fun deleteTempDir() {
-        metadataDir.setReadable(true)
         filesDir.deleteRecursively()
     }
 
@@ -240,14 +240,14 @@ class MetadataStorageProviderTest {
                 metadataFile("$canonicalName.tmp", contents = "partial"),
                 metadataFile(legacyName, contents = "legacy"),
             )
-        try {
-            assumeTrue(metadataDir.setReadable(false) && metadataDir.listFiles() == null)
-
-            assertFailsWith<IOException> { provider.deleteStorageFiles() }
-        } finally {
-            metadataDir.setReadable(true)
+        // Permission changes cannot reliably force listFiles to fail on Windows or as root.
+        val unreadable = object : File(metadataDir.path) {
+            override fun listFiles(filter: FileFilter?): Array<File>? = null
         }
-
+        val storage = spyk(provider)
+        every { storage["getOrCreateMetadataDir"]() } returns unreadable
+        val error = assertFailsWith<IOException> { storage.deleteStorageFiles() }
+        assertEquals("Failed to list metadata files", error.message)
         assertTrue(namedFiles.all { it.exists() })
     }
 

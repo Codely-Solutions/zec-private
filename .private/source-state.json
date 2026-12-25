@@ -2871,7 +2871,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProviderTest.kt": "08411e63332d6d59cd8ab26f8547c986dacb11931a451aedb0ce1f35cb007098",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataKeyStorageProviderTest.kt": "b75c56f2748f7c52d260432238aecdb81e4bd7b4e48cc2003b64128595a557fc",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataProviderTest.kt": "701872b85cf83bf4b717af2caa5caad88fc7a46f7a70e909616ff759d80db3b3",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt": "b88f1c9cb02e7f6842da40b9501bc50239f5bee449debf3a6c23c3760fa46a4a",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt": "557063fa7abcfd5b20930b4cee6caaf80381625155ec5060041bc20e1a06f3c0",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/OkHttpTlsRegressionTest.kt": "85229465f9486240d5ece4191e7d0ed7646d2551c809d263a6fdc62d125669fe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/QuoteRequestDiagnosticsTest.kt": "143bcb106b0a2c3f2439c9a77aef83868787d0e5ba4b95998f64963d137ad70b",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProviderTest.kt": "576c3a859cdbe9fe774016bbbc13a0c0b665289e2d622c2103b7f7e0a8c4188c",
