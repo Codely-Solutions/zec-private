@@ -39,6 +39,10 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.verify
+import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.R as DesignR
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
@@ -73,6 +77,28 @@ class MigrationReviewVMTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun restoredImmediateReviewWithoutTorChoiceReturnsToPrivacyBeforeProposing() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = lookup,
+            useTor = null,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.content)
+        val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), sheet.message)
+        sheet.primaryAction.onClick()
+        advanceUntilIdle()
+        verify(exactly = 1) { router.back() }
+        coVerify(exactly = 0) { lookup() }
+        collection.cancel()
     }
 
     @Test
@@ -562,11 +588,12 @@ class MigrationReviewVMTest {
         submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
         finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
         mode: MigrationMode = MigrationMode.IMMEDIATE,
-        useTor: Boolean = false,
+        useTor: Boolean? = false,
+        mapper: ErrorMapperUseCase = mockk(relaxed = true),
         reviewOwner: String = "reviewed-account",
         stillSelected: () -> Boolean = { true },
         tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
-            coEvery { this@mockk.get("reviewed-account") } returns useTor
+            coEvery { this@mockk.get("reviewed-account") } returns (useTor == true)
         },
         restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
             mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
@@ -585,7 +612,7 @@ class MigrationReviewVMTest {
             },
         getSelectedWalletAccount = getSelectedWalletAccount,
         getOrchardBalance = mockk<GetOrchardBalanceUseCase> { coEvery { this@mockk() } returns Zatoshi(500_000L) },
-        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
+        errorStateMapper = mapper,
         zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
         biometricRepository = mockk<BiometricRepository>(relaxed = true),
         submitProposal = submitProposal,

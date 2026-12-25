@@ -29,7 +29,10 @@ class MigrationPrivacyVM(
                 MigrationPrivacyState(
                     body =
                         when (args.mode) {
-                            MigrationMode.IMMEDIATE -> stringRes(DesignR.string.migrationPrivacy_bodyImmediate)
+                            MigrationMode.IMMEDIATE -> stringRes(
+                                if (tor) DesignR.string.migrationPrivacy_bodyImmediate
+                                else DesignR.string.migrationPrivacy_bodyImmediateOff
+                            )
                             MigrationMode.AUTOMATIC -> stringRes(DesignR.string.migrationPrivacy_bodyAutomatic)
                         },
                     checkbox = CheckboxState(

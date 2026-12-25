@@ -89,6 +89,8 @@ class MigrationPrivacyVMTest {
         advanceUntilIdle()
         val optedOut = assertNotNull(vm.state.value)
         assertEquals(false, optedOut.checkbox.isChecked)
+        assertEquals(stringRes(DesignR.string.migrationPrivacy_bodyImmediateOff), optedOut.body)
+        assertEquals(stringRes(DesignR.string.migrationPrivacy_bodyImmediate), state.body)
         assertEquals(stringRes(DesignR.string.migration_common_continueWithoutTor), optedOut.confirmLabel)
         optedOut.onConfirm()
         verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner, false)) }

@@ -135,13 +135,15 @@ class MigrationReviewVM(
 
     private val proposeLce = mutableLce<ReviewProposal>()
     private val confirmLce = mutableLce<Unit>()
-    private var expiredPlan = false
+    // Older immediate reviews do not carry a transfer-specific privacy choice.
+    private var expiredPlan = args.mode == MigrationMode.IMMEDIATE && args.useTor == null
     private val failure = MutableStateFlow<TransferResult?>(null)
     private var ownerOfAutomaticReview: MigrationWriteOwner? = null
     private var committedSchedule: MigrationSchedule? = null
 
     init {
         proposeLce.execute {
+            check(!expiredPlan) { "Review migration privacy again" }
             // Timed, bracketed logging (2026-08-07 Review-screen slow-load investigation): pairs
             // with the MIGRATION_DB_ACCESS_MUTEX queued/acquired/released lines OrchardMigrationSdkImpl.logged()
             // now emits, so a slow Review load is attributable to a SPECIFIC call, and — via the
