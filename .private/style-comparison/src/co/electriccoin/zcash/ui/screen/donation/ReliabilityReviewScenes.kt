@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.donation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.WalletBalance
@@ -91,11 +92,10 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                     messageAvailabilityDataSource = reviewInterface(emptyMap())
                 )
             }
-            // The real VM computes its initial state from the synthetic SDK balances. No flow is subscribed.
-            val state = remember(account) {
-                SpendableBalanceVM(accounts, navigation, shielding).state.value
+            val vm = remember(accounts, navigation, shielding) {
+                SpendableBalanceVM(accounts, navigation, shielding)
             }
-            SpendableBalanceView(state)
+            SpendableBalanceView(vm.state.collectAsState().value)
         }
         "reliability-insufficient-funds" -> InsufficientFundsView(InsufficientFundsState(onBack = {}))
         "reliability-restoring-spendable" -> BlankSurface {

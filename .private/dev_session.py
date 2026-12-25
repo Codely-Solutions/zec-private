@@ -70,20 +70,24 @@ def gradle(root, config, jdk):
     properties = config.get('properties', {})
     if any(not re.fullmatch(r'[\w.]+', key) or not isinstance(value, str) for key, value in properties.items()):
         raise ValueError('Invalid Gradle properties')
+    tests = config.get('tests', [])
+    unit_tasks = {task for task in tasks if is_jvm_test_task(task)}
+    # Leave room for the test JVM inside the local development job's memory limit.
+    full_suite = bool(unit_tasks) and not tests
+    workers = ['--max-workers=1', '--no-parallel'] if full_suite else ['--max-workers=2']
+    heap = '-Xms96m -Xmx2560m -XX:ActiveProcessorCount=3' if full_suite else '-Xmx3g'
     args = [str(jdk/'bin/java.exe'), '-classpath', str(root/'src/gradle/wrapper/gradle-wrapper.jar'),
             'org.gradle.wrapper.GradleWrapperMain', '--project-cache-dir', str(root/'project-cache'),
-            '-I', str(root/'outputs.gradle'), '--no-daemon', '--no-watch-fs', '--max-workers=2',
-            '--stacktrace', '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+ExitOnOutOfMemoryError -XX:-HeapDumpOnOutOfMemoryError',
+            '-I', str(root/'outputs.gradle'), '--no-daemon', '--no-watch-fs', *workers,
+            '--stacktrace', f'-Dorg.gradle.jvmargs={heap} -XX:MaxMetaspaceSize=1g -XX:+ExitOnOutOfMemoryError -XX:-HeapDumpOnOutOfMemoryError',
             '-Pkotlin.compiler.execution.strategy=in-process']
     for script in scripts:
         args += ['-I', script]
     if 'write_verification_metadata' in config:
         args += ['--write-verification-metadata', 'sha256']
-    tests = config.get('tests', [])
     for test in tests:
         if not isinstance(test, str) or not re.fullmatch(r'[\w.$*]+', test):
             raise ValueError('Invalid test filter')
-    unit_tasks = {task for task in tasks if is_jvm_test_task(task)}
     if tests and not unit_tasks:
         raise ValueError('Test filters require an explicit JVM test task')
     args += ['-P'+key+'='+value for key, value in sorted(properties.items())]

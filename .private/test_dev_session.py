@@ -251,6 +251,17 @@ class SessionTest(unittest.TestCase):
         for task in (':wallet-foundation-lib:test', ':ui-lib:testZcashmainnetFossReleaseUnitTest'):
             self.assertIn(task, session.gradle(self.root, {'tasks':[task]}, session.JDK))
 
+    def test_full_suite_limits_workers_and_preserves_focused_runs(self):
+        config = {'tasks': [':detektAll', ':ui-lib:testZcashmainnetFossReleaseUnitTest']}
+        full = session.gradle(self.root, config, session.JDK)
+        self.assertIn('--max-workers=1', full)
+        self.assertIn('--no-parallel', full)
+        self.assertTrue(any('-Xmx2560m' in arg for arg in full))
+        focused = session.gradle(self.root, dict(config, tests=['*HomeVMTest']), session.JDK)
+        self.assertIn('--max-workers=2', focused)
+        self.assertNotIn('--no-parallel', focused)
+        self.assertEqual(focused[-2:], ['--tests', '*HomeVMTest'])
+
     def test_invalid_configuration(self):
         for config in ({'tasks':[':app:assembleDebug'], 'unknown':1},
                        {'tasks':[':app:assembleDebug'], 'init_scripts':['../escape']},
