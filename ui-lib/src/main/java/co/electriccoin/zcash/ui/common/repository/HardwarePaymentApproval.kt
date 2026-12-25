@@ -191,12 +191,21 @@ class HardwarePaymentApprovals(
         )
     }
 
-    fun discardUnsigned(id: String) {
-        synchronized(slot) {
-            synchronized(this) {
-                if (id.isNotEmpty() && unsignedApprovalId == id && slot.value === approval?.proposal) {
-                    clear()
-                    slot.value = null
+    // Ledger opens above an existing review. Only shielding has no underlying review to retry.
+    // Decide under the same monitor as acceptSignature so a late device response cannot lose its handoff.
+    fun cancelLedgerApproval(id: String): Boolean = synchronized(slot) {
+        synchronized(this) {
+            val active = approval
+            when {
+                active == null || active.id != id -> true
+                active.signature != null || active.submitted -> false
+                else -> {
+                    approval = null
+                    if (active.proposal is ShieldTransactionProposal && slot.value === active.proposal) {
+                        clear()
+                        slot.value = null
+                    }
+                    true
                 }
             }
         }

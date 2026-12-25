@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
+import io.mockk.verifyOrder
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -84,6 +91,27 @@ class SubmitKSProposalUseCaseTest {
             verify(exactly = 1) { fx.prefillSend.clear() }
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
         }
+
+    @Test
+    fun expiredScanReleasesTheSignatureBeforeDiscardingItsUnsignedProposal() = runTest {
+        val fx = useCase()
+        val hardware = fx.keystoneProposalRepository.hardwarePayments
+        val approval = mockk<HardwarePaymentApproval>()
+        every { approval.quoteAllowsSigning() } returns false
+        every { approval.id } returns "expired"
+        every { hardware.hasSignature(approval) } returns true
+        val entry = mockk<NavBackStackEntry> { every { id } returns "scanner" }
+        every { fx.navigationRouter.custom(any()) } answers {
+            val navigate = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            assertEquals(NavigationCommand.Back, assertIs<NavigationCommand.FromEntry>(navigate(entry)).resolve(entry))
+        }
+        assertFalse(fx.useCase.submitApproved(approval, "scanner") { true })
+        verifyOrder {
+            hardware.releaseSignature(approval)
+            fx.keystoneProposalRepository.discardUnsigned("expired", null)
+        }
+        coVerify(exactly = 0) { fx.keystoneProposalRepository.submitHardwarePayment(any(), any()) }
+    }
 
     private fun swapProposal(): SwapTransactionProposal =
         mockk {

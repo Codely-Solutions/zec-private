@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
 import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import io.mockk.coEvery
@@ -81,7 +82,7 @@ class HardwarePaymentApprovalsTest {
         val payments = HardwarePaymentApprovals(backgroundScope, source, access, slot = slot)
         fun prepare(): HardwarePaymentApproval {
             access.unlock()
-            val proposal = mockk<TransactionProposal>()
+            val proposal = ShieldTransactionProposal(proposal = mockk())
             slot.value = proposal
             payments.prepare(proposal, account, pczt(1))
             return payments.approve(proposal, account, null) { true }
@@ -98,9 +99,9 @@ class HardwarePaymentApprovalsTest {
         access.lock()
         val replacement = prepare()
         runCurrent()
-        payments.discardUnsigned(old.id)
+        payments.cancelLedgerApproval(old.id)
         assertSame(replacement.proposal, slot.value)
-        payments.discardUnsigned(replacement.id)
+        payments.cancelLedgerApproval(replacement.id)
         assertNull(slot.value)
 
         val signed = prepare()
@@ -109,6 +110,26 @@ class HardwarePaymentApprovalsTest {
         runCurrent()
         assertSame(signed.proposal, slot.value)
         assertNull(payments.find(signed.id))
+    }
+
+    @Test
+    fun ledgerCancellationPreservesThePaymentForRetryUntilSigningWins() = runTest {
+        val proposal = mockk<TransactionProposal>()
+        val slot = MutableStateFlow<TransactionProposal?>(proposal)
+        val source = mockk<ProposalDataSource>()
+        coEvery { source.addProofsToPczt(any()) } returns pczt(2)
+        val payments = HardwarePaymentApprovals(backgroundScope, source, slot = slot)
+        val account = EditAccountFixtures.ledger()
+        payments.prepare(proposal, account, pczt(1))
+        val first = payments.approve(proposal, account, null) { true }
+        assertTrue(payments.cancelLedgerApproval(first.id))
+        assertSame(proposal, slot.value)
+        assertFalse(payments.acceptSignature(first, pczt(3)))
+
+        val retry = payments.approve(proposal, account, null) { true }
+        assertTrue(payments.acceptSignature(retry, pczt(4)))
+        assertFalse(payments.cancelLedgerApproval(retry.id))
+        assertTrue(payments.hasSignature(retry))
     }
 
     private fun pczt(id: Int) = Pczt(byteArrayOf(id.toByte()))

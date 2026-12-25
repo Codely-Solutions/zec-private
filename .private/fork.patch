@@ -2842,7 +2842,7 @@ index 1e4432f09..dc8124cb7 100644
 +@Serializable
 +data class BoundLedgerSignArgs(val approvalId: String)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..35058aeeb 100644
+index af6a0fa1d..a7452556e 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
@@ -2916,7 +2916,7 @@ index af6a0fa1d..35058aeeb 100644
 -                    Unit
 -                }
 +                else -> return@launch
-@@ -150 +181,24 @@ class LedgerSignVM(
+@@ -150 +181,25 @@ class LedgerSignVM(
 -    fun onBluetoothEnabled() = retryLedgerSigning()
 +    fun onBluetoothEnabled() = retrySigning()
 +
@@ -2936,62 +2936,63 @@ index af6a0fa1d..35058aeeb 100644
 +        } else {
 +            navigationRouter.navigateFromVisit(entryId, current) {
 +                if (observeLedgerSigningState().value == LedgerSigningState.Signed) return@navigateFromVisit null
-+                ledger?.hardwarePayments?.discardUnsigned(approvalId)
-+                ledger?.stopApprovedSigning(approvalId)
++                val owner = ledger ?: return@navigateFromVisit null
++                if (!owner.hardwarePayments.cancelLedgerApproval(approvalId)) return@navigateFromVisit null
++                owner.stopApprovedSigning(approvalId)
 +                NavigationCommand.Back
 +            }
 +        }
 +    }
-@@ -160,0 +215 @@ class LedgerSignVM(
+@@ -160,0 +216 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -163 +218 @@ class LedgerSignVM(
+@@ -163 +219 @@ class LedgerSignVM(
 -            return issueContent(LedgerIssue.permissions, denial.canRequestAgain)
 +            return issueContent(LedgerIssue.permissions, denial.canRequestAgain, current)
-@@ -173 +228 @@ class LedgerSignVM(
+@@ -173 +229 @@ class LedgerSignVM(
 -                devicesContent(body, signingState)
 +                devicesContent(body, signingState, current)
-@@ -202 +257 @@ class LedgerSignVM(
+@@ -202 +258 @@ class LedgerSignVM(
 -                issueContent(signingState.issue, canRequestPermissionsAgain = false)
 +                issueContent(signingState.issue, false, current)
-@@ -238,0 +294 @@ class LedgerSignVM(
+@@ -238,0 +295 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -249 +305,3 @@ class LedgerSignVM(
+@@ -249 +306,3 @@ class LedgerSignVM(
 -                    onClick = { selectLedgerSigningDevice(device.identifier) },
 +                    onClick = {
 +                        if (current() && ownsDeviceSession()) selectLedgerSigningDevice(device.identifier)
 +                    },
-@@ -253,0 +312,3 @@ class LedgerSignVM(
+@@ -253,0 +313,3 @@ class LedgerSignVM(
 +    private fun ownsDeviceSession() = approvalId.isEmpty() ||
 +        (approval() != null && ledger?.ownsSigningSession(approvalId) == true)
 +
-@@ -256,0 +318 @@ class LedgerSignVM(
+@@ -256,0 +319 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -262 +324 @@ class LedgerSignVM(
+@@ -262 +325 @@ class LedgerSignVM(
 -        primary = issuePrimary(issue, canRequestPermissionsAgain),
 +        primary = issuePrimary(issue, canRequestPermissionsAgain, current),
-@@ -274,0 +337 @@ class LedgerSignVM(
+@@ -274,0 +338 @@ class LedgerSignVM(
 +        current: () -> Boolean,
-@@ -279 +342 @@ class LedgerSignVM(
+@@ -279 +343 @@ class LedgerSignVM(
 -                    tryAgain(::onRequestPermissionsAgainClick)
 +                    tryAgain { if (current()) onRequestPermissionsAgainClick() }
-@@ -283 +346 @@ class LedgerSignVM(
+@@ -283 +347 @@ class LedgerSignVM(
 -                        onClick = ::onOpenSettingsClick,
 +                        onClick = { if (current()) onOpenSettingsClick() },
-@@ -289 +352 @@ class LedgerSignVM(
+@@ -289 +353 @@ class LedgerSignVM(
 -                tryAgain(::onEnableBluetoothClick)
 +                tryAgain { if (current()) onEnableBluetoothClick() }
-@@ -295 +358 @@ class LedgerSignVM(
+@@ -295 +359 @@ class LedgerSignVM(
 -                    onClick = ::onPairLedgerClick,
 +                    onClick = { if (current()) onPairLedgerClick(current) },
-@@ -305 +368,3 @@ class LedgerSignVM(
+@@ -305 +369,3 @@ class LedgerSignVM(
 -                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain(::onTryAgainClick)
 +                if (issue.retry == LedgerIssueRetry.NONE) null else tryAgain {
 +                    if (current() && ownsDeviceSession()) retrySigning()
 +                }
-@@ -315,2 +379,0 @@ class LedgerSignVM(
+@@ -315,2 +380,0 @@ class LedgerSignVM(
 -    private fun onTryAgainClick() = retryLedgerSigning()
 -
-@@ -338,9 +400,0 @@ class LedgerSignVM(
+@@ -338,9 +401,0 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 -
 -    /**
@@ -3001,15 +3002,15 @@ index af6a0fa1d..35058aeeb 100644
 -        if (content is LedgerSignContent.Issue) onCancelClick()
 -    }
 -
-@@ -348 +402,3 @@ class LedgerSignVM(
+@@ -348 +403,3 @@ class LedgerSignVM(
 -        cancelLedgerSigning.stopSession()
 +        visit.value = null
 +        if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
 +        else ledger?.stopApprovedSigning(approvalId)
-@@ -357 +413 @@ class LedgerSignVM(
+@@ -357 +414 @@ class LedgerSignVM(
 -    private fun onPairLedgerClick() {
 +    private fun onPairLedgerClick(current: () -> Boolean) {
-@@ -359 +415,7 @@ class LedgerSignVM(
+@@ -359 +416,7 @@ class LedgerSignVM(
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
 +        val expected = approval()
 +        if (approvalId.isNotEmpty() && expected == null) return
@@ -3558,7 +3559,7 @@ index cc5f1a0db..8865e7850 100644
 +        assertNull(targets.getZip32AccountIndex())
 +    }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..2334b7212 100644
+index c8b49c833..6dd526dfa 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -3,0 +4,5 @@ import android.app.Application
@@ -3814,7 +3815,7 @@ index c8b49c833..2334b7212 100644
 +        vm.beginVisit()
 @@ -722,0 +673 @@ class LedgerSignVMTest {
 +}
-@@ -724,29 +675,143 @@ class LedgerSignVMTest {
+@@ -724,29 +675,162 @@ class LedgerSignVMTest {
 -    private fun vm(
 -        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
 -        hasProposal: Boolean = true,
@@ -3875,6 +3876,7 @@ index c8b49c833..2334b7212 100644
 +        runTest(dispatcher) {
 +            val ledger = mockk<LedgerProposalRepository>(relaxed = true)
 +            val payments = ledger.hardwarePayments
++            every { payments.cancelLedgerApproval("owner") } returns true
 +            val router = mockk<NavigationRouter>()
 +            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
 +            every { router.custom(capture(pending)) } returns Unit
@@ -3884,10 +3886,28 @@ index c8b49c833..2334b7212 100644
 +            runCurrent()
 +            assertNotNull(vm.state.value).cancelButton.onClick()
 +            val cancel = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
-+            verify(exactly = 0) { payments.discardUnsigned(any()) }
++            verify(exactly = 0) { payments.cancelLedgerApproval(any()) }
 +            assertEquals(NavigationCommand.Back, cancel.resolve(entry))
-+            verify(exactly = 1) { payments.discardUnsigned("owner") }
++            verify(exactly = 1) { payments.cancelLedgerApproval("owner") }
 +            verify(exactly = 1) { ledger.stopApprovedSigning("owner") }
++        }
++
++    @Test
++    fun signatureAcceptedDuringExitKeepsTheSheetForSubmission() =
++        runTest(dispatcher) {
++            val ledger = mockk<LedgerProposalRepository>(relaxed = true)
++            every { ledger.hardwarePayments.cancelLedgerApproval("owner") } returns false
++            val router = mockk<NavigationRouter>()
++            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++            every { router.custom(capture(pending)) } returns Unit
++            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
++            val vm = vm(navigationRouter = router, ledger = ledger, approvalId = "owner")
++            collect(vm)
++            runCurrent()
++            assertNotNull(vm.state.value).cancelButton.onClick()
++            val cancel = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
++            assertNull(cancel.resolve(entry))
++            verify(exactly = 0) { ledger.stopApprovedSigning(any()) }
 +        }
 +
 +    @Test
@@ -46156,10 +46176,10 @@ index f1a3fd737..e1c1bfbfd 100644
 +        toAddress: suspend () -> GiftDestination
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt
 new file mode 100644
-index 000000000..7b059dafd
+index 000000000..ce72f85de
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,233 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
@@ -46353,12 +46373,21 @@ index 000000000..7b059dafd
 +        )
 +    }
 +
-+    fun discardUnsigned(id: String) {
-+        synchronized(slot) {
-+            synchronized(this) {
-+                if (id.isNotEmpty() && unsignedApprovalId == id && slot.value === approval?.proposal) {
-+                    clear()
-+                    slot.value = null
++    // Ledger opens above an existing review. Only shielding has no underlying review to retry.
++    // Decide under the same monitor as acceptSignature so a late device response cannot lose its handoff.
++    fun cancelLedgerApproval(id: String): Boolean = synchronized(slot) {
++        synchronized(this) {
++            val active = approval
++            when {
++                active == null || active.id != id -> true
++                active.signature != null || active.submitted -> false
++                else -> {
++                    approval = null
++                    if (active.proposal is ShieldTransactionProposal && slot.value === active.proposal) {
++                        clear()
++                        slot.value = null
++                    }
++                    true
 +                }
 +            }
 +        }
@@ -53792,7 +53821,7 @@ index 000000000..a88aef391
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
-index d950f7042..47e964e7e 100644
+index d950f7042..2d958e342 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
 @@ -4,0 +5 @@ import androidx.annotation.VisibleForTesting
@@ -53802,7 +53831,7 @@ index d950f7042..47e964e7e 100644
 +import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
 @@ -21,0 +25 @@ class SubmitKSProposalUseCase(
 +    private val reviewedPayments: QueueReviewedPaymentUseCase? = null,
-@@ -36,0 +41,32 @@ class SubmitKSProposalUseCase(
+@@ -36,0 +41,34 @@ class SubmitKSProposalUseCase(
 +
 +    internal suspend fun submitApproved(
 +        approval: HardwarePaymentApproval,
@@ -53822,7 +53851,6 @@ index d950f7042..47e964e7e 100644
 +                }
 +                queued = route != null
 +                if (route == null) {
-+                    if (approval.reviewedQuote?.canFund() == false) hardware.clear(approval)
 +                    NavigationCommand.Back
 +                } else {
 +                    approval.retirePrefillAfterHandoff()
@@ -53831,7 +53859,10 @@ index d950f7042..47e964e7e 100644
 +            }
 +            queued
 +        } finally {
-+            if (!queued) hardware.releaseSignature(approval)
++            if (!queued) {
++                hardware.releaseSignature(approval)
++                if (!approval.quoteAllowsSigning()) keystoneProposalRepository.discardUnsigned(approval.id, null)
++            }
 +        }
 +    }
 +
@@ -83624,10 +83655,10 @@ index a03e6bda5..9cef938c6 100644
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
 new file mode 100644
-index 000000000..55d867f86
+index 000000000..68856fd79
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,136 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.model.Pczt
@@ -83635,6 +83666,7 @@ index 000000000..55d867f86
 +import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 +import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 +import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
++import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import io.mockk.coEvery
@@ -83711,7 +83743,7 @@ index 000000000..55d867f86
 +        val payments = HardwarePaymentApprovals(backgroundScope, source, access, slot = slot)
 +        fun prepare(): HardwarePaymentApproval {
 +            access.unlock()
-+            val proposal = mockk<TransactionProposal>()
++            val proposal = ShieldTransactionProposal(proposal = mockk())
 +            slot.value = proposal
 +            payments.prepare(proposal, account, pczt(1))
 +            return payments.approve(proposal, account, null) { true }
@@ -83728,9 +83760,9 @@ index 000000000..55d867f86
 +        access.lock()
 +        val replacement = prepare()
 +        runCurrent()
-+        payments.discardUnsigned(old.id)
++        payments.cancelLedgerApproval(old.id)
 +        assertSame(replacement.proposal, slot.value)
-+        payments.discardUnsigned(replacement.id)
++        payments.cancelLedgerApproval(replacement.id)
 +        assertNull(slot.value)
 +
 +        val signed = prepare()
@@ -83739,6 +83771,26 @@ index 000000000..55d867f86
 +        runCurrent()
 +        assertSame(signed.proposal, slot.value)
 +        assertNull(payments.find(signed.id))
++    }
++
++    @Test
++    fun ledgerCancellationPreservesThePaymentForRetryUntilSigningWins() = runTest {
++        val proposal = mockk<TransactionProposal>()
++        val slot = MutableStateFlow<TransactionProposal?>(proposal)
++        val source = mockk<ProposalDataSource>()
++        coEvery { source.addProofsToPczt(any()) } returns pczt(2)
++        val payments = HardwarePaymentApprovals(backgroundScope, source, slot = slot)
++        val account = EditAccountFixtures.ledger()
++        payments.prepare(proposal, account, pczt(1))
++        val first = payments.approve(proposal, account, null) { true }
++        assertTrue(payments.cancelLedgerApproval(first.id))
++        assertSame(proposal, slot.value)
++        assertFalse(payments.acceptSignature(first, pczt(3)))
++
++        val retry = payments.approve(proposal, account, null) { true }
++        assertTrue(payments.acceptSignature(retry, pczt(4)))
++        assertFalse(payments.cancelLedgerApproval(retry.id))
++        assertTrue(payments.hasSignature(retry))
 +    }
 +
 +    private fun pczt(id: Int) = Pczt(byteArrayOf(id.toByte()))
@@ -90379,6 +90431,41 @@ index 0efedffb4..48098ffaf 100644
 @@ -169 +389 @@ class ShieldFundsUseCaseTest {
 -        messageAvailabilityDataSource = mockk<MessageAvailabilityDataSource>(relaxed = true)
 +        messageAvailabilityDataSource = messages
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
+index c24cb37bd..70c5534f2 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -3,0 +6,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
++import io.mockk.verifyOrder
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertIs
+@@ -87,0 +95,21 @@ class SubmitKSProposalUseCaseTest {
++    @Test
++    fun expiredScanReleasesTheSignatureBeforeDiscardingItsUnsignedProposal() = runTest {
++        val fx = useCase()
++        val hardware = fx.keystoneProposalRepository.hardwarePayments
++        val approval = mockk<HardwarePaymentApproval>()
++        every { approval.quoteAllowsSigning() } returns false
++        every { approval.id } returns "expired"
++        every { hardware.hasSignature(approval) } returns true
++        val entry = mockk<NavBackStackEntry> { every { id } returns "scanner" }
++        every { fx.navigationRouter.custom(any()) } answers {
++            val navigate = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
++            assertEquals(NavigationCommand.Back, assertIs<NavigationCommand.FromEntry>(navigate(entry)).resolve(entry))
++        }
++        assertFalse(fx.useCase.submitApproved(approval, "scanner") { true })
++        verifyOrder {
++            hardware.releaseSignature(approval)
++            fx.keystoneProposalRepository.discardUnsigned("expired", null)
++        }
++        coVerify(exactly = 0) { fx.keystoneProposalRepository.submitHardwarePayment(any(), any()) }
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 index 2c3089d4f..673e0455a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt

@@ -196,8 +196,9 @@ class LedgerSignVM(
         } else {
             navigationRouter.navigateFromVisit(entryId, current) {
                 if (observeLedgerSigningState().value == LedgerSigningState.Signed) return@navigateFromVisit null
-                ledger?.hardwarePayments?.discardUnsigned(approvalId)
-                ledger?.stopApprovedSigning(approvalId)
+                val owner = ledger ?: return@navigateFromVisit null
+                if (!owner.hardwarePayments.cancelLedgerApproval(approvalId)) return@navigateFromVisit null
+                owner.stopApprovedSigning(approvalId)
                 NavigationCommand.Back
             }
         }

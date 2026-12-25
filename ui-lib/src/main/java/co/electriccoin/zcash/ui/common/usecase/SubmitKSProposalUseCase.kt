@@ -57,7 +57,6 @@ class SubmitKSProposalUseCase(
                 }
                 queued = route != null
                 if (route == null) {
-                    if (approval.reviewedQuote?.canFund() == false) hardware.clear(approval)
                     NavigationCommand.Back
                 } else {
                     approval.retirePrefillAfterHandoff()
@@ -66,7 +65,10 @@ class SubmitKSProposalUseCase(
             }
             queued
         } finally {
-            if (!queued) hardware.releaseSignature(approval)
+            if (!queued) {
+                hardware.releaseSignature(approval)
+                if (!approval.quoteAllowsSigning()) keystoneProposalRepository.discardUnsigned(approval.id, null)
+            }
         }
     }
 

@@ -703,6 +703,7 @@ class LedgerSigningCancellationTest : LedgerSignFixture() {
         runTest(dispatcher) {
             val ledger = mockk<LedgerProposalRepository>(relaxed = true)
             val payments = ledger.hardwarePayments
+            every { payments.cancelLedgerApproval("owner") } returns true
             val router = mockk<NavigationRouter>()
             val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
             every { router.custom(capture(pending)) } returns Unit
@@ -712,10 +713,28 @@ class LedgerSigningCancellationTest : LedgerSignFixture() {
             runCurrent()
             assertNotNull(vm.state.value).cancelButton.onClick()
             val cancel = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
-            verify(exactly = 0) { payments.discardUnsigned(any()) }
+            verify(exactly = 0) { payments.cancelLedgerApproval(any()) }
             assertEquals(NavigationCommand.Back, cancel.resolve(entry))
-            verify(exactly = 1) { payments.discardUnsigned("owner") }
+            verify(exactly = 1) { payments.cancelLedgerApproval("owner") }
             verify(exactly = 1) { ledger.stopApprovedSigning("owner") }
+        }
+
+    @Test
+    fun signatureAcceptedDuringExitKeepsTheSheetForSubmission() =
+        runTest(dispatcher) {
+            val ledger = mockk<LedgerProposalRepository>(relaxed = true)
+            every { ledger.hardwarePayments.cancelLedgerApproval("owner") } returns false
+            val router = mockk<NavigationRouter>()
+            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            every { router.custom(capture(pending)) } returns Unit
+            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
+            val vm = vm(navigationRouter = router, ledger = ledger, approvalId = "owner")
+            collect(vm)
+            runCurrent()
+            assertNotNull(vm.state.value).cancelButton.onClick()
+            val cancel = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+            assertNull(cancel.resolve(entry))
+            verify(exactly = 0) { ledger.stopApprovedSigning(any()) }
         }
 
     @Test
