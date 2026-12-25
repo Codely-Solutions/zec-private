@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Intent
+import co.electriccoin.zcash.ui.screen.swap.SwapReport
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -70,10 +71,10 @@ class SwapSupportHandoffTest {
                 SendEmailUseCase(context, diagnostics, mockk(), access, mockk()),
             )
             val visit = ScreenVisit()
-            val report = vm.state("support", visit, SwapSupportVM.Status.READY).reportIssueButton.onClick
+            val report = vm.state("support", visit, SwapReport.Status.READY).reportIssueButton.onClick
             report()
             runCurrent()
-            assertEquals(SwapSupportVM.Status.FAILED, vm.status.value)
+            assertEquals(SwapReport.Status.FAILED, vm.status.value)
             verify(exactly = 0) { router.custom(any()) }
 
             coEvery { metadata.trackedSwap("test-deposit") } returns tracked

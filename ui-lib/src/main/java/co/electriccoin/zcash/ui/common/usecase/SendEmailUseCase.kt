@@ -235,10 +235,10 @@ class SendEmailUseCase(
     /**
      * Sends a support email for a swap quote that failed the request-vs-response validation (MOB-1340).
      */
-    suspend operator fun invoke(args: SwapQuoteMismatchArgs) {
-        val permitted = reportPermission() ?: return
-        sendSupportEmail(
-            isAllowed = permitted,
+    internal suspend fun shareMismatch(args: SwapQuoteMismatchArgs, current: () -> Boolean): Boolean {
+        val permitted = reportPermission() ?: return false
+        return sendSupportEmail(
+            isAllowed = { current() && permitted() },
             subject = context.getString(R.string.swap_mismatch_support_email_subject),
             messageBody =
                 EmailUtil.formatMessage(

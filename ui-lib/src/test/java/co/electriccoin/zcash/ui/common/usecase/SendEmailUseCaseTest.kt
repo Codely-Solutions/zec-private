@@ -200,7 +200,7 @@ class SendEmailUseCaseTest {
     }
 
     /**
-     * The `invoke(args: SwapQuoteMismatchArgs)` overload's message body, pinning all four placeholders
+     * The `shareMismatch` overload's message body, pinning all four placeholders
      * of `swap_mismatch_support_email_body`: provider, swap-type line, mismatch type, and deposit
      * address.
      */

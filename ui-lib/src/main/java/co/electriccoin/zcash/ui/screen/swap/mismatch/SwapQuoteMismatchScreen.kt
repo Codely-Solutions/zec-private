@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.screen.swap.mismatch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.crash.android.GlobalCrashReporter
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -16,10 +18,10 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SwapQuoteMismatchScreen(args: SwapQuoteMismatchArgs) {
+fun SwapQuoteMismatchScreen(args: SwapQuoteMismatchArgs, entry: NavBackStackEntry) {
     val vm = koinViewModel<SwapQuoteMismatchVM> { parametersOf(args) }
-    val state by vm.state.collectAsStateWithLifecycle()
-    SwapQuoteMismatchView(state)
+    val status by vm.status.collectAsStateWithLifecycle()
+    SwapQuoteMismatchView(vm.state(entry.id, rememberScreenVisit(entry), status))
 }
 
 @Serializable
