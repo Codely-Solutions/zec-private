@@ -374,7 +374,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
             composable<MigrationProgressArgs> { MigrationProgressScreen() }
             composable<MigrationAccountProgressArgs> { MigrationProgressScreen(it.toRoute()) }
             composable<MigrationTransferInvalidArgs> { MigrationTransferInvalidScreen() }
-            composable<MigrationRestartArgs> { MigrationRestartScreen() }
+            composable<MigrationRestartArgs> { MigrationRestartScreen(it.id) }
         }
     }
 }

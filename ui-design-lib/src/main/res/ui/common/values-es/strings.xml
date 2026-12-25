@@ -1086,15 +1086,16 @@
     <!-- Restart Migration -->
     <string name="restartMigration_settingsItem">Reiniciar migración</string>
     <string name="restartMigration_title">Reiniciar migración</string>
-    <string name="restartMigration_body">Si tu migración parece atascada, puedes reiniciarla de forma segura. Esto crea un nuevo plan para tus fondos restantes. Las transferencias completadas no se ven afectadas.</string>
-    <string name="restartMigration_summaryMigratedLabel">Migrado</string>
+    <string name="restartMigration_body">Cancela el plan actual y revisa un nuevo plan para tus fondos disponibles en Orchard. Las transferencias enviadas aún pueden estar pendientes de confirmación.</string>
+    <string name="restartMigration_summaryMigratedLabel">Enviadas</string>
     <string name="restartMigration_summaryMigratedValue">%1$d de %2$d transferencias</string>
-    <string name="restartMigration_summaryRemainingLabel">Saldo restante</string>
+    <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
     <string name="restartMigration_warning">Esto cancela el plan de migración actual. No se puede deshacer una vez confirmado.</string>
     <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
+    <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
     <string name="restartMigration_next">Siguiente</string>
     <string name="restartMigration_confirmTitle">¿Reiniciar esta migración?</string>
-    <string name="restartMigration_confirmMessage">Se creará un nuevo plan para tu saldo restante de %1$s. Las %2$d transferencias ya completadas se mantienen como están y no se repetirán.</string>
+    <string name="restartMigration_confirmMessage">¿Cancelar este plan? Después podrás revisar un nuevo plan para los %1$s disponibles. Las transferencias ya enviadas (%2$d) no se pueden anular.</string>
     <string name="restartMigration_confirmPrimary">Confirmar reinicio</string>
 
     <!-- ===== migration (feature-migration screens UI copy) ===== -->

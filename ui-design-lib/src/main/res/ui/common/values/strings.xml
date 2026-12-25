@@ -1212,15 +1212,16 @@
     <!-- Restart Migration -->
     <string name="restartMigration_settingsItem">Restart Migration</string>
     <string name="restartMigration_title">Restart Migration</string>
-    <string name="restartMigration_body">If your migration looks stuck, you can restart it safely. This creates a new plan for your remaining funds. Completed transfers are not affected.</string>
-    <string name="restartMigration_summaryMigratedLabel">Migrated</string>
+    <string name="restartMigration_body">Cancel the current plan, then review a new plan for your available Orchard funds. Sent transfers may still be waiting for confirmation.</string>
+    <string name="restartMigration_summaryMigratedLabel">Sent</string>
     <string name="restartMigration_summaryMigratedValue">%1$d of %2$d transfers</string>
-    <string name="restartMigration_summaryRemainingLabel">Remaining balance</string>
+    <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
     <string name="restartMigration_warning">This cancels the current migration plan. It cannot be undone once confirmed.</string>
     <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
+    <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
     <string name="restartMigration_next">Next</string>
     <string name="restartMigration_confirmTitle">Restart this migration?</string>
-    <string name="restartMigration_confirmMessage">A new plan will be created for your remaining %1$s. The %2$d transfers already completed stay as they are and won\'t be repeated.</string>
+    <string name="restartMigration_confirmMessage">Cancel this plan? You can then review a new plan for the available %1$s. Transfers already sent (%2$d) cannot be recalled.</string>
     <string name="restartMigration_confirmPrimary">Confirm restart</string>
 
     <!-- ===== migration (feature-migration screens UI copy) ===== -->

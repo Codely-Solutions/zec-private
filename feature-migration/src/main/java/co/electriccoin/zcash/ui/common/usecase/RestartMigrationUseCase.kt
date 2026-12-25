@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
@@ -29,11 +30,34 @@ class RestartMigrationUseCase(
 ) {
     suspend operator fun invoke(): Boolean {
         val owner = writes.captureSelected() ?: return false
-        return writes.mutate(owner) { sdk ->
+        return restartReviewed(owner, null) { true }
+    }
+
+    internal suspend fun restartReviewed(
+        owner: MigrationWriteOwner,
+        reviewed: LiveMigrationSnapshot?,
+        permits: () -> Boolean,
+    ): Boolean =
+        writes.mutate(owner, prepare = { sdk ->
+            Unit.takeIf { permits() && (reviewed == null || sdk.matchesPlan(reviewed)) }
+        }) { sdk, _ ->
+            if (!permits()) return@mutate false
             clearCommittedPlan(owner.accountKey, sdk)
             true
-        }
-            ?: false
+        } ?: false
+
+    private suspend fun OrchardMigrationSdk.matchesPlan(reviewed: LiveMigrationSnapshot): Boolean {
+        val rows = getMigrationTransferStates()?.transfers ?: return false
+        val crossings = rows.filter { it.isTransfer }.associateBy { it.id }
+        val splits = rows.filterNot { it.isTransfer }.associateBy { it.id }
+        return reviewed.totalCount == crossings.size && reviewed.preparations.size == splits.size &&
+            reviewed.transfers.all { old ->
+                val row = crossings[old.id]
+                row != null && row.scheduledHeight == old.scheduledHeight &&
+                    (row.amountZatoshi ?: 0L) == old.amountZatoshi && row.isSent == old.isSent
+            } && reviewed.preparations.all { old ->
+                splits[old.id]?.scheduledHeight == old.scheduledHeight
+            }
     }
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {

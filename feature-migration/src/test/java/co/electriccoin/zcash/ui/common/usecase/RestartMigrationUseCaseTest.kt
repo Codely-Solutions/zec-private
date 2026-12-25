@@ -199,6 +199,7 @@ class RestartMigrationUseCaseTest {
             val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)
 
+            val writer = writes(accountDataSource, accountKeyId, fakeSdk)
             val useCase =
                 RestartMigrationUseCase(
                     migrationScheduler = scheduler,
@@ -208,10 +209,17 @@ class RestartMigrationUseCaseTest {
                     migrationNotifier = notifier,
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
-                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
+                    writes = writer,
                 )
 
-            useCase()
+            val owner = checkNotNull(writer.captureSelected())
+            val plan = migrationSnapshotFrom(checkNotNull(fakeSdk.getMigrationTransferStates()), 10L, 75L, null)
+            val replaced = plan.copy(transfers = listOf(plan.transfers.single().copy(id = 99L)))
+            assertFalse(useCase.restartReviewed(owner, replaced) { true })
+            var allowed = true
+            assertFalse(useCase.restartReviewed(owner, plan) { allowed.also { allowed = false } })
+            assertFalse(fakeSdk.clearMigrationCalled)
+            assertTrue(useCase.restartReviewed(owner, plan) { true })
 
             assertTrue(fakeSdk.clearMigrationCalled)
             verify { scheduler.cancel(accountKeyId) }
