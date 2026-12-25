@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
@@ -57,6 +58,7 @@ fun DonationScreen(entry: NavBackStackEntry) {
     var memoExpanded by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (memoState.needsReplacement) memoExpanded = true }
     LaunchedEffect(rates) { rates.refreshExchangeRateUsd() }
     LaunchedEffect(exchangeRate, busy) {
         if (!busy) {

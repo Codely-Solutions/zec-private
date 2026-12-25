@@ -70,6 +70,7 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
 import co.electriccoin.zcash.ui.design.component.ZashiButton
+import co.electriccoin.zcash.ui.design.component.ZashiTextButton
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.component.ZashiTextFieldDefaults
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -90,6 +91,7 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
@@ -807,7 +809,16 @@ fun SendFormMemoTextField(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (isMemoFieldAvailable) {
+        if (isMemoFieldAvailable && memoState.needsReplacement) {
+            Text(
+                text = stringResource(R.string.send_memo_notRestored),
+                color = ZashiColors.Inputs.Filled.required,
+                style = ZashiTypography.textSm,
+            )
+            ZashiTextButton(onClick = { setMemoState(MemoState.new("")) }, enabled = enabled) {
+                Text(stringResource(R.string.send_memo_discard))
+            }
+        } else if (isMemoFieldAvailable) {
             Text(
                 text =
                     stringResource(

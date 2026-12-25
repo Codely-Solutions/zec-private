@@ -18,6 +18,8 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import java.math.BigDecimal
 import java.math.MathContext
 
+internal const val MAX_DRAFT_FIELD_CHARS = 4096
+
 sealed interface AmountState {
     val value: StringResource
     val fiatValue: StringResource
@@ -50,15 +52,14 @@ sealed interface AmountState {
             lastFieldChangedByUser: AmountField = AmountField.ZEC,
             previousCode: String? = null,
         ): AmountState {
+            if (value.length > MAX_DRAFT_FIELD_CHARS) {
+                return Invalid(stringRes(value), stringRes(""), AmountField.ZEC)
+            }
             val normalized = ZashiNumberTextFieldParser.normalizeInput(value)
             val expected = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
-            val sameCurrency = previousCode.matchesCurrency(expected)
             val fiatEdit = lastFieldChangedByUser == AmountField.FIAT
-            val retainedFiat = if (fiatEdit && normalized.isNotBlank() && sameCurrency) {
-                fiatValue
-            } else {
-                ""
-            }
+            val keepFiat = fiatEdit && normalized.isNotBlank()
+            val retainedFiat = previousCode.retainInput(expected, keepFiat, fiatValue)
 
             fun invalid() = Invalid(
                 stringRes(normalized), stringRes(retainedFiat), lastFieldChangedByUser,
@@ -108,6 +109,9 @@ sealed interface AmountState {
             exchangeRateState: ExchangeRateState,
             roundForSend: Boolean = true,
         ): AmountState {
+            if (fiatValue.length > MAX_DRAFT_FIELD_CHARS) {
+                return Invalid(stringRes(""), stringRes(fiatValue), AmountField.FIAT)
+            }
             val normalized = ZashiNumberTextFieldParser.normalizeInput(fiatValue)
             val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
             val conversion = exchangeRateState.usableConversion()
@@ -192,6 +196,12 @@ sealed interface AmountState {
             }
 
         private fun AmountState.toSaverMap(context: Context): HashMap<String, Any> {
+            val zec = value.getString(context)
+            val fiat = fiatValue.getString(context)
+            if (zec.length > MAX_DRAFT_FIELD_CHARS || fiat.length > MAX_DRAFT_FIELD_CHARS) {
+                // Restore a blank, invalid form. A missing saved state could bring back a prefill.
+                return Invalid(stringRes(""), stringRes(""), AmountField.ZEC).toSaverMap(context)
+            }
             val saverMap = HashMap<String, Any>()
             when (this) {
                 is Valid -> {
@@ -205,8 +215,8 @@ sealed interface AmountState {
                 }
             }
             fiatCode?.let { saverMap[KEY_FIAT_CODE] = it }
-            saverMap[KEY_VALUE] = this.value.getString(context)
-            saverMap[KEY_FIAT_VALUE] = this.fiatValue.getString(context)
+            saverMap[KEY_VALUE] = zec
+            saverMap[KEY_FIAT_VALUE] = fiat
             saverMap[KEY_LAST_FIELD_CHANGED_BY_USER] = this.lastFieldChangedByUser.name
 
             return saverMap
@@ -239,7 +249,10 @@ internal fun AmountState.refreshFiat(
     }
 }
 
-private fun String?.matchesCurrency(expected: String?) = this != null && (expected == null || this == expected)
+private fun String?.retainInput(expected: String?, keep: Boolean, input: String): String {
+    val sameCurrency = this != null && (expected == null || this == expected)
+    return if (keep && sameCurrency) input else ""
+}
 
 /** Keep the approved ZEC amount fixed while refreshing the editable fiat estimate. */
 internal fun AmountState.refreshSend(

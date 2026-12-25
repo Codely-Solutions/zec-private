@@ -721,6 +721,8 @@
     <string name="send_error_invalidAmount">Invalid amount</string>
     <string name="send_message">Message</string>
     <string name="send_memoPlaceholder">Write encrypted message here…</string>
+    <string name="send_memo_notRestored">The memo was too long to restore. Enter it again or discard it.</string>
+    <string name="send_memo_discard">Discard memo</string>
     <string name="send_memo_bytes_counter">
         <xliff:g id="typed_bytes" example="12">%1$s</xliff:g>/<xliff:g id="max_bytes" example="512">%2$s</xliff:g>
     </string>
