@@ -33,18 +33,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 
-interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission {
-    val transactionProposal: StateFlow<TransactionProposal?>
-
+interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission, ProposalStateSource {
     val isShielding: Boolean
-
-    val submitState: StateFlow<SubmitProposalState?>
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend): RegularTransactionProposal

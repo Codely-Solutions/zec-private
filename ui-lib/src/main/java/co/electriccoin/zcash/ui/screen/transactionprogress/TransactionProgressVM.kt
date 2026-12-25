@@ -29,7 +29,6 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewTransactionDetailAfterSuccessfulProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewTransactionsAfterSuccessfulProposalUseCase
@@ -54,7 +53,6 @@ import kotlinx.coroutines.launch
 
 class TransactionProgressVM(
     observeTransactionProposal: ObserveProposalUseCase,
-    observeTransactionSubmitState: ObserveTransactionSubmitStateUseCase,
     private val viewTransactionsAfterSuccessfulProposal: ViewTransactionsAfterSuccessfulProposalUseCase,
     private val viewTransactionDetailAfterSuccessfulProposal: ViewTransactionDetailAfterSuccessfulProposalUseCase,
     private val sendEmail: SendEmailUseCase,
@@ -65,7 +63,7 @@ class TransactionProgressVM(
     synchronizerProvider: SynchronizerProvider,
 ) : ViewModel() {
     private val displayed = if (args.submissionId == null) {
-        combine(observeTransactionProposal(), observeTransactionSubmitState(), ::Pair)
+        observeTransactionProposal.observeProgress()
     } else {
         submissions?.observe(args.submissionId) ?: flowOf(null to null)
     }
@@ -77,7 +75,7 @@ class TransactionProgressVM(
 
     val state: StateFlow<TransactionProgressState?> =
         combine(displayed, rejections) { (proposal, submitState), rejected ->
-            if (proposal == null) return@combine args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
+            if (proposal == null) return@combine unavailablePaymentProgress(::openActivity)
             when (submitState) {
                 null, SubmitProposalState.Submitting -> {
                     createSendingState(proposal)

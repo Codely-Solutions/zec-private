@@ -46,18 +46,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 @Suppress("TooManyFunctions")
-interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
-    val transactionProposal: StateFlow<TransactionProposal?>
-
-    val submitState: StateFlow<SubmitProposalState?>
-
+interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, ProposalStateSource {
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend)
 

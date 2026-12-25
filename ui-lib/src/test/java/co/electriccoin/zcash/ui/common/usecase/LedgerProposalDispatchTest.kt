@@ -74,10 +74,11 @@ class LedgerProposalDispatchTest {
             val state = SubmitProposalState.Submitting
             val ledgerProposalPipeline =
                 mockk<LedgerProposalPipeline>(relaxed = true) {
+                    every { transactionProposal } returns MutableStateFlow<TransactionProposal?>(mockk())
                     every { submitState } returns MutableStateFlow<SubmitProposalState?>(state)
                 }
             val useCase =
-                ObserveTransactionSubmitStateUseCase(
+                ObserveProposalUseCase(
                     keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
                     ledgerProposalPipeline = ledgerProposalPipeline,
                     zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
@@ -87,6 +88,6 @@ class LedgerProposalDispatchTest {
                         },
                 )
 
-            assertEquals(state, useCase().first())
+            assertEquals(state, useCase.observeProgress().first().second)
         }
 }
