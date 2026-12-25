@@ -41,7 +41,7 @@ import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
 import co.electriccoin.zcash.ui.screen.send.ext.Saver
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
-import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
+import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
@@ -158,22 +158,8 @@ internal fun WrapSend(
     // New amount state based on the recipient address type (e.g. shielded supports zero funds sending and
     // transparent not)
     LaunchedEffect(recipientAddressState, exchangeRateState) {
-        setAmountState(
-            if (amountState.value.getString(context).isNotBlank() ||
-                amountState.fiatValue.getString(context).isBlank()
-            ) {
-                AmountState.newFromZec(
-                    value = amountState.value.getString(context),
-                    fiatValue = amountState.fiatValue.getString(context),
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-                    exchangeRateState = exchangeRateState,
-                    lastFieldChangedByUser = amountState.lastFieldChangedByUser,
-                    previousCode = amountState.fiatCode,
-                )
-            } else {
-                amountState.refreshFiat(context, recipientAddressState.type.isPublicRecipient, exchangeRateState)
-            }
-        )
+        val publicRecipient = recipientAddressState.type.isPublicRecipient
+        setAmountState(amountState.refreshSend(context, publicRecipient, exchangeRateState))
     }
 
     // Memo computation:

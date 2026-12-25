@@ -6,6 +6,10 @@ import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import kotlin.time.Clock
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -47,6 +51,7 @@ import kotlin.test.assertNotNull
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReviewTransactionVMTest {
+    private val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
     private val zodl = EditAccountFixtures.zodl()
 
     private val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, EditAccountFixtures.viewOnly()))
@@ -85,6 +90,29 @@ class ReviewTransactionVMTest {
             assertEquals(imageRes(zodl.icon), sender(vm).icon)
         }
 
+    @Test
+    fun anOpenReviewDropsExpiredOrMismatchedQuotesWithoutChangingZec() = runTest {
+        val quote = ExchangeRateState.Data(
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        rates.value = quote
+        val vm = vm(emptyMap())
+        collect(vm)
+        fun amount() = assertNotNull(vm.state.value).items.filterIsInstance<AmountState>().single()
+        val total = amount().amount
+        assertEquals(quote, amount().exchangeRate)
+        for (invalid in listOf(quote.copy(isStale = true), quote.copy(expectedCurrency = FiatCurrency("EUR")))) {
+            rates.value = invalid
+            runCurrent()
+            assertEquals(invalid.copy(currencyConversion = null), amount().exchangeRate)
+            assertEquals(total, amount().amount)
+        }
+        rates.value = ExchangeRateState.OptedOut
+        runCurrent()
+        assertEquals(ExchangeRateState.OptedOut, amount().exchangeRate)
+    }
+
     private fun sender(vm: ReviewTransactionVM) =
         assertNotNull(assertNotNull(vm.state.value).items.filterIsInstance<SenderState>().singleOrNull())
 
@@ -99,7 +127,7 @@ class ReviewTransactionVMTest {
             observeProposal =
                 mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(proposal) },
             observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(metadata)),
-            getExchangeRate = mockk(relaxed = true),
+            rates = mockk { every { state } returns rates },
             navigationRouter = mockk(relaxed = true),
             submitProposal = mockk(relaxed = true),
             reviews = reviews,

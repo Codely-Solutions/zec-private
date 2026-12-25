@@ -717,6 +717,7 @@
     <string name="send_addressPlaceholder">Zcash Address</string>
     <string name="send_amount">Amount</string>
     <string name="send_amount_hint"><xliff:g id="currency" example="ZEC">%1$s</xliff:g></string>
+    <string name="send_roundedAmount">The ZEC amount is rounded down. Check it before sending.</string>
     <string name="send_error_invalidAmount">Invalid amount</string>
     <string name="send_message">Message</string>
     <string name="send_memoPlaceholder">Write encrypted message here…</string>

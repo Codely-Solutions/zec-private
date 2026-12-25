@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
+import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.type.AddressType
@@ -43,6 +44,31 @@ import kotlin.time.Clock
 class SendFiatFieldTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun restoredRoundedPaymentKeepsTypedFiatAndDisclosesRounding() {
+        val context = RuntimeEnvironment.getApplication()
+        val rate = ExchangeRateState.Data(
+            isLoading = false,
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 400.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        val typed = AmountState.newFromFiat("0.03", false, rate)
+        val saver = AmountState.getSaver(context)
+        val saved = with(saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(typed) }
+        val restored = requireNotNull(saver.restore(requireNotNull(saved)))
+        val refreshed = restored.refreshSend(context, true, rate)
+        assertEquals(typed, refreshed)
+        assertEquals(Zatoshi(5_000), assertIs<AmountState.Valid>(refreshed).zatoshi)
+        compose.setContent {
+            ZcashTheme {
+                SendFormAmountTextField(refreshed, ImeAction.Done, true, rate, {}, null)
+            }
+        }
+        compose.onNodeWithText("rounded down", substring = true).assertIsDisplayed()
+        val fiat = compose.onAllNodes(hasSetTextAction())[1]
+        assertEquals("0.03", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
 
     @Test
     fun restoredFiatCannotBeReinterpretedInAnotherCurrency() {

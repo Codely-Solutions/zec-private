@@ -29,6 +29,7 @@ sealed interface AmountState {
         override val fiatValue: StringResource,
         override val lastFieldChangedByUser: AmountField,
         val zatoshi: Zatoshi,
+        val rounded: Boolean = false,
         override val fiatCode: String? = null,
     ) : AmountState
 
@@ -126,6 +127,7 @@ sealed interface AmountState {
             } else {
                 Valid(
                     value = stringRes(zatoshi, TickerLocation.HIDDEN),
+                    rounded = converted != zatoshi,
                     zatoshi = zatoshi,
                     fiatValue = stringRes(normalized),
                     lastFieldChangedByUser = AmountField.FIAT,
@@ -235,3 +237,19 @@ internal fun AmountState.refreshFiat(
 }
 
 private fun String?.matchesCurrency(expected: String?) = this != null && (expected == null || this == expected)
+
+/** Keep the approved ZEC amount fixed while refreshing the editable fiat estimate. */
+internal fun AmountState.refreshSend(
+    context: Context,
+    publicRecipient: Boolean,
+    rate: ExchangeRateState,
+): AmountState {
+    val zec = value.getString(context)
+    val fiat = fiatValue.getString(context)
+    if (lastFieldChangedByUser == AmountField.FIAT && fiat.isNotBlank()) {
+        val refreshed = refreshFiat(context, publicRecipient, rate)
+        val matches = this is AmountState.Valid && refreshed is AmountState.Valid && zatoshi == refreshed.zatoshi
+        if (zec.isBlank() || matches) return refreshed
+    }
+    return AmountState.newFromZec(zec, fiat, publicRecipient, rate, lastFieldChangedByUser, fiatCode)
+}

@@ -708,6 +708,13 @@ fun SendFormAmountTextField(
                 )
             }
         }
+        if ((amountState as? AmountState.Valid)?.rounded == true) {
+            Text(
+                text = stringResource(R.string.send_roundedAmount),
+                color = ZashiColors.Text.textSecondary,
+                style = ZashiTypography.textSm,
+            )
+        }
     }
 }
 
