@@ -4082,20 +4082,65 @@ index de6b0f988..c82b291f5 100644
 @@ -14,0 +15 @@ data class MigrationTransferFailureState(
 +    val checkActivity: (() -> Unit)? = null,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasLockedOrchardDustStorageProvider.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasLockedOrchardDustStorageProvider.kt
-index d5320419b..8b3ec76d2 100644
+index d5320419b..68afce734 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasLockedOrchardDustStorageProvider.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasLockedOrchardDustStorageProvider.kt
-@@ -23 +23,3 @@ import kotlinx.coroutines.flow.flowOf
+@@ -6,3 +5,0 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+-import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -11 +7,0 @@ import kotlinx.coroutines.flow.emitAll
+-import kotlinx.coroutines.flow.flatMapLatest
+@@ -13 +8,0 @@ import kotlinx.coroutines.flow.flow
+-import kotlinx.coroutines.flow.flowOf
+@@ -15,9 +10,4 @@ import kotlinx.coroutines.flow.flowOf
+-/**
+- * Tracks whether the user has locked the dust balance left behind in Orchard after migration, so
+- * Migration Complete shows the "locked" confirmation instead of the "lock balance" prompt on
+- * re-entry. Backed by regular (non-encrypted) app storage, wiped on uninstall.
+- *
+- * Keyed per-account (see [AccountDataSource]) — a Zodl and a Keystone account can each lock their
+- * own residual dust independently; locking one must never mark the other as locked too.
+- */
 -interface HasLockedOrchardDustStorageProvider : BooleanStorageProvider
-+interface HasLockedOrchardDustStorageProvider : BooleanStorageProvider {
-+    suspend fun storeForAccount(accountKeyId: String, value: Boolean)
++/** A legacy preference records a prior lock, without identifying its notes or amount. */
++interface HasLockedOrchardDustStorageProvider {
++    fun observe(accountKey: String): Flow<Boolean>
 +}
-@@ -31 +33,4 @@ class HasLockedOrchardDustStorageProviderImpl(
+@@ -27 +16,0 @@ class HasLockedOrchardDustStorageProviderImpl(
+-    private val accountDataSource: AccountDataSource,
+@@ -29,26 +18,5 @@ class HasLockedOrchardDustStorageProviderImpl(
+-    override suspend fun get(): Boolean = default(currentAccountUuid()).getValue(preferenceHolder())
+-
 -    override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)
-+    override suspend fun store(value: Boolean) = storeForAccount(currentAccountUuid(), value)
-+
-+    override suspend fun storeForAccount(accountKeyId: String, value: Boolean) =
-+        default(accountKeyId).putValue(preferenceHolder(), value)
+-
+-    @OptIn(ExperimentalCoroutinesApi::class)
+-    override fun observe(): Flow<Boolean> =
+-        accountDataSource.selectedAccount.flatMapLatest { account ->
+-            if (account == null) {
+-                flowOf(false)
+-            } else {
+-                flow { emitAll(default(account.sdkAccount.accountUuid.toStorageKeyId()).observe(preferenceHolder())) }
+-            }
+-        }
+-
+-    override suspend fun clear() = default(currentAccountUuid()).clear(preferenceHolder())
+-
+-    override suspend fun flip() = store(!get())
+-
+-    private suspend fun currentAccountUuid(): String =
+-        accountDataSource
+-            .getSelectedAccount()
+-            .sdkAccount.accountUuid
+-            .toStorageKeyId()
+-
+-    private fun default(accountUuid: String) =
+-        BooleanPreferenceDefault(key = PreferenceKey("has_locked_orchard_dust_$accountUuid"), defaultValue = false)
++    override fun observe(accountKey: String): Flow<Boolean> = flow {
++        val key = PreferenceKey("has_locked_orchard_dust_$accountKey")
++        val record = BooleanPreferenceDefault(key = key, defaultValue = false)
++        emitAll(record.observe(preferenceHolder()))
++    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasSeenMigrationCompleteStorageProvider.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasSeenMigrationCompleteStorageProvider.kt
 index 69b355eba..87c6490d7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/HasSeenMigrationCompleteStorageProvider.kt
@@ -4964,10 +5009,10 @@ index b76ce6c65..14a01a463 100644
 +            }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationWalletWrites.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationWalletWrites.kt
 new file mode 100644
-index 000000000..32cf49176
+index 000000000..e144c02a3
 --- /dev/null
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationWalletWrites.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,92 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
@@ -4980,6 +5025,8 @@ index 000000000..32cf49176
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
 +
 +internal data class MigrationWriteOwner(
 +    val accountKey: String,
@@ -5008,6 +5055,10 @@ index 000000000..32cf49176
 +                accountDataSource.selectionRevision == owner.selectionRevision &&
 +                it.sdkAccount.accountUuid.toStorageKeyId() == owner.accountKey
 +        }
++
++    internal fun observeCurrent(owner: MigrationWriteOwner) =
++        combine(accountDataSource.allAccounts, walletWrites.version) { _, _ -> currentAccount(owner) != null }
++            .distinctUntilChanged()
 +
 +    internal suspend fun capturePermit(owner: MigrationWriteOwner): (() -> Boolean)? {
 +        val account = currentAccount(owner) ?: return null
@@ -5230,7 +5281,7 @@ index 7eed67006..cb28cdb00 100644
 -        migrationScheduler.schedule(accountKeyId, delay)
 +        if (canSchedule()) migrationScheduler.schedule(accountKeyId, delay)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
-index e79659eb3..31ccbad0f 100644
+index e79659eb3..565788897 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 @@ -54,2 +53,0 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationSchedulingVi
@@ -5276,6 +5327,9 @@ index e79659eb3..31ccbad0f 100644
 -//            FlowStep("Failure bottom sheet (standalone)") {
 -//                MigrationFailureBottomSheet(previewTransferFailureState())
 -//            }
+@@ -408 +378 @@ private fun previewCompleteStateWithDust() =
+-        isDustLocked = false,
++        hasLockRecord = false,
 @@ -412,3 +382 @@ private fun previewCompleteStateWithDust() =
 -        onMigrateAnyway = {},
 -        onLockBalance = {},
@@ -5289,6 +5343,9 @@ index e79659eb3..31ccbad0f 100644
 -        onBack = {},
 -    )
 -
+@@ -550 +511 @@ private fun previewCompleteStateDustLocked() =
+-        isDustLocked = true,
++        hasLockRecord = true,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt
 index 5ecdcd5ab..27bd6303b 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt
@@ -5324,7 +5381,7 @@ index 3c54b5657..ec4662494 100644
 +
 +    private fun notificationArgs() = MigrationNotificationArgs(args.accountKeyId, args.useTor)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteScreen.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteScreen.kt
-index 8d9ded4e7..5cf741da5 100644
+index 8d9ded4e7..030fced82 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteScreen.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteScreen.kt
 @@ -33 +32,0 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -5335,6 +5392,9 @@ index 8d9ded4e7..5cf741da5 100644
 -import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 @@ -55 +51,0 @@ import co.electriccoin.zcash.ui.screen.common.PrivacyDisclaimerCard
 -import co.electriccoin.zcash.ui.screen.migration.component.MigrationFailureBottomSheet
+@@ -64 +60 @@ data class MigrationCompleteState(
+-    val isDustLocked: Boolean,
++    val hasLockRecord: Boolean,
 @@ -68,6 +64,2 @@ data class MigrationCompleteState(
 -    val onMigrateAnyway: () -> Unit,
 -    val onLockBalance: () -> Unit,
@@ -5370,6 +5430,9 @@ index 8d9ded4e7..5cf741da5 100644
 -                        Spacer(Modifier.width(20.dp))
 -                    }
 -                },
+@@ -193 +170 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
+-                    state.isDustLocked -> {
++                    state.hasLockRecord -> {
 @@ -225,11 +202,4 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
 -                                    text =
 -                                        stringRes(
@@ -5408,28 +5471,40 @@ index 8d9ded4e7..5cf741da5 100644
 +                            ),
 @@ -267 +227,0 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
 -    MigrationFailureBottomSheet(state.failureSheet)
+@@ -382 +342 @@ private fun PreviewWithDust() =
+-                    isDustLocked = false,
++                    hasLockRecord = false,
 @@ -386,3 +346 @@ private fun PreviewWithDust() =
 -                    onMigrateAnyway = {},
 -                    onLockBalance = {},
 -                    onHelp = {},
 +                    onReviewRemainder = {},
+@@ -402 +360 @@ private fun PreviewWithLockedDust() =
+-                    isDustLocked = true,
++                    hasLockRecord = true,
 @@ -406,3 +364 @@ private fun PreviewWithLockedDust() =
 -                    onMigrateAnyway = {},
 -                    onLockBalance = {},
 -                    onHelp = {},
 +                    onReviewRemainder = {},
+@@ -422 +378 @@ private fun PreviewNoDust() =
+-                    isDustLocked = false,
++                    hasLockRecord = false,
 @@ -426,3 +382 @@ private fun PreviewNoDust() =
 -                    onMigrateAnyway = {},
 -                    onLockBalance = {},
 -                    onHelp = {},
 +                    onReviewRemainder = {},
+@@ -442 +396 @@ private fun PreviewResidueOnly() =
+-                    isDustLocked = false,
++                    hasLockRecord = false,
 @@ -447,3 +401 @@ private fun PreviewResidueOnly() =
 -                    onMigrateAnyway = {},
 -                    onLockBalance = {},
 -                    onHelp = {},
 +                    onReviewRemainder = {},
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
-index ca5f70e55..7c3510acb 100644
+index ca5f70e55..fbe9b2353 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVM.kt
 @@ -5 +5 @@ import androidx.lifecycle.viewModelScope
@@ -5451,41 +5526,46 @@ index ca5f70e55..7c3510acb 100644
 -import co.electriccoin.zcash.ui.common.model.SubmitResult
 @@ -19 +21,0 @@ import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_RESIDUAL_MIN_ZA
 -import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
-@@ -24 +25,0 @@ import co.electriccoin.zcash.ui.common.model.stateIn
+@@ -23,2 +25,4 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
+-import co.electriccoin.zcash.ui.common.model.stateIn
 -import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -29,5 +29,0 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
++import co.electriccoin.zcash.ui.common.model.LceContent
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.stateIn
+@@ -29,5 +32,0 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 -import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 -import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 -import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 -import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 -import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
-@@ -38,3 +33,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+@@ -38,3 +36,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 -import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 -import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -42,3 +34,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -42,3 +37,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExplainerArgs
 -import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 -import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
-@@ -46,2 +35,0 @@ import co.electriccoin.zcash.work.MigrationScheduler
+@@ -46,2 +38,0 @@ import co.electriccoin.zcash.work.MigrationScheduler
 -import kotlinx.coroutines.NonCancellable
 -import kotlinx.coroutines.flow.MutableStateFlow
-@@ -51 +38,0 @@ import kotlinx.coroutines.launch
+@@ -51 +41,0 @@ import kotlinx.coroutines.launch
 -import kotlinx.coroutines.withContext
-@@ -60 +46,0 @@ class MigrationCompleteVM(
+@@ -60 +49,0 @@ class MigrationCompleteVM(
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
-@@ -64,5 +50 @@ class MigrationCompleteVM(
+@@ -64,5 +53 @@ class MigrationCompleteVM(
 -    private val lockOrchardBalance: LockOrchardBalanceUseCase,
 -    private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
 -    private val biometricRepository: BiometricRepository,
 -    private val proposalDataSource: ProposalDataSource,
 -    private val keystoneProposalRepository: KeystoneProposalRepository,
 +    private val destination: GetMigrationPrivacyOrReviewDestinationUseCase,
-@@ -70,0 +53,3 @@ class MigrationCompleteVM(
+@@ -70,0 +56,3 @@ class MigrationCompleteVM(
 +    private val migrationWrites: MigrationWalletWrites? = null,
 +    private val appAccess: AppAccessSession? = null,
 +    private val entryId: String = "",
-@@ -80,8 +65 @@ class MigrationCompleteVM(
+@@ -80,8 +68 @@ class MigrationCompleteVM(
 -    // Cached across a failed-then-retried "Migrate anyway" attempt so a GrpcFailure retry (see
 -    // immediateSubmitFailureMessage's kdoc in MigrationReviewVM, the reference implementation this
 -    // mirrors) resubmits the exact same already-built/signed Proposal instead of re-proposing (which
@@ -5495,10 +5575,10 @@ index ca5f70e55..7c3510acb 100644
 -        val amountZatoshi: Zatoshi
 -    )
 +    private val origin = migrationWrites?.captureSelected()?.takeIf { it.accountKey == args.accountKey }
-@@ -89 +67 @@ class MigrationCompleteVM(
+@@ -89 +70 @@ class MigrationCompleteVM(
 -    private var pendingMigrateAnywayProposal: MigrateAnywayProposal? = null
 +    private fun stillSelected() = origin != null && migrationWrites?.currentAccount(origin) != null
-@@ -92,8 +70 @@ class MigrationCompleteVM(
+@@ -92,8 +73 @@ class MigrationCompleteVM(
 -    private val migrateAnywayLce = mutableLce<Unit>()
 -
 -    // Locking runs inline on this screen (the "Lock balance" button) rather than in the explainer
@@ -5508,7 +5588,7 @@ index ca5f70e55..7c3510acb 100644
 -    private val lockLce = mutableLce<Unit>()
 -    private val migrateAnywayFailure = MutableStateFlow<SubmitResult?>(null)
 +    private val reviewLce = mutableLce<Unit>()
-@@ -103,11 +74,4 @@ class MigrationCompleteVM(
+@@ -103,11 +77,4 @@ class MigrationCompleteVM(
 -            // MOB-1750: the residue variant's "In Ironwood" row is the live Ironwood pool
 -            // balance (GetIronwoodBalanceUseCase, same source GetBalancePoolsUseCase's Balance
 -            // Breakdown sheet already uses) rather than the migration engine's own campaign-
@@ -5524,7 +5604,7 @@ index ca5f70e55..7c3510acb 100644
 +            check(stillSelected())
 +            // Residue can exist without a campaign. Use live pool balances for this variant.
 +            val result = if (args.isResidueOnly) {
-@@ -122,8 +86,2 @@ class MigrationCompleteVM(
+@@ -122,8 +89,2 @@ class MigrationCompleteVM(
 -                // Read the REAL migration summary (amount migrated, transfer count, duration)
 -                // from the ENGINE's persisted migration data — the single source of truth that
 -                // survives completion. The app-side plan is cleared once migration finishes, so
@@ -5535,12 +5615,8 @@ index ca5f70e55..7c3510acb 100644
 -                val summary = getOrchardMigrationSdk().getMigrationSummary()
 +                // Completed campaigns use persisted totals, even after the schedule is cleared.
 +                val summary = checkNotNull(getOrchardMigrationSdk(owner.accountKey)).getMigrationSummary()
-@@ -137,0 +96,4 @@ class MigrationCompleteVM(
-+            check(stillSelected())
-+            if (!args.isResidueOnly) retireCompletedRun(owner)
-+            check(stillSelected())
-+            result
-@@ -139,17 +101,13 @@ class MigrationCompleteVM(
+@@ -138,17 +99,4 @@ class MigrationCompleteVM(
+-        }
 -        // Cancel the background chain and clear any leftover notification as soon as THIS screen
 -        // is shown, not deferred until the user taps "Got it" (the previous behavior — onDone()
 -        // still cancels the scheduler too, harmlessly idempotent, but the notifier calls only ever
@@ -5557,9 +5633,11 @@ index ca5f70e55..7c3510acb 100644
 -                migrationNotifier.cancel(accountKeyId)
 -                migrationNotifier.cancelStepDue(accountKeyId)
 -            }
--        }
-+    }
-+
++            check(stillSelected())
++            if (!args.isResidueOnly) retireCompletedRun(owner)
++            check(stillSelected())
++            result
+@@ -157,0 +106,13 @@ class MigrationCompleteVM(
 +    // Recheck under the drive lock. A restored screen cannot cancel a replacement plan.
 +    private suspend fun retireCompletedRun(owner: MigrationWriteOwner) {
 +        migrationWrites?.mutate(
@@ -5571,29 +5649,50 @@ index ca5f70e55..7c3510acb 100644
 +                migrationNotifier.cancelStepDue(owner.accountKey)
 +            },
 +        )
-@@ -162,4 +120,2 @@ class MigrationCompleteVM(
++    }
++
+@@ -161,5 +122,3 @@ class MigrationCompleteVM(
+-            hasLockedOrchardDustStorageProvider.observe(),
 -            migrateAnywayLce.state,
 -            lockLce.state,
 -            migrateAnywayFailure,
 -        ) { lce, isLocked, migrateAnywayState, lockState, failure ->
++            origin?.let { hasLockedOrchardDustStorageProvider.observe(it.accountKey) } ?: flowOf(false),
 +            reviewLce.state,
 +        ) { lce, isLocked, review ->
-@@ -167 +123 @@ class MigrationCompleteVM(
+@@ -167 +126,5 @@ class MigrationCompleteVM(
 -                createState(summary, isLocked, migrateAnywayState.loading, lockState.loading, failure)
 +                createState(summary, isLocked, review.loading)
-@@ -169 +125 @@ class MigrationCompleteVM(
++            }
++        }.withLce(groupLce(loadLce, reviewLce), errorStateMapper::mapToState)
++            .combine(origin?.let { migrationWrites?.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
++                if (current && stillSelected()) screen else expiredSummary()
+@@ -169 +132,11 @@ class MigrationCompleteVM(
 -        }.withLce(groupLce(loadLce, migrateAnywayLce), errorStateMapper::mapToState).stateIn(this)
-+        }.withLce(groupLce(loadLce, reviewLce), errorStateMapper::mapToState).stateIn(this)
-@@ -174,3 +130 @@ class MigrationCompleteVM(
++            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LceState(null))
++
++    private fun expiredSummary(): LceState<MigrationCompleteState> {
++        val leave = { navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot } }
++        val error = LceContent.Error(IllegalStateException("Migration account changed"), leave, leave)
++        return LceState(
++            content = null,
++            isLoading = false,
++            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.migrationComplete_expired)),
++        )
++    }
+@@ -174,3 +147 @@ class MigrationCompleteVM(
 -        isMigrating: Boolean,
 -        isLocking: Boolean,
 -        failure: SubmitResult?,
 +        isOpeningReview: Boolean,
-@@ -196,2 +150 @@ class MigrationCompleteVM(
+@@ -181 +152 @@ class MigrationCompleteVM(
+-            isDustLocked = isLocked,
++            hasLockRecord = isLocked,
+@@ -196,2 +167 @@ class MigrationCompleteVM(
 -            isMigrating = isMigrating,
 -            isLocking = isLocking,
 +            isOpeningReview = isOpeningReview,
-@@ -200,21 +153 @@ class MigrationCompleteVM(
+@@ -200,21 +170 @@ class MigrationCompleteVM(
 -            onMigrateAnyway = { migrateAnywayLce.guardLoading(::onMigrateAnyway) },
 -            onLockBalance = { lockLce.guardLoading(::onLockBalance) },
 -            onHelp = ::onHelp,
@@ -5616,7 +5715,7 @@ index ca5f70e55..7c3510acb 100644
 -                    )
 -                },
 +            onReviewRemainder = { reviewLce.guardLoading(::onReviewRemainder) },
-@@ -223,9 +155,0 @@ class MigrationCompleteVM(
+@@ -223,9 +172,0 @@ class MigrationCompleteVM(
 -    private fun migrateAnywaySubmitFailureMessage(result: SubmitResult): StringResource =
 -        when (result) {
 -            is SubmitResult.GrpcFailure -> stringRes(DesignR.string.migrationComplete_migrateAnywayFailureNetworkError)
@@ -5626,7 +5725,7 @@ index ca5f70e55..7c3510acb 100644
 -            is SubmitResult.Success -> error("migrateAnywaySubmitFailureMessage called with a Success result")
 -        }
 -
-@@ -235,36 +159,10 @@ class MigrationCompleteVM(
+@@ -235,36 +176,10 @@ class MigrationCompleteVM(
 -                // Keystone-only auto-continuation (hot-wallet multi-run is deferred): if residual
 -                // Orchard balance is still at or above the engine's real migratable minimum (not
 -                // just non-zero — a multi-round campaign's per-round MigrationState.Complete doesn't
@@ -5673,15 +5772,15 @@ index ca5f70e55..7c3510acb 100644
 +                        hasSeenMigrationCompleteStorageProvider.markSeen(owner.accountKey)
 +                        true
 +                    }
-@@ -271,0 +170,2 @@ class MigrationCompleteVM(
+@@ -271,0 +187,2 @@ class MigrationCompleteVM(
 +            } catch (_: java.io.IOException) {
 +                // The reminder may reappear. A failed preference write must not prevent leaving.
-@@ -273,3 +173 @@ class MigrationCompleteVM(
+@@ -273,3 +190 @@ class MigrationCompleteVM(
 -                // Guaranteed regardless of the above outcome (or an exception partway through it) —
 -                // navigation away from this screen must never be silently skipped.
 -                navigationRouter.backToRoot()
 +                navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
-@@ -280,34 +178,13 @@ class MigrationCompleteVM(
+@@ -280,34 +195,13 @@ class MigrationCompleteVM(
 -    // "Lock balance" locks the residual Orchard balance directly (real lock in Rust —
 -    // MigrationSdk.lockRemainingOrchardBalance → lockRemainingOrchardBalanceNative), then flips the
 -    // persisted flag that re-renders this screen into its "Orchard balance locked" state. No
@@ -5729,13 +5828,13 @@ index ca5f70e55..7c3510acb 100644
 +            val route = destination(MigrationMode.IMMEDIATE, owner.accountKey)
 +            navigationRouter.navigateFromVisit(entryId, { grant() && permit() }) {
 +                NavigationCommand.Forward(listOf(route))
-@@ -315,5 +191,0 @@ class MigrationCompleteVM(
+@@ -315,5 +208,0 @@ class MigrationCompleteVM(
 -            val sdk = getOrchardMigrationSdk()
 -            val amount = getOrchardBalance()
 -            val proposal = sdk.proposeImmediateMigration()
 -            pendingMigrateAnywayProposal = MigrateAnywayProposal(proposal, amount)
 -            submitMigrateAnyway(proposal, amount)
-@@ -321,34 +192,0 @@ class MigrationCompleteVM(
+@@ -321,34 +209,0 @@ class MigrationCompleteVM(
 -
 -    private suspend fun retryMigrateAnyway() {
 -        val cached = pendingMigrateAnywayProposal ?: return
@@ -10049,7 +10148,7 @@ index 000000000..258113587
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
-index 14369fe4c..384bf9775 100644
+index 14369fe4c..8d8b037ac 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/MigrationCompleteVMTest.kt
 @@ -7,2 +6,0 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
@@ -10078,37 +10177,39 @@ index 14369fe4c..384bf9775 100644
 @@ -37,2 +33,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 -import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
-@@ -60 +54,0 @@ import kotlin.test.assertEquals
+@@ -46,0 +42 @@ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -60 +55,0 @@ import kotlin.test.assertEquals
 -import kotlin.test.assertIs
-@@ -96 +90 @@ class MigrationCompleteVMTest {
+@@ -96 +91 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 0) { seen.store(true) }
 +            coVerify(exactly = 0) { seen.markSeen("migration-account") }
-@@ -118 +112 @@ class MigrationCompleteVMTest {
+@@ -118 +113 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 0) { seen.store(true) }
 +            coVerify(exactly = 0) { seen.markSeen("migration-account") }
-@@ -139 +133 @@ class MigrationCompleteVMTest {
+@@ -139 +134 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 1) { seen.store(true) }
 +            coVerify(exactly = 1) { seen.markSeen("migration-account") }
-@@ -162 +156 @@ class MigrationCompleteVMTest {
+@@ -162 +157 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 1) { seen.store(true) }
 +            coVerify(exactly = 1) { seen.markSeen("migration-account") }
-@@ -186 +180 @@ class MigrationCompleteVMTest {
+@@ -186 +181 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 1) { seen.store(true) }
 +            coVerify(exactly = 1) { seen.markSeen("migration-account") }
-@@ -208 +202 @@ class MigrationCompleteVMTest {
+@@ -208 +203 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 1) { seen.store(true) }
 +            coVerify(exactly = 1) { seen.markSeen("migration-account") }
-@@ -244 +238 @@ class MigrationCompleteVMTest {
+@@ -244 +239 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 1) { seen.store(true) }
 +            coVerify(exactly = 1) { seen.markSeen("migration-account") }
-@@ -257,2 +251,4 @@ class MigrationCompleteVMTest {
+@@ -257,2 +252,4 @@ class MigrationCompleteVMTest {
 -    fun migrateAnywayForZashiAccountSignsAndSubmitsProposalDirectly() =
 -        runTest {
 +    fun remainingBalanceUsesTheAccountBoundReviewForSoftwareAndKeystone() = runTest {
 +        val software = mockk<ZodlAccount> { every { isSpendable } returns true }
 +        val hardware = mockk<KeystoneAccount> { every { isSpendable } returns true }
 +        for (account in listOf<WalletAccount>(software, hardware)) {
-@@ -260,22 +256,14 @@ class MigrationCompleteVMTest {
+@@ -260,20 +257,14 @@ class MigrationCompleteVMTest {
 -            val proposalDataSource = mockk<ProposalDataSource>(relaxed = true)
 -            val proposal = mockk<Proposal>(relaxed = true)
 -            val usk = mockk<UnifiedSpendingKey>(relaxed = true)
@@ -10129,8 +10230,6 @@ index 14369fe4c..384bf9775 100644
 -                    proposalDataSource = proposalDataSource,
 -                )
 -
--            advanceUntilIdle()
--            invokeOnMigrateAnyway(vm)
 +            val route = MigrationPrivacyArgs(MigrationMode.IMMEDIATE, "migration-account")
 +            var permitted = true
 +            val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
@@ -10145,7 +10244,11 @@ index 14369fe4c..384bf9775 100644
 +                permit = { permitted },
 +            )
 +            val collection = launch { vm.state.collect {} }
-@@ -283,28 +271,2 @@ class MigrationCompleteVMTest {
+@@ -281 +272,2 @@ class MigrationCompleteVMTest {
+-            invokeOnMigrateAnyway(vm)
++            val review = assertNotNull(vm.state.value.content).onReviewRemainder
++            review()
+@@ -283,30 +275,6 @@ class MigrationCompleteVMTest {
 -
 -            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proposal, usk) }
 -            assertEquals(listOf<Any>(MigrationSuccessArgs("txid")), router.forwardedRoutes)
@@ -10174,9 +10277,7 @@ index 14369fe4c..384bf9775 100644
 -                    proposalDataSource = proposalDataSource,
 -                )
 -
-+            val review = assertNotNull(vm.state.value.content).onReviewRemainder
-+            review()
-@@ -312 +274,6 @@ class MigrationCompleteVMTest {
+-            advanceUntilIdle()
 -            invokeOnMigrateAnyway(vm)
 +            assertEquals(listOf<Any>(route), router.forwardedRoutes)
 +            coEvery { destination(route.mode, route.accountKeyId) } coAnswers {
@@ -10184,7 +10285,7 @@ index 14369fe4c..384bf9775 100644
 +                route
 +            }
 +            review()
-@@ -314,5 +281,2 @@ class MigrationCompleteVMTest {
+@@ -314,5 +282,2 @@ class MigrationCompleteVMTest {
 -
 -            coVerify(exactly = 1) { keystoneProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(500_000L)) }
 -            coVerify(exactly = 1) { keystoneProposalRepository.createPCZTFromProposal() }
@@ -10192,25 +10293,25 @@ index 14369fe4c..384bf9775 100644
 -            assertEquals(1, router.forwardedRoutes.count { it == SignKeystoneTransactionArgs })
 +            assertEquals(listOf<Any>(route), router.forwardedRoutes)
 +            collection.cancel()
-@@ -319,0 +284 @@ class MigrationCompleteVMTest {
+@@ -319,0 +285 @@ class MigrationCompleteVMTest {
 +    }
-@@ -344 +309 @@ class MigrationCompleteVMTest {
+@@ -344 +310 @@ class MigrationCompleteVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
-@@ -379 +344 @@ class MigrationCompleteVMTest {
+@@ -379 +345 @@ class MigrationCompleteVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
-@@ -420 +385 @@ class MigrationCompleteVMTest {
+@@ -420 +386 @@ class MigrationCompleteVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
-@@ -482,2 +447,4 @@ class MigrationCompleteVMTest {
+@@ -482,2 +448,4 @@ class MigrationCompleteVMTest {
 -    fun migrateAnywayOnAViewOnlyAccountIsRefusedWithoutSigning() =
 -        runTest {
 +    fun unsupportedAccountsCannotOpenRemainderReview() = runTest {
 +        val viewOnly = mockk<ViewOnlyAccount>(relaxed = true) { every { isSpendable } returns false }
 +        val ledger = mockk<LedgerAccount>(relaxed = true)
 +        for (account in listOf<WalletAccount>(viewOnly, ledger)) {
-@@ -485,19 +452,9 @@ class MigrationCompleteVMTest {
+@@ -485,19 +453,9 @@ class MigrationCompleteVMTest {
 -            val sdk =
 -                mockk<OrchardMigrationSdk> {
 -                    coEvery { proposeImmediateMigration() } returns mockk(relaxed = true)
@@ -10239,17 +10340,17 @@ index 14369fe4c..384bf9775 100644
 +                destination = destination,
 +            )
 +            val collection = launch { vm.state.collect {} }
-@@ -505 +462 @@ class MigrationCompleteVMTest {
+@@ -505 +463 @@ class MigrationCompleteVMTest {
 -            invokeOnMigrateAnyway(vm)
 +            assertNotNull(vm.state.value.content).onReviewRemainder()
-@@ -506,0 +464,6 @@ class MigrationCompleteVMTest {
+@@ -506,0 +465,6 @@ class MigrationCompleteVMTest {
 +            assertNotNull(vm.state.value.error)
 +            coVerify(exactly = 0) { destination(any(), any()) }
 +            assertEquals(emptyList(), router.forwardedRoutes)
 +            collection.cancel()
 +        }
 +    }
-@@ -508,9 +471,12 @@ class MigrationCompleteVMTest {
+@@ -508,9 +472,37 @@ class MigrationCompleteVMTest {
 -            val migrateAnywayLce =
 -                MigrationCompleteVM::class.java
 -                    .getDeclaredField("migrateAnywayLce")
@@ -10259,6 +10360,31 @@ index 14369fe4c..384bf9775 100644
 -            assertEquals(
 -                AccountOperationUnsupportedException.Kind.VIEW_ONLY,
 -                assertIs<AccountOperationUnsupportedException>(error.cause).kind
++    @Test
++    fun accountLossClearsLoadedSummaryAndRejectsTheOldAction() = runTest {
++        val current = MutableStateFlow(true)
++        val router = FakeNavigationRouter()
++        val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>()
++        val vm = vm(
++            account = mockk<ZodlAccount> { every { isSpendable } returns true },
++            router = router,
++            args = MigrationCompleteArgs(isResidueOnly = true),
++            orchardBalanceZatoshi = 500_000L,
++            destination = destination,
++            current = current,
++        )
++        val collection = launch { vm.state.collect {} }
++        advanceUntilIdle()
++        val old = assertNotNull(vm.state.value.content)
++        current.value = false
++        old.onReviewRemainder()
++        advanceUntilIdle()
++        assertEquals(null, vm.state.value.content)
++        assertNotNull(vm.state.value.error)
++        coVerify(exactly = 0) { destination(any(), any()) }
++        collection.cancel()
++    }
++
 +    @Test
 +    fun remainingOrchardBalanceCanBeLeftInPlaceAndExistingLockStateIsRetained() = runTest {
 +        for (locked in listOf(false, true)) {
@@ -10271,7 +10397,7 @@ index 14369fe4c..384bf9775 100644
 +                args = MigrationCompleteArgs(isResidueOnly = true),
 +                dustLocked = locked,
 +                getOrchardMigrationSdk = mockk { coEvery { this@mockk("migration-account") } returns sdk },
-@@ -518,5 +484,14 @@ class MigrationCompleteVMTest {
+@@ -518,5 +510,14 @@ class MigrationCompleteVMTest {
 -            coVerify(exactly = 0) { zashiSpendingKeyDataSource.getZashiSpendingKey() }
 -            coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
@@ -10282,7 +10408,7 @@ index 14369fe4c..384bf9775 100644
 +
 +            val content = assertNotNull(vm.state.value.content)
 +            assertNotNull(content.remainingDust)
-+            assertEquals(locked, content.isDustLocked)
++            assertEquals(locked, content.hasLockRecord)
 +            content.onDone()
 +            advanceUntilIdle()
 +
@@ -10291,7 +10417,7 @@ index 14369fe4c..384bf9775 100644
 +            coVerify(exactly = 0) { sdk.proposeImmediateMigration() }
 +            coVerify(exactly = 0) { sdk.proposeImmediateMigration(any(), any(), any()) }
 +            collectJob.cancel()
-@@ -523,0 +499,45 @@ class MigrationCompleteVMTest {
+@@ -523,0 +525,45 @@ class MigrationCompleteVMTest {
 +    }
 +
 +    @Test
@@ -10337,7 +10463,7 @@ index 14369fe4c..384bf9775 100644
 +        coVerify(exactly = 0) { seen.markSeen(any()) }
 +        coVerify(exactly = 0) { destination(any(), any()) }
 +    }
-@@ -531,4 +551,4 @@ class MigrationCompleteVMTest {
+@@ -531,4 +577,4 @@ class MigrationCompleteVMTest {
 -    private fun invokeOnMigrateAnyway(vm: MigrationCompleteVM) {
 -        val onMigrateAnyway = MigrationCompleteVM::class.java.getDeclaredMethod("onMigrateAnyway")
 -        onMigrateAnyway.isAccessible = true
@@ -10346,47 +10472,52 @@ index 14369fe4c..384bf9775 100644
 +        val onReviewRemainder = MigrationCompleteVM::class.java.getDeclaredMethod("onReviewRemainder")
 +        onReviewRemainder.isAccessible = true
 +        onReviewRemainder.invoke(vm)
-@@ -544,0 +565 @@ class MigrationCompleteVMTest {
+@@ -544,0 +591,2 @@ class MigrationCompleteVMTest {
 +        dustLocked: Boolean = false,
-@@ -547 +568 @@ class MigrationCompleteVMTest {
++        current: MutableStateFlow<Boolean> = MutableStateFlow(true),
+@@ -547 +595 @@ class MigrationCompleteVMTest {
 -                coEvery { this@mockk() } returns mockk(relaxed = true)
 +                coEvery { this@mockk("migration-account") } returns mockk(relaxed = true)
-@@ -549,4 +570,2 @@ class MigrationCompleteVMTest {
+@@ -549,4 +597,2 @@ class MigrationCompleteVMTest {
 -        zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource = mockk(relaxed = true),
 -        biometricRepository: BiometricRepository = mockk(relaxed = true),
 -        proposalDataSource: ProposalDataSource = mockk(relaxed = true),
 -        keystoneProposalRepository: KeystoneProposalRepository = mockk(relaxed = true),
 +        destination: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(),
 +        permit: () -> Boolean = { true },
-@@ -556 +575 @@ class MigrationCompleteVMTest {
+@@ -556 +602 @@ class MigrationCompleteVMTest {
 -        args = args,
 +        args = args.copy(accountKey = args.accountKey ?: "migration-account"),
-@@ -571,5 +590 @@ class MigrationCompleteVMTest {
+@@ -568,8 +614 @@ class MigrationCompleteVMTest {
+-                // A relaxed mock's default Flow return is empty (never emits), which would starve
+-                // state's combine() forever -- it only emits once every source has emitted at least
+-                // once. Tests that read vm.state.value.content need this to actually fire.
 -                every { observe() } returns flowOf(false)
 -            },
 -        getSelectedWalletAccount =
 -            mockk<GetSelectedWalletAccountUseCase> {
 -                coEvery { this@mockk() } returns account
-+                every { observe() } returns flowOf(dustLocked)
-@@ -580,5 +595 @@ class MigrationCompleteVMTest {
++                every { observe("migration-account") } returns flowOf(dustLocked)
+@@ -580,5 +619 @@ class MigrationCompleteVMTest {
 -        lockOrchardBalance = mockk(relaxed = true),
 -        zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
 -        biometricRepository = biometricRepository,
 -        proposalDataSource = proposalDataSource,
 -        keystoneProposalRepository = keystoneProposalRepository,
 +        destination = destination,
-@@ -586,0 +598,10 @@ class MigrationCompleteVMTest {
+@@ -586,0 +622,11 @@ class MigrationCompleteVMTest {
 +        migrationWrites = mockk<MigrationWalletWrites> {
 +            val owner = MigrationWriteOwner("migration-account", 0, 0)
 +            every { captureSelected() } returns owner
-+            every { currentAccount(owner) } returns account
++            every { currentAccount(owner) } answers { account.takeIf { current.value } }
++            every { observeCurrent(owner) } returns current
 +            coEvery { capturePermit(owner) } returns permit
 +            coEvery { mutate<Unit, Unit>(owner, any(), any()) } returns null
 +            coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
 +        },
 +        appAccess = mockk<AppAccessSession> { every { capture() } returns { true } },
 +        entryId = "migration-complete",
-@@ -607 +628,9 @@ class MigrationCompleteVMTest {
+@@ -607 +653,9 @@ class MigrationCompleteVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            val current = mockk<NavBackStackEntry> { every { id } returns "migration-complete" }
@@ -10399,10 +10530,10 @@ index 14369fe4c..384bf9775 100644
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/RemainingBalanceReviewTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/RemainingBalanceReviewTest.kt
 new file mode 100644
-index 000000000..89fdc4d93
+index 000000000..62da51bb7
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/complete/RemainingBalanceReviewTest.kt
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,48 @@
 +package co.electriccoin.zcash.ui.screen.migration.complete
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -10430,7 +10561,7 @@ index 000000000..89fdc4d93
 +        val unlocked = MigrationCompleteState(
 +            totalTransferred = stringRes("1 ZEC"),
 +            remainingDust = stringRes("0.005 ZEC"),
-+            isDustLocked = false,
++            hasLockRecord = false,
 +            transfersProgress = stringRes("1/1"),
 +            duration = stringRes("1 minute"),
 +            onDone = {},
@@ -10443,9 +10574,10 @@ index 000000000..89fdc4d93
 +        action.performScrollTo().performClick()
 +        compose.runOnIdle {
 +            assertEquals(1, reviews)
-+            state.value = unlocked.copy(isDustLocked = true)
++            state.value = unlocked.copy(hasLockRecord = true)
 +        }
 +        action.assertDoesNotExist()
++        compose.onNodeWithText("Previous Orchard lock").assertExists()
 +        compose.runOnIdle { state.value = unlocked.copy(remainingDust = null) }
 +        action.assertDoesNotExist()
 +    }
@@ -33387,7 +33519,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..2f7c46d28 100644
+index 7b9af8bf7..fdd6fd2aa 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -33756,64 +33888,70 @@ index 7b9af8bf7..2f7c46d28 100644
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
-@@ -1160,3 +1148,2 @@
+@@ -1160,3 +1148,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
++    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1168,4 +1154,0 @@
+@@ -1165,2 +1153,2 @@
+-    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
+-    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
++    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
++    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
+@@ -1168,4 +1155,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1159 @@
+@@ -1176 +1160 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1162 @@
+@@ -1179 +1163 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1169 @@
+@@ -1186 +1170 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1178 @@
+@@ -1195,3 +1179 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1196 @@
+@@ -1215 +1197 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1224 +1204,0 @@
+@@ -1224 +1205,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1248 +1228 @@
+@@ -1248 +1229 @@
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
-@@ -1256 +1236 @@
+@@ -1256 +1237 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1242 @@
+@@ -1262 +1243 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1257 @@
+@@ -1277 +1258 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1259 @@
+@@ -1279 +1260 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1263,2 @@
+@@ -1283,2 +1264,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1306 +1285,0 @@
+@@ -1306 +1286,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1291,2 @@
+@@ -1312,2 +1292,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1317,7 @@
+@@ -1337,0 +1318,7 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -33861,7 +33999,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..30a064f64 100644
+index f41234151..950b9142f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -34432,62 +34570,68 @@ index f41234151..30a064f64 100644
 -    <string name="migrationSending_title">Sending...</string>
 -    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
 -
-@@ -1453,3 +1281,2 @@ Your vote can no longer be submitted.</string>
+@@ -1453,3 +1281,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
 -    <string name="migrationComplete_migrating">Migrating…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
++    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
 +    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
-@@ -1461,4 +1287,0 @@ Your vote can no longer be submitted.</string>
+@@ -1458,2 +1286,2 @@ Your vote can no longer be submitted.</string>
+-    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
+-    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
++    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
++    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
+@@ -1461,4 +1288,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
-@@ -1469 +1292 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1293 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1295 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1296 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1302 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1303 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,3 +1311 @@ Your vote can no longer be submitted.</string>
+@@ -1488,3 +1312 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
 -    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1328,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1329,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1335 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1336 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1523 +1343,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1344,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1547 +1367 @@ Your vote can no longer be submitted.</string>
+@@ -1547 +1368 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
-@@ -1555 +1375 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1376 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1381 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1382 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1396 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1397 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1398 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1399 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1402,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1403,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1629,0 +1450,12 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1451,12 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>

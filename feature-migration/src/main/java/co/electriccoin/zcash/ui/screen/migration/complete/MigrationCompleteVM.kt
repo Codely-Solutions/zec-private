@@ -22,7 +22,10 @@ import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_RESIDUAL_MIN_ZA
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
-import co.electriccoin.zcash.ui.common.model.stateIn
+import co.electriccoin.zcash.ui.common.model.LceContent
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.HasLockedOrchardDustStorageProvider
 import co.electriccoin.zcash.ui.common.provider.HasSeenMigrationCompleteStorageProvider
@@ -116,13 +119,27 @@ class MigrationCompleteVM(
     val state: StateFlow<LceState<MigrationCompleteState>> =
         combine(
             loadLce.state,
-            hasLockedOrchardDustStorageProvider.observe(),
+            origin?.let { hasLockedOrchardDustStorageProvider.observe(it.accountKey) } ?: flowOf(false),
             reviewLce.state,
         ) { lce, isLocked, review ->
             lce.success?.let { summary ->
                 createState(summary, isLocked, review.loading)
             }
-        }.withLce(groupLce(loadLce, reviewLce), errorStateMapper::mapToState).stateIn(this)
+        }.withLce(groupLce(loadLce, reviewLce), errorStateMapper::mapToState)
+            .combine(origin?.let { migrationWrites?.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
+                if (current && stillSelected()) screen else expiredSummary()
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LceState(null))
+
+    private fun expiredSummary(): LceState<MigrationCompleteState> {
+        val leave = { navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot } }
+        val error = LceContent.Error(IllegalStateException("Migration account changed"), leave, leave)
+        return LceState(
+            content = null,
+            isLoading = false,
+            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.migrationComplete_expired)),
+        )
+    }
 
     private fun createState(
         summary: Summary,
@@ -132,7 +149,7 @@ class MigrationCompleteVM(
         MigrationCompleteState(
             totalTransferred = stringRes(Zatoshi(summary.totalTransferred)),
             remainingDust = if (summary.dustZatoshi > 0L) stringRes(Zatoshi(summary.dustZatoshi)) else null,
-            isDustLocked = isLocked,
+            hasLockRecord = isLocked,
             transfersProgress =
                 stringRes(
                     DesignR.string.migrationComplete_transfersProgress,

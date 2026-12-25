@@ -39,6 +39,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -469,6 +470,31 @@ class MigrationCompleteVMTest {
     }
 
     @Test
+    fun accountLossClearsLoadedSummaryAndRejectsTheOldAction() = runTest {
+        val current = MutableStateFlow(true)
+        val router = FakeNavigationRouter()
+        val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>()
+        val vm = vm(
+            account = mockk<ZodlAccount> { every { isSpendable } returns true },
+            router = router,
+            args = MigrationCompleteArgs(isResidueOnly = true),
+            orchardBalanceZatoshi = 500_000L,
+            destination = destination,
+            current = current,
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val old = assertNotNull(vm.state.value.content)
+        current.value = false
+        old.onReviewRemainder()
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.content)
+        assertNotNull(vm.state.value.error)
+        coVerify(exactly = 0) { destination(any(), any()) }
+        collection.cancel()
+    }
+
+    @Test
     fun remainingOrchardBalanceCanBeLeftInPlaceAndExistingLockStateIsRetained() = runTest {
         for (locked in listOf(false, true)) {
             val router = FakeNavigationRouter()
@@ -486,7 +512,7 @@ class MigrationCompleteVMTest {
 
             val content = assertNotNull(vm.state.value.content)
             assertNotNull(content.remainingDust)
-            assertEquals(locked, content.isDustLocked)
+            assertEquals(locked, content.hasLockRecord)
             content.onDone()
             advanceUntilIdle()
 
@@ -563,6 +589,7 @@ class MigrationCompleteVMTest {
         args: MigrationCompleteArgs = MigrationCompleteArgs(),
         ironwoodBalanceZatoshi: Long = 0L,
         dustLocked: Boolean = false,
+        current: MutableStateFlow<Boolean> = MutableStateFlow(true),
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk {
                 coEvery { this@mockk("migration-account") } returns mockk(relaxed = true)
@@ -584,10 +611,7 @@ class MigrationCompleteVMTest {
         hasSeenMigrationCompleteStorageProvider = seen,
         hasLockedOrchardDustStorageProvider =
             mockk<HasLockedOrchardDustStorageProvider>(relaxed = true) {
-                // A relaxed mock's default Flow return is empty (never emits), which would starve
-                // state's combine() forever -- it only emits once every source has emitted at least
-                // once. Tests that read vm.state.value.content need this to actually fire.
-                every { observe() } returns flowOf(dustLocked)
+                every { observe("migration-account") } returns flowOf(dustLocked)
             },
         navigationRouter = router,
         errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
@@ -598,7 +622,8 @@ class MigrationCompleteVMTest {
         migrationWrites = mockk<MigrationWalletWrites> {
             val owner = MigrationWriteOwner("migration-account", 0, 0)
             every { captureSelected() } returns owner
-            every { currentAccount(owner) } returns account
+            every { currentAccount(owner) } answers { account.takeIf { current.value } }
+            every { observeCurrent(owner) } returns current
             coEvery { capturePermit(owner) } returns permit
             coEvery { mutate<Unit, Unit>(owner, any(), any()) } returns null
             coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }

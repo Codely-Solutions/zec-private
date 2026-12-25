@@ -25,7 +25,7 @@ class RemainingBalanceReviewTest {
         val unlocked = MigrationCompleteState(
             totalTransferred = stringRes("1 ZEC"),
             remainingDust = stringRes("0.005 ZEC"),
-            isDustLocked = false,
+            hasLockRecord = false,
             transfersProgress = stringRes("1/1"),
             duration = stringRes("1 minute"),
             onDone = {},
@@ -38,9 +38,10 @@ class RemainingBalanceReviewTest {
         action.performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(1, reviews)
-            state.value = unlocked.copy(isDustLocked = true)
+            state.value = unlocked.copy(hasLockRecord = true)
         }
         action.assertDoesNotExist()
+        compose.onNodeWithText("Previous Orchard lock").assertExists()
         compose.runOnIdle { state.value = unlocked.copy(remainingDust = null) }
         action.assertDoesNotExist()
     }

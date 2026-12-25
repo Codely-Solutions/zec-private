@@ -57,7 +57,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 data class MigrationCompleteState(
     val totalTransferred: StringResource,
     val remainingDust: StringResource?,
-    val isDustLocked: Boolean,
+    val hasLockRecord: Boolean,
     val transfersProgress: StringResource,
     val duration: StringResource,
     val onDone: () -> Unit,
@@ -167,7 +167,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                         )
                     }
 
-                    state.isDustLocked -> {
+                    state.hasLockRecord -> {
                         Spacer(Modifier.height(20.dp))
                         LockedDisclaimer(dustAmount = state.remainingDust.getValue())
                         Spacer(Modifier.height(24.dp))
@@ -339,7 +339,7 @@ private fun PreviewWithDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = stringRes("0.00031 ZEC"),
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
@@ -357,7 +357,7 @@ private fun PreviewWithLockedDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = stringRes("0.00031 ZEC"),
-                    isDustLocked = true,
+                    hasLockRecord = true,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
@@ -375,7 +375,7 @@ private fun PreviewNoDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = null,
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
@@ -393,7 +393,7 @@ private fun PreviewResidueOnly() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.45 ZEC"),
                     remainingDust = stringRes("0.008 ZEC"),
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("0 of 0 sent"),
                     duration = stringRes("~0 hours"),
                     isResidueOnly = true,

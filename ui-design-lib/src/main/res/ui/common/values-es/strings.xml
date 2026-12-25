@@ -1146,11 +1146,12 @@
     <string name="migrationComplete_durationLabel">Duración</string>
     <string name="migrationComplete_orchardBalanceRemainingTitle">Saldo restante en Orchard</string>
     <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
+    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
     <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
     <string name="migrationComplete_lockBalance">Bloquear saldo</string>
     <string name="migrationComplete_lockingBalance">Bloqueando saldo…</string>
-    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
-    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
+    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
+    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
     <string name="migrationComplete_transfersProgress">%1$d de %2$d enviadas</string>
     <string name="migrationComplete_residueTitle">Te has movido a Ironwood</string>
     <string name="migrationComplete_residueSubtitle">Un pequeño saldo todavía permanece en Orchard.</string>
