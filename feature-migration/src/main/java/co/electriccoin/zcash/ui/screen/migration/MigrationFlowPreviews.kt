@@ -379,7 +379,7 @@ private fun previewCompleteStateWithDust() =
         transfersProgress = stringRes("5 of 5 sent"),
         duration = stringRes("~24 hours"),
         onDone = {},
-        onMigrateAnyway = {},
+        onReviewRemainder = {},
     )
 
 private fun previewProgressStateInProgress(): MigrationProgressState {
