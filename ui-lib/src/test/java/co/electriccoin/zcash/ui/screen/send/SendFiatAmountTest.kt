@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 class SendFiatAmountTest {
     private val rate = ExchangeRateState.Data(
@@ -51,6 +52,24 @@ class SendFiatAmountTest {
         val zero = assertIs<AmountState.Invalid>(AmountState.newFromZec("0", "100", true, rate))
         assertEquals(stringRes(""), zero.fiatValue)
         assertFalse(AmountState.newFromZec("2", "", true, rate).fiatValue.isEmpty())
+    }
+
+    @Test
+    fun unavailableOrWrongCurrencyCannotPriceAnEditablePayment() {
+        val expired = FiatCurrencyConversion(Clock.System.now() - 16.minutes, 100.0, FiatCurrency.USD)
+        val unavailable = listOf(
+            rate.copy(currencyConversion = expired),
+            rate.copy(isStale = true),
+            rate.copy(expectedCurrency = FiatCurrency("EUR")),
+        )
+        for (invalid in unavailable) {
+            val fiat = assertIs<AmountState.Invalid>(AmountState.newFromFiat("50", false, invalid))
+            assertEquals(stringRes("50"), fiat.fiatValue)
+            assertEquals(stringRes(""), fiat.value)
+            assertFalse(fiat.hasInvalidFiatInput(invalid))
+            assertEquals(stringRes(""), AmountState.newFromZec("1", "100", false, invalid).fiatValue)
+        }
+        assertIs<AmountState.Valid>(AmountState.newFromFiat("50", false, rate))
     }
 
     @Test

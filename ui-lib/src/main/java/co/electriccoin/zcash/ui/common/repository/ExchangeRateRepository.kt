@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProv
 import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
+import co.electriccoin.zcash.ui.common.wallet.EXCHANGE_RATE_MAX_AGE
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.common.wallet.RefreshLock
 import co.electriccoin.zcash.ui.common.wallet.StaleLock
@@ -148,7 +149,7 @@ class ExchangeRateRepositoryImpl(
     private val staleExchangeRateUsdLock =
         StaleLock(
             timestampToObserve = usdExchangeRateTimestamp,
-            lockDuration = USD_EXCHANGE_STALE_LOCK_THRESHOLD,
+            lockDuration = EXCHANGE_RATE_MAX_AGE,
             onRefresh = { expiredTimestamp ->
                 // The combined UI state may still hold its previous value when collection resumes.
                 val observed = exchangeRateUsdInternal.value.observed
@@ -267,4 +268,3 @@ private data class ExchangeRateResult(
 )
 
 private val USD_EXCHANGE_REFRESH_LOCK_THRESHOLD = 2.minutes
-private val USD_EXCHANGE_STALE_LOCK_THRESHOLD = 15.minutes

@@ -63,6 +63,7 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppbar
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.component.AppAlertDialog
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.BlankSurface
@@ -648,7 +649,7 @@ fun SendFormAmountTextField(
                 ZashiTextField(
                     singleLine = true,
                     maxLines = 1,
-                    isEnabled = enabled && !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
+                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
                     value = amountState.fiatValue.getString(context),
                     error =
                         if (amountState.hasInvalidFiatInput(exchangeRateState)) {
@@ -693,7 +694,7 @@ fun SendFormAmountTextField(
                         Text(
                             text = exchangeRateState.expectedCurrency.symbol,
                             color =
-                                if (!exchangeRateState.isStale) {
+                                if (exchangeRateState.usableConversion() != null) {
                                     ZashiColors.Inputs.Default.text
                                 } else {
                                     ZashiColors.Inputs.Disabled.text

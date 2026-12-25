@@ -7,6 +7,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +41,7 @@ import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
 import co.electriccoin.zcash.ui.screen.send.ext.Saver
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
@@ -166,13 +168,10 @@ internal fun WrapSend(
                     isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
                     exchangeRateState = exchangeRateState,
                     lastFieldChangedByUser = amountState.lastFieldChangedByUser,
+                    previousCode = amountState.fiatCode,
                 )
             } else {
-                AmountState.newFromFiat(
-                    fiatValue = amountState.fiatValue.getString(context),
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-                    exchangeRateState = exchangeRateState,
-                )
+                amountState.refreshFiat(context, recipientAddressState.type.isPublicRecipient, exchangeRateState)
             }
         )
     }
@@ -200,38 +199,14 @@ internal fun WrapSend(
         }
     }
 
-    LaunchedEffect(sendEntryId, sendArguments.prefillToken) {
-        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collectLatest { draft ->
-            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
-            when (val it = draft.data) {
-                is PrefillSendData.All -> {
-                    setSendStage(SendStage.Form)
-                    setZecSend(null)
-
-                    val fee = it.fee
-                    val value =
-                        when {
-                            fee == null -> it.amount
-                            fee > it.amount -> it.amount
-                            else -> it.amount - fee
-                        }
-
-                    setAmountState(
-                        AmountState.newFromZec(
-                            value = stringRes(value, TickerLocation.HIDDEN).getString(context),
-                            fiatValue = "",
-                            isTransparentOrTextRecipient = type.isPublicRecipient,
-                            exchangeRateState = exchangeRateState,
-                        )
-                    )
-                    setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
-                }
-
-                is PrefillSendData.FromAddressScan -> {
-                    setSendStage(SendStage.Form)
-                    setZecSend(null)
-                }
-            }
+    ApplySendPrefill(
+        sendEntryId, sendArguments.prefillToken, prefillSend, viewModel, exchangeRateState,
+    ) { data, amount ->
+        setSendStage(SendStage.Form)
+        setZecSend(null)
+        if (data is PrefillSendData.All && amount != null) {
+            setAmountState(amount)
+            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
         }
     }
 
@@ -290,5 +265,35 @@ internal fun WrapSend(
             },
             zashiMainTopAppBarState = zashiMainTopAppBarState
         )
+    }
+}
+
+@Composable
+internal fun ApplySendPrefill(
+    entryId: String,
+    token: String?,
+    prefill: PrefillSendUseCase,
+    viewModel: SendViewModel,
+    rate: ExchangeRateState,
+    apply: (PrefillSendData, AmountState?) -> Unit,
+) {
+    val context = LocalContext.current
+    val latestRate by rememberUpdatedState(rate)
+    val deliver by rememberUpdatedState(apply)
+    LaunchedEffect(entryId, token, prefill, viewModel) {
+        prefill.observe(entryId, token).collectLatest { draft ->
+            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
+            val amount = (draft.data as? PrefillSendData.All)?.let { data ->
+                val fee = data.fee
+                val value = if (fee == null || fee > data.amount) data.amount else data.amount - fee
+                AmountState.newFromZec(
+                    value = stringRes(value, TickerLocation.HIDDEN).getString(context),
+                    fiatValue = "",
+                    isTransparentOrTextRecipient = type.isPublicRecipient,
+                    exchangeRateState = latestRate,
+                )
+            }
+            deliver(draft.data, amount)
+        }
     }
 }

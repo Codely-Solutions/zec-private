@@ -45061,11 +45061,15 @@ index 000000000..ba63e6fdd
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
-index c4fa1b5f3..27b4f2dc4 100644
+index c4fa1b5f3..f79452f1c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
-@@ -152 +152,7 @@ class ExchangeRateRepositoryImpl(
+@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
++import co.electriccoin.zcash.ui.common.wallet.EXCHANGE_RATE_MAX_AGE
+@@ -151,2 +152,8 @@ class ExchangeRateRepositoryImpl(
+-            lockDuration = USD_EXCHANGE_STALE_LOCK_THRESHOLD,
 -            onRefresh = { refreshExchangeRateUsdInternal().join() }
++            lockDuration = EXCHANGE_RATE_MAX_AGE,
 +            onRefresh = { expiredTimestamp ->
 +                // The combined UI state may still hold its previous value when collection resumes.
 +                val observed = exchangeRateUsdInternal.value.observed
@@ -45073,13 +45077,15 @@ index c4fa1b5f3..27b4f2dc4 100644
 +                    refreshPipeline.emit(Unit)
 +                }
 +            }
-@@ -208,4 +213,0 @@ class ExchangeRateRepositoryImpl(
+@@ -208,4 +214,0 @@ class ExchangeRateRepositoryImpl(
 -        refreshExchangeRateUsdInternal()
 -    }
 -
 -    private fun refreshExchangeRateUsdInternal() =
-@@ -217,0 +220 @@ class ExchangeRateRepositoryImpl(
+@@ -217,0 +221 @@ class ExchangeRateRepositoryImpl(
 +    }
+@@ -267 +270,0 @@ private val USD_EXCHANGE_REFRESH_LOCK_THRESHOLD = 2.minutes
+-private val USD_EXCHANGE_STALE_LOCK_THRESHOLD = 15.minutes
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/FlexaRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/FlexaRepository.kt
 deleted file mode 100644
 index a74efab27..000000000
@@ -53763,6 +53769,24 @@ index e348d65c6..d8c140330 100644
 @@ -58 +58 @@ interface ViewOnlyAccountImporter {
 -    fun continueWithBirthday(birthday: BlockHeight?)
 +    fun continueWithBirthday(importId: String, birthday: BlockHeight?)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/ExchangeRateState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/ExchangeRateState.kt
+index 1322ad169..03ee62ea7 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/ExchangeRateState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/ExchangeRateState.kt
+@@ -4,0 +5,2 @@ import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
++import kotlin.time.Clock
++import kotlin.time.Duration.Companion.minutes
+@@ -28,0 +31,10 @@ enum class ExchangeRateError {
++
++internal val EXCHANGE_RATE_MAX_AGE = 15.minutes
++
++internal fun ExchangeRateState.usableConversion(): FiatCurrencyConversion? {
++    val rate = this as? ExchangeRateState.Data ?: return null
++    return rate.currencyConversion?.takeIf {
++        it.fiatCurrency == rate.expectedCurrency && it.priceOfZec.isFinite() &&
++            it.priceOfZec > 0 && !rate.isStale && Clock.System.now() - it.timestamp < EXCHANGE_RATE_MAX_AGE
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/StaleLock.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/StaleLock.kt
 index a0886229e..973a1ab81 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/wallet/StaleLock.kt
@@ -57160,10 +57184,10 @@ index 000000000..c504b0a03
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationScreen.kt
 new file mode 100644
-index 000000000..ec2803e0d
+index 000000000..783fe153f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationScreen.kt
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,133 @@
 +package co.electriccoin.zcash.ui.screen.donation
 +
 +import androidx.compose.runtime.collectAsState
@@ -57184,9 +57208,11 @@ index 000000000..ec2803e0d
 +import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
 +import co.electriccoin.zcash.ui.design.util.getString
 +import co.electriccoin.zcash.ui.screen.send.model.AmountField
 +import co.electriccoin.zcash.ui.screen.send.model.AmountState
++import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 +import co.electriccoin.zcash.ui.screen.send.model.MemoState
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.rememberScreenVisit
@@ -57225,9 +57251,7 @@ index 000000000..ec2803e0d
 +    LaunchedEffect(exchangeRate, busy) {
 +        if (!busy) {
 +            amountState = if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
-+                AmountState.newFromFiat(
-+                    amountState.fiatValue.getString(context), false, exchangeRate
-+                )
++                amountState.refreshFiat(context, false, exchangeRate)
 +            } else {
 +                AmountState.newFromZec(
 +                    amountState.value.getString(context), amountState.fiatValue.getString(context), false, exchangeRate
@@ -57236,7 +57260,9 @@ index 000000000..ec2803e0d
 +        }
 +    }
 +    val displayed = account
-+    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
++    val renderedAmount = amountState
++    val priced = renderedAmount.lastFieldChangedByUser != AmountField.FIAT || exchangeRate.usableConversion() != null
++    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 && priced }
 +    DonationView(
 +        state = DonationViewState(
 +            amountState = amountState,
@@ -57254,8 +57280,16 @@ index 000000000..ec2803e0d
 +        onMemoChanged = { if (!busy) { memoState = it; failed = false } },
 +        onToggleMemo = { if (!busy) memoExpanded = !memoExpanded },
 +        onReview = review@{
-+            val reviewedAmount = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
-+                ?: return@review
++            if (renderedAmount !== amountState) return@review
++            val reviewedAmount = zatoshi ?: return@review
++            if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
++                val latest = rates.state.value
++                val current = amountState.refreshFiat(context, false, latest)
++                if (current !is AmountState.Valid || current.zatoshi != reviewedAmount) {
++                    amountState = current
++                    return@review
++                }
++            }
 +            val reviewedMemo = (memoState as? MemoState.Correct)?.text ?: return@review
 +            val grant = access.capture()
 +            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
@@ -61819,7 +61853,7 @@ index 6b8fdedf6..f72f2b7ec 100644
 -                    enabled = state.request.amountState.isValid == true,
 +                    enabled = state.canContinue,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..87a57b90e 100644
+index d088550af..3c3453b54 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
@@ -61832,28 +61866,27 @@ index d088550af..87a57b90e 100644
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.ScreenVisit
-@@ -26,0 +30 @@ import co.electriccoin.zcash.ui.screen.request.model.AmountState
+@@ -19,0 +23 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -26,0 +31 @@ import co.electriccoin.zcash.ui.screen.request.model.AmountState
 +import co.electriccoin.zcash.ui.screen.request.model.MAX_ZCASH_SUPPLY
-@@ -33,0 +38 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -33,0 +39 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
-@@ -37 +42,2 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -37 +43,2 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
-@@ -43,0 +50,2 @@ import java.text.DecimalFormatSymbols
-+import kotlin.time.Clock
-+import kotlin.time.Duration.Companion.minutes
-@@ -49 +57 @@ class RequestVM(
+@@ -49 +56 @@ class RequestVM(
 -    exchangeRateRepository: ExchangeRateRepository,
 +    private val exchangeRateRepository: ExchangeRateRepository,
-@@ -52 +60,3 @@ class RequestVM(
+@@ -52 +59,3 @@ class RequestVM(
 -    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
 +    accounts: AccountDataSource,
 +    access: AppAccessSession,
 +    writes: WalletWriteAccess,
-@@ -58 +67,0 @@ class RequestVM(
+@@ -58 +66,0 @@ class RequestVM(
 -        private const val MAX_ZCASH_SUPPLY = 21_000_000
-@@ -90 +99,30 @@ class RequestVM(
+@@ -90 +98,30 @@ class RequestVM(
 -    internal val state =
 +    internal val visit = MutableStateFlow<ScreenVisit?>(null)
 +    private val emptyRequest = request.value
@@ -61885,10 +61918,10 @@ index d088550af..87a57b90e 100644
 +        if (account == null || walletAddress == null || selected == null) {
 +            return@flatMapLatest flowOf(RequestState.Loading)
 +        }
-@@ -95 +133 @@ class RequestVM(
+@@ -95 +132 @@ class RequestVM(
 -            observeSelectedWalletAccount.require(),
 +            visit,
-@@ -97,4 +135,12 @@ class RequestVM(
+@@ -97,4 +134,12 @@ class RequestVM(
 -        ) { request, currentStage, exchangeRateUsd, account, colors ->
 -            val walletAddress =
 -                account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
@@ -61905,13 +61938,13 @@ index d088550af..87a57b90e 100644
 +            }
 +            val allowed = { canEdit() && this.request.value === request }
 +            if (!allowed()) return@combine RequestState.Loading
-@@ -103,0 +150,2 @@ class RequestVM(
+@@ -103,0 +149,2 @@ class RequestVM(
 +                    val entered = request.amountState
 +                    val conversion = requestRate(exchangeRateUsd, entered)
-@@ -106 +154 @@ class RequestVM(
+@@ -106 +153 @@ class RequestVM(
 -                        exchangeRateState = exchangeRateUsd,
 +                        exchangeRateState = displayRate(exchangeRateUsd, entered, conversion),
-@@ -108,4 +156,20 @@ class RequestVM(
+@@ -108,4 +155,20 @@ class RequestVM(
 -                        onAmount = { onAmount(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onSwitch = { onSwitch(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onBack = { onBack() },
@@ -61936,7 +61969,7 @@ index d088550af..87a57b90e 100644
 +                            { if (allowed()) action() }
 +                        },
 +                    ) { if (allowed()) onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
-@@ -124,3 +188,5 @@ class RequestVM(
+@@ -124,3 +187,5 @@ class RequestVM(
 -                        onMemo = { onMemo(it) },
 -                        onDone = { onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 -                        onBack = ::onBack,
@@ -61945,16 +61978,16 @@ index d088550af..87a57b90e 100644
 +                        },
 +                        onDone = { if (allowed()) onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 +                        onBack = { if (allowed()) onBack() },
-@@ -142,0 +209 @@ class RequestVM(
+@@ -142,0 +208 @@ class RequestVM(
 +                                if (!allowed() || uri.isBlank() || uri != request.qrCodeState.requestUri) return@launch
-@@ -144,0 +212 @@ class RequestVM(
+@@ -144,0 +211 @@ class RequestVM(
 +                                    isAllowed = allowed,
-@@ -158,2 +226,2 @@ class RequestVM(
+@@ -158,2 +225,2 @@ class RequestVM(
 -                        onBack = ::onBack,
 -                        onClose = ::onClose,
 +                        onBack = { if (allowed()) onBack() },
 +                        onClose = { if (allowed()) onClose() },
-@@ -164,5 +232,2 @@ class RequestVM(
+@@ -164,5 +231,2 @@ class RequestVM(
 -        }.stateIn(
 -            scope = viewModelScope,
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -61962,18 +61995,18 @@ index d088550af..87a57b90e 100644
 -        )
 +        }
 +    }.stateIn(viewModelScope, SharingStarted.Eagerly, RequestState.Loading)
-@@ -173 +238,2 @@ class RequestVM(
+@@ -173 +237,2 @@ class RequestVM(
 -        exchangeRateUsd: ExchangeRateState
 +        entered: AmountState,
 +        displayedConversion: FiatCurrencyConversion?,
-@@ -174,0 +241,6 @@ class RequestVM(
+@@ -174,0 +240,6 @@ class RequestVM(
 +        val conversion = requestRate(exchangeRateRepository.state.value, entered)
 +        val matchesRate = entered.currency == RequestCurrency.ZEC || conversion == displayedConversion
 +        val zec = entered.validZecAmount(conversion)?.takeIf { matchesRate && ownsAmount(entered) } ?: return
 +        val formatted = if (entered.currency == RequestCurrency.ZEC) entered.amount else {
 +            zec.formatRequestZec(application)
 +        }
-@@ -176,7 +248,5 @@ class RequestVM(
+@@ -176,7 +247,5 @@ class RequestVM(
 -            is WalletAddress.Transparent -> {
 -                onAmountAndMemoDone(
 -                    walletAddress.address,
@@ -61986,23 +62019,20 @@ index d088550af..87a57b90e 100644
 +            else -> error("Unexpected address type")
 +        }
 +    }
-@@ -184,3 +254,2 @@ class RequestVM(
+@@ -184,3 +253,2 @@ class RequestVM(
 -            is WalletAddress.Unified, is WalletAddress.Sapling -> {
 -                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
 -            }
 +    private fun ownsAmount(entered: AmountState) =
 +        stage.value == RequestStage.AMOUNT && request.value.amountState === entered
-@@ -188,3 +257,6 @@ class RequestVM(
+@@ -188,3 +256,3 @@ class RequestVM(
 -            else -> {
 -                error("Unexpected address type")
 -            }
 +    private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
-+        val rate = state as? ExchangeRateState.Data ?: return null
-+        val currency = if (entered.currency == RequestCurrency.FIAT) entered.fiatCurrency else rate.expectedCurrency
-+        return rate.currencyConversion?.takeIf {
-+            currency == rate.expectedCurrency && it.fiatCurrency == currency && it.priceOfZec.isFinite() &&
-+                it.priceOfZec > 0 && !rate.isStale && Clock.System.now() - it.timestamp < REQUEST_RATE_MAX_AGE
-@@ -194,10 +266,15 @@ class RequestVM(
++        return state.usableConversion()?.takeIf {
++            entered.currency != RequestCurrency.FIAT || entered.fiatCurrency == it.fiatCurrency
+@@ -194,10 +262,15 @@ class RequestVM(
 -    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
 -        when (exchangeRateUsd) {
 -            is ExchangeRateState.Data -> {
@@ -62028,7 +62058,7 @@ index d088550af..87a57b90e 100644
 +            onRefresh = {},
 +        )
 +    }
-@@ -205,4 +282,5 @@ class RequestVM(
+@@ -205,4 +278,5 @@ class RequestVM(
 -            else -> {
 -                // Should not happen as the conversion rate related use cases should not be available
 -                Twig.error { "Unexpected screen state" }
@@ -62038,45 +62068,45 @@ index d088550af..87a57b90e 100644
 +        return {
 +            if (ownsAmount(entered) && requestRate(exchangeRateRepository.state.value, entered) == null) {
 +                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
-@@ -210,0 +289 @@ class RequestVM(
+@@ -210,0 +285 @@ class RequestVM(
 +    }
-@@ -232,5 +311 @@ class RequestVM(
+@@ -232,5 +307 @@ class RequestVM(
 -                            AmountState(
 -                                amount = defaultAmount,
 -                                currency = it.amountState.currency,
 -                                isValid = null
 -                            )
 +                            it.amountState.copy(amount = defaultAmount, isValid = null)
-@@ -275,0 +351 @@ class RequestVM(
+@@ -275,0 +347 @@ class RequestVM(
 +        val current = request.value.amountState
-@@ -278 +354 @@ class RequestVM(
+@@ -278 +350 @@ class RequestVM(
 -                AmountState(
 +                current.copy(
-@@ -282 +358 @@ class RequestVM(
+@@ -282 +354 @@ class RequestVM(
 -                            request.value.amountState.amount
 +                            current.amount
-@@ -286,2 +362 @@ class RequestVM(
+@@ -286,2 +358 @@ class RequestVM(
 -                    currency = request.value.amountState.currency,
 -                    isValid = null
 +                    isValid = null,
-@@ -290,5 +365 @@ class RequestVM(
+@@ -290,5 +361 @@ class RequestVM(
 -                AmountState(
 -                    amount = request.value.amountState.amount,
 -                    currency = request.value.amountState.currency,
 -                    isValid = true
 -                )
 +                current.copy(isValid = true)
-@@ -296,5 +367 @@ class RequestVM(
+@@ -296,5 +363 @@ class RequestVM(
 -                AmountState(
 -                    amount = resultAmount,
 -                    currency = request.value.amountState.currency,
 -                    isValid = true
 -                )
 +                current.copy(amount = resultAmount, isValid = true)
-@@ -314 +381 @@ class RequestVM(
+@@ -314 +377 @@ class RequestVM(
 -                    newAmount.copy(amount = request.value.amountState.amount)
 +                    newAmount.copy(amount = current.amount)
-@@ -342,23 +409,2 @@ class RequestVM(
+@@ -342,23 +405,2 @@ class RequestVM(
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
 -        request.update {
 -            val memoAmount =
@@ -62102,10 +62132,10 @@ index d088550af..87a57b90e 100644
 -        }
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
-@@ -391 +437 @@ class RequestVM(
+@@ -391 +433 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +439,0 @@ class RequestVM(
+@@ -394,18 +435,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -62124,23 +62154,23 @@ index d088550af..87a57b90e 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -434,2 +462,2 @@ class RequestVM(
+@@ -434,2 +458,2 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
 +        if (conversion == null || request.value.amountState.currency == onSwitchTo) return
-@@ -458 +486 @@ class RequestVM(
+@@ -458 +482 @@ class RequestVM(
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                        AmountState(defaultAmount, onSwitchTo, null, conversion.fiatCurrency)
-@@ -460 +488,5 @@ class RequestVM(
+@@ -460 +484,5 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = newAmount,
 +                            currency = onSwitchTo,
 +                            fiatCurrency = conversion.fiatCurrency,
 +                        )
-@@ -487,0 +520,2 @@ class RequestVM(
-+private val REQUEST_RATE_MAX_AGE = 15.minutes
+@@ -487,0 +516,2 @@ class RequestVM(
++
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
 index 8d15e2f2b..76a8f37cb 100644
@@ -64489,53 +64519,57 @@ index 02557c26e..e9a36c83c 100644
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..823ef2e7e 100644
+index ab537808f..d6b470803 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -5 +4,0 @@ package co.electriccoin.zcash.ui.screen.send
 -import android.content.pm.PackageManager
-@@ -12,2 +10,0 @@ import androidx.compose.runtime.mutableStateOf
+@@ -10,0 +10 @@ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.rememberUpdatedState
+@@ -12,2 +11,0 @@ import androidx.compose.runtime.mutableStateOf
 -import androidx.compose.runtime.remember
 -import androidx.compose.runtime.rememberCoroutineScope
-@@ -16,0 +14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -16,0 +15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.navigation.NavBackStackEntry
-@@ -19 +16,0 @@ import cash.z.ecc.android.sdk.model.toZecString
+@@ -19 +17,0 @@ import cash.z.ecc.android.sdk.model.toZecString
 -import cash.z.ecc.android.sdk.type.AddressType
-@@ -24,0 +22 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -24,0 +23 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -27,0 +26 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
+@@ -27,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
-@@ -30 +28,0 @@ import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+@@ -30 +29,0 @@ import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -36,0 +35 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -36,0 +36 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.rememberScreenVisit
-@@ -40,2 +39,2 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
+@@ -40,2 +40,2 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
 -import co.electriccoin.zcash.ui.screen.scan.ScanArgs
 -import co.electriccoin.zcash.ui.screen.scan.ScanFlow
 +import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 +import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
-@@ -46,0 +46 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
+@@ -43,0 +44 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountState
++import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
+@@ -46,0 +48 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
-@@ -48,2 +48 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
+@@ -48,2 +50 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
 -import kotlinx.coroutines.Job
 -import kotlinx.coroutines.launch
 +import kotlinx.coroutines.flow.collectLatest
-@@ -55 +54,4 @@ import org.koin.core.parameter.parametersOf
+@@ -55 +56,4 @@ import org.koin.core.parameter.parametersOf
 -internal fun WrapSend(args: Send) {
 +internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
 +    val visit = rememberScreenVisit(entry)
 +    val access = koinInject<AppAccessSession>()
 +
-@@ -75 +77 @@ internal fun WrapSend(args: Send) {
+@@ -75 +79 @@ internal fun WrapSend(args: Send) {
 -    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 +    val hasCameraFeature = activity.packageManager.hasScanCamera()
-@@ -83 +85,4 @@ internal fun WrapSend(args: Send) {
+@@ -83 +87,4 @@ internal fun WrapSend(args: Send) {
 -    BackHandler { navigationRouter.back() }
 +    val actions = PaymentScanActions(
 +        navigationRouter, entry.id, visit, access, access.grant.collectAsStateWithLifecycle().value
 +    )
 +    BackHandler(onBack = actions::back)
-@@ -88,9 +93,2 @@ internal fun WrapSend(args: Send) {
+@@ -88,9 +95,2 @@ internal fun WrapSend(args: Send) {
 -        goToQrScanner = {
 -            navigationRouter.forward(
 -                ScanArgs(
@@ -64547,7 +64581,7 @@ index ab537808f..823ef2e7e 100644
 -        goBack = { navigationRouter.back() },
 +        goToQrScanner = { actions.open(args.isScanZip321Enabled) },
 +        goBack = actions::back,
-@@ -99 +97,7 @@ internal fun WrapSend(args: Send) {
+@@ -99 +99,7 @@ internal fun WrapSend(args: Send) {
 -        selectedAccount = selectedAccount
 +        sendEntryId = entry.id,
 +        selectedAccount = selectedAccount,
@@ -64556,20 +64590,20 @@ index ab537808f..823ef2e7e 100644
 +            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
 +            PaymentReviewOrigin(entry.id, displayed, permits).takeIf { permits() }
 +        },
-@@ -112,0 +117 @@ internal fun WrapSend(
+@@ -112,0 +119 @@ internal fun WrapSend(
 +    sendEntryId: String,
-@@ -113,0 +119 @@ internal fun WrapSend(
+@@ -113,0 +121 @@ internal fun WrapSend(
 +    capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
-@@ -115,2 +120,0 @@ internal fun WrapSend(
+@@ -115,2 +122,0 @@ internal fun WrapSend(
 -    val scope = rememberCoroutineScope()
 -
-@@ -119 +123 @@ internal fun WrapSend(
+@@ -119 +125 @@ internal fun WrapSend(
 -    val validateAddress = koinInject<ValidateAddressUseCase>()
 +    viewModel.initializeRecipient(sendArguments)
-@@ -134 +138 @@ internal fun WrapSend(
+@@ -134 +140 @@ internal fun WrapSend(
 -    val recipientAddressState by viewModel.recipientAddressState.collectAsStateWithLifecycle()
 +    val recipientAddressState = viewModel.recipientAddressState.collectAsStateWithLifecycle().value
-@@ -139,14 +142,0 @@ internal fun WrapSend(
+@@ -139,14 +144,0 @@ internal fun WrapSend(
 -    if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
 -        viewModel.onRecipientAddressChanged(
 -            RecipientAddressState.new(
@@ -64584,60 +64618,88 @@ index ab537808f..823ef2e7e 100644
 -        )
 -    }
 -
-@@ -161,3 +151 @@ internal fun WrapSend(
+@@ -161,3 +153 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type?.let { it == AddressType.Transparent }
 -                            ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -178,3 +166 @@ internal fun WrapSend(
+@@ -178,3 +168 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type
 -                            ?.let { it == AddressType.Transparent } ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -186 +171,0 @@ internal fun WrapSend(
+@@ -182,0 +171 @@ internal fun WrapSend(
++                    previousCode = amountState.fiatCode,
+@@ -185,8 +174 @@ internal fun WrapSend(
+-                AmountState.newFromFiat(
 -                    value = amountState.value.getString(context),
-@@ -188,3 +173 @@ internal fun WrapSend(
+-                    fiatValue = amountState.fiatValue.getString(context),
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type
 -                            ?.let { it == AddressType.Transparent } ?: false,
-+                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -220,3 +203,4 @@ internal fun WrapSend(
+-                    exchangeRateState = exchangeRateState,
+-                )
++                amountState.refreshFiat(context, recipientAddressState.type.isPublicRecipient, exchangeRateState)
+@@ -220,45 +202,8 @@ internal fun WrapSend(
 -    LaunchedEffect(Unit) {
 -        prefillSend().collect {
 -            when (it) {
-+    LaunchedEffect(sendEntryId, sendArguments.prefillToken) {
-+        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collectLatest { draft ->
-+            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
-+            when (val it = draft.data) {
-@@ -224 +207,0 @@ internal fun WrapSend(
+-                is PrefillSendData.All -> {
 -                    val type = validateAddress(it.address.orEmpty())
-@@ -227,6 +209,0 @@ internal fun WrapSend(
+-                    setSendStage(SendStage.Form)
+-                    setZecSend(null)
 -                    viewModel.onRecipientAddressChanged(
 -                        RecipientAddressState.new(
 -                            address = it.address.orEmpty(),
 -                            type = type
 -                        )
 -                    )
-@@ -245,2 +222,2 @@ internal fun WrapSend(
+-
+-                    val fee = it.fee
+-                    val value =
+-                        when {
+-                            fee == null -> it.amount
+-                            fee > it.amount -> it.amount
+-                            else -> it.amount - fee
+-                        }
+-
+-                    setAmountState(
+-                        AmountState.newFromZec(
+-                            value = stringRes(value, TickerLocation.HIDDEN).getString(context),
 -                            fiatValue = amountState.fiatValue.getString(context),
 -                            isTransparentOrTextRecipient = type == AddressType.Transparent,
-+                            fiatValue = "",
-+                            isTransparentOrTextRecipient = type.isPublicRecipient,
-@@ -254 +230,0 @@ internal fun WrapSend(
+-                            exchangeRateState = exchangeRateState,
+-                        )
+-                    )
+-                    setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
+-                }
+-
+-                is PrefillSendData.FromAddressScan -> {
 -                    val type = validateAddress(it.address)
-@@ -257,6 +232,0 @@ internal fun WrapSend(
+-                    setSendStage(SendStage.Form)
+-                    setZecSend(null)
 -                    viewModel.onRecipientAddressChanged(
 -                        RecipientAddressState.new(
 -                            address = it.address,
 -                            type = type
 -                        )
 -                    )
-@@ -284,2 +253,0 @@ internal fun WrapSend(
+-                }
+-            }
++    ApplySendPrefill(
++        sendEntryId, sendArguments.prefillToken, prefillSend, viewModel, exchangeRateState,
++    ) { data, amount ->
++        setSendStage(SendStage.Form)
++        setZecSend(null)
++        if (data is PrefillSendData.All && amount != null) {
++            setAmountState(amount)
++            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
+@@ -284,2 +228,0 @@ internal fun WrapSend(
 -    val recipientValidationJob = remember { mutableStateOf<Job?>(null) }
 -
-@@ -291,0 +260 @@ internal fun WrapSend(
+@@ -291,0 +235 @@ internal fun WrapSend(
 +        val renderedForm = viewModel.formRevision
-@@ -296,5 +265,5 @@ internal fun WrapSend(
+@@ -296,5 +240,5 @@ internal fun WrapSend(
 -                viewModel.onCreateZecSendClick(
 -                    newZecSend = newZecSend,
 -                    amountState = amountState,
@@ -64648,7 +64710,7 @@ index ab537808f..823ef2e7e 100644
 +                        newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
 +                    )
 +                }
-@@ -306,13 +275,4 @@ internal fun WrapSend(
+@@ -306,13 +250,4 @@ internal fun WrapSend(
 -            onRecipientAddressChange = { newAddress ->
 -                recipientValidationJob.value?.cancel()
 -                recipientValidationJob.value =
@@ -64666,19 +64728,50 @@ index ab537808f..823ef2e7e 100644
 +            setAmountState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setAmountState(it)
-@@ -320 +279,0 @@ internal fun WrapSend(
+@@ -320 +254,0 @@ internal fun WrapSend(
 -            setAmountState = setAmountState,
-@@ -322 +281,4 @@ internal fun WrapSend(
+@@ -322 +256,4 @@ internal fun WrapSend(
 -            setMemoState = setMemoState,
 +            setMemoState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setMemoState(it)
 +            },
-@@ -326 +288,3 @@ internal fun WrapSend(
+@@ -326 +263,3 @@ internal fun WrapSend(
 -            sendAddressBookState = sendAddressBookState,
 +            sendAddressBookState = viewModel.bindAddressBook(sendAddressBookState) {
 +                capturePaymentOrigin(selectedAccount)
 +            },
+@@ -330,0 +270,30 @@ internal fun WrapSend(
++
++@Composable
++internal fun ApplySendPrefill(
++    entryId: String,
++    token: String?,
++    prefill: PrefillSendUseCase,
++    viewModel: SendViewModel,
++    rate: ExchangeRateState,
++    apply: (PrefillSendData, AmountState?) -> Unit,
++) {
++    val context = LocalContext.current
++    val latestRate by rememberUpdatedState(rate)
++    val deliver by rememberUpdatedState(apply)
++    LaunchedEffect(entryId, token, prefill, viewModel) {
++        prefill.observe(entryId, token).collectLatest { draft ->
++            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
++            val amount = (draft.data as? PrefillSendData.All)?.let { data ->
++                val fee = data.fee
++                val value = if (fee == null || fee > data.amount) data.amount else data.amount - fee
++                AmountState.newFromZec(
++                    value = stringRes(value, TickerLocation.HIDDEN).getString(context),
++                    fiatValue = "",
++                    isTransparentOrTextRecipient = type.isPublicRecipient,
++                    exchangeRateState = latestRate,
++                )
++            }
++            deliver(draft.data, amount)
++        }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt
 index 234076c05..4468e4ee9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt
@@ -64921,35 +65014,63 @@ index fb69233f2..00702d247 100644
 +                } catch (_: Exception) {
 +                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
-index 8efabf05c..2a56a602f 100644
+index 8efabf05c..18c5aba67 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
-@@ -46,0 +47,5 @@ sealed interface AmountState {
-+            val retainedFiat = if (lastFieldChangedByUser == AmountField.FIAT && normalized.isNotBlank()) {
+@@ -9,0 +10 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -22,0 +24 @@ sealed interface AmountState {
++    val fiatCode: String?
+@@ -28,0 +31 @@ sealed interface AmountState {
++        override val fiatCode: String? = null,
+@@ -34 +37,2 @@ sealed interface AmountState {
+-        override val lastFieldChangedByUser: AmountField
++        override val lastFieldChangedByUser: AmountField,
++        override val fiatCode: String? = null,
+@@ -44 +48,2 @@ sealed interface AmountState {
+-            lastFieldChangedByUser: AmountField = AmountField.ZEC
++            lastFieldChangedByUser: AmountField = AmountField.ZEC,
++            previousCode: String? = null,
+@@ -46,0 +52,8 @@ sealed interface AmountState {
++            val expected = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
++            val sameCurrency = previousCode == null || expected == null || expected == previousCode
++            val fiatEdit = lastFieldChangedByUser == AmountField.FIAT
++            val retainedFiat = if (fiatEdit && normalized.isNotBlank() && sameCurrency) {
 +                fiatValue
 +            } else {
 +                ""
 +            }
-@@ -52 +57 @@ sealed interface AmountState {
+@@ -52 +65 @@ sealed interface AmountState {
 -                        stringRes(if (normalized.isBlank()) "" else fiatValue),
 +                        stringRes(retainedFiat),
-@@ -62 +67 @@ sealed interface AmountState {
+@@ -62 +75 @@ sealed interface AmountState {
 -                        stringRes(if (normalized.isBlank()) "" else fiatValue),
 +                        stringRes(retainedFiat),
-@@ -69 +74 @@ sealed interface AmountState {
+@@ -67,8 +80 @@ sealed interface AmountState {
+-            val currencyConversion =
+-                if (exchangeRateState !is ExchangeRateState.Data ||
 -                    (!exchangeRateState.isLoading && exchangeRateState.isStale)
-+                    exchangeRateState.isStale
-@@ -79 +84 @@ sealed interface AmountState {
+-                ) {
+-                    null
+-                } else {
+-                    exchangeRateState.currencyConversion
+-                }
++            val currencyConversion = exchangeRateState.usableConversion()
+@@ -79 +85 @@ sealed interface AmountState {
 -                    Invalid(stringRes(normalized), stringRes(fiatValue), lastFieldChangedByUser)
 +                    Invalid(stringRes(normalized), stringRes(retainedFiat), lastFieldChangedByUser)
-@@ -88 +93 @@ sealed interface AmountState {
+@@ -88 +94 @@ sealed interface AmountState {
 -                                stringRes(fiatValue)
 +                                stringRes(retainedFiat)
-@@ -104 +108,0 @@ sealed interface AmountState {
+@@ -98 +104,2 @@ sealed interface AmountState {
+-                        lastFieldChangedByUser = lastFieldChangedByUser
++                        lastFieldChangedByUser = lastFieldChangedByUser,
++                        fiatCode = if (fiatEdit) expected ?: previousCode else null,
+@@ -104 +110,0 @@ sealed interface AmountState {
 -        @Suppress("LongParameterList")
-@@ -106 +109,0 @@ sealed interface AmountState {
+@@ -106 +111,0 @@ sealed interface AmountState {
 -            value: String,
-@@ -112,37 +115,18 @@ sealed interface AmountState {
+@@ -112,37 +117,21 @@ sealed interface AmountState {
 -
 -            val fiatAmount =
 -                ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
@@ -64988,7 +65109,8 @@ index 8efabf05c..2a56a602f 100644
 -                    )
 -                }
 +            val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
-+            val conversion = (exchangeRateState as? ExchangeRateState.Data)?.currencyConversion
++            val conversion = exchangeRateState.usableConversion()
++            val code = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
 +            val zatoshi = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
 +
 +            // A later recipient or rate change must not revive a previous ZEC amount.
@@ -64996,35 +65118,62 @@ index 8efabf05c..2a56a602f 100644
 +                Invalid(
 +                    value = stringRes(""),
 +                    fiatValue = stringRes(normalized),
-+                    lastFieldChangedByUser = AmountField.FIAT
++                    lastFieldChangedByUser = AmountField.FIAT,
++                    fiatCode = code,
 +                )
 +            } else {
 +                Valid(
 +                    value = stringRes(zatoshi, TickerLocation.HIDDEN),
 +                    zatoshi = zatoshi,
 +                    fiatValue = stringRes(normalized),
-+                    lastFieldChangedByUser = AmountField.FIAT
++                    lastFieldChangedByUser = AmountField.FIAT,
++                    fiatCode = code,
 +                )
-@@ -172,0 +157,2 @@ sealed interface AmountState {
+@@ -155,0 +145 @@ sealed interface AmountState {
++        private const val KEY_FIAT_CODE = "fiat_code"
+@@ -172,0 +163,2 @@ sealed interface AmountState {
 +                            val restoredFiat =
 +                                stringRes(if (lastFieldChangedByUser == AmountField.FIAT) fiatAmountString else "")
-@@ -177 +163 @@ sealed interface AmountState {
+@@ -177 +169 @@ sealed interface AmountState {
 -                                        fiatValue = stringRes(fiatAmountString),
 +                                        fiatValue = restoredFiat,
-@@ -185,2 +171,2 @@ sealed interface AmountState {
+@@ -179 +171,2 @@ sealed interface AmountState {
+-                                        lastFieldChangedByUser = lastFieldChangedByUser
++                                        lastFieldChangedByUser = lastFieldChangedByUser,
++                                        fiatCode = it[KEY_FIAT_CODE] as? String,
+@@ -185,3 +178,4 @@ sealed interface AmountState {
 -                                        value = stringRes(amountString),
 -                                        fiatValue = stringRes(fiatAmountString),
+-                                        lastFieldChangedByUser = lastFieldChangedByUser
 +                                        value = lastFieldChangedByUser.invalidZecValue(amountString),
 +                                        fiatValue = restoredFiat,
-@@ -221,0 +208,8 @@ enum class AmountField { ZEC, FIAT }
++                                        lastFieldChangedByUser = lastFieldChangedByUser,
++                                        fiatCode = it[KEY_FIAT_CODE] as? String,
+@@ -211,0 +206 @@ sealed interface AmountState {
++            fiatCode?.let { saverMap[KEY_FIAT_CODE] = it }
+@@ -221,0 +217,22 @@ enum class AmountField { ZEC, FIAT }
 +
 +internal fun AmountState.hasInvalidFiatInput(rate: ExchangeRateState.Data): Boolean {
-+    val editable = !rate.isStale && rate.currencyConversion != null
++    val editable = rate.usableConversion() != null
 +    val fiatEdit = lastFieldChangedByUser == AmountField.FIAT && !fiatValue.isEmpty()
 +    return editable && this is AmountState.Invalid && fiatEdit
 +}
 +
 +internal fun AmountField.invalidZecValue(saved: String) = stringRes(if (this == AmountField.FIAT) "" else saved)
++
++/** Recalculate only in the currency the user actually entered. */
++internal fun AmountState.refreshFiat(
++    context: Context,
++    publicRecipient: Boolean,
++    rate: ExchangeRateState,
++): AmountState {
++    val expected = (rate as? ExchangeRateState.Data)?.expectedCurrency?.code
++    val input = if (expected != null && expected != fiatCode) "" else fiatValue.getString(context)
++    return when {
++        expected == null -> AmountState.Invalid(stringRes(""), stringRes(input), AmountField.FIAT, fiatCode)
++        else -> AmountState.newFromFiat(input, publicRecipient, rate)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 index 35a4fc25e..7283d6a8a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
@@ -65087,20 +65236,22 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..4d9f1f428 100644
+index 4e17a4f74..a752de59d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
 -import androidx.compose.ui.text.font.FontStyle
 @@ -55,0 +55 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -70 +69,0 @@ import co.electriccoin.zcash.ui.design.component.Spacer
+@@ -65,0 +66 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -70 +70,0 @@ import co.electriccoin.zcash.ui.design.component.Spacer
 -import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
-@@ -93,0 +93,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+@@ -93,0 +94,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 +import co.electriccoin.zcash.ui.screen.send.model.memoForReview
-@@ -195,18 +197,16 @@ private fun SendMainContent(
+@@ -195,18 +198,16 @@ private fun SendMainContent(
 -    WithoutPersonalizedLearning {
 -        SendForm(
 -            balanceWidgetState = balanceWidgetState,
@@ -65135,39 +65286,39 @@ index 4e17a4f74..4d9f1f428 100644
 +        sendState = sendState,
 +        modifier = modifier
 +    )
-@@ -216 +215,0 @@ private fun SendMainContent(
+@@ -216 +216,0 @@ private fun SendMainContent(
 -            reason = sendStage.error,
-@@ -285,5 +284 @@ private fun SendForm(
+@@ -285,5 +285 @@ private fun SendForm(
 -                (
 -                    recipientAddressState.type is AddressType.Valid &&
 -                        recipientAddressState.type !is AddressType.Transparent &&
 -                        recipientAddressState.type !is AddressType.Tex
 -                )
 +                (recipientAddressState.type is AddressType.Valid && !recipientAddressState.type.isPublicRecipient)
-@@ -294 +289 @@ private fun SendForm(
+@@ -294 +290 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
 +                if (!isMemoFieldAvailable) {
-@@ -299,4 +294 @@ private fun SendForm(
+@@ -299,4 +295 @@ private fun SendForm(
 -            isTransparentOrTextRecipient =
 -                recipientAddressState.type?.let {
 -                    it == AddressType.Transparent || it == AddressType.Tex
 -                } ?: false,
 +            isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-@@ -305 +297 @@ private fun SendForm(
+@@ -305 +298 @@ private fun SendForm(
 -            selectedAccount = selectedAccount
 +            spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -345 +337,2 @@ fun SendButton(
+@@ -345 +338,2 @@ fun SendButton(
 -    // Common conditions continuously checked for validity
 +    val reviewMemo =
 +        recipientAddressState.type.memoForReview((amountState as? AmountState.Valid)?.zatoshi, memoState)
-@@ -347 +340 @@ fun SendButton(
+@@ -347 +341 @@ fun SendButton(
 -        recipientAddressState.type !is AddressType.Invalid &&
 +        recipientAddressState.type is AddressType.Valid &&
-@@ -352,2 +345 @@ fun SendButton(
+@@ -352,2 +346 @@ fun SendButton(
 -            // A valid memo is necessary only for non-transparent recipient
 -            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
 +            reviewMemo != null
-@@ -364,7 +356 @@ fun SendButton(
+@@ -364,7 +357 @@ fun SendButton(
 -                        // Take memo for a valid non-transparent receiver only
 -                        memoString =
 -                            if (recipientAddressState.type == AddressType.Transparent) {
@@ -65176,7 +65327,7 @@ index 4e17a4f74..4d9f1f428 100644
 -                                memoState.text
 -                            },
 +                        memoString = reviewMemo ?: return@launch,
-@@ -491,38 +477,15 @@ fun SendFormAddressTextField(
+@@ -491,38 +478,15 @@ fun SendFormAddressTextField(
 -            suffix =
 -                if (hasCameraFeature) {
 -                    {
@@ -65230,7 +65381,7 @@ index 4e17a4f74..4d9f1f428 100644
 +                        painter = painterResource(sendAddressBookState.mode.icon),
 +                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
 +                    )
-@@ -530,2 +493,15 @@ fun SendFormAddressTextField(
+@@ -530,2 +494,15 @@ fun SendFormAddressTextField(
 -                            // Spacer(modifier = Modifier.width(6.dp))
 -                        }
 +                    if (hasCameraFeature) {
@@ -65248,54 +65399,57 @@ index 4e17a4f74..4d9f1f428 100644
 +                            painter = painterResource(R.drawable.qr_code_icon),
 +                            contentDescription = stringResource(R.string.send_scan_content_description),
 +                        )
-@@ -533,3 +509,2 @@ fun SendFormAddressTextField(
+@@ -533,3 +510,2 @@ fun SendFormAddressTextField(
 -                } else {
 -                    null
 -                },
 +                }
 +            },
-@@ -560 +535,2 @@ fun SendFormAmountTextField(
+@@ -560 +536,2 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
-@@ -579 +554,0 @@ fun SendFormAmountTextField(
+@@ -579 +555,0 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -610,0 +586 @@ fun SendFormAmountTextField(
+@@ -610,0 +587 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -617 +593 @@ fun SendFormAmountTextField(
+@@ -617 +594 @@ fun SendFormAmountTextField(
 -                            fiatValue = amountState.fiatValue.getString(context),
 +                            fiatValue = "",
-@@ -675 +651 @@ fun SendFormAmountTextField(
+@@ -675 +652 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
-+                    isEnabled = enabled && !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
-@@ -676,0 +653,6 @@ fun SendFormAmountTextField(
++                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
+@@ -676,0 +654,6 @@ fun SendFormAmountTextField(
 +                    error =
 +                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
 +                            stringResource(id = R.string.send_error_invalidAmount)
 +                        } else {
 +                            null
 +                        },
-@@ -680 +661,0 @@ fun SendFormAmountTextField(
+@@ -680 +662,0 @@ fun SendFormAmountTextField(
 -                                value = amountState.value.getString(context),
-@@ -736,0 +718 @@ fun SendFormMemoTextField(
+@@ -715 +697 @@ fun SendFormAmountTextField(
+-                                if (!exchangeRateState.isStale) {
++                                if (exchangeRateState.usableConversion() != null) {
+@@ -736,0 +719 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +740 @@ fun SendFormMemoTextField(
+@@ -758 +741 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -813,0 +796 @@ fun SendFormMemoTextField(
+@@ -813,0 +797 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-@@ -848,2 +831 @@ private fun PreviewSendFailure() {
+@@ -848,2 +832 @@ private fun PreviewSendFailure() {
 -                onConfirm = {},
 -                reason = "Insufficient balance"
 +                onConfirm = {}
-@@ -858 +839,0 @@ private fun SendFailure(
+@@ -858 +840,0 @@ private fun SendFailure(
 -    reason: String,
-@@ -861,4 +841,0 @@ private fun SendFailure(
+@@ -861,4 +842,0 @@ private fun SendFailure(
 -    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
 -    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
 -    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
 -
-@@ -868,16 +845,4 @@ private fun SendFailure(
+@@ -868,16 +846,4 @@ private fun SendFailure(
 -            Column(
 -                Modifier.verticalScroll(rememberScrollState())
 -            ) {
@@ -95539,10 +95693,10 @@ index 000000000..018c3acc7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatAmountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatAmountTest.kt
 new file mode 100644
-index 000000000..c73dce1b7
+index 000000000..6e056c0ee
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatAmountTest.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,90 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -95560,6 +95714,7 @@ index 000000000..c73dce1b7
 +import kotlin.test.assertEquals
 +import kotlin.test.assertIs
 +import kotlin.time.Clock
++import kotlin.time.Duration.Companion.minutes
 +
 +class SendFiatAmountTest {
 +    private val rate = ExchangeRateState.Data(
@@ -95599,6 +95754,24 @@ index 000000000..c73dce1b7
 +    }
 +
 +    @Test
++    fun unavailableOrWrongCurrencyCannotPriceAnEditablePayment() {
++        val expired = FiatCurrencyConversion(Clock.System.now() - 16.minutes, 100.0, FiatCurrency.USD)
++        val unavailable = listOf(
++            rate.copy(currencyConversion = expired),
++            rate.copy(isStale = true),
++            rate.copy(expectedCurrency = FiatCurrency("EUR")),
++        )
++        for (invalid in unavailable) {
++            val fiat = assertIs<AmountState.Invalid>(AmountState.newFromFiat("50", false, invalid))
++            assertEquals(stringRes("50"), fiat.fiatValue)
++            assertEquals(stringRes(""), fiat.value)
++            assertFalse(fiat.hasInvalidFiatInput(invalid))
++            assertEquals(stringRes(""), AmountState.newFromZec("1", "100", false, invalid).fiatValue)
++        }
++        assertIs<AmountState.Valid>(AmountState.newFromFiat("50", false, rate))
++    }
++
++    @Test
 +    fun restoreDropsLegacyZecOnlyForAnInvalidFiatEdit() {
 +        assertEquals(stringRes(""), AmountField.FIAT.invalidZecValue("2"))
 +        assertEquals(stringRes("0"), AmountField.ZEC.invalidZecValue("0"))
@@ -95616,10 +95789,10 @@ index 000000000..c73dce1b7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
 new file mode 100644
-index 000000000..cab49f99c
+index 000000000..7070b127e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,128 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -95636,7 +95809,21 @@ index 000000000..cab49f99c
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.screen.send.model.AmountState
++import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 +import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
++import cash.z.ecc.android.sdk.model.Zatoshi
++import cash.z.ecc.android.sdk.type.AddressType
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
++import co.electriccoin.zcash.ui.design.util.getString
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.flow.flowOf
++import org.robolectric.RuntimeEnvironment
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -95650,6 +95837,62 @@ index 000000000..cab49f99c
 +class SendFiatFieldTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun restoredFiatCannotBeReinterpretedInAnotherCurrency() {
++        val context = RuntimeEnvironment.getApplication()
++        val usd = ExchangeRateState.Data(
++            isLoading = false,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
++            onRefresh = {},
++        )
++        val eur = FiatCurrency("EUR")
++        val changed = usd.copy(
++            expectedCurrency = eur,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 50.0, eur),
++        )
++        val typed = AmountState.newFromFiat("100", false, usd)
++        val saver = AmountState.getSaver(context)
++        val saved = with(saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(typed) }
++        val restored = requireNotNull(saver.restore(requireNotNull(saved)))
++        val unavailable = restored.refreshFiat(context, false, ExchangeRateState.OptedOut)
++        assertEquals(typed, unavailable.refreshFiat(context, false, usd))
++        val cleared = assertIs<AmountState.Invalid>(unavailable.refreshFiat(context, false, changed))
++        assertEquals("", cleared.fiatValue.getString(context))
++    }
++
++    @Test
++    fun prefillUsesTheRateAtDeliveryEvenWhenTheRecipientDoesNotChange() {
++        val start = ExchangeRateState.Data(
++            isLoading = false,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
++            onRefresh = {},
++        )
++        val rate = mutableStateOf(start)
++        val pending = CompletableDeferred<AddressType>()
++        val draft = PrefillSendUseCase.Draft(
++            PrefillSendData.All(Zatoshi(100_000_000), "same", null, null), Job()
++        ) { true }
++        val source = mockk<PrefillSendUseCase> { every { observe("send", null) } returns flowOf(draft) }
++        val vm = mockk<SendViewModel> { coEvery { acceptPrefill(draft) } coAnswers { pending.await() } }
++        var delivered: AmountState? = null
++        compose.setContent {
++            ApplySendPrefill("send", null, source, vm, rate.value) { _, amount -> delivered = amount }
++        }
++        compose.runOnIdle {
++            coVerify(exactly = 1) { vm.acceptPrefill(draft) }
++            val refreshed = FiatCurrencyConversion(Clock.System.now(), 200.0, FiatCurrency.USD)
++            rate.value = start.copy(currencyConversion = refreshed)
++        }
++        compose.runOnIdle { pending.complete(AddressType.Unified) }
++        compose.runOnIdle {
++            val context = RuntimeEnvironment.getApplication()
++            val amount = assertIs<AmountState.Valid>(delivered)
++            assertEquals(200.0, amount.fiatValue.getString(context).toDouble())
++            coVerify(exactly = 1) { vm.acceptPrefill(draft) }
++            draft.job.cancel()
++        }
++    }
 +
 +    @Test
 +    fun correctingAnInvalidPublicFiatAmountRemovesTheError() {

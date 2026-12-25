@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -47,8 +48,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.MathContext
 import java.text.DecimalFormatSymbols
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 @Suppress("TooManyFunctions")
 class RequestVM(
@@ -255,11 +254,8 @@ class RequestVM(
         stage.value == RequestStage.AMOUNT && request.value.amountState === entered
 
     private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
-        val rate = state as? ExchangeRateState.Data ?: return null
-        val currency = if (entered.currency == RequestCurrency.FIAT) entered.fiatCurrency else rate.expectedCurrency
-        return rate.currencyConversion?.takeIf {
-            currency == rate.expectedCurrency && it.fiatCurrency == currency && it.priceOfZec.isFinite() &&
-                it.priceOfZec > 0 && !rate.isStale && Clock.System.now() - it.timestamp < REQUEST_RATE_MAX_AGE
+        return state.usableConversion()?.takeIf {
+            entered.currency != RequestCurrency.FIAT || entered.fiatCurrency == it.fiatCurrency
         }
     }
 
@@ -517,6 +513,6 @@ class RequestVM(
     }
 }
 
-private val REQUEST_RATE_MAX_AGE = 15.minutes
+
 
 private const val TEMP_FILE_NAME_PREFIX = "zip_321_request_qr_" // NON-NLS

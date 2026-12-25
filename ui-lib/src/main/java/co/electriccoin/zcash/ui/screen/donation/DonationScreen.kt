@@ -18,9 +18,11 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.rememberScreenVisit
@@ -59,9 +61,7 @@ fun DonationScreen(entry: NavBackStackEntry) {
     LaunchedEffect(exchangeRate, busy) {
         if (!busy) {
             amountState = if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
-                AmountState.newFromFiat(
-                    amountState.fiatValue.getString(context), false, exchangeRate
-                )
+                amountState.refreshFiat(context, false, exchangeRate)
             } else {
                 AmountState.newFromZec(
                     amountState.value.getString(context), amountState.fiatValue.getString(context), false, exchangeRate
@@ -70,7 +70,9 @@ fun DonationScreen(entry: NavBackStackEntry) {
         }
     }
     val displayed = account
-    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
+    val renderedAmount = amountState
+    val priced = renderedAmount.lastFieldChangedByUser != AmountField.FIAT || exchangeRate.usableConversion() != null
+    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 && priced }
     DonationView(
         state = DonationViewState(
             amountState = amountState,
@@ -88,8 +90,16 @@ fun DonationScreen(entry: NavBackStackEntry) {
         onMemoChanged = { if (!busy) { memoState = it; failed = false } },
         onToggleMemo = { if (!busy) memoExpanded = !memoExpanded },
         onReview = review@{
-            val reviewedAmount = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
-                ?: return@review
+            if (renderedAmount !== amountState) return@review
+            val reviewedAmount = zatoshi ?: return@review
+            if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
+                val latest = rates.state.value
+                val current = amountState.refreshFiat(context, false, latest)
+                if (current !is AmountState.Valid || current.zatoshi != reviewedAmount) {
+                    amountState = current
+                    return@review
+                }
+            }
             val reviewedMemo = (memoState as? MemoState.Correct)?.text ?: return@review
             val grant = access.capture()
             val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
