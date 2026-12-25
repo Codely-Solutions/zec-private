@@ -112,7 +112,6 @@ interface WalletRepository {
 // Initialization admission and interrupted-setup recovery share the same wallet mutation boundary.
 @Suppress("TooManyFunctions")
 class WalletRepositoryImpl(
-    configurationRepository: ConfigurationRepository,
     private val application: Application,
     private val lightWalletEndpointProvider: LightWalletEndpointProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
@@ -210,16 +209,14 @@ class WalletRepositoryImpl(
 
     override val secretState: StateFlow<SecretState> =
         combine(
-            configurationRepository.configurationFlow,
             onboardingWithWallet,
             recordWrittenBySetup,
             walletWriteAccess.setupVersion,
-        ) { config, (onboarding, read), recordOwner, setupVersion ->
+        ) { (onboarding, read), recordOwner, setupVersion ->
             when (read.availability) {
                 StoredWalletAvailability.CHECKING -> SecretState.LOADING
                 StoredWalletAvailability.UNAVAILABLE -> SecretState.UNAVAILABLE
                 else -> resolveSecretState(
-                    isConfigurationLoaded = config != null,
                     onboardingState = onboarding,
                     hasWallet = read.availability == StoredWalletAvailability.PRESENT,
                     storedByCurrentSetup = recordOwner == setupVersion,
@@ -579,13 +576,11 @@ enum class WalletInitializationState {
  * record requires authentication, and a missing record from an earlier setup requires recovery.
  */
 internal fun resolveSecretState(
-    isConfigurationLoaded: Boolean,
     onboardingState: OnboardingState,
     hasWallet: Boolean,
     storedByCurrentSetup: Boolean = false,
 ): SecretState =
     when {
-        !isConfigurationLoaded -> SecretState.LOADING
         onboardingState == OnboardingState.READY && hasWallet -> SecretState.READY
         hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
         onboardingState != OnboardingState.NONE -> SecretState.UNAVAILABLE

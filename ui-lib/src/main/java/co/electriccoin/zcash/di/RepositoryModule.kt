@@ -6,8 +6,6 @@ import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepository
 import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRepositoryImpl
-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.EphemeralAddressRepository
 import co.electriccoin.zcash.ui.common.repository.EphemeralAddressRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.EvaluationInterval
@@ -47,7 +45,6 @@ val repositoryModule =
     module {
         single { AppUpdateRepository(get(), get()) }
         singleOf(::WalletRepositoryImpl) bind WalletRepository::class
-        singleOf(::ConfigurationRepositoryImpl) bind ConfigurationRepository::class
         singleOf(::ExchangeRateRepositoryImpl) bind ExchangeRateRepository::class
         singleOf(::FiatCurrencyRepositoryImpl) bind FiatCurrencyRepository::class
         singleOf(::BiometricRepositoryImpl) bind BiometricRepository::class

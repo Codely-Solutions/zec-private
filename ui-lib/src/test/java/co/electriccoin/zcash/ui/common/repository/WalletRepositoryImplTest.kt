@@ -9,7 +9,6 @@ import cash.z.ecc.android.sdk.fixture.WalletFixture
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
-import co.electriccoin.zcash.configuration.model.map.Configuration
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.global.WalletSdkTransportRead
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
@@ -152,15 +151,22 @@ class WalletRepositoryImplTest {
 
     @Test
     fun `resolveSecretState combines the onboarding flag and wallet presence`() {
-        assertEquals(SecretState.READY, resolveSecretState(true, OnboardingState.READY, true))
-        assertEquals(SecretState.UNAVAILABLE, resolveSecretState(true, OnboardingState.READY, false))
-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NONE, false))
-        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NONE, true))
-        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
-        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
-        assertEquals(SecretState.SETTING_UP, resolveSecretState(true, OnboardingState.NONE, true, true))
-        assertEquals(SecretState.LOADING, resolveSecretState(false, OnboardingState.READY, true))
+        assertEquals(SecretState.READY, resolveSecretState(OnboardingState.READY, true))
+        assertEquals(SecretState.UNAVAILABLE, resolveSecretState(OnboardingState.READY, false))
+        assertEquals(SecretState.NONE, resolveSecretState(OnboardingState.NONE, false))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NONE, true))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NEEDS_WARN, true))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NEEDS_BACKUP, true))
+        assertEquals(SecretState.SETTING_UP, resolveSecretState(OnboardingState.NONE, true, true))
     }
+
+    @Test
+    fun freshWalletResolvesWithoutConfiguration() =
+        runTest {
+            val (repository, _) = newRepository(onboardingState = OnboardingState.NONE, initialWallet = null)
+
+            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+        }
 
     @Test
     fun missingStoredWalletRequiresRecovery() =
@@ -728,11 +734,6 @@ private suspend fun WalletRepositoryImplTest.newRepository(
         true
     }
 
-    val configurationRepository =
-        mockk<ConfigurationRepository> {
-            every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
-        }
-
     val sdkFixtureRoot = File("synthetic-sdk-fixture")
     val application = mockk<Application>(relaxed = true) {
         every { noBackupFilesDir } returns sdkFixtureRoot
@@ -778,7 +779,6 @@ private suspend fun WalletRepositoryImplTest.newRepository(
 
     val repository =
         WalletRepositoryImpl(
-            configurationRepository = configurationRepository,
             application = application,
             lightWalletEndpointProvider = lightWalletEndpointProvider,
             persistableWalletProvider = persistableWalletProvider,

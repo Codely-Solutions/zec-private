@@ -34028,23 +34028,28 @@ index 9c294ca9d..1b230233e 100644
 +            KrakenPriceProvider(get(), elapsedTimeMillis = get<GetMonotonicTimeProvider>()::invoke)
 +        } bind IndependentPriceProvider::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
-index 1c2a8787c..9a180202c 100644
+index 1c2a8787c..a259a2633 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/RepositoryModule.kt
-@@ -18,2 +17,0 @@ import co.electriccoin.zcash.ui.common.repository.FiatCurrencyRepositoryImpl
+@@ -9,2 +8,0 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRepositoryImpl
+-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
+-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepositoryImpl
+@@ -18,2 +15,0 @@ import co.electriccoin.zcash.ui.common.repository.FiatCurrencyRepositoryImpl
 -import co.electriccoin.zcash.ui.common.repository.FlexaRepository
 -import co.electriccoin.zcash.ui.common.repository.FlexaRepositoryImpl
-@@ -45,0 +44 @@ import org.koin.dsl.module
+@@ -45,0 +42 @@ import org.koin.dsl.module
 +import co.electriccoin.zcash.ui.screen.updates.AppUpdateRepository
-@@ -48,0 +48 @@ val repositoryModule =
+@@ -48,0 +46 @@ val repositoryModule =
 +        single { AppUpdateRepository(get(), get()) }
-@@ -53 +52,0 @@ val repositoryModule =
+@@ -50 +47,0 @@ val repositoryModule =
+-        singleOf(::ConfigurationRepositoryImpl) bind ConfigurationRepository::class
+@@ -53 +49,0 @@ val repositoryModule =
 -        singleOf(::FlexaRepositoryImpl) bind FlexaRepository::class
-@@ -56 +55 @@ val repositoryModule =
+@@ -56 +52 @@ val repositoryModule =
 -        singleOf(::TransactionRepositoryImpl) bind TransactionRepository::class
 +        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
-index c9262f680..625fc3eab 100644
+index c9262f680..8b5ad9836 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 @@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
@@ -34058,52 +34063,56 @@ index c9262f680..625fc3eab 100644
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 @@ -20,0 +25 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
-@@ -42 +46,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetFilteredActivitiesUseCase
+@@ -38 +42,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
+-import co.electriccoin.zcash.ui.common.usecase.GetConfigurationUseCase
+@@ -42 +45,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetFilteredActivitiesUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetFlexaStatusUseCase
-@@ -75 +78,0 @@ import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
+@@ -75 +77,0 @@ import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToAddressBookUseCase
-@@ -99 +101,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
+@@ -99 +100,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
-@@ -106 +107,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
+@@ -106 +106,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveSeedMismatchUseCase
-@@ -108 +108,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
+@@ -108 +107,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 -import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
-@@ -122 +121,0 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
+@@ -122 +120,0 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 -import co.electriccoin.zcash.ui.common.usecase.RecoverFromSeedMismatchUseCase
-@@ -137 +135,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+@@ -137 +134,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 -import co.electriccoin.zcash.ui.common.usecase.SendSupportEmailUseCase
-@@ -164,0 +163,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
+@@ -164,0 +162,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetWalletSdkDataUseCase
-@@ -187 +186,0 @@ val useCaseModule =
+@@ -178 +176,0 @@ val useCaseModule =
+-        factoryOf(::GetConfigurationUseCase)
+@@ -187 +184,0 @@ val useCaseModule =
 -        singleOf(::ObserveABContactPickedUseCase)
-@@ -188,0 +188 @@ val useCaseModule =
+@@ -188,0 +186 @@ val useCaseModule =
 +        singleOf(::CopyRecoveryToClipboardUseCase)
-@@ -201 +200,0 @@ val useCaseModule =
+@@ -201 +198,0 @@ val useCaseModule =
 -        factoryOf(::SendSupportEmailUseCase)
-@@ -220,0 +220,4 @@ val useCaseModule =
+@@ -220,0 +218,4 @@ val useCaseModule =
 +        singleOf(::ReviewedPaymentStore)
 +        singleOf(::SubmissionProgressStore)
 +        singleOf(::QueueReviewedPaymentUseCase)
 +        factoryOf(::PreparePaymentReviewUseCase)
-@@ -233 +235,0 @@ val useCaseModule =
+@@ -233 +233,0 @@ val useCaseModule =
 -        factoryOf(::ObserveTransactionSubmitStateUseCase)
-@@ -246 +247,0 @@ val useCaseModule =
+@@ -246 +245,0 @@ val useCaseModule =
 -        factoryOf(::NavigateToAddressBookUseCase)
-@@ -256 +256,0 @@ val useCaseModule =
+@@ -256 +254,0 @@ val useCaseModule =
 -        factoryOf(::CreateFlexaTransactionUseCase)
-@@ -261 +260,0 @@ val useCaseModule =
+@@ -261 +258,0 @@ val useCaseModule =
 -        factoryOf(::GetFlexaStatusUseCase)
-@@ -320 +319,4 @@ val useCaseModule =
+@@ -320 +317,4 @@ val useCaseModule =
 -        factoryOf(::ResetZashiUseCase)
 +        singleOf(::ResetProgressStore)
 +        singleOf(::DeleteLegacySharedExportsUseCase)
 +        single { ResetWalletSdkDataUseCase(get(), get(), get(), get(), get()) }
 +        singleOf(::ResetZashiUseCase)
-@@ -322,2 +323,0 @@ val useCaseModule =
+@@ -322,2 +321,0 @@ val useCaseModule =
 -        singleOf(::RecoverFromSeedMismatchUseCase)
 -        factoryOf(::ObserveSeedMismatchUseCase)
-@@ -325 +325 @@ val useCaseModule =
+@@ -325 +323 @@ val useCaseModule =
 -        factoryOf(::GetSwapStatusUseCase)
 +        factory { GetSwapStatusUseCase(get(), get(), get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
@@ -40968,20 +40977,33 @@ index f2e4afbff..29485de8e 100644
 +        (capability == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
 +            capability == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt
-index 549fbf800..05d18dfb3 100644
+deleted file mode 100644
+index 549fbf800..000000000
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt
-@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.repository
++++ /dev/null
+@@ -1,62 +0,0 @@
+-package co.electriccoin.zcash.ui.common.repository
+-
 -import cash.z.ecc.android.sdk.model.ZcashNetwork
-@@ -7,3 +5,0 @@ import co.electriccoin.zcash.configuration.model.map.Configuration
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+-import co.electriccoin.zcash.configuration.api.ConfigurationProvider
+-import co.electriccoin.zcash.configuration.model.map.Configuration
 -import co.electriccoin.zcash.ui.BuildConfig
 -import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 -import co.electriccoin.zcash.ui.configuration.ConfigurationEntries
-@@ -16,3 +11,0 @@ import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.SupervisorJob
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.first
 -import kotlinx.coroutines.flow.map
-@@ -23,7 +15,0 @@ interface ConfigurationRepository {
+-import kotlinx.coroutines.flow.stateIn
+-
+-interface ConfigurationRepository {
+-    val configurationFlow: StateFlow<Configuration?>
 -
 -    /**
 -     * Returns true if Flexa is available, false otherwise & null if loading.
@@ -40989,9 +41011,22 @@ index 549fbf800..05d18dfb3 100644
 -    val isFlexaAvailable: StateFlow<Boolean?>
 -
 -    suspend fun isFlexaAvailable(): Boolean
-@@ -34 +19,0 @@ class ConfigurationRepositoryImpl(
+-}
+-
+-class ConfigurationRepositoryImpl(
+-    androidConfigurationProvider: ConfigurationProvider,
 -    private val getVersionInfo: GetVersionInfoProvider,
-@@ -46,16 +30,0 @@ class ConfigurationRepositoryImpl(
+-) : ConfigurationRepository {
+-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+-
+-    override val configurationFlow: StateFlow<Configuration?> =
+-        androidConfigurationProvider
+-            .getConfigurationFlow()
+-            .stateIn(
+-                scope = scope,
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-                initialValue = null
+-            )
 -
 -    override val isFlexaAvailable: StateFlow<Boolean?> =
 -        configurationFlow
@@ -41008,6 +41043,7 @@ index 549fbf800..05d18dfb3 100644
 -            )
 -
 -    override suspend fun isFlexaAvailable(): Boolean = isFlexaAvailable.filterNotNull().first()
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt
 new file mode 100644
 index 000000000..ba63e6fdd
@@ -43015,7 +43051,7 @@ index 26bf877f4..a10a9a20b 100644
 +private fun createTimestamp(overview: TransactionOverview): Instant? =
 +    overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
-index fa652b038..6e8e64aab 100644
+index fa652b038..17e9c7db2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 @@ -6 +5,0 @@ import androidx.annotation.VisibleForTesting
@@ -43080,20 +43116,22 @@ index fa652b038..6e8e64aab 100644
 @@ -82,0 +112,2 @@ interface WalletRepository {
 +// Initialization admission and interrupted-setup recovery share the same wallet mutation boundary.
 +@Suppress("TooManyFunctions")
-@@ -94 +125,4 @@ class WalletRepositoryImpl(
+@@ -84 +114,0 @@ class WalletRepositoryImpl(
+-    configurationRepository: ConfigurationRepository,
+@@ -94 +124,4 @@ class WalletRepositoryImpl(
 -    private val sdkEncryptedPreferenceRecoveryProvider: SdkEncryptedPreferenceRecoveryProvider,
 +    private val resetProgressStore: ResetProgressStore,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val addressBookStorageProvider: AddressBookStorageProvider,
 +    private val transportGate: WalletSdkTransportGate? = null,
-@@ -104,5 +138 @@ class WalletRepositoryImpl(
+@@ -104,5 +137 @@ class WalletRepositoryImpl(
 -    /**
 -     * Serializes the startup self-heal ([init]) against wallet creation and restore, so the erase
 -     * in [resetOnboardingIfWalletMissing] can never interleave with a wallet those paths are in
 -     * the middle of storing.
 -     */
 +    // Serializes startup repair and initialization against their original wallet.
-@@ -110,0 +141,10 @@ class WalletRepositoryImpl(
+@@ -110,0 +140,10 @@ class WalletRepositoryImpl(
 +    private val initialization = MutableStateFlow(WalletInitializationState.IDLE)
 +    private val recordWrittenBySetup = MutableStateFlow<Long?>(null)
 +    private val onboardingBeforeCommit = MutableStateFlow<Pair<Long, OnboardingState>?>(null)
@@ -43104,7 +43142,7 @@ index fa652b038..6e8e64aab 100644
 +    private var acceptedSetupVersion: Long? = null
 +    private var acceptedContinue = false
 +
-@@ -121,7 +161,22 @@ class WalletRepositoryImpl(
+@@ -121,7 +160,22 @@ class WalletRepositoryImpl(
 -    private val onboardingState =
 -        flow {
 -            emitAll(
@@ -43134,10 +43172,10 @@ index fa652b038..6e8e64aab 100644
 +            transport?.generation != current -> StoredWalletAvailability.CHECKING
 +            !transport.verified -> StoredWalletAvailability.UNAVAILABLE
 +            else -> StoredWalletAvailability.PRESENT
-@@ -128,0 +184,2 @@ class WalletRepositoryImpl(
+@@ -128,0 +183,2 @@ class WalletRepositoryImpl(
 +        read.copy(availability = availability)
 +    }
-@@ -130,14 +187,16 @@ class WalletRepositoryImpl(
+@@ -130,14 +186,16 @@ class WalletRepositoryImpl(
 -    /**
 -     * The encrypted wallet store is only awaited when [onboardingState] already claims a wallet
 -     * exists; a fresh install with the flag at its default has nothing to read there, so its
@@ -43168,14 +43206,14 @@ index fa652b038..6e8e64aab 100644
 +            read.availability == StoredWalletAvailability.ABSENT && hasWalletWithoutRecord(onboarding) ->
 +                StoredWalletAvailability.UNAVAILABLE
 +            else -> read.availability
-@@ -144,0 +204,6 @@ class WalletRepositoryImpl(
+@@ -144,0 +203,6 @@ class WalletRepositoryImpl(
 +        (onboarding ?: OnboardingState.NEEDS_WARN) to StoredWalletAvailabilityRead(generation, availability)
 +    }.stateIn(
 +            sharingScope,
 +            SharingStarted.Eagerly,
 +            OnboardingState.NONE to StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING),
 +        )
-@@ -146,9 +210,0 @@ class WalletRepositoryImpl(
+@@ -146,9 +209,0 @@ class WalletRepositoryImpl(
 -    /**
 -     * READY additionally requires a stored wallet ([resolveSecretState]), because the plain
 -     * onboarding flag and the encrypted wallet store can diverge when the encrypted store is
@@ -43185,7 +43223,8 @@ index fa652b038..6e8e64aab 100644
 -     * collecting the same underlying store, rather than misrouting an intact-but-unreadable store
 -     * to onboarding.
 -     */
-@@ -158,7 +214,14 @@ class WalletRepositoryImpl(
+@@ -157,8 +212,13 @@ class WalletRepositoryImpl(
+-            configurationRepository.configurationFlow,
 -            onboardingWithWallet
 -        ) { config, (onboardingState, hasWallet) ->
 -            resolveSecretState(
@@ -43196,27 +43235,26 @@ index fa652b038..6e8e64aab 100644
 +            onboardingWithWallet,
 +            recordWrittenBySetup,
 +            walletWriteAccess.setupVersion,
-+        ) { config, (onboarding, read), recordOwner, setupVersion ->
++        ) { (onboarding, read), recordOwner, setupVersion ->
 +            when (read.availability) {
 +                StoredWalletAvailability.CHECKING -> SecretState.LOADING
 +                StoredWalletAvailability.UNAVAILABLE -> SecretState.UNAVAILABLE
 +                else -> resolveSecretState(
-+                    isConfigurationLoaded = config != null,
 +                    onboardingState = onboarding,
 +                    hasWallet = read.availability == StoredWalletAvailability.PRESENT,
 +                    storedByCurrentSetup = recordOwner == setupVersion,
 +                )
 +            }
-@@ -168 +231 @@ class WalletRepositoryImpl(
+@@ -168 +228 @@ class WalletRepositoryImpl(
 -            initialValue = SecretState.LOADING
 +            initialValue = SecretState.LOADING,
-@@ -170,0 +234 @@ class WalletRepositoryImpl(
+@@ -170,0 +231 @@ class WalletRepositoryImpl(
 +
-@@ -190,2 +254 @@ class WalletRepositoryImpl(
+@@ -190,2 +251 @@ class WalletRepositoryImpl(
 -                synchronizerProvider
 -                    .synchronizer
 +                benchmarkEngines(synchronizerProvider.synchronizer, persistableWalletProvider.persistableWallet)
-@@ -194,11 +257,2 @@ class WalletRepositoryImpl(
+@@ -194,11 +254,2 @@ class WalletRepositoryImpl(
 -                        val result =
 -                            if (synchronizer == null || (
 -                                    synchronizerEmitted &&
@@ -43230,27 +43268,27 @@ index fa652b038..6e8e64aab 100644
 -                            }
 +                        val reuse = synchronizerEmitted && previousState?.hasCompletedResult == true &&
 +                            !previousState.servers.isNullOrEmpty()
-@@ -210 +264 @@ class WalletRepositoryImpl(
+@@ -210 +261 @@ class WalletRepositoryImpl(
 -                        result
 +                        synchronizer.takeUnless { reuse } to (synchronizer != null)
-@@ -212 +266 @@ class WalletRepositoryImpl(
+@@ -212 +263 @@ class WalletRepositoryImpl(
 -            }.flatMapLatest { synchronizer ->
 +            }.flatMapLatest { (synchronizer, isAvailable) ->
-@@ -218,2 +272 @@ class WalletRepositoryImpl(
+@@ -218,2 +269 @@ class WalletRepositoryImpl(
 -                                previousFastestEndpoints?.copy(isLoading = true)
 -                                    ?: FastestServersState(servers = null, isLoading = true)
 +                                FastestServersState(servers = previousFastestEndpoints?.servers, isLoading = true)
-@@ -231,4 +284,2 @@ class WalletRepositoryImpl(
+@@ -231,4 +281,2 @@ class WalletRepositoryImpl(
 -                    previousFastestEndpoints ?: FastestServersState(
 -                        servers = emptyList(),
 -                        isLoading = false
 -                    )
 +                    previousFastestEndpoints?.copy(isLoading = false, isAvailable = isAvailable)
 +                        ?: FastestServersState(servers = null, isLoading = false, isAvailable = isAvailable)
-@@ -241 +292 @@ class WalletRepositoryImpl(
+@@ -241 +289 @@ class WalletRepositoryImpl(
 -                initialValue = FastestServersState(servers = emptyList(), isLoading = true)
 +                initialValue = FastestServersState(servers = null, isLoading = true, isAvailable = false)
-@@ -252,0 +304,16 @@ class WalletRepositoryImpl(
+@@ -252,0 +301,16 @@ class WalletRepositoryImpl(
 +    @Suppress("TooGenericExceptionCaught")
 +    override fun canResetUnavailableWallet(): Boolean {
 +        val (_, read) = onboardingWithWallet.value
@@ -43267,29 +43305,29 @@ index fa652b038..6e8e64aab 100644
 +        if (restarted == true) init()
 +    }
 +
-@@ -257,0 +325,2 @@ class WalletRepositoryImpl(
+@@ -257,0 +322,2 @@ class WalletRepositoryImpl(
 +                    if (resetProgressStore.isPending.value) return@withLock
 +                    val version = persistableWalletProvider.writeVersion
-@@ -259,3 +328 @@ class WalletRepositoryImpl(
+@@ -259,3 +325 @@ class WalletRepositoryImpl(
 -                    val onboarding = onboardingState.first()
 -                    migrateDecommissionedEndpointIfNeeded(wallet)
 -                    resetOnboardingIfWalletMissing(wallet = wallet, onboardingState = onboarding)
 +                    if (!resetProgressStore.isPending.value) migrateDecommissionedEndpointIfNeeded(wallet, version)
-@@ -262,0 +330,2 @@ class WalletRepositoryImpl(
+@@ -262,0 +327,2 @@ class WalletRepositoryImpl(
 +            } catch (e: CancellationException) {
 +                throw e
-@@ -264 +333 @@ class WalletRepositoryImpl(
+@@ -264 +330 @@ class WalletRepositoryImpl(
 -                Twig.error(e) { "Startup wallet consistency checks failed; will retry on next launch" }
 +                Twig.error { "Startup wallet consistency check failed: ${e.javaClass.simpleName}" }
-@@ -269 +338 @@ class WalletRepositoryImpl(
+@@ -269 +335 @@ class WalletRepositoryImpl(
 -    private suspend fun migrateDecommissionedEndpointIfNeeded(wallet: PersistableWallet?) {
 +    private suspend fun migrateDecommissionedEndpointIfNeeded(wallet: PersistableWallet?, version: Long) {
-@@ -272 +341,3 @@ class WalletRepositoryImpl(
+@@ -272 +338,3 @@ class WalletRepositoryImpl(
 -            persistWalletInternal(wallet.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint()))
 +            persistableWalletProvider.storeIfCurrent(
 +                wallet, wallet.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint()), version,
 +            )
-@@ -276,32 +347,4 @@ class WalletRepositoryImpl(
+@@ -276,32 +344,4 @@ class WalletRepositoryImpl(
 -    /**
 -     * Self-heals a wallet-less READY state (MOB-1836): the onboarding flag and the encrypted
 -     * wallet store live in separate preference files and can diverge when the encrypted store is
@@ -43326,12 +43364,12 @@ index fa652b038..6e8e64aab 100644
 +        onboarding != OnboardingState.NONE || hasInactiveSdkWalletData(
 +            application, ZcashNetwork.fromResources(application),
 +        )
-@@ -309,4 +351,0 @@ class WalletRepositoryImpl(
+@@ -309,4 +348,0 @@ class WalletRepositoryImpl(
 -        if (persistableWalletProvider.getPersistableWallet() != null) {
 -            Twig.warn { "A wallet was stored while self-healing; keeping its data instead of erasing" }
 -            return
 -        }
-@@ -314,6 +353,9 @@ class WalletRepositoryImpl(
+@@ -314,6 +350,9 @@ class WalletRepositoryImpl(
 -        runCatching { Synchronizer.erase(application, ZcashNetwork.fromResources(application)) }
 -            .onFailure {
 -                Twig.error(it) { "Erasing stale wallet data failed; continuing" }
@@ -43347,7 +43385,7 @@ index fa652b038..6e8e64aab 100644
 +        persistableWalletProvider.storeIfCurrent(
 +            expected, expected.copy(endpoint = endpoint), version, EndpointChange.SWITCH, canCommit,
 +        )
-@@ -321,5 +363,12 @@ class WalletRepositoryImpl(
+@@ -321,5 +360,12 @@ class WalletRepositoryImpl(
 -    override suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint) {
 -        val selectedWallet = persistableWalletProvider.getPersistableWallet() ?: return
 -        val selectedEndpoint = selectedWallet.endpoint
@@ -43365,9 +43403,9 @@ index fa652b038..6e8e64aab 100644
 +            selected, selected.copy(endpoint = endpoint), version,
 +            if (automatic) EndpointChange.AUTOMATIC else EndpointChange.MANUAL,
 +        )
-@@ -328,0 +378 @@ class WalletRepositoryImpl(
+@@ -328,0 +375 @@ class WalletRepositoryImpl(
 +        recordWrittenBySetup.value = walletWriteAccess.setupAdmissionVersion
-@@ -333,14 +383,23 @@ class WalletRepositoryImpl(
+@@ -333,14 +380,23 @@ class WalletRepositoryImpl(
 -        scope.launch {
 -            walletMutation.withLock {
 -                val zcashNetwork = ZcashNetwork.fromResources(application)
@@ -43405,7 +43443,7 @@ index fa652b038..6e8e64aab 100644
 +        initializeWallet(continuing = true) { stored ->
 +            if (stored == null) throw WalletSetupConflictException()
 +            finishExistingWalletInitialization(stored)
-@@ -355,4 +414,12 @@ class WalletRepositoryImpl(
+@@ -355,4 +411,12 @@ class WalletRepositoryImpl(
 -        StandardPreferenceKeys.ONBOARDING_STATE.putValue(
 -            preferenceProvider = standardPreferenceProvider(),
 -            newValue = onboardingState.toNumber()
@@ -43422,14 +43460,14 @@ index fa652b038..6e8e64aab 100644
 +            ) { walletWriteAccess.setupAdmissionVersion == version }) { "Wallet setup state was not committed" }
 +        }
 +        onboardingBeforeCommit.value = null
-@@ -363 +430 @@ class WalletRepositoryImpl(
+@@ -363 +427 @@ class WalletRepositoryImpl(
 -            if (!fastestEndpoints.value.isLoading) {
 +            if (fastestEndpoints.value.canRefresh) {
-@@ -372 +439,2 @@ class WalletRepositoryImpl(
+@@ -372 +436,2 @@ class WalletRepositoryImpl(
 -        birthday: BlockHeight
 +        birthday: BlockHeight,
 +        enableTor: Boolean?,
-@@ -374,10 +442,19 @@ class WalletRepositoryImpl(
+@@ -374,10 +439,19 @@ class WalletRepositoryImpl(
 -        scope.launch {
 -            walletMutation.withLock {
 -                val restoredWallet =
@@ -43459,7 +43497,7 @@ index fa652b038..6e8e64aab 100644
 +                )
 +            candidate = restoredWallet
 +            if (enableTor == null) {
-@@ -385,4 +462,74 @@ class WalletRepositoryImpl(
+@@ -385,4 +459,74 @@ class WalletRepositoryImpl(
 -                walletRestoringStateProvider.store(WalletRestoringState.RESTORING)
 -                walletBackupFlagStorageProvider.store(true)
 -                restoreTimestampDataSource.getOrCreate()
@@ -43538,12 +43576,12 @@ index fa652b038..6e8e64aab 100644
 +                // SDK/storage exceptions can contain sensitive material; expose only a generic failure.
 +                Twig.error { "Wallet initialization failed; the accepted operation can be retried" }
 +                failed = true
-@@ -389,0 +537,4 @@ class WalletRepositoryImpl(
+@@ -389,0 +534,4 @@ class WalletRepositoryImpl(
 +        }.invokeOnCompletion {
 +            // Also releases admission when the scope was cancelled before the coroutine started.
 +            initialization.value =
 +                if (failed || it != null) WalletInitializationState.FAILED else WalletInitializationState.IDLE
-@@ -391,0 +543,28 @@ class WalletRepositoryImpl(
+@@ -391,0 +540,28 @@ class WalletRepositoryImpl(
 +
 +    private suspend fun runAcceptedSetup(continuing: Boolean, accepted: suspend (PersistableWallet?) -> Unit) {
 +        val stored = persistableWalletProvider.getPersistableWallet()
@@ -43572,7 +43610,7 @@ index fa652b038..6e8e64aab 100644
 +    IDLE,
 +    RUNNING,
 +    FAILED
-@@ -399,5 +578,2 @@ class WalletRepositoryImpl(
+@@ -399,5 +575,2 @@ class WalletRepositoryImpl(
 - * Every other [OnboardingState] resolves to [SecretState.NONE], a stored wallet notwithstanding.
 - * [OnboardingState.NEEDS_WARN] and [OnboardingState.NEEDS_BACKUP] are ordinals of an earlier
 - * onboarding flow that nothing writes any more — [WalletRepositoryImpl] only ever persists
@@ -43580,12 +43618,16 @@ index fa652b038..6e8e64aab 100644
 - * completion, so routing a wallet found under them back to onboarding is the intended outcome.
 + * Setup can keep its original in-process grant after storing a wallet. A new grant over a partial
 + * record requires authentication, and a missing record from an earlier setup requires recovery.
-@@ -408,0 +585 @@ internal fun resolveSecretState(
+@@ -406 +578,0 @@ internal fun resolveSecretState(
+-    isConfigurationLoaded: Boolean,
+@@ -408,0 +581 @@ internal fun resolveSecretState(
 +    storedByCurrentSetup: Boolean = false,
-@@ -412,0 +590,2 @@ internal fun resolveSecretState(
+@@ -411 +583,0 @@ internal fun resolveSecretState(
+-        !isConfigurationLoaded -> SecretState.LOADING
+@@ -412,0 +585,2 @@ internal fun resolveSecretState(
 +        hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
 +        onboardingState != OnboardingState.NONE -> SecretState.UNAVAILABLE
-@@ -414,0 +594,5 @@ internal fun resolveSecretState(
+@@ -414,0 +589,5 @@ internal fun resolveSecretState(
 +
 +internal fun benchmarkEngines(engines: Flow<Synchronizer?>, wallets: Flow<PersistableWallet?>): Flow<Synchronizer?> =
 +    combine(engines, wallets) { engine, wallet ->
@@ -44869,6 +44911,21 @@ index 0c438dc66..f43b93364 100644
 @@ -24 +25 @@ class GetAutomaticEndpointUseCase(
 -        fastest
 +        fastest?.takeUnless { persisted != null && WalletRelay.isRelay(persisted) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetConfigurationUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetConfigurationUseCase.kt
+deleted file mode 100644
+index f5e51285b..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetConfigurationUseCase.kt
++++ /dev/null
+@@ -1,9 +0,0 @@
+-package co.electriccoin.zcash.ui.common.usecase
+-
+-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
+-
+-class GetConfigurationUseCase(
+-    private val configurationRepository: ConfigurationRepository
+-) {
+-    fun observe() = configurationRepository.configurationFlow
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 index 48c238fb1..2c0064b49 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
@@ -78670,7 +78727,7 @@ index e84e8e2b1..ba4b84797 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
-index 0bc7a1124..2b3f53d40 100644
+index 0bc7a1124..97e707b52 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 @@ -4,0 +5,2 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -78680,45 +78737,46 @@ index 0bc7a1124..2b3f53d40 100644
 +import cash.z.ecc.android.sdk.fixture.WalletFixture
 +import cash.z.ecc.android.sdk.model.SeedPhrase
 +import cash.z.ecc.android.sdk.model.ZcashNetwork
-@@ -8 +13,2 @@ import co.electriccoin.zcash.configuration.model.map.Configuration
+@@ -7,2 +12,2 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+-import co.electriccoin.zcash.configuration.model.map.Configuration
 -import co.electriccoin.zcash.crash.android.GlobalCrashReporter
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
 +import co.electriccoin.zcash.global.WalletSdkTransportRead
-@@ -14,0 +21 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+@@ -14,0 +20 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
-@@ -18 +25,2 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+@@ -18 +24,2 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 -import co.electriccoin.zcash.ui.common.provider.SdkEncryptedPreferenceRecoveryProvider
 +import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 +import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
-@@ -21,0 +30 @@ import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+@@ -21,0 +29 @@ import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -23,0 +33 @@ import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+@@ -23,0 +32 @@ import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -30 +39,0 @@ import io.mockk.unmockkAll
+@@ -30 +38,0 @@ import io.mockk.unmockkAll
 -import io.mockk.verify
-@@ -31,0 +41 @@ import kotlinx.coroutines.CoroutineScope
+@@ -31,0 +40 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CompletableDeferred
-@@ -36,0 +47 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -36,0 +46 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.collect
-@@ -39,0 +51 @@ import kotlinx.coroutines.flow.map
+@@ -39,0 +50 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.launch
-@@ -43,0 +56,4 @@ import kotlinx.coroutines.test.runTest
+@@ -43,0 +55,4 @@ import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.runCurrent
 +import java.io.File
 +import java.io.IOException
 +import java.util.concurrent.atomic.AtomicInteger
-@@ -47,0 +64,2 @@ import kotlin.test.assertEquals
+@@ -47,0 +63,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -52,2 +70,2 @@ import kotlin.test.assertEquals
+@@ -52,2 +69,2 @@ import kotlin.test.assertEquals
 - * provable corruption. [resolveSecretState] and [WalletRepositoryImpl.init]'s self-heal must keep
 - * a wallet-less app from ever presenting [SecretState.READY].
 + * provable corruption. [resolveSecretState] and [WalletRepositoryImpl.init] keep a wallet-less app
 + * out of READY and preserve its SDK data for explicit recovery.
-@@ -57 +75 @@ class WalletRepositoryImplTest {
+@@ -57 +74 @@ class WalletRepositoryImplTest {
 -    private val scopes = mutableListOf<CoroutineScope>()
 +    internal val scopes = mutableListOf<CoroutineScope>()
-@@ -66,0 +85,61 @@ class WalletRepositoryImplTest {
+@@ -66,0 +84,61 @@ class WalletRepositoryImplTest {
 +    @Test
 +    fun emptyBenchmarkCanRetryAndWithdrawsReadinessWhenItsEngineCloses() = runTest {
 +        val engines = MutableStateFlow<Synchronizer?>(null)
@@ -78780,24 +78838,37 @@ index 0bc7a1124..2b3f53d40 100644
 +        coVerify(exactly = 0) { replacement.getFastestServers(any()) }
 +    }
 +
-@@ -77 +156 @@ class WalletRepositoryImplTest {
+@@ -76,7 +154,7 @@ class WalletRepositoryImplTest {
+-        assertEquals(SecretState.READY, resolveSecretState(true, OnboardingState.READY, true))
 -        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.READY, false))
-+        assertEquals(SecretState.UNAVAILABLE, resolveSecretState(true, OnboardingState.READY, false))
-@@ -79,3 +158,4 @@ class WalletRepositoryImplTest {
+-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NONE, false))
 -        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NONE, true))
 -        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
 -        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
-+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NONE, true))
-+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
-+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
-+        assertEquals(SecretState.SETTING_UP, resolveSecretState(true, OnboardingState.NONE, true, true))
-@@ -86 +166 @@ class WalletRepositoryImplTest {
+-        assertEquals(SecretState.LOADING, resolveSecretState(false, OnboardingState.READY, true))
++        assertEquals(SecretState.READY, resolveSecretState(OnboardingState.READY, true))
++        assertEquals(SecretState.UNAVAILABLE, resolveSecretState(OnboardingState.READY, false))
++        assertEquals(SecretState.NONE, resolveSecretState(OnboardingState.NONE, false))
++        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NONE, true))
++        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NEEDS_WARN, true))
++        assertEquals(SecretState.INCOMPLETE, resolveSecretState(OnboardingState.NEEDS_BACKUP, true))
++        assertEquals(SecretState.SETTING_UP, resolveSecretState(OnboardingState.NONE, true, true))
+@@ -86 +164 @@ class WalletRepositoryImplTest {
 -    fun secretStateFlowResolvesNoneWhenWalletIsMissing() =
++    fun freshWalletResolvesWithoutConfiguration() =
+@@ -88 +166 @@ class WalletRepositoryImplTest {
+-            val (repository, _) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
++            val (repository, _) = newRepository(onboardingState = OnboardingState.NONE, initialWallet = null)
+@@ -92,0 +171,8 @@ class WalletRepositoryImplTest {
++    @Test
 +    fun missingStoredWalletRequiresRecovery() =
-@@ -90 +170 @@ class WalletRepositoryImplTest {
--            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
++        runTest {
++            val (repository, _) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
++
 +            assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
-@@ -103 +183,19 @@ class WalletRepositoryImplTest {
++        }
++
+@@ -103 +189,19 @@ class WalletRepositoryImplTest {
 -    fun secretStateDoesNotWaitOnTheWalletStoreWhenFlagIsNotReady() =
 +    fun incompleteOnboardingWaitsForTheWalletRecordRead() = runTest {
 +        val reads = MutableStateFlow(StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING))
@@ -78818,14 +78889,14 @@ index 0bc7a1124..2b3f53d40 100644
 +
 +    @Test
 +    fun createNewWalletStoresWalletBeforeMarkingOnboardingReady() =
-@@ -105,4 +203,2 @@ class WalletRepositoryImplTest {
+@@ -105,4 +209,2 @@ class WalletRepositoryImplTest {
 -            val neverEmittingWalletProvider =
 -                mockk<PersistableWalletProvider> {
 -                    every { persistableWallet } returns MutableSharedFlow()
 -                }
 +            val (repository, harness) = newRepository(onboardingState = OnboardingState.NONE, initialWallet = null)
 +            repository.useTestScope(testScheduler)
-@@ -110,6 +206,2 @@ class WalletRepositoryImplTest {
+@@ -110,6 +212,2 @@ class WalletRepositoryImplTest {
 -            val (repository, _) =
 -                newRepository(
 -                    onboardingState = OnboardingState.NONE,
@@ -78834,13 +78905,13 @@ index 0bc7a1124..2b3f53d40 100644
 -                )
 +            repository.createNewWallet()
 +            advanceUntilIdle()
-@@ -117 +209 @@ class WalletRepositoryImplTest {
+@@ -117 +215 @@ class WalletRepositoryImplTest {
 -            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
 +            assertEquals(listOf("wallet", "restoring=INITIATING", "onboarding=3"), harness.events)
-@@ -121 +213 @@ class WalletRepositoryImplTest {
+@@ -121 +219 @@ class WalletRepositoryImplTest {
 -    fun createNewWalletStoresWalletBeforeMarkingOnboardingReady() =
 +    fun repeatedCreateTriggersKeepTheFirstAcceptedWallet() =
-@@ -125,0 +218,130 @@ class WalletRepositoryImplTest {
+@@ -125,0 +224,163 @@ class WalletRepositoryImplTest {
 +            repeat(3) { repository.createNewWallet() }
 +            advanceUntilIdle()
 +
@@ -78971,11 +79042,13 @@ index 0bc7a1124..2b3f53d40 100644
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
 +            repository.useTestScope(testScheduler)
 +
-@@ -126,0 +349,3 @@ class WalletRepositoryImplTest {
++            repository.createNewWallet()
 +            repository.restoreFixture()
 +            advanceUntilIdle()
 +            repository.restoreFixture()
-@@ -129,0 +355,16 @@ class WalletRepositoryImplTest {
++            advanceUntilIdle()
++
++            assertEquals(listOf("wallet", "restoring=INITIATING", "onboarding=3"), harness.events)
 +            coVerify(exactly = 1) { PersistableWallet.new(any(), any(), any(), any()) }
 +        }
 +
@@ -78992,8 +79065,9 @@ index 0bc7a1124..2b3f53d40 100644
 +
 +            assertEquals(listOf("wallet", "restoring=RESTORING", "onboarding=3"), harness.events)
 +            coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
-@@ -133 +374,208 @@ class WalletRepositoryImplTest {
--    fun initResetsOnboardingAndErasesSdkDataWhenWalletIsMissing() =
++        }
++
++    @Test
 +    fun failedSeedWriteBlocksReadinessAndRetriesTheAcceptedWallet() =
 +        runTest {
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
@@ -79001,9 +79075,7 @@ index 0bc7a1124..2b3f53d40 100644
 +            val walletProvider = harness.walletProvider as FakePersistableWalletProvider
 +            walletProvider.failWrites = true
 +
-+            repository.createNewWallet()
-+            advanceUntilIdle()
-+
+@@ -128,0 +390,18 @@ class WalletRepositoryImplTest {
 +            assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
 +            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
 +            assertEquals("0", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
@@ -79022,10 +79094,8 @@ index 0bc7a1124..2b3f53d40 100644
 +            assertEquals(WalletInitializationState.IDLE, repository.walletInitialization.value)
 +            assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
 +            coVerify(exactly = 1) { PersistableWallet.new(any(), any(), any(), any()) }
-+            assertEquals(listOf("wallet", "restoring=INITIATING", "onboarding=3"), harness.events)
-+        }
-+
-+    @Test
+@@ -133 +412,176 @@ class WalletRepositoryImplTest {
+-    fun initResetsOnboardingAndErasesSdkDataWhenWalletIsMissing() =
 +    fun failedRestoreBeforeFirstWriteDoesNotReplaceLaterCreate() = runTest {
 +        val (repository, harness) = newRepository(OnboardingState.NONE, null)
 +        repository.useTestScope(testScheduler)
@@ -79202,19 +79272,19 @@ index 0bc7a1124..2b3f53d40 100644
 +
 +    @Test
 +    fun initPreservesOnboardingAndSdkDataWhenTheWalletRecordIsMissing() =
-@@ -141 +589,3 @@ class WalletRepositoryImplTest {
+@@ -141 +595,3 @@ class WalletRepositoryImplTest {
 -            assertEquals(listOf("onboarding=0", "sdkRepair", "erase"), harness.events)
 +            assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
 +            assertEquals(emptyList(), harness.events)
 +            coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
-@@ -172 +622 @@ class WalletRepositoryImplTest {
+@@ -172 +628 @@ class WalletRepositoryImplTest {
 -    fun initSkipsEraseWhenAWalletIsStoredWhileSelfHealing() =
 +    fun initPreservesAnAccountDuringRecordPublication() =
-@@ -186 +636,2 @@ class WalletRepositoryImplTest {
+@@ -186 +642,2 @@ class WalletRepositoryImplTest {
 -            assertEquals(listOf("onboarding=0", "sdkRepair"), harness.events)
 +            assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
 +            assertEquals(emptyList(), harness.events)
-@@ -190,7 +640,0 @@ class WalletRepositoryImplTest {
+@@ -190,7 +646,0 @@ class WalletRepositoryImplTest {
 -    /**
 -     * The fail-safe hinge of the whole self-heal: "no wallet" must only ever mean "the store said
 -     * there is no wallet", never "reading the store failed". Nothing in
@@ -79222,17 +79292,17 @@ index 0bc7a1124..2b3f53d40 100644
 -     * out of [WalletRepositoryImpl.init] today — this pins that against a future well-meaning
 -     * `runCatching` turning an unreadable store into a reset to onboarding and an erase.
 -     */
-@@ -201,0 +646 @@ class WalletRepositoryImplTest {
+@@ -201,0 +652 @@ class WalletRepositoryImplTest {
 +                    every { readGeneration } returns MutableStateFlow(0L)
-@@ -202,0 +648,2 @@ class WalletRepositoryImplTest {
+@@ -202,0 +654,2 @@ class WalletRepositoryImplTest {
 +                    every { availabilityRead } returns
 +                        flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.UNAVAILABLE))
-@@ -223,4 +669,0 @@ class WalletRepositoryImplTest {
+@@ -223,4 +675,0 @@ class WalletRepositoryImplTest {
 -    /**
 -     * "The erase failed and we carried on anyway" is the half-reset state MOB-1836 was reported
 -     * for, so it has to reach crash reporting rather than only a log line on the user's device.
 -     */
-@@ -228,15 +671,10 @@ class WalletRepositoryImplTest {
+@@ -228,15 +677,10 @@ class WalletRepositoryImplTest {
 -    fun initReportsAFailedEraseToCrashReporting() =
 -        runTest {
 -            mockkObject(GlobalCrashReporter)
@@ -79258,7 +79328,7 @@ index 0bc7a1124..2b3f53d40 100644
 +            }
 +            every { retryRead() } answers { generation.value++ }
 +            coEvery { getPersistableWallet() } returns wallet
-@@ -243,0 +682,22 @@ class WalletRepositoryImplTest {
+@@ -243,0 +688,22 @@ class WalletRepositoryImplTest {
 +        val readiness = MutableStateFlow<WalletSdkTransportRead?>(null)
 +        val gate = mockk<WalletSdkTransportGate> { every { this@mockk.readiness } returns readiness }
 +        val (repository, _) = newRepository(
@@ -79281,39 +79351,21 @@ index 0bc7a1124..2b3f53d40 100644
 +        assertFalse(repository.canResetUnavailableWallet())
 +        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
 +    }
-@@ -251,0 +712 @@ class WalletRepositoryImplTest {
+@@ -251,0 +718 @@ class WalletRepositoryImplTest {
 +}
-@@ -253,6 +714,16 @@ class WalletRepositoryImplTest {
+@@ -253,36 +720,16 @@ class WalletRepositoryImplTest {
 -    private suspend fun newRepository(
 -        onboardingState: OnboardingState,
 -        initialWallet: PersistableWallet?,
 -        persistableWalletProviderOverride: PersistableWalletProvider? = null,
 -    ): Pair<WalletRepositoryImpl, TestHarness> {
 -        val events = mutableListOf<String>()
-+@OptIn(ExperimentalCoroutinesApi::class)
-+private suspend fun WalletRepositoryImplTest.newRepository(
-+    onboardingState: OnboardingState,
-+    initialWallet: PersistableWallet?,
-+    persistableWalletProviderOverride: PersistableWalletProvider? = null,
-+    engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
-+    setupMode: WalletInitMode? = null,
-+    storedOnboarding: String = onboardingState.toNumber().toString(),
-+    transportGate: WalletSdkTransportGate? = null,
-+): Pair<WalletRepositoryImpl, TestHarness> {
-+    val events = mutableListOf<String>()
-+
-+    coEvery { Synchronizer.erase(any(), any(), any()) } coAnswers {
-+        events += "erase"
-+        true
-+    }
-@@ -260,3 +731,3 @@ class WalletRepositoryImplTest {
+-
 -        coEvery { Synchronizer.erase(any(), any(), any()) } coAnswers {
 -            events += "erase"
 -            true
-+    val configurationRepository =
-+        mockk<ConfigurationRepository> {
-+            every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
-@@ -265,27 +736,6 @@ class WalletRepositoryImplTest {
+-        }
+-
 -        val configurationRepository =
 -            mockk<ConfigurationRepository> {
 -                every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
@@ -79338,7 +79390,23 @@ index 0bc7a1124..2b3f53d40 100644
 -        val fakePrefs = RecordingPreferenceProvider(events)
 -        val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
 -        coEvery { standardPreferenceProvider() } returns fakePrefs
--
++@OptIn(ExperimentalCoroutinesApi::class)
++private suspend fun WalletRepositoryImplTest.newRepository(
++    onboardingState: OnboardingState,
++    initialWallet: PersistableWallet?,
++    persistableWalletProviderOverride: PersistableWalletProvider? = null,
++    engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
++    setupMode: WalletInitMode? = null,
++    storedOnboarding: String = onboardingState.toNumber().toString(),
++    transportGate: WalletSdkTransportGate? = null,
++): Pair<WalletRepositoryImpl, TestHarness> {
++    val events = mutableListOf<String>()
++
++    coEvery { Synchronizer.erase(any(), any(), any()) } coAnswers {
++        events += "erase"
++        true
++    }
+@@ -290,2 +737,6 @@ class WalletRepositoryImplTest {
 -        val restoreTimestampDataSource = mockk<RestoreTimestampDataSource>(relaxed = true)
 -        val walletBackupFlagStorageProvider = mockk<WalletBackupFlagStorageProvider>(relaxed = true)
 +    val sdkFixtureRoot = File("synthetic-sdk-fixture")
@@ -79347,7 +79415,7 @@ index 0bc7a1124..2b3f53d40 100644
 +        every { dataDir } returns sdkFixtureRoot
 +        every { getDatabasePath(any()) } answers { File(sdkFixtureRoot, firstArg<String>()) }
 +    }
-@@ -293,3 +743,5 @@ class WalletRepositoryImplTest {
+@@ -293,3 +744,5 @@ class WalletRepositoryImplTest {
 -        val walletRestoringStateProvider = mockk<WalletRestoringStateProvider>(relaxed = true)
 -        coEvery { walletRestoringStateProvider.store(any()) } coAnswers {
 -            events += "restoring=${firstArg<WalletRestoringState>()}"
@@ -79356,14 +79424,14 @@ index 0bc7a1124..2b3f53d40 100644
 +            every { getDefaultEndpoint() } returns LightWalletEndpoint("zec.rocks", 443, true)
 +            every { getDecommissionedHosts() } returns emptySet()
 +            every { getEndpoints() } returns listOf(LightWalletEndpoint("zec.rocks", 443, true))
-@@ -298,4 +750,2 @@ class WalletRepositoryImplTest {
+@@ -298,4 +751,2 @@ class WalletRepositoryImplTest {
 -        val isIronwoodAnnouncementShownStorageProvider =
 -            mockk<IsIronwoodAnnouncementShownStorageProvider> {
 -                every { observe() } returns flowOf(null)
 -            }
 +    val persistableWalletProvider =
 +        persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events, setupMode)
-@@ -303,16 +753,4 @@ class WalletRepositoryImplTest {
+@@ -303,16 +754,4 @@ class WalletRepositoryImplTest {
 -        val sdkEncryptedPreferenceRecoveryProvider = FakeSdkEncryptedPreferenceRecoveryProvider(events)
 -
 -        val repository =
@@ -79384,23 +79452,23 @@ index 0bc7a1124..2b3f53d40 100644
 +        mockk<SynchronizerProvider>(relaxed = true) {
 +            every { synchronizer } returns engines
 +        }
-@@ -320 +758,4 @@ class WalletRepositoryImplTest {
+@@ -320 +759,4 @@ class WalletRepositoryImplTest {
 -        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString())
 +    val fakePrefs = RecordingPreferenceProvider(events)
 +    fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
 +    val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
 +    coEvery { standardPreferenceProvider() } returns fakePrefs
-@@ -322,2 +763,2 @@ class WalletRepositoryImplTest {
+@@ -322,2 +764,2 @@ class WalletRepositoryImplTest {
 -        scopes += repository.scope
 -        scopes += repository.sharingScope
 +    val restoreTimestampDataSource = mockk<RestoreTimestampDataSource>(relaxed = true)
 +    val walletBackupFlagStorageProvider = mockk<WalletBackupFlagStorageProvider>(relaxed = true)
-@@ -325 +766,3 @@ class WalletRepositoryImplTest {
+@@ -325 +767,3 @@ class WalletRepositoryImplTest {
 -        return repository to TestHarness(events, fakePrefs)
 +    val walletRestoringStateProvider = mockk<WalletRestoringStateProvider>(relaxed = true)
 +    coEvery { walletRestoringStateProvider.store(any()) } coAnswers {
 +        events += "restoring=${firstArg<WalletRestoringState>()}"
-@@ -328,5 +771,4 @@ class WalletRepositoryImplTest {
+@@ -328,5 +772,4 @@ class WalletRepositoryImplTest {
 -    private data class TestHarness(
 -        val events: List<String>,
 -        val fakePrefs: RecordingPreferenceProvider,
@@ -79410,7 +79478,7 @@ index 0bc7a1124..2b3f53d40 100644
 +        mockk<IsIronwoodAnnouncementShownStorageProvider> {
 +            every { observe() } returns flowOf(null)
 +        }
-@@ -334,10 +776,28 @@ class WalletRepositoryImplTest {
+@@ -334,10 +777,27 @@ class WalletRepositoryImplTest {
 -/**
 - * Records `"sdkRepair"` into the shared events list, so tests can assert where the SDK secret
 - * store repair lands relative to the onboarding-flag write and the SDK data erase.
@@ -79426,7 +79494,6 @@ index 0bc7a1124..2b3f53d40 100644
 +
 +    val repository =
 +        WalletRepositoryImpl(
-+            configurationRepository = configurationRepository,
 +            application = application,
 +            lightWalletEndpointProvider = lightWalletEndpointProvider,
 +            persistableWalletProvider = persistableWalletProvider,
