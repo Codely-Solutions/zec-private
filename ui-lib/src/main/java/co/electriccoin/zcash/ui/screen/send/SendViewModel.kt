@@ -68,6 +68,11 @@ class SendViewModel(
     private var validatingDraft: Job? = null
     private var includesAmount = false
 
+    override fun onCleared() {
+        validatingDraft?.cancel()
+        super.onCleared()
+    }
+
     internal fun onAmountOrMemoEdited() {
         if (includesAmount) validatingDraft?.cancel()
         formRevision = Any()

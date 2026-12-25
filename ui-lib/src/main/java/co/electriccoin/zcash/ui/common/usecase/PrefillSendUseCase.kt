@@ -19,7 +19,11 @@ class PrefillSendUseCase(
     private val wallet: WalletWriteAccess,
 ) {
     internal class Draft(val data: PrefillSendData, val job: CompletableJob, val permits: () -> Boolean) {
-        fun consume(): Boolean = permits() && job.complete()
+        fun consume(): Boolean {
+            if (permits()) return job.complete()
+            job.cancel()
+            return false
+        }
     }
 
     private val lock = Any()
@@ -37,7 +41,11 @@ class PrefillSendUseCase(
                 pending.value = pending.value - route + (entry to draft)
                 if (initial !== draft) initial.job.cancel()
             }
-            draft.takeIf { it.permits() }
+            if (!draft.permits()) {
+                draft.job.cancel()
+                return@synchronized null
+            }
+            draft
         }
     }.distinctUntilChanged()
 

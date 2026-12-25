@@ -74,11 +74,13 @@ class SendDraftOwnershipTest {
         drafts.request(null, "home", data)
         val pending = drafts.observe("form", "home").first()
         revision++
-        assertFalse(pending.permits())
+        assertFalse(pending.consume())
+        assertTrue(pending.job.isCancelled)
         drafts.request("form", null, data)
         val scan = drafts.observe("form", null).first()
         access.lock()
         access.unlock()
-        assertFalse(scan.permits())
+        assertFalse(scan.consume())
+        assertTrue(scan.job.isCancelled)
     }
 }

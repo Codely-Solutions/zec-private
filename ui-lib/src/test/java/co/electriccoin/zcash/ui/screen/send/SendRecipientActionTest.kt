@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -22,6 +23,7 @@ import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -81,9 +83,13 @@ class SendRecipientActionTest {
         val validation = CompletableDeferred<AddressType>()
         val vm = SendViewModel(
             mockk(relaxed = true), mockk(relaxed = true), mockk(), mockk(relaxed = true), mockk(),
-            mockk { coEvery { this@mockk.invoke("scan") } coAnswers { validation.await() } },
+            mockk {
+                coEvery { this@mockk.invoke("scan") } coAnswers { validation.await() }
+                coEvery { this@mockk.invoke("left") } coAnswers { awaitCancellation() }
+            },
             SavedStateHandle(),
         )
+        val store = ViewModelStore().apply { put("form", vm) }
         try {
             drafts.request(null, "token", PrefillSendData.FromAddressScan("scan"))
             val suspended = launch { vm.acceptPrefill(drafts.observe("form", "token").first()) }
@@ -96,8 +102,17 @@ class SendRecipientActionTest {
             assertEquals(AddressType.Unified, resumed.await())
             assertEquals("scan", vm.recipientAddressState.value.address)
             assertNull(withTimeoutOrNull(50) { drafts.observe("form", "token").first() })
+
+            val abandoned = drafts.request("form", null, PrefillSendData.FromAddressScan("left"))
+            val stopped = launch { vm.acceptPrefill(drafts.observe("form", null).first()) }
+            runCurrent()
+            stopped.cancelAndJoin()
+            assertTrue(abandoned.isActive)
+            store.clear()
+            assertTrue(abandoned.isCancelled)
+            assertNull(withTimeoutOrNull(50) { drafts.observe("form", null).first() })
         } finally {
-            vm.viewModelScope.cancel()
+            store.clear()
             Dispatchers.resetMain()
         }
     }

@@ -590,7 +590,7 @@ fun SendFormAmountTextField(
                     setAmountState(
                         AmountState.newFromZec(
                             value = newValue,
-                            fiatValue = amountState.fiatValue.getString(context),
+                            fiatValue = "",
                             isTransparentOrTextRecipient = isTransparentOrTextRecipient,
                             exchangeRateState = exchangeRateState,
                         )

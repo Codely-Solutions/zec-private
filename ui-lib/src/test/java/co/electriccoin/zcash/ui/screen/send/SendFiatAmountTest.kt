@@ -39,6 +39,21 @@ class SendFiatAmountTest {
     }
 
     @Test
+    fun editingZecCannotRetainAnEarlierConversion() {
+        val stale = rate.copy(isStale = true)
+        for (unavailable in listOf(stale, stale.copy(isLoading = true), rate.copy(currencyConversion = null))) {
+            val edited = assertIs<AmountState.Valid>(AmountState.newFromZec("2", "100", true, unavailable))
+            assertEquals(stringRes(""), edited.fiatValue)
+            assertEquals(Zatoshi(200_000_000), edited.zatoshi)
+            val fiatEdit = AmountState.newFromZec("1", "100", true, unavailable, AmountField.FIAT)
+            assertEquals(stringRes("100"), fiatEdit.fiatValue)
+        }
+        val zero = assertIs<AmountState.Invalid>(AmountState.newFromZec("0", "100", true, rate))
+        assertEquals(stringRes(""), zero.fiatValue)
+        assertFalse(AmountState.newFromZec("2", "", true, rate).fiatValue.isEmpty())
+    }
+
+    @Test
     fun restoreDropsLegacyZecOnlyForAnInvalidFiatEdit() {
         assertEquals(stringRes(""), AmountField.FIAT.invalidZecValue("2"))
         assertEquals(stringRes("0"), AmountField.ZEC.invalidZecValue("0"))

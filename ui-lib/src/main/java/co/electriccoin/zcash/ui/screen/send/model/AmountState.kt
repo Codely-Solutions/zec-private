@@ -44,12 +44,17 @@ sealed interface AmountState {
             lastFieldChangedByUser: AmountField = AmountField.ZEC
         ): AmountState {
             val normalized = ZashiNumberTextFieldParser.normalizeInput(value)
+            val retainedFiat = if (lastFieldChangedByUser == AmountField.FIAT && normalized.isNotBlank()) {
+                fiatValue
+            } else {
+                ""
+            }
 
             val zecAmount =
                 ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
                     ?: return Invalid(
                         stringRes(normalized),
-                        stringRes(if (normalized.isBlank()) "" else fiatValue),
+                        stringRes(retainedFiat),
                         lastFieldChangedByUser
                     )
 
@@ -59,14 +64,14 @@ sealed interface AmountState {
                 } catch (_: IllegalArgumentException) {
                     return Invalid(
                         stringRes(normalized),
-                        stringRes(if (normalized.isBlank()) "" else fiatValue),
+                        stringRes(retainedFiat),
                         lastFieldChangedByUser
                     )
                 }
 
             val currencyConversion =
                 if (exchangeRateState !is ExchangeRateState.Data ||
-                    (!exchangeRateState.isLoading && exchangeRateState.isStale)
+                    exchangeRateState.isStale
                 ) {
                     null
                 } else {
@@ -76,7 +81,7 @@ sealed interface AmountState {
             // Note that the zero funds sending is supported for sending a memo-only shielded transaction
             return when {
                 (zatoshi.value == 0L && isTransparentOrTextRecipient) -> {
-                    Invalid(stringRes(normalized), stringRes(fiatValue), lastFieldChangedByUser)
+                    Invalid(stringRes(normalized), stringRes(retainedFiat), lastFieldChangedByUser)
                 }
 
                 else -> {
@@ -85,7 +90,7 @@ sealed interface AmountState {
                         zatoshi = zatoshi,
                         fiatValue =
                             if (currencyConversion == null) {
-                                stringRes(fiatValue)
+                                stringRes(retainedFiat)
                             } else {
                                 stringResByNumber(
                                     zatoshi
@@ -149,11 +154,13 @@ sealed interface AmountState {
                             val type = (it[KEY_TYPE] as String)
                             val lastFieldChangedByUser =
                                 AmountField.valueOf(it[KEY_LAST_FIELD_CHANGED_BY_USER] as String)
+                            val restoredFiat =
+                                stringRes(if (lastFieldChangedByUser == AmountField.FIAT) fiatAmountString else "")
                             when (type) {
                                 TYPE_VALID -> {
                                     Valid(
                                         value = stringRes(amountString),
-                                        fiatValue = stringRes(fiatAmountString),
+                                        fiatValue = restoredFiat,
                                         zatoshi = Zatoshi(it[KEY_ZATOSHI] as Long),
                                         lastFieldChangedByUser = lastFieldChangedByUser
                                     )
@@ -162,7 +169,7 @@ sealed interface AmountState {
                                 TYPE_INVALID -> {
                                     Invalid(
                                         value = lastFieldChangedByUser.invalidZecValue(amountString),
-                                        fiatValue = stringRes(fiatAmountString),
+                                        fiatValue = restoredFiat,
                                         lastFieldChangedByUser = lastFieldChangedByUser
                                     )
                                 }

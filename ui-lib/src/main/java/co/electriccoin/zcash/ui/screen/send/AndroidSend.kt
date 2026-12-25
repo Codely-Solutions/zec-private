@@ -219,7 +219,7 @@ internal fun WrapSend(
                     setAmountState(
                         AmountState.newFromZec(
                             value = stringRes(value, TickerLocation.HIDDEN).getString(context),
-                            fiatValue = amountState.fiatValue.getString(context),
+                            fiatValue = "",
                             isTransparentOrTextRecipient = type.isPublicRecipient,
                             exchangeRateState = exchangeRateState,
                         )

@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.send
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.semantics.SemanticsProperties
+import kotlin.test.assertEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -49,5 +51,8 @@ class SendFiatFieldTest {
         fiat.performTextReplacement("50")
         compose.onNodeWithText("Invalid amount").assertDoesNotExist()
         compose.runOnIdle { assertIs<AmountState.Valid>(amount.value) }
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("0")
+        compose.onNodeWithText("Invalid amount").assertIsDisplayed()
+        assertEquals("", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 }
