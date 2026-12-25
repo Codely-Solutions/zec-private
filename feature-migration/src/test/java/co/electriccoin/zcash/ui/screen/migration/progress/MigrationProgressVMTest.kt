@@ -393,10 +393,16 @@ class MigrationProgressVMTest {
     }
 
     @Test
-    fun migrationProgressSubtitle_complete_shows_all_complete() {
-        val transfers = listOf(transfer(index = 0, id = 1, isSent = true))
-        val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
-        assertEquals("All transfers complete (1)", migrationProgressSubtitle(snapshot, now).getString(context))
+    fun allSentWaitsForEveryMinedHeightBeforeClaimingConfirmation() {
+        val mined = transfer(index = 0, id = 1, isSent = true, minedAt = now)
+        val pending = transfer(index = 1, id = 2, isSent = true)
+        val snapshot = LiveMigrationSnapshot(listOf(mined, pending), emptyList(), tipHeight = 1_000L)
+        assertEquals(
+            "All transfers sent (2) · Waiting for confirmation",
+            migrationProgressSubtitle(snapshot, now).getString(context)
+        )
+        val confirmed = snapshot.copy(transfers = listOf(mined, pending.copy(minedHeight = 1_000L)))
+        assertEquals("All transfers confirmed (2)", migrationProgressSubtitle(confirmed, now).getString(context))
     }
 
     @Test
@@ -405,6 +411,11 @@ class MigrationProgressVMTest {
         fun label(blocker: MigrationTransferBlocker) =
             transferRowDisplay(transfer(blocker = blocker), now, false).label.getString(context)
 
+        val sent = LiveMigrationSnapshot(listOf(transfer(isSent = true)), emptyList(), tipHeight = 1_000L)
+        assertEquals(
+            "Transferencias enviadas (1) · Esperando confirmación",
+            migrationProgressSubtitle(sent, now).getString(context)
+        )
         assertEquals("Pendiente de firma", label(MigrationTransferBlocker.SIGNATURE))
         assertEquals("Caducada", label(MigrationTransferBlocker.EXPIRED))
         assertEquals("Hay que reprogramar", label(MigrationTransferBlocker.UNSATISFIABLE))

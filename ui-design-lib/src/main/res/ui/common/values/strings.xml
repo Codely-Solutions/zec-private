@@ -1195,7 +1195,7 @@
     <string name="migration_notification_title">Ironwood Migration</string>
     <string name="migration_notification_noteSplitProgress">Note split %1$d of %2$d</string>
     <string name="migration_notification_noteSplitPreparing">Preparing your balance for migration</string>
-    <string name="migration_notification_transferComplete">Transfer %1$d of %2$d complete</string>
+    <string name="migration_notification_transferSent">Sent %1$d of %2$d transfers</string>
     <string name="migration_notification_rescheduleWithCounts">Transfer %1$d of %2$d can\'t be sent — tap to reschedule the migration.</string>
     <string name="migration_notification_rescheduleGeneric">The migration is blocked — tap to reschedule.</string>
     <string name="migration_notification_actionRequiredTitle">Migration: Action Required</string>
@@ -1207,7 +1207,7 @@
     <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
     <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
     <string name="migration_notification_completeTitle">Ironwood Migration Complete</string>
-    <string name="migration_notification_completeText">All your funds have been migrated to Ironwood.</string>
+    <string name="migration_notification_completeText">Scheduled transfers to Ironwood are complete. Check your remaining Orchard balance.</string>
 
     <!-- Restart Migration -->
     <string name="restartMigration_settingsItem">Restart Migration</string>
@@ -1264,10 +1264,7 @@
     <string name="migrationSuccess_subtitle">Your ZEC was successfully\nmigrated to Ironwood.</string>
     <string name="migrationSuccess_viewTransaction">View Transaction</string>
 
-    <string name="migrationProgress_subtitleComplete">All %1$d transfers are complete.</string>
-    <string name="migrationProgress_subtitlePreStart">Your balance splits into %1$d transfers over %2$s. There are %3$d remaining transfers.</string>
-    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
-    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
+    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
     <string name="migrationProgress_orchardLabel">Orchard</string>
     <string name="migrationProgress_ironwoodLabel">Ironwood</string>
 
@@ -1394,7 +1391,7 @@
     <string name="migrationTimeline_waitMany">Waits on steps %1$s &amp; %2$d</string>
     <string name="migrationTimeline_readyToSend">Ready to send</string>
     <string name="migrationTimeline_preparing">Preparing</string>
-    <string name="migrationTimeline_allDone">All transfers complete (%1$d)</string>
+    <string name="migrationTimeline_allSent">All transfers sent (%1$d) · Waiting for confirmation</string>
     <string name="migrationTimeline_planned">%1$d pending · scheduled over %2$s</string>
     <string name="migrationTimeline_remaining">%1$d of %2$d left · %3$s remaining</string>
     <string name="migrationTimeline_finishing">Finishing up… %1$d of %2$d left</string>

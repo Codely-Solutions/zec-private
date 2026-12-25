@@ -188,20 +188,20 @@ class MigrationNotifier(
     }
 
     /**
-     * Announces that a migration transfer just landed.
+     * Reports broadcast progress while the network confirms the transfers.
      *
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
-     * @param completed number of transfers completed so far.
+     * @param completed number of transfers sent so far.
      * @param total total transfers in the plan.
      */
-    fun notifyTransferComplete(accountKeyId: String, completed: Int, total: Int) {
+    fun notifyTransferSent(accountKeyId: String, completed: Int, total: Int) {
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_alert_circle)
                 .setContentTitle(context.getString(R.string.migration_notification_title))
                 .setContentText(
-                    context.getString(R.string.migration_notification_transferComplete, completed, total)
+                    context.getString(R.string.migration_notification_transferSent, completed, total)
                 ).setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(mainActivityIntent(accountKeyId))
                 .setAutoCancel(true)

@@ -534,7 +534,7 @@ class MigrationDriveOnce(
                         scheduleUnlessLiveLoop(accountKeyId, PREP_FAST_TRACK_REARM)
                         migrationLog("MigrationDriveOnce: ready preparation next — chaining in $PREP_FAST_TRACK_REARM")
                         if (!sentWasPrep && snapshot != null) {
-                            migrationNotifier.notifyTransferComplete(
+                            migrationNotifier.notifyTransferSent(
                                 accountKeyId,
                                 snapshot.completedCount,
                                 snapshot.totalCount,
@@ -544,7 +544,7 @@ class MigrationDriveOnce(
                     } else {
                         val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
                         if (!sentWasPrep && snapshot != null) {
-                            migrationNotifier.notifyTransferComplete(
+                            migrationNotifier.notifyTransferSent(
                                 accountKeyId,
                                 snapshot.completedCount,
                                 snapshot.totalCount,

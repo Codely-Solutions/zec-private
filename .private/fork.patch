@@ -4220,7 +4220,7 @@ index fc7d89b2b..defd33f69 100644
 +    override suspend fun store(accountKeyId: String, value: Boolean) =
 +        default(accountKeyId).putValue(preferenceHolder(), value)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
-index 259530a9c..dc22adf41 100644
+index 259530a9c..191855f7e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
 @@ -9,0 +10 @@ import androidx.core.app.NotificationManagerCompat
@@ -4263,6 +4263,18 @@ index 259530a9c..dc22adf41 100644
 @@ -159 +187 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
 +        post(accountKeyId, progressNotificationId(accountKeyId), notification)
+@@ -163 +191 @@ class MigrationNotifier(
+-     * Announces that a migration transfer just landed.
++     * Reports broadcast progress while the network confirms the transfers.
+@@ -166 +194 @@ class MigrationNotifier(
+-     * @param completed number of transfers completed so far.
++     * @param completed number of transfers sent so far.
+@@ -169 +197 @@ class MigrationNotifier(
+-    fun notifyTransferComplete(accountKeyId: String, completed: Int, total: Int) {
++    fun notifyTransferSent(accountKeyId: String, completed: Int, total: Int) {
+@@ -176 +204 @@ class MigrationNotifier(
+-                    context.getString(R.string.migration_notification_transferComplete, completed, total)
++                    context.getString(R.string.migration_notification_transferSent, completed, total)
 @@ -182 +210 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
 +        post(accountKeyId, progressNotificationId(accountKeyId), notification)
@@ -6693,7 +6705,7 @@ index b6f483196..2d26ba318 100644
 @@ -27,0 +29 @@ data class MigrationProgressState(
 +    val torRecovery: ButtonState? = null,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVM.kt
-index f1f185d9b..b803bd83e 100644
+index f1f185d9b..0db5a48b3 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVM.kt
 @@ -38,0 +39 @@ import kotlinx.coroutines.flow.flow
@@ -6752,15 +6764,17 @@ index f1f185d9b..b803bd83e 100644
 +    val count = snapshot.totalCount
 +    val left = count - snapshot.completedCount
 +    val remaining = (lastScheduled - now).inWholeSeconds
-@@ -339,6 +348 @@ internal fun migrationProgressSubtitle(
+@@ -339,6 +348,3 @@ internal fun migrationProgressSubtitle(
 -        snapshot.isComplete -> {
 -            "All ${snapshot.totalCount} transfers are complete."
 -        }
 -
 -        // Not yet started (no transfer has completed): keep today's existing static total-span
 -        // framing unchanged — this task only changes the in-progress copy.
-+        snapshot.isComplete -> stringRes(DesignR.string.migrationTimeline_allDone, count)
-@@ -347,17 +351 @@ internal fun migrationProgressSubtitle(
++        snapshot.isComplete && snapshot.transfers.all { it.minedHeight != null } ->
++            stringRes(DesignR.string.migrationProgress_subtitleComplete, count)
++        snapshot.isComplete -> stringRes(DesignR.string.migrationTimeline_allSent, count)
+@@ -347,17 +353 @@ internal fun migrationProgressSubtitle(
 -            "Your balance splits into ${snapshot.totalCount} transfers over " +
 -                "${formatMigrationDuration(span, fineGrained = fineGrained)}. There are " +
 -                "$remainingCount remaining transfers."
@@ -6779,7 +6793,7 @@ index f1f185d9b..b803bd83e 100644
 -                    "There are $remainingCount remaining transfers."
 -            }
 +            stringRes(DesignR.string.migrationTimeline_planned, count, formatMigrationDuration(span, fineGrained))
-@@ -364,0 +353,7 @@ internal fun migrationProgressSubtitle(
+@@ -364,0 +355,7 @@ internal fun migrationProgressSubtitle(
 +        remaining > 0 -> stringRes(
 +            DesignR.string.migrationTimeline_remaining,
 +            left,
@@ -6787,16 +6801,16 @@ index f1f185d9b..b803bd83e 100644
 +            formatMigrationDuration(remaining, fineGrained),
 +        )
 +        else -> stringRes(DesignR.string.migrationTimeline_finishing, left, count)
-@@ -377,0 +373,5 @@ internal data class MigrationRowDisplay(
+@@ -377,0 +375,5 @@ internal data class MigrationRowDisplay(
 +internal fun isAttention(blocker: MigrationTransferBlocker?): Boolean =
 +    blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR ||
 +        blocker == MigrationTransferBlocker.EXPIRED ||
 +        blocker == MigrationTransferBlocker.UNSATISFIABLE
 +
-@@ -413 +413 @@ internal fun transferRowDisplay(
+@@ -413 +415 @@ internal fun transferRowDisplay(
 -            MigrationRowDisplay(stringRes("Expired"), isReadyNow = false)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_expired), isReadyNow = false)
-@@ -416,6 +416,3 @@ internal fun transferRowDisplay(
+@@ -416,6 +418,3 @@ internal fun transferRowDisplay(
 -        t.blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR -> {
 -            MigrationRowDisplay(stringRes("Needs reschedule"), isReadyNow = false)
 -        }
@@ -6806,34 +6820,34 @@ index f1f185d9b..b803bd83e 100644
 +        t.blocker == MigrationTransferBlocker.UNPROVABLE_ANCHOR ||
 +            t.blocker == MigrationTransferBlocker.UNSATISFIABLE -> {
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_reschedule), isReadyNow = false)
-@@ -425 +422 @@ internal fun transferRowDisplay(
+@@ -425 +424 @@ internal fun transferRowDisplay(
 -            MigrationRowDisplay(stringRes("Awaiting signature"), isReadyNow = false)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_signature), isReadyNow = false)
-@@ -433 +430 @@ internal fun transferRowDisplay(
+@@ -433 +432 @@ internal fun transferRowDisplay(
 -            MigrationRowDisplay(stringRes("Ready now"), isReadyNow = true)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_ready), isReadyNow = true)
-@@ -456 +453 @@ internal fun preparationRowDisplay(
+@@ -456 +455 @@ internal fun preparationRowDisplay(
 -            MigrationRowDisplay(stringRes("Done"), isReadyNow = false)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_done), isReadyNow = false)
-@@ -460 +457 @@ internal fun preparationRowDisplay(
+@@ -460 +459 @@ internal fun preparationRowDisplay(
 -            MigrationRowDisplay(stringRes("Awaiting signature"), isReadyNow = false)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_signature), isReadyNow = false)
-@@ -464 +461 @@ internal fun preparationRowDisplay(
+@@ -464 +463 @@ internal fun preparationRowDisplay(
 -            MigrationRowDisplay(stringRes("Waiting for previous split"), isReadyNow = false)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_waiting), isReadyNow = false)
-@@ -468 +465 @@ internal fun preparationRowDisplay(
+@@ -468 +467 @@ internal fun preparationRowDisplay(
 -            MigrationRowDisplay(stringRes("Ready now"), isReadyNow = true)
 +            MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_ready), isReadyNow = true)
-@@ -494,3 +491,2 @@ internal fun sentRowDisplay(
+@@ -494,3 +493,2 @@ internal fun sentRowDisplay(
 -                "Sent ${
 -                    formatMigrationDuration(secondsAgo, fineGrained = fineGrained, applyPrivacyFloor = false)
 -                } ago"
 +                DesignR.string.migrationTimeline_sentAgo,
 +                formatMigrationDuration(secondsAgo, fineGrained = fineGrained, applyPrivacyFloor = false)
-@@ -501 +497 @@ internal fun sentRowDisplay(
+@@ -501 +499 @@ internal fun sentRowDisplay(
 -        MigrationRowDisplay(stringRes("Sent"), isReadyNow = false)
 +        MigrationRowDisplay(stringRes(DesignR.string.migrationTimeline_sent), isReadyNow = false)
-@@ -517,2 +513,6 @@ private fun futureRowDisplay(
+@@ -517,2 +515,6 @@ private fun futureRowDisplay(
 -    val label = if (isLastRowOverall) "in $relative" else relative
 -    return MigrationRowDisplay(stringRes(label), isReadyNow = false)
 +    val label = if (isLastRowOverall) {
@@ -8543,7 +8557,7 @@ index 585ec61b0..000000000
 -    private fun onBack() = navigationRouter.back()
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..ea0c847c2 100644
+index 79bb58513..d69cbecf0 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -26,0 +27 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -8708,6 +8722,12 @@ index 79bb58513..ea0c847c2 100644
 @@ -510 +522 @@ class MigrationDriveOnce(
 -                if (anyUnsent) {
 +                val followUp = if (anyUnsent) {
+@@ -525 +537 @@ class MigrationDriveOnce(
+-                            migrationNotifier.notifyTransferComplete(
++                            migrationNotifier.notifyTransferSent(
+@@ -535 +547 @@ class MigrationDriveOnce(
+-                            migrationNotifier.notifyTransferComplete(
++                            migrationNotifier.notifyTransferSent(
 @@ -544 +555,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
 @@ -551,0 +563,9 @@ class MigrationDriveOnce(
@@ -11563,7 +11583,7 @@ index 1caf9c75d..0c84b53b6 100644
 @@ -117 +131,0 @@ class MigrationPrivacyVMTest {
 -        isMigrationTorEnabledStorageProvider = torProvider,
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt
-index 431d929ec..0d63d40bc 100644
+index 431d929ec..8b96edc7e 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt
 @@ -8 +8,5 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
@@ -11673,29 +11693,45 @@ index 431d929ec..0d63d40bc 100644
 @@ -382 +389 @@ class MigrationProgressVMTest {
 -        val subtitle = migrationProgressSubtitle(snapshot, now)
 +        val subtitle = migrationProgressSubtitle(snapshot, now).getString(context)
-@@ -392 +399 @@ class MigrationProgressVMTest {
+@@ -389,4 +396,10 @@ class MigrationProgressVMTest {
+-    fun migrationProgressSubtitle_complete_shows_all_complete() {
+-        val transfers = listOf(transfer(index = 0, id = 1, isSent = true))
+-        val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
 -        assertEquals("All 1 transfers are complete.", migrationProgressSubtitle(snapshot, now))
-+        assertEquals("All transfers complete (1)", migrationProgressSubtitle(snapshot, now).getString(context))
-@@ -395,13 +402,17 @@ class MigrationProgressVMTest {
++    fun allSentWaitsForEveryMinedHeightBeforeClaimingConfirmation() {
++        val mined = transfer(index = 0, id = 1, isSent = true, minedAt = now)
++        val pending = transfer(index = 1, id = 2, isSent = true)
++        val snapshot = LiveMigrationSnapshot(listOf(mined, pending), emptyList(), tipHeight = 1_000L)
++        assertEquals(
++            "All transfers sent (2) · Waiting for confirmation",
++            migrationProgressSubtitle(snapshot, now).getString(context)
++        )
++        val confirmed = snapshot.copy(transfers = listOf(mined, pending.copy(minedHeight = 1_000L)))
++        assertEquals("All transfers confirmed (2)", migrationProgressSubtitle(confirmed, now).getString(context))
+@@ -395,6 +408,5 @@ class MigrationProgressVMTest {
 -    @Suppress("UNCHECKED_CAST")
 -    private fun StringResource.asString(): String =
 -        when (this) {
 -            is StringResource.ByString -> {
 -                value
 -            }
--
++    @Test
++    @Config(qualifiers = "es")
++    fun spanishTimelineDistinguishesExpiredTransfersFromPendingSignatures() {
++        fun label(blocker: MigrationTransferBlocker) =
++            transferRowDisplay(transfer(blocker = blocker), now, false).label.getString(context)
+@@ -402,6 +414,16 @@ class MigrationProgressVMTest {
 -            else -> {
 -                val resourcesField = this::class.java.getDeclaredField("resources").also { it.isAccessible = true }
 -                val parts = resourcesField.get(this) as List<StringResource>
 -                parts.joinToString(separator = "") { it.asString() }
 -            }
 -        }
-+    @Test
-+    @Config(qualifiers = "es")
-+    fun spanishTimelineDistinguishesExpiredTransfersFromPendingSignatures() {
-+        fun label(blocker: MigrationTransferBlocker) =
-+            transferRowDisplay(transfer(blocker = blocker), now, false).label.getString(context)
-+
++        val sent = LiveMigrationSnapshot(listOf(transfer(isSent = true)), emptyList(), tipHeight = 1_000L)
++        assertEquals(
++            "Transferencias enviadas (1) · Esperando confirmación",
++            migrationProgressSubtitle(sent, now).getString(context)
++        )
 +        assertEquals("Pendiente de firma", label(MigrationTransferBlocker.SIGNATURE))
 +        assertEquals("Caducada", label(MigrationTransferBlocker.EXPIRED))
 +        assertEquals("Hay que reprogramar", label(MigrationTransferBlocker.UNSATISFIABLE))
@@ -34565,7 +34601,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..9b033fb02 100644
+index 7b9af8bf7..7d6a39ba5 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -34913,6 +34949,9 @@ index 7b9af8bf7..9b033fb02 100644
 @@ -1069 +1057 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
+@@ -1084 +1072 @@
+-    <string name="migration_notification_transferComplete">Transferencia %1$d de %2$d completada</string>
++    <string name="migration_notification_transferSent">Transferencias enviadas (%1$d de %2$d)</string>
 @@ -1091 +1079 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
@@ -34921,6 +34960,9 @@ index 7b9af8bf7..9b033fb02 100644
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
+@@ -1096 +1084 @@
+-    <string name="migration_notification_completeText">Todos tus fondos han sido migrados a Ironwood.</string>
++    <string name="migration_notification_completeText">Las transferencias programadas a Ironwood finalizaron. Consulta el saldo restante en Orchard.</string>
 @@ -1106 +1094 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
@@ -34930,55 +34972,60 @@ index 7b9af8bf7..9b033fb02 100644
 +    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para usar Tor, elige la migración inmediata y mantén Tor activado para la transferencia.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Usa Tor para enviar esta transferencia y reintentar el envío si es necesario. Si Tor no está disponible, la billetera no hará un envío directo. Las demás conexiones de tu billetera no cambiarán.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">Esta transferencia usará la conexión habitual de tu billetera. Sin Tor, el servidor o intermediario puede ver tu dirección IP.</string>
-@@ -1143,3 +1133,0 @@
+@@ -1143,7 +1134 @@
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
-@@ -1160,3 +1148,3 @@
+-    <string name="migrationProgress_subtitleComplete">Las %1$d transferencias están completas.</string>
+-    <string name="migrationProgress_subtitlePreStart">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Quedan %3$d transferencias.</string>
+-    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
+-    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
++    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
+@@ -1160,3 +1145,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 +    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1165,2 +1153,2 @@
+@@ -1165,2 +1150,2 @@
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
-@@ -1168,4 +1155,0 @@
+@@ -1168,4 +1152,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1160 @@
+@@ -1176 +1157 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1163 @@
+@@ -1179 +1160 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1170 @@
+@@ -1186 +1167 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1179 @@
+@@ -1195,3 +1176 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1197 @@
+@@ -1215 +1194 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1224 +1205,0 @@
+@@ -1224 +1202,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1247,2 +1228,2 @@
+@@ -1247,2 +1225,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1237 @@
+@@ -1256 +1234 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1243,24 @@
+@@ -1262 +1240,24 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -34995,7 +35042,7 @@ index 7b9af8bf7..9b033fb02 100644
 +    <string name="migrationTimeline_waitMany">Espera a los pasos %1$s y %2$d</string>
 +    <string name="migrationTimeline_readyToSend">Listo para enviar</string>
 +    <string name="migrationTimeline_preparing">En preparación</string>
-+    <string name="migrationTimeline_allDone">Transferencias completadas (%1$d)</string>
++    <string name="migrationTimeline_allSent">Transferencias enviadas (%1$d) · Esperando confirmación</string>
 +    <string name="migrationTimeline_planned">En espera (%1$d) · Duración prevista %2$s</string>
 +    <string name="migrationTimeline_remaining">Quedan %1$d de %2$d · %3$s restantes</string>
 +    <string name="migrationTimeline_finishing">Finalizando… Quedan %1$d de %2$d</string>
@@ -35004,25 +35051,25 @@ index 7b9af8bf7..9b033fb02 100644
 +    <string name="migrationReview_usual">Según la billetera</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1281 @@
+@@ -1277 +1278 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1283 @@
+@@ -1279 +1280 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1287,2 @@
+@@ -1283,2 +1284,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1306 +1309,0 @@
+@@ -1306 +1306,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1315,2 @@
+@@ -1312,2 +1312,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1341,7 @@
+@@ -1337,0 +1338,7 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -35070,7 +35117,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..17529f13d 100644
+index f41234151..ef4158beb 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -35620,6 +35667,9 @@ index f41234151..17529f13d 100644
 @@ -1355 +1183 @@ Your vote can no longer be submitted.</string>
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
+@@ -1370 +1198 @@ Your vote can no longer be submitted.</string>
+-    <string name="migration_notification_transferComplete">Transfer %1$d of %2$d complete</string>
++    <string name="migration_notification_transferSent">Sent %1$d of %2$d transfers</string>
 @@ -1377 +1205 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open Zodl to resolve.</string>
 +    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
@@ -35628,6 +35678,9 @@ index f41234151..17529f13d 100644
 -    <string name="migration_notification_transferExpiredText">A transfer expired. Open Zodl to continue your migration.</string>
 +    <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
 +    <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
+@@ -1382 +1210 @@ Your vote can no longer be submitted.</string>
+-    <string name="migration_notification_completeText">All your funds have been migrated to Ironwood.</string>
++    <string name="migration_notification_completeText">Scheduled transfers to Ironwood are complete. Check your remaining Orchard balance.</string>
 @@ -1392 +1220 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
@@ -35637,60 +35690,65 @@ index f41234151..17529f13d 100644
 +    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">This transfer will use your usual wallet connection. Without Tor, your server or relay can see your IP address.</string>
-@@ -1436,3 +1266,0 @@ Your vote can no longer be submitted.</string>
+@@ -1436,7 +1267 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_title">Sending...</string>
 -    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
 -
-@@ -1453,3 +1281,3 @@ Your vote can no longer be submitted.</string>
+-    <string name="migrationProgress_subtitleComplete">All %1$d transfers are complete.</string>
+-    <string name="migrationProgress_subtitlePreStart">Your balance splits into %1$d transfers over %2$s. There are %3$d remaining transfers.</string>
+-    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
+-    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
++    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
+@@ -1453,3 +1278,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
 -    <string name="migrationComplete_migrating">Migrating…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
 +    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
 +    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
-@@ -1458,2 +1286,2 @@ Your vote can no longer be submitted.</string>
+@@ -1458,2 +1283,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
-@@ -1461,4 +1288,0 @@ Your vote can no longer be submitted.</string>
+@@ -1461,4 +1285,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
-@@ -1469 +1293 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1290 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1296 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1293 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1303 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1300 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,3 +1312 @@ Your vote can no longer be submitted.</string>
+@@ -1488,3 +1309 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
 -    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1329,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1326,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1336 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1333 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1523 +1344,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1341,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1546,2 +1367,2 @@ Your vote can no longer be submitted.</string>
+@@ -1546,2 +1364,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
-@@ -1555 +1376 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1373 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1382,24 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1379,24 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationTimeline_ready">Ready now</string>
 +    <string name="migrationTimeline_done">Done</string>
@@ -35707,7 +35765,7 @@ index f41234151..17529f13d 100644
 +    <string name="migrationTimeline_waitMany">Waits on steps %1$s &amp; %2$d</string>
 +    <string name="migrationTimeline_readyToSend">Ready to send</string>
 +    <string name="migrationTimeline_preparing">Preparing</string>
-+    <string name="migrationTimeline_allDone">All transfers complete (%1$d)</string>
++    <string name="migrationTimeline_allSent">All transfers sent (%1$d) · Waiting for confirmation</string>
 +    <string name="migrationTimeline_planned">%1$d pending · scheduled over %2$s</string>
 +    <string name="migrationTimeline_remaining">%1$d of %2$d left · %3$s remaining</string>
 +    <string name="migrationTimeline_finishing">Finishing up… %1$d of %2$d left</string>
@@ -35716,18 +35774,18 @@ index f41234151..17529f13d 100644
 +    <string name="migrationReview_usual">Wallet setting</string>
 +    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1420 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1417 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1422 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1419 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1426,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1423,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1629,0 +1474,12 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1471,12 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>

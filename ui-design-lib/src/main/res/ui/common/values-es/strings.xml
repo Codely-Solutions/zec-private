@@ -1069,7 +1069,7 @@
     <string name="migration_notification_title">Migración a Ironwood</string>
     <string name="migration_notification_noteSplitProgress">División de notas %1$d de %2$d</string>
     <string name="migration_notification_noteSplitPreparing">Preparando tu saldo para la migración</string>
-    <string name="migration_notification_transferComplete">Transferencia %1$d de %2$d completada</string>
+    <string name="migration_notification_transferSent">Transferencias enviadas (%1$d de %2$d)</string>
     <string name="migration_notification_rescheduleWithCounts">La transferencia %1$d de %2$d no se pudo enviar — toca para reprogramar la migración.</string>
     <string name="migration_notification_rescheduleGeneric">La migración está bloqueada — toca para reprogramar.</string>
     <string name="migration_notification_actionRequiredTitle">Migración: Acción requerida</string>
@@ -1081,7 +1081,7 @@
     <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
     <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
     <string name="migration_notification_completeTitle">Migración a Ironwood completada</string>
-    <string name="migration_notification_completeText">Todos tus fondos han sido migrados a Ironwood.</string>
+    <string name="migration_notification_completeText">Las transferencias programadas a Ironwood finalizaron. Consulta el saldo restante en Orchard.</string>
 
     <!-- Restart Migration -->
     <string name="restartMigration_settingsItem">Reiniciar migración</string>
@@ -1131,10 +1131,7 @@
     <string name="migrationSuccess_subtitle">Tus ZEC se migraron\ncorrectamente a Ironwood.</string>
     <string name="migrationSuccess_viewTransaction">Ver transacción</string>
 
-    <string name="migrationProgress_subtitleComplete">Las %1$d transferencias están completas.</string>
-    <string name="migrationProgress_subtitlePreStart">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Quedan %3$d transferencias.</string>
-    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
-    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
+    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
     <string name="migrationProgress_orchardLabel">Orchard</string>
     <string name="migrationProgress_ironwoodLabel">Ironwood</string>
 
@@ -1255,7 +1252,7 @@
     <string name="migrationTimeline_waitMany">Espera a los pasos %1$s y %2$d</string>
     <string name="migrationTimeline_readyToSend">Listo para enviar</string>
     <string name="migrationTimeline_preparing">En preparación</string>
-    <string name="migrationTimeline_allDone">Transferencias completadas (%1$d)</string>
+    <string name="migrationTimeline_allSent">Transferencias enviadas (%1$d) · Esperando confirmación</string>
     <string name="migrationTimeline_planned">En espera (%1$d) · Duración prevista %2$s</string>
     <string name="migrationTimeline_remaining">Quedan %1$d de %2$d · %3$s restantes</string>
     <string name="migrationTimeline_finishing">Finalizando… Quedan %1$d de %2$d</string>

@@ -345,7 +345,9 @@ internal fun migrationProgressSubtitle(
     val left = count - snapshot.completedCount
     val remaining = (lastScheduled - now).inWholeSeconds
     return when {
-        snapshot.isComplete -> stringRes(DesignR.string.migrationTimeline_allDone, count)
+        snapshot.isComplete && snapshot.transfers.all { it.minedHeight != null } ->
+            stringRes(DesignR.string.migrationProgress_subtitleComplete, count)
+        snapshot.isComplete -> stringRes(DesignR.string.migrationTimeline_allSent, count)
         snapshot.completedCount <= 0 -> {
             val span = (lastScheduled - firstScheduled).inWholeSeconds
             stringRes(DesignR.string.migrationTimeline_planned, count, formatMigrationDuration(span, fineGrained))
