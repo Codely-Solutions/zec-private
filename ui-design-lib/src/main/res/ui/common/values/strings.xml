@@ -43,7 +43,6 @@
     <string name="common_empty_screen_title">No results</string>
     <string name="common_empty_screen_subtitle">We tried but couldn’t find anything.</string>
 
-
     <!-- ===== common ===== -->
     <string name="general_close">Close</string>
     <string name="tooltip_close_content_description">Close tooltip</string>
@@ -1265,9 +1264,6 @@
     <string name="migrationSuccess_subtitle">Your ZEC was successfully\nmigrated to Ironwood.</string>
     <string name="migrationSuccess_viewTransaction">View Transaction</string>
 
-    <string name="migrationSending_title">Sending...</string>
-    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
-
     <string name="migrationProgress_subtitleComplete">All %1$d transfers are complete.</string>
     <string name="migrationProgress_subtitlePreStart">Your balance splits into %1$d transfers over %2$s. There are %3$d remaining transfers.</string>
     <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
@@ -1317,10 +1313,7 @@
     <string name="migrationCustomServerTor_riskBodyAutomatic">Without Tor, your IP address is exposed to the custom server and could be linked to the migration amounts.</string>
     <string name="migrationCustomServerTor_switchServer">Switch Server</string>
 
-    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
     <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
-    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 
     <string name="migrationSetup_title">Move to Ironwood</string>
     <string name="migrationSetup_bodyPrefix">"Latest Zcash network upgrade requires moving your "</string>
@@ -1353,7 +1346,6 @@
     <string name="migrationFailureMessage_networkError">Couldn\'t reach the network. Check your connection and try again.</string>
     <string name="migrationFailureMessage_invalidNote">This transfer\'s note was already spent elsewhere. Reschedule to plan a new one.</string>
     <string name="migrationFailureMessage_expired">This transfer\'s anchor expired. Reschedule to plan a new one.</string>
-    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
 
     <string name="migrationPreparationDetails_title">Prepare Your Balance</string>
     <string name="migrationPreparationDetails_body">Your balance needs to be split into transfer-sized notes across %1$d steps before your scheduled transfers begin.</string>

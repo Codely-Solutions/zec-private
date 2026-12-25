@@ -32,8 +32,6 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
@@ -65,10 +63,8 @@ import co.electriccoin.zcash.ui.screen.migration.progress.MigrationTorRecovery
 import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartVM
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingVM
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupVM
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureVM
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationLiveDriverImpl
@@ -121,8 +117,6 @@ val featureMigrationModule =
         // Repositories
         singleOf(::PendingMigrationScheduleRepositoryImpl) bind PendingMigrationScheduleRepository::class
         singleOf(::RestartMigrationScheduleRepositoryImpl) bind RestartMigrationScheduleRepository::class
-        singleOf(::PendingMigrationTorFailureDecisionRepositoryImpl) bind
-            PendingMigrationTorFailureDecisionRepository::class
         singleOf(::PendingKeystoneMigrationPcztsRepositoryImpl) bind PendingKeystoneMigrationPcztsRepository::class
         singleOf(::MigrationTransferStateRepositoryImpl) bind MigrationTransferStateRepository::class
 
@@ -161,7 +155,6 @@ val featureMigrationModule =
         viewModelOf(::MigrationReviewVM)
         viewModelOf(::MigrationKeystoneSignVM)
         viewModelOf(::MigrationKeystoneScanVM)
-        viewModelOf(::MigrationSendingVM)
         viewModelOf(::MigrationSuccessVM)
         viewModelOf(::MigrationScheduledVM)
         viewModelOf(::MigrationCompleteVM)
@@ -170,7 +163,6 @@ val featureMigrationModule =
         viewModelOf(::MigrationPrivacyVM)
         viewModelOf(::MigrationLockExplainerVM)
         viewModelOf(::MigrationCustomServerTorVM)
-        viewModelOf(::MigrationTorFailureVM)
         viewModelOf(::MigrationTransferInvalidVM)
         viewModelOf(::MigrationRestartVM)
     }

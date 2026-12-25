@@ -51,14 +51,10 @@ import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewView
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledState
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledView
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationSchedulingView
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingState
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingView
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupState
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupView
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessState
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessView
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureState
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureView
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionState
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionView
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.ZashiAccountInfoListItemState
@@ -102,25 +98,6 @@ private fun PrivacyFlowPreview() =
     }
 
 @Preview(
-    name = "Migration – Manual Resume (routine confirm)",
-    widthDp = 1400,
-    heightDp = 950,
-    showBackground = true,
-    backgroundColor = 0xFFDDDDDDL
-)
-@Composable
-private fun ManualResumeFlowPreview() =
-    ZcashTheme {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            FlowStep("2 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
-        }
-    }
-
-@Preview(
     name = "Migration – Scheduled Recovery (overdue, catch-up)",
     widthDp = 1400,
     heightDp = 950,
@@ -135,8 +112,7 @@ private fun ScheduledRecoveryFlowPreview() =
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             FlowStep("1 · Progress (in progress)") { MigrationProgressView(previewProgressStateInProgress()) }
-            FlowStep("2 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
+            FlowStep("2 · Success") { MigrationSuccessView(previewSuccessState()) }
         }
     }
 
@@ -175,9 +151,8 @@ private fun ImmediateFlowPreview() =
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             FlowStep("1 · Setup") { MigrationSetupView(previewSetupState(MigrationMode.IMMEDIATE)) }
-            FlowStep("3 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
-            FlowStep("4 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("5 · Success") { MigrationSuccessView(previewSuccessState()) }
+            FlowStep("2 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
+            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
         }
     }
 
@@ -198,7 +173,6 @@ private fun AdditionalScreensPreview() =
         ) {
             FlowStep("Privacy: Enable Tor") { MigrationPrivacyView(previewPrivacyState()) }
             FlowStep("Privacy: Custom Server / Tor") { MigrationCustomServerTorView(previewCustomServerTorState()) }
-            FlowStep("Privacy: Tor Failure") { MigrationTorFailureView(previewTorFailureState()) }
             FlowStep("Lock Balance Explainer") { MigrationLockExplainerView(previewLockExplainerState()) }
             FlowStep("Restart Migration") { MigrationRestartView(previewRestartState(confirming = false)) }
             FlowStep("Restart Migration — confirm sheet open") {
@@ -227,10 +201,6 @@ private fun SpecialStatesPreview() =
             FlowStep("Transfer Invalid: plan update (invalid transfer)") {
                 MigrationTransferInvalidView(previewTransferInvalidState(kind = MigrationAttentionKind.PLAN_UPDATE))
             }
-//            FlowStep("Sending: failure sheet") { MigrationSendingView(previewSendingStateWithFailure()) }
-//            FlowStep("Failure bottom sheet (standalone)") {
-//                MigrationFailureBottomSheet(previewTransferFailureState())
-//            }
 //            FlowStep("Progress: preparation details sheet") {
 //                MigrationPreparationDetailsBottomSheet(previewPreparationDetails())
 //            }
@@ -499,13 +469,6 @@ private fun previewCustomServerTorState() =
         riskBody = stringRes("Without Tor, your IP address may be visible to the server operator."),
         onContinueWithoutTor = {},
         onSwitchServer = {},
-        onBack = {},
-    )
-
-private fun previewTorFailureState() =
-    MigrationTorFailureState(
-        onContinueWithoutTor = {},
-        onTryAgain = {},
         onBack = {},
     )
 

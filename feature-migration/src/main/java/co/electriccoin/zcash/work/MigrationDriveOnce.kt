@@ -183,15 +183,7 @@ class MigrationDriveOnce(
         }
     }
 
-    /**
-     * Lets a caller OTHER than the worker/live-driver pair (currently: [MigrationSendingVM]'s
-     * manual-resume send) mutate the engine's send state under the same [DRIVE_LOCK] that guards
-     * [run] — without going through [run]'s own Prove/Broadcast/Waiting dispatch, which
-     * [MigrationSendingVM] has its own distinct retry/preflight shape for (2026-08-06 DRIVE_LOCK
-     * bypass fix). Returns `null` if the lock is busy (a worker/live-driver step is actively
-     * executing) instead of suspending — callers that need to wait should retry using their own
-     * existing backoff, not add a second one here.
-     */
+    /** Account removal shares the driver lock and must defer during a transfer or reset. */
     suspend fun <T> withExclusiveAccess(block: suspend () -> T): T? {
         if (!DRIVE_LOCK.tryLock()) {
             return null
@@ -842,11 +834,6 @@ internal fun nowEpochSeconds(): Long = Clock.System.now().epochSeconds
 internal fun migrationCadence(): Duration =
     if (BuildConfig.FLAVOR.contains("testnet", ignoreCase = true)) 5.minutes else 60.minutes
 
-// Same attempt count (3) as MigrationSendingVM.sendOnce()'s foreground retry loop — but not the
-// same retry trigger: sendOnce() retries while polling for readiness (result == null) and stops
-// on any non-null result; this retries only on a retryable NetworkError and stops on null. Each
-// loop is correct for its own context (foreground polls for the transfer becoming ready;
-// background rides out a flaky network) — they just happen to share the same attempt budget.
 private const val MAX_BROADCAST_ATTEMPTS = 3
 private const val BROADCAST_RETRY_DELAY_MS = 1500L
 

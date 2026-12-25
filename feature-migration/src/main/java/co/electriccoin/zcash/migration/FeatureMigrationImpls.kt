@@ -24,7 +24,6 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.common.usecase.DebugStartMigrationE2EUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -157,7 +156,6 @@ class MigrationAppHooksImpl(
     private val walletWriteAccess: WalletWriteAccess,
     private val pendingSchedule: PendingMigrationScheduleRepository,
     private val pendingSignatures: PendingKeystoneMigrationPcztsRepository,
-    private val pendingTorDecision: PendingMigrationTorFailureDecisionRepository,
 ) : MigrationAppHooks {
     private val pendingNotification = MutableStateFlow<MigrationNotification?>(null)
     private val notificationDelivery = Mutex()
@@ -322,7 +320,6 @@ class MigrationAppHooksImpl(
             migrationDriveOnce.awaitIdle()
             pendingSchedule.clear()
             pendingSignatures.clear()
-            pendingTorDecision.clear()
         }
         val keys = accountKeyId?.let(::listOf) ?: (
             accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() } +

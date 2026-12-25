@@ -63,7 +63,6 @@ class MigrationNotificationOwnershipTest {
         walletWriteAccess = walletAccess,
         pendingSchedule = mockk(relaxed = true),
         pendingSignatures = mockk(relaxed = true),
-        pendingTorDecision = mockk(relaxed = true),
     )
 
     @Test

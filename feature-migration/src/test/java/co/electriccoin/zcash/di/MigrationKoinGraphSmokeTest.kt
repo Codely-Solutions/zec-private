@@ -50,7 +50,6 @@ import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -86,11 +85,9 @@ import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressVM
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingVM
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupVM
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureVM
 import co.electriccoin.zcash.work.MigrationScheduler
 import io.mockk.every
 import io.mockk.mockk
@@ -114,10 +111,10 @@ import kotlin.test.Test
  * registration order):
  *
  *   MigrationSetupVM, MigrationHowItWorksVM, MigrationProgressVM, MigrationTransferReviewVM,
- *   MigrationReviewVM, MigrationKeystoneSignVM, MigrationKeystoneScanVM, MigrationSendingVM,
+ *   MigrationReviewVM, MigrationKeystoneSignVM, MigrationKeystoneScanVM,
  *   MigrationSuccessVM, MigrationScheduledVM, MigrationCompleteVM, MigrationBatteryVM,
  *   MigrationNotificationVM, MigrationPrivacyVM, MigrationLockExplainerVM,
- *   MigrationCustomServerTorVM, MigrationTorFailureVM, MigrationTransferInvalidVM
+ *   MigrationCustomServerTorVM, MigrationTransferInvalidVM
  *
  * The main dispatcher is a standard test dispatcher, as in LedgerKoinGraphSmokeTest, so work the
  * view models launch at construction never runs: without it viewModelScope falls back to the
@@ -162,7 +159,6 @@ class MigrationKoinGraphSmokeTest {
                 single<ExchangeRateRepository> { mockk(relaxed = true) }
                 single<PendingMigrationScheduleRepository> { mockk(relaxed = true) }
                 single<RestartMigrationScheduleRepository> { mockk(relaxed = true) }
-                single<PendingMigrationTorFailureDecisionRepository> { mockk(relaxed = true) }
                 single<PendingKeystoneMigrationPcztsRepository> { mockk(relaxed = true) }
                 single<ZashiProposalRepository> { mockk(relaxed = true) }
                 single<KeystoneProposalRepository> { mockk(relaxed = true) }
@@ -257,11 +253,6 @@ class MigrationKoinGraphSmokeTest {
     }
 
     @Test
-    fun migrationSendingVM_resolvesFromKoin() {
-        koin.koin.get<MigrationSendingVM>()
-    }
-
-    @Test
     fun migrationSuccessVM_resolvesFromKoin() {
         koin.koin.get<MigrationSuccessVM>()
     }
@@ -299,11 +290,6 @@ class MigrationKoinGraphSmokeTest {
     @Test
     fun migrationCustomServerTorVM_resolvesFromKoin() {
         koin.koin.get<MigrationCustomServerTorVM>()
-    }
-
-    @Test
-    fun migrationTorFailureVM_resolvesFromKoin() {
-        koin.koin.get<MigrationTorFailureVM>()
     }
 
     @Test
