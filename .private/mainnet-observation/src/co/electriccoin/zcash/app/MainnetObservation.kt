@@ -13,7 +13,9 @@ import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import cash.z.ecc.android.sdk.model.ZcashNetwork
+import cash.z.ecc.sdk.model.WalletRelay
 import cash.z.ecc.sdk.type.fromResources
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
@@ -36,6 +38,7 @@ private const val START_HEIGHT = 3_684_900L
 private const val SYNC_TIMEOUT_MS = 600_000L
 private const val FIRST_FORMAT = 5
 private const val LAST_FORMAT = 7
+private const val HTTPS_PORT = 443
 private const val HEX_RADIX = 16
 
 class MainnetObservation {
@@ -97,6 +100,16 @@ class MainnetObservation {
         }
     }
 
+    private suspend fun verifyPendingGateway() {
+        // Slipstream persists the actual host for pending retries, even after a server switch.
+        // A gateway change needs a migration plan for those retries before retiring this host.
+        Synchronizer.preloadNativeLibrary()
+        val pendingGateway = LightWalletEndpoint("ohttp-gateway.zodl.com", HTTPS_PORT, true)
+        check(WalletRelay.available() == pendingGateway && WalletRelay.canValidate(pendingGateway)) {
+            "The SDK no longer recognizes the stored OHTTP retry destination"
+        }
+    }
+
     @Test
     fun observe() {
         check(context.packageName == "com.personal.zecprivate.foss.debug")
@@ -107,6 +120,7 @@ class MainnetObservation {
         val birthday = START_HEIGHT
         runBlocking {
             withTimeout(SYNC_TIMEOUT_MS) {
+                verifyPendingGateway()
                 val wallets = dependency<PersistableWalletProvider>()
                 val tor = dependency<IsTorEnabledStorageProvider>()
                 if (stage == "cross") {
