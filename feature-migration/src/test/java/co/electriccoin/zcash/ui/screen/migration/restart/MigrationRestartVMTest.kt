@@ -27,7 +27,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -166,6 +168,38 @@ class MigrationRestartVMTest {
         advanceUntilIdle()
         assertNull(vm.state.first { !it.isLoading && it.content == null }.content)
         coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
+    }
+
+    @Test
+    fun returningAfterAnAdmittedCancellationCannotRestartAgain() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val result = CompletableDeferred<Boolean>()
+        val restart = mockk<RestartMigrationUseCase> {
+            coEvery { restartReviewed(original, any(), any()) } coAnswers { result.await() }
+        }
+        val vm = MigrationRestartVM(
+            restart, fakeSnapshot(1, 3), fakeBalance(Zatoshi(42)), router, fakeErrorMapper(),
+            writer, access, "restart",
+        )
+        val collect = launch { vm.state.collect {} }
+        val review = requireNotNull(vm.state.first { !it.isLoading }.content)
+        review.nextButton.onClick()
+        val displayed = vm.state.first { it.content?.confirmationDialog != null }
+        val dialog = requireNotNull(displayed.content?.confirmationDialog)
+        dialog.primaryAction.onClick()
+        advanceUntilIdle()
+        vm.endVisit()
+        collect.cancel()
+        result.complete(true)
+        advanceUntilIdle()
+        verify(exactly = 0) { router.custom(any()) }
+        review.nextButton.onClick()
+        val returned = requireNotNull(vm.state.first { !it.isLoading }.content)
+        assertNull(returned.summary)
+        assertNull(returned.confirmationDialog)
+        returned.nextButton.onClick()
+        verify(exactly = 1) { router.custom(any()) }
+        coVerify(exactly = 1) { restart.restartReviewed(original, any(), any()) }
     }
 
     private fun fakeSnapshot(

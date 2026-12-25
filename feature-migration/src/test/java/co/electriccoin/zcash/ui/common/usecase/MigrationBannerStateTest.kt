@@ -315,7 +315,10 @@ class MigrationBannerStateTest {
                 attentionRangeText = "1",
             )
         // Must be a plain InProgress banner with no attention fields.
-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
         assertNull(result?.attentionKind)
         assertNull(result?.attentionRangeText)
     }
@@ -352,7 +355,10 @@ class MigrationBannerStateTest {
         // Still the InProgress branch (isRunActive flips false, but completedCount/totalCount are
         // still populated from the snapshot) — NOT the bare "Migrate now" no-run branches further
         // down, which never fire because `when` returns on the first match.
-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 
     /**
@@ -389,7 +395,10 @@ class MigrationBannerStateTest {
             )
         // Full equality also asserts isReadyToSend == false (the data class default) — the
         // ready-to-send branch must not have fired despite its other preconditions being met.
-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 
     // ─── §5 Per-note dust gate (Kris Nuttycombe's formula) ────────────────────
@@ -607,6 +616,9 @@ class MigrationBannerStateTest {
                 hasSeenComplete = false,
                 orchardBalanceZatoshi = null,
             )
-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 }

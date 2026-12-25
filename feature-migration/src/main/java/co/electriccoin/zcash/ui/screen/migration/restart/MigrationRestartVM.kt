@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.restart
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -11,7 +12,6 @@ import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.mutableLce
-import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
@@ -23,9 +23,11 @@ import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationRestartVM(
@@ -39,7 +41,9 @@ class MigrationRestartVM(
     private val entryId: String,
 ) : ViewModel() {
     private val owner = writes.captureSelected()
-    private val expired = MutableStateFlow(false)
+    private enum class Phase { REVIEW, EXPIRED, CANCELLED }
+
+    private val phase = MutableStateFlow(Phase.REVIEW)
     @Volatile private var visit = Any()
 
     private data class Summary(
@@ -57,7 +61,7 @@ class MigrationRestartVM(
             val key = owner?.accountKey ?: return@execute
             val plan = getMigrationSnapshot(key)
             if (plan == null) {
-                expired.value = true
+                phase.value = Phase.EXPIRED
             } else {
                 summaryFlow.value = Summary(plan, getOrchardBalance())
             }
@@ -70,14 +74,30 @@ class MigrationRestartVM(
         }.withLce(groupLce(loadLce, restartLce), errorStateMapper::mapToState)
             .combine(owner?.let { writes.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
                 if (current && isCurrent()) screen else expiredState()
-            }.combine(expired) { screen, stale -> if (stale) expiredState() else screen }
-            .stateIn(this)
+            }.combine(phase) { screen, status ->
+                when (status) {
+                    Phase.REVIEW -> screen
+                    Phase.EXPIRED -> expiredState()
+                    Phase.CANCELLED -> cancelledState()
+                }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LceState(null))
 
-    private fun isCurrent() = owner != null && writes.currentAccount(owner) != null && !expired.value
+    private fun isCurrent() = owner != null && writes.currentAccount(owner) != null
+
+    private fun leave() = navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
+
+    private fun cancelledState() = LceState(
+        MigrationRestartState(
+            onBack = ::leave,
+            body = stringRes(DesignR.string.restartMigration_cancelled),
+            summary = null,
+            nextButton = ButtonState(text = stringRes(DesignR.string.migration_status_done), onClick = ::leave),
+            confirmationDialog = null,
+        )
+    )
 
     private fun expiredState(): LceState<MigrationRestartState> {
-        val leave = { navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back } }
-        val error = LceContent.Error(IllegalStateException("Migration changed"), leave, leave)
+        val error = LceContent.Error(IllegalStateException("Migration changed"), ::leave, ::leave)
         return LceState(
             content = null,
             isLoading = false,
@@ -89,19 +109,21 @@ class MigrationRestartVM(
         summary: Summary,
         dialog: ZashiConfirmationState?,
     ) = MigrationRestartState(
-        onBack = navigationRouter::back,
+        onBack = ::leave,
         body = stringRes(DesignR.string.restartMigration_body),
-        migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
-        migratedValue =
-            stringRes(
-                DesignR.string.restartMigration_summaryMigratedValue,
-                summary.plan.completedCount,
-                summary.plan.totalCount,
-            ),
-        remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
-        remainingValue = stringRes(summary.remaining),
-        warning = stringRes(DesignR.string.restartMigration_warning),
-        support = stringRes(DesignR.string.restartMigration_support),
+        summary = RestartSummary(
+            migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
+            migratedValue =
+                stringRes(
+                    DesignR.string.restartMigration_summaryMigratedValue,
+                    summary.plan.completedCount,
+                    summary.plan.totalCount,
+                ),
+            remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
+            remainingValue = stringRes(summary.remaining),
+            warning = stringRes(DesignR.string.restartMigration_warning),
+            support = stringRes(DesignR.string.restartMigration_support),
+        ),
         nextButton =
             ButtonState(
                 text = stringRes(DesignR.string.restartMigration_next),
@@ -111,10 +133,11 @@ class MigrationRestartVM(
     )
 
     private fun onNextClicked(summary: Summary) {
-        val original = owner?.takeIf { isCurrent() } ?: return
+        val original = owner?.takeIf { phase.value == Phase.REVIEW && isCurrent() } ?: return
         val grant = access.capture() ?: return
         val currentVisit = visit
-        val permits = { grant() && visit === currentVisit && isCurrent() }
+        val active = { grant() && visit === currentVisit && isCurrent() }
+        val permits = { active() && phase.value == Phase.REVIEW }
         lateinit var dialog: ZashiConfirmationState
         dialog =
             ZashiConfirmationState.destructive(
@@ -130,9 +153,13 @@ class MigrationRestartVM(
                     if (confirmationDialogFlow.compareAndSet(dialog, null) && permits()) {
                         restartLce.execute {
                             if (restartMigration.restartReviewed(original, summary.plan, permits)) {
-                                navigationRouter.navigateFromVisit(entryId, permits) { NavigationCommand.Back }
+                                phase.value = Phase.CANCELLED
+                                summaryFlow.value = null
+                                if (active()) {
+                                    navigationRouter.navigateFromVisit(entryId, active) { NavigationCommand.Back }
+                                }
                             } else if (permits()) {
-                                expired.value = true
+                                phase.value = Phase.EXPIRED
                             }
                         }
                     }

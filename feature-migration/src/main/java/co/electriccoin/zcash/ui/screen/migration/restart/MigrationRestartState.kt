@@ -7,12 +7,16 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 data class MigrationRestartState(
     val onBack: () -> Unit,
     val body: StringResource,
+    val summary: RestartSummary?,
+    val nextButton: ButtonState,
+    val confirmationDialog: ZashiConfirmationState?,
+)
+
+data class RestartSummary(
     val migratedLabel: StringResource,
     val migratedValue: StringResource,
     val remainingLabel: StringResource,
     val remainingValue: StringResource,
     val warning: StringResource,
     val support: StringResource,
-    val nextButton: ButtonState,
-    val confirmationDialog: ZashiConfirmationState?,
 )

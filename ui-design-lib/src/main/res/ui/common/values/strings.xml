@@ -1218,6 +1218,7 @@
     <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
     <string name="restartMigration_warning">This cancels the current migration plan. It cannot be undone once confirmed.</string>
     <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
+    <string name="restartMigration_cancelled">Plan cancelled. You can now review a new migration plan.</string>
     <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
     <string name="restartMigration_next">Next</string>
     <string name="restartMigration_confirmTitle">Restart this migration?</string>

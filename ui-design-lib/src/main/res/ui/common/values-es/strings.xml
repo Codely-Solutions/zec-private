@@ -1092,6 +1092,7 @@
     <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
     <string name="restartMigration_warning">Esto cancela el plan de migración actual. No se puede deshacer una vez confirmado.</string>
     <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
+    <string name="restartMigration_cancelled">Plan cancelado. Ya puedes revisar un nuevo plan de migración.</string>
     <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
     <string name="restartMigration_next">Siguiente</string>
     <string name="restartMigration_confirmTitle">¿Reiniciar esta migración?</string>

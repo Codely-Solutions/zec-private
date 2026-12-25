@@ -5315,7 +5315,7 @@ index c91da0f38..11e1b0e3b 100644
 @@ -53 +81,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..21975025f 100644
+index e8ca4f6b1..6d984c40e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 @@ -3,2 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -5323,12 +5323,16 @@ index e8ca4f6b1..21975025f 100644
 -import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 +import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
-@@ -22,2 +21,0 @@ class RestartMigrationUseCase(
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
++import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
+@@ -22,2 +22,0 @@ class RestartMigrationUseCase(
 -    private val accountDataSource: AccountDataSource,
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-@@ -30,0 +29 @@ class RestartMigrationUseCase(
+@@ -27,0 +27 @@ class RestartMigrationUseCase(
++    private val pendingSchedule: PendingMigrationScheduleRepository,
+@@ -30,0 +31 @@ class RestartMigrationUseCase(
 +    private val writes: MigrationWalletWrites,
-@@ -32,6 +31,33 @@ class RestartMigrationUseCase(
+@@ -32,6 +33,33 @@ class RestartMigrationUseCase(
 -    suspend operator fun invoke() {
 -        val accountKeyId =
 -            accountDataSource
@@ -5368,9 +5372,18 @@ index e8ca4f6b1..21975025f 100644
 +    }
 +
 +    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
-@@ -41 +67 @@ class RestartMigrationUseCase(
+@@ -41 +69,5 @@ class RestartMigrationUseCase(
 -        getOrchardMigrationSdk().clearMigration()
++        val plan = pendingSchedule.peek(accountKeyId)
++        val batch = pendingKeystoneMigrationPcztsRepository.get(accountKeyId)
 +        sdk.clearMigration()
++        plan?.let { pendingSchedule.clearIfCurrent(accountKeyId, it) }
++        batch?.let { pendingKeystoneMigrationPcztsRepository.clearIfCurrent(accountKeyId, it) }
+@@ -69,3 +101 @@ class RestartMigrationUseCase(
+-        // A pending Keystone sign/scan hand-off points at the deleted run.
+-        pendingKeystoneMigrationPcztsRepository.clear()
+-        // Dismiss any migration notification whose tap routes into the deleted run.
++        migrationNotifier.cancelStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCase.kt
 new file mode 100644
 index 000000000..a76ca307b
@@ -5435,16 +5448,21 @@ index 7eed67006..cb28cdb00 100644
 -        migrationScheduler.schedule(accountKeyId, delay)
 +        if (canSchedule()) migrationScheduler.schedule(accountKeyId, delay)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
-index e79659eb3..565788897 100644
+index e79659eb3..bb04eba0f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
-@@ -54,2 +53,0 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationSchedulingVi
+@@ -23 +22,0 @@ import co.electriccoin.zcash.ui.design.component.CheckboxState
+-import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
+@@ -46 +45 @@ import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressView
+-import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartState
++import co.electriccoin.zcash.ui.screen.migration.restart.previewRestartState
+@@ -54,2 +52,0 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationSchedulingVi
 -import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingState
 -import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingView
-@@ -60,2 +57,0 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessView
+@@ -60,2 +56,0 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessView
 -import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureState
 -import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureView
-@@ -104,19 +99,0 @@ private fun PrivacyFlowPreview() =
+@@ -104,19 +98,0 @@ private fun PrivacyFlowPreview() =
 -@Preview(
 -    name = "Migration – Manual Resume (routine confirm)",
 -    widthDp = 1400,
@@ -5464,32 +5482,32 @@ index e79659eb3..565788897 100644
 -        }
 -    }
 -
-@@ -138,2 +115 @@ private fun ScheduledRecoveryFlowPreview() =
+@@ -138,2 +114 @@ private fun ScheduledRecoveryFlowPreview() =
 -            FlowStep("2 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
 -            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
 +            FlowStep("2 · Success") { MigrationSuccessView(previewSuccessState()) }
-@@ -178,3 +154,2 @@ private fun ImmediateFlowPreview() =
+@@ -178,3 +153,2 @@ private fun ImmediateFlowPreview() =
 -            FlowStep("3 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
 -            FlowStep("4 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
 -            FlowStep("5 · Success") { MigrationSuccessView(previewSuccessState()) }
 +            FlowStep("2 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
 +            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
-@@ -201 +175,0 @@ private fun AdditionalScreensPreview() =
+@@ -201 +174,0 @@ private fun AdditionalScreensPreview() =
 -            FlowStep("Privacy: Tor Failure") { MigrationTorFailureView(previewTorFailureState()) }
-@@ -230,4 +203,0 @@ private fun SpecialStatesPreview() =
+@@ -230,4 +202,0 @@ private fun SpecialStatesPreview() =
 -//            FlowStep("Sending: failure sheet") { MigrationSendingView(previewSendingStateWithFailure()) }
 -//            FlowStep("Failure bottom sheet (standalone)") {
 -//                MigrationFailureBottomSheet(previewTransferFailureState())
 -//            }
-@@ -408 +378 @@ private fun previewCompleteStateWithDust() =
+@@ -408 +377 @@ private fun previewCompleteStateWithDust() =
 -        isDustLocked = false,
 +        hasLockRecord = false,
-@@ -412,3 +382 @@ private fun previewCompleteStateWithDust() =
+@@ -412,3 +381 @@ private fun previewCompleteStateWithDust() =
 -        onMigrateAnyway = {},
 -        onLockBalance = {},
 -        onHelp = {},
 +        onReviewRemainder = {},
-@@ -507,7 +474,0 @@ private fun previewCustomServerTorState() =
+@@ -507,7 +473,0 @@ private fun previewCustomServerTorState() =
 -private fun previewTorFailureState() =
 -    MigrationTorFailureState(
 -        onContinueWithoutTor = {},
@@ -5497,7 +5515,26 @@ index e79659eb3..565788897 100644
 -        onBack = {},
 -    )
 -
-@@ -550 +511 @@ private fun previewCompleteStateDustLocked() =
+@@ -520,18 +479,0 @@ private fun previewLockExplainerState() =
+-private fun previewRestartState(confirming: Boolean) =
+-    MigrationRestartState(
+-        onBack = {},
+-        body =
+-            stringRes(
+-                "If your migration looks stuck, you can restart it safely. This creates a new plan for your " +
+-                    "remaining funds."
+-            ),
+-        migratedLabel = stringRes("Migrated"),
+-        migratedValue = stringRes("1 of 9 transfers"),
+-        remainingLabel = stringRes("Remaining balance"),
+-        remainingValue = stringRes("4.99905 ZEC"),
+-        warning = stringRes("This cancels the current migration plan. It cannot be undone once confirmed."),
+-        support = stringRes("If restarting doesn't resolve the issue, please reach out to support."),
+-        nextButton = ButtonState(text = stringRes("Next"), onClick = {}),
+-        confirmationDialog = if (confirming) ZashiConfirmationState.preview else null,
+-    )
+-
+@@ -550 +492 @@ private fun previewCompleteStateDustLocked() =
 -        isDustLocked = true,
 +        hasLockRecord = true,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt
@@ -7032,24 +7069,45 @@ index a02a16448..b3aab4276 100644
 +    LifecycleResumeEffect(vm) {
 +        onPauseOrDispose { vm.endVisit() }
 +    }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartState.kt
+index c0ef2578c..972f68431 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartState.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartState.kt
+@@ -9,0 +10,6 @@ data class MigrationRestartState(
++    val summary: RestartSummary?,
++    val nextButton: ButtonState,
++    val confirmationDialog: ZashiConfirmationState?,
++)
++
++data class RestartSummary(
+@@ -16,2 +21,0 @@ data class MigrationRestartState(
+-    val nextButton: ButtonState,
+-    val confirmationDialog: ZashiConfirmationState?,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
-index 67c894c16..f808ce318 100644
+index 67c894c16..d87a2edc6 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
-@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
++import androidx.lifecycle.viewModelScope
+@@ -4,0 +6 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -6,0 +8,2 @@ import co.electriccoin.zcash.ui.common.component.destructive
+@@ -6,0 +9,2 @@ import co.electriccoin.zcash.ui.common.component.destructive
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.LceContent
-@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.common.model.groupLce
+@@ -8,0 +13 @@ import co.electriccoin.zcash.ui.common.model.groupLce
 +import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
+@@ -10 +14,0 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
+-import co.electriccoin.zcash.ui.common.model.stateIn
 @@ -14,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 @@ -18,0 +24 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -21,0 +28 @@ import kotlinx.coroutines.flow.combine
+@@ -19,0 +26 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharingStarted
+@@ -21,0 +29,2 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flowOf
-@@ -24,7 +30,0 @@ import co.electriccoin.zcash.ui.design.R as DesignR
++import kotlinx.coroutines.flow.stateIn
+@@ -24,7 +32,0 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -/**
 - * The user-facing "Restart Migration" flow: shows the current migrated/remaining summary loaded
 - * from the engine (mirroring [co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidVM]
@@ -7057,20 +7115,22 @@ index 67c894c16..f808ce318 100644
 - * then gates the actual [RestartMigrationUseCase] behind a destructive confirmation sheet since it
 - * discards the in-flight plan.
 - */
-@@ -36,0 +37,3 @@ class MigrationRestartVM(
+@@ -36,0 +39,3 @@ class MigrationRestartVM(
 +    private val writes: MigrationWalletWrites,
 +    private val access: AppAccessSession,
 +    private val entryId: String,
-@@ -37,0 +41,4 @@ class MigrationRestartVM(
+@@ -37,0 +43,6 @@ class MigrationRestartVM(
 +    private val owner = writes.captureSelected()
-+    private val expired = MutableStateFlow(false)
++    private enum class Phase { REVIEW, EXPIRED, CANCELLED }
++
++    private val phase = MutableStateFlow(Phase.REVIEW)
 +    @Volatile private var visit = Any()
 +
-@@ -39,2 +46 @@ class MigrationRestartVM(
+@@ -39,2 +50 @@ class MigrationRestartVM(
 -        val completed: Int,
 -        val total: Int,
 +        val plan: LiveMigrationSnapshot,
-@@ -51,7 +57,7 @@ class MigrationRestartVM(
+@@ -51,7 +61,7 @@ class MigrationRestartVM(
 -            val snapshot = getMigrationSnapshot()
 -            summaryFlow.value =
 -                Summary(
@@ -7081,75 +7141,172 @@ index 67c894c16..f808ce318 100644
 +            val key = owner?.accountKey ?: return@execute
 +            val plan = getMigrationSnapshot(key)
 +            if (plan == null) {
-+                expired.value = true
++                phase.value = Phase.EXPIRED
 +            } else {
 +                summaryFlow.value = Summary(plan, getOrchardBalance())
 +            }
-@@ -64,0 +71,3 @@ class MigrationRestartVM(
+@@ -65 +75,32 @@ class MigrationRestartVM(
+-            .stateIn(this)
 +            .combine(owner?.let { writes.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
 +                if (current && isCurrent()) screen else expiredState()
-+            }.combine(expired) { screen, stale -> if (stale) expiredState() else screen }
-@@ -66,0 +76,12 @@ class MigrationRestartVM(
-+    private fun isCurrent() = owner != null && writes.currentAccount(owner) != null && !expired.value
++            }.combine(phase) { screen, status ->
++                when (status) {
++                    Phase.REVIEW -> screen
++                    Phase.EXPIRED -> expiredState()
++                    Phase.CANCELLED -> cancelledState()
++                }
++            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LceState(null))
++
++    private fun isCurrent() = owner != null && writes.currentAccount(owner) != null
++
++    private fun leave() = navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
++
++    private fun cancelledState() = LceState(
++        MigrationRestartState(
++            onBack = ::leave,
++            body = stringRes(DesignR.string.restartMigration_cancelled),
++            summary = null,
++            nextButton = ButtonState(text = stringRes(DesignR.string.migration_status_done), onClick = ::leave),
++            confirmationDialog = null,
++        )
++    )
 +
 +    private fun expiredState(): LceState<MigrationRestartState> {
-+        val leave = { navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back } }
-+        val error = LceContent.Error(IllegalStateException("Migration changed"), leave, leave)
++        val error = LceContent.Error(IllegalStateException("Migration changed"), ::leave, ::leave)
 +        return LceState(
 +            content = null,
 +            isLoading = false,
 +            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.restartMigration_expired)),
 +        )
 +    }
-+
-@@ -75 +96,5 @@ class MigrationRestartVM(
+@@ -71 +112 @@ class MigrationRestartVM(
+-        onBack = navigationRouter::back,
++        onBack = ::leave,
+@@ -73,7 +114,13 @@ class MigrationRestartVM(
+-        migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
+-        migratedValue =
 -            stringRes(DesignR.string.restartMigration_summaryMigratedValue, summary.completed, summary.total),
-+            stringRes(
-+                DesignR.string.restartMigration_summaryMigratedValue,
-+                summary.plan.completedCount,
-+                summary.plan.totalCount,
-+            ),
-@@ -89 +114,6 @@ class MigrationRestartVM(
+-        remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
+-        remainingValue = stringRes(summary.remaining),
+-        warning = stringRes(DesignR.string.restartMigration_warning),
+-        support = stringRes(DesignR.string.restartMigration_support),
++        summary = RestartSummary(
++            migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
++            migratedValue =
++                stringRes(
++                    DesignR.string.restartMigration_summaryMigratedValue,
++                    summary.plan.completedCount,
++                    summary.plan.totalCount,
++                ),
++            remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
++            remainingValue = stringRes(summary.remaining),
++            warning = stringRes(DesignR.string.restartMigration_warning),
++            support = stringRes(DesignR.string.restartMigration_support),
++        ),
+@@ -89 +136,7 @@ class MigrationRestartVM(
 -        confirmationDialogFlow.value =
-+        val original = owner?.takeIf { isCurrent() } ?: return
++        val original = owner?.takeIf { phase.value == Phase.REVIEW && isCurrent() } ?: return
 +        val grant = access.capture() ?: return
 +        val currentVisit = visit
-+        val permits = { grant() && visit === currentVisit && isCurrent() }
++        val active = { grant() && visit === currentVisit && isCurrent() }
++        val permits = { active() && phase.value == Phase.REVIEW }
 +        lateinit var dialog: ZashiConfirmationState
 +        dialog =
-@@ -96 +126 @@ class MigrationRestartVM(
+@@ -96 +149 @@ class MigrationRestartVM(
 -                        summary.completed,
 +                        summary.plan.completedCount,
-@@ -99,2 +129,12 @@ class MigrationRestartVM(
+@@ -99,2 +152,16 @@ class MigrationRestartVM(
 -                onPrimary = ::onConfirmRestart,
 -                onBack = ::onDismissConfirmation,
 +                onPrimary = {
 +                    if (confirmationDialogFlow.compareAndSet(dialog, null) && permits()) {
 +                        restartLce.execute {
 +                            if (restartMigration.restartReviewed(original, summary.plan, permits)) {
-+                                navigationRouter.navigateFromVisit(entryId, permits) { NavigationCommand.Back }
++                                phase.value = Phase.CANCELLED
++                                summaryFlow.value = null
++                                if (active()) {
++                                    navigationRouter.navigateFromVisit(entryId, active) { NavigationCommand.Back }
++                                }
 +                            } else if (permits()) {
-+                                expired.value = true
++                                phase.value = Phase.EXPIRED
 +                            }
 +                        }
 +                    }
 +                },
 +                onBack = { confirmationDialogFlow.compareAndSet(dialog, null) },
-@@ -101,0 +142 @@ class MigrationRestartVM(
+@@ -101,0 +169 @@ class MigrationRestartVM(
 +        confirmationDialogFlow.value = dialog
-@@ -104 +145,2 @@ class MigrationRestartVM(
+@@ -104,5 +172,2 @@ class MigrationRestartVM(
 -    private fun onDismissConfirmation() {
-+    internal fun endVisit() {
-+        visit = Any()
-@@ -107,8 +148,0 @@ class MigrationRestartVM(
+-        confirmationDialogFlow.value = null
+-    }
 -
 -    private fun onConfirmRestart() {
--        confirmationDialogFlow.value = null
++    internal fun endVisit() {
++        visit = Any()
+@@ -110,4 +174,0 @@ class MigrationRestartVM(
 -        restartLce.execute {
 -            restartMigration()
 -            navigationRouter.back()
 -        }
--    }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartView.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartView.kt
+index fefdc6f4d..f7c4ff23c 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartView.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartView.kt
+@@ -32,0 +33 @@ import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
++import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
+@@ -102,6 +103,8 @@ fun MigrationRestartView(state: MigrationRestartState) {
+-                SummaryCard(state)
+-                Spacer(Modifier.height(8.dp))
+-                WarningCard(state.warning.getValue())
+-                Spacer(Modifier.height(12.dp))
+-                Spacer(Modifier.weight(1f))
+-                SupportRow(state.support.getValue())
++                state.summary?.let { summary ->
++                    SummaryCard(summary)
++                    Spacer(Modifier.height(8.dp))
++                    WarningCard(summary.warning.getValue())
++                    Spacer(Modifier.height(12.dp))
++                    Spacer(Modifier.weight(1f))
++                    SupportRow(summary.support.getValue())
++                }
+@@ -120 +123 @@ fun MigrationRestartView(state: MigrationRestartState) {
+-private fun SummaryCard(state: MigrationRestartState) {
++private fun SummaryCard(state: RestartSummary) {
+@@ -188,0 +192,16 @@ private fun SupportRow(text: String) {
++internal fun previewRestartState(confirming: Boolean) =
++    MigrationRestartState(
++        onBack = {},
++        body = stringRes(DesignR.string.restartMigration_body),
++        summary = RestartSummary(
++            migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
++            migratedValue = stringRes(DesignR.string.restartMigration_summaryMigratedValue, 1, 2),
++            remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
++            remainingValue = stringRes("3.070 ZEC"),
++            warning = stringRes(DesignR.string.restartMigration_warning),
++            support = stringRes(DesignR.string.restartMigration_support),
++        ),
++        nextButton = ButtonState(text = stringRes(DesignR.string.restartMigration_next), onClick = {}),
++        confirmationDialog = if (confirming) ZashiConfirmationState.preview else null,
++    )
++
+@@ -193,15 +212 @@ private fun Preview() =
+-        MigrationRestartView(
+-            state =
+-                MigrationRestartState(
+-                    onBack = {},
+-                    body = stringRes(DesignR.string.restartMigration_body),
+-                    migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
+-                    migratedValue = stringRes(DesignR.string.restartMigration_summaryMigratedValue, 7, 11),
+-                    remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
+-                    remainingValue = stringRes("3.070 ZEC"),
+-                    warning = stringRes(DesignR.string.restartMigration_warning),
+-                    support = stringRes(DesignR.string.restartMigration_support),
+-                    nextButton = ButtonState(text = stringRes(DesignR.string.restartMigration_next), onClick = {}),
+-                    confirmationDialog = null,
+-                )
+-        )
++        MigrationRestartView(previewRestartState(confirming = false))
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewArgs.kt
 index f9f586912..db9963319 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewArgs.kt
@@ -10560,6 +10717,34 @@ index 000000000..b15d44ec1
 +            automaticServerRepository = mockk { coEvery { isServerCustom() } returns custom },
 +        )
 +}
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationBannerStateTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationBannerStateTest.kt
+index 85531a7b8..207a605db 100644
+--- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationBannerStateTest.kt
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationBannerStateTest.kt
+@@ -318 +318,4 @@ class MigrationBannerStateTest {
+-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
++        assertEquals(
++            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
++            result,
++        )
+@@ -355 +358,4 @@ class MigrationBannerStateTest {
+-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
++        assertEquals(
++            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
++            result,
++        )
+@@ -392 +398,4 @@ class MigrationBannerStateTest {
+-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
++        assertEquals(
++            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
++            result,
++        )
+@@ -610 +619,4 @@ class MigrationBannerStateTest {
+-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
++        assertEquals(
++            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
++            result,
++        )
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceViewOnlyTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceViewOnlyTest.kt
 index 72c0afaaa..1304fd96b 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceViewOnlyTest.kt
@@ -10690,25 +10875,30 @@ index b1ea58ea9..6e8e107c7 100644
 @@ -64,0 +112 @@ class OnMigrationSyncCompletedUseCaseTest {
 +                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..36991654a 100644
+index f030dbba0..93e2e5ae4 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 @@ -9,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -12,0 +15 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
+@@ -11 +13,3 @@ import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateReposito
+-import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
++import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
++import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
++import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
+@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -19,0 +23,5 @@ import io.mockk.verify
+@@ -19,0 +25,5 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.runCurrent
-@@ -22,0 +31,2 @@ import kotlin.test.Test
+@@ -22,0 +33,2 @@ import kotlin.test.Test
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
-@@ -25,0 +36,124 @@ class RestartMigrationUseCaseTest {
+@@ -25,0 +38,126 @@ class RestartMigrationUseCaseTest {
 +    private fun idleDrive() = mockk<MigrationDriveOnce>(relaxed = true) {
 +        coEvery { withIdleDrive<Boolean?>(any()) } coAnswers { firstArg<suspend () -> Boolean?>()() }
 +    }
@@ -10746,6 +10936,7 @@ index f030dbba0..36991654a 100644
 +            migrationScheduler = mockk(relaxed = true),
 +            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
 +            restartMigrationScheduleRepository = mockk(relaxed = true),
++            pendingSchedule = mockk(relaxed = true),
 +            pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
 +            migrationNotifier = notifier,
 +            migrationLiveDriver = mockk(relaxed = true),
@@ -10793,6 +10984,7 @@ index f030dbba0..36991654a 100644
 +            migrationScheduler = mockk(relaxed = true),
 +            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
 +            restartMigrationScheduleRepository = mockk(relaxed = true),
++            pendingSchedule = mockk(relaxed = true),
 +            pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
 +            migrationNotifier = notifier,
 +            migrationLiveDriver = mockk(relaxed = true),
@@ -10833,24 +11025,32 @@ index f030dbba0..36991654a 100644
 +        assertTrue(access.mutate(current) { it === sdk } == true)
 +    }
 +
-@@ -30,0 +165 @@ class RestartMigrationUseCaseTest {
+@@ -30,0 +169 @@ class RestartMigrationUseCaseTest {
 +            every { isSelected } returns true
-@@ -55 +190,3 @@ class RestartMigrationUseCaseTest {
+@@ -55 +194,3 @@ class RestartMigrationUseCaseTest {
 -                    coEvery { getSelectedAccount() } returns selected
 +                    every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                    every { selectionRevision } returns 0L
 +                    coEvery { isCommittedSelection(selected) } returns true
-@@ -64,0 +202 @@ class RestartMigrationUseCaseTest {
+@@ -60 +201,4 @@ class RestartMigrationUseCaseTest {
+-            val keystonePczt = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true)
++            val keystonePczt = PendingKeystoneMigrationPcztsRepositoryImpl()
++            keystonePczt.set(accountKeyId, mockk())
++            val pending = PendingMigrationScheduleRepositoryImpl()
++            pending.set(accountKeyId, mockk(), null)
+@@ -64,0 +209 @@ class RestartMigrationUseCaseTest {
 +            val writer = writes(accountDataSource, accountKeyId, fakeSdk)
-@@ -67,5 +204,0 @@ class RestartMigrationUseCaseTest {
+@@ -67,5 +211,0 @@ class RestartMigrationUseCaseTest {
 -                    accountDataSource = accountDataSource,
 -                    getOrchardMigrationSdk =
 -                        mockk<GetOrchardMigrationSdkUseCase> {
 -                            coEvery { this@mockk() } returns fakeSdk
 -                        },
-@@ -78,0 +212 @@ class RestartMigrationUseCaseTest {
+@@ -74,0 +215 @@ class RestartMigrationUseCaseTest {
++                    pendingSchedule = pending,
+@@ -78,0 +220 @@ class RestartMigrationUseCaseTest {
 +                    writes = writer,
-@@ -81 +215,8 @@ class RestartMigrationUseCaseTest {
+@@ -81 +223,8 @@ class RestartMigrationUseCaseTest {
 -            useCase()
 +            val owner = checkNotNull(writer.captureSelected())
 +            val plan = migrationSnapshotFrom(checkNotNull(fakeSdk.getMigrationTransferStates()), 10L, 75L, null)
@@ -10860,19 +11060,35 @@ index f030dbba0..36991654a 100644
 +            assertFalse(useCase.restartReviewed(owner, plan) { allowed.also { allowed = false } })
 +            assertFalse(fakeSdk.clearMigrationCalled)
 +            assertTrue(useCase.restartReviewed(owner, plan) { true })
-@@ -108 +249,3 @@ class RestartMigrationUseCaseTest {
+@@ -87 +236,3 @@ class RestartMigrationUseCaseTest {
+-            verify { keystonePczt.clear() }
++            assertNull(pending.peek(accountKeyId))
++            assertNull(keystonePczt.get(accountKeyId))
++            verify { notifier.cancelStepDue(accountKeyId) }
+@@ -108 +259,3 @@ class RestartMigrationUseCaseTest {
 -                    coEvery { getSelectedAccount() } returns selected
 +                    every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                    every { selectionRevision } returns 0L
 +                    coEvery { isCommittedSelection(selected) } returns true
-@@ -118,5 +260,0 @@ class RestartMigrationUseCaseTest {
+@@ -115,0 +269,3 @@ class RestartMigrationUseCaseTest {
++            val other = mockk<PendingKeystoneMigrationPczts>()
++            val rounds = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set("other", other) }
++            val pending = PendingMigrationScheduleRepositoryImpl().apply { set("other", mockk(), null) }
+@@ -118,5 +273,0 @@ class RestartMigrationUseCaseTest {
 -                    accountDataSource = accountDataSource,
 -                    getOrchardMigrationSdk =
 -                        mockk<GetOrchardMigrationSdkUseCase> {
 -                            coEvery { this@mockk() } returns fakeSdk
 -                        },
-@@ -129,0 +268 @@ class RestartMigrationUseCaseTest {
+@@ -126 +277,2 @@ class RestartMigrationUseCaseTest {
+-                    pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
++                    pendingSchedule = pending,
++                    pendingKeystoneMigrationPcztsRepository = rounds,
+@@ -129,0 +282 @@ class RestartMigrationUseCaseTest {
 +                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
+@@ -134,0 +288,2 @@ class RestartMigrationUseCaseTest {
++            assertTrue(rounds.get("other") === other)
++            assertTrue(pending.peek("other") != null)
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCaseTest.kt
 new file mode 100644
 index 000000000..258113587
@@ -12121,7 +12337,7 @@ index 000000000..d48b82c4e
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt
-index 92b55c664..74cf80c0c 100644
+index 92b55c664..83fb5851f 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt
 @@ -4,0 +5,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -12141,8 +12357,10 @@ index 92b55c664..74cf80c0c 100644
 -import kotlinx.coroutines.test.resetMain
 -import kotlinx.coroutines.test.runTest
 -import kotlinx.coroutines.test.setMain
-@@ -32,0 +30,9 @@ import kotlin.time.Instant
+@@ -32,0 +30,11 @@ import kotlin.time.Instant
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
@@ -12151,7 +12369,7 @@ index 92b55c664..74cf80c0c 100644
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
-@@ -36,0 +43,11 @@ class MigrationRestartVMTest {
+@@ -36,0 +45,11 @@ class MigrationRestartVMTest {
 +    private val original = MigrationWriteOwner("reviewed", 1, 2)
 +    private val selected = MutableStateFlow(true)
 +    private val account = mockk<WalletAccount>()
@@ -12163,24 +12381,24 @@ index 92b55c664..74cf80c0c 100644
 +        every { observeCurrent(original) } returns selected
 +    }
 +
-@@ -50 +67,3 @@ class MigrationRestartVMTest {
+@@ -50 +69,3 @@ class MigrationRestartVMTest {
 -            val restart = mockk<RestartMigrationUseCase>(relaxed = true)
 +            val restart = mockk<RestartMigrationUseCase> {
 +                coEvery { restartReviewed(original, any(), any()) } returns true
 +            }
-@@ -53,0 +73,3 @@ class MigrationRestartVMTest {
+@@ -53,0 +75,3 @@ class MigrationRestartVMTest {
 +                    writes = writer,
 +                    access = access,
 +                    entryId = "restart",
-@@ -83 +105 @@ class MigrationRestartVMTest {
+@@ -83 +107 @@ class MigrationRestartVMTest {
 -            dialog.primaryAction.onClick()
 +            repeat(2) { dialog.primaryAction.onClick() }
-@@ -85,2 +107,2 @@ class MigrationRestartVMTest {
+@@ -85,2 +109,2 @@ class MigrationRestartVMTest {
 -            coVerify { restart.invoke() }
 -            verify { router.back() }
 +            coVerify(exactly = 1) { restart.restartReviewed(original, any(), any()) }
 +            verify { router.custom(any()) }
-@@ -88,0 +111,60 @@ class MigrationRestartVMTest {
+@@ -88,0 +113,92 @@ class MigrationRestartVMTest {
 +    @Test
 +    fun aRefusedRestartKeepsTheScreenOpen() =
 +        runTest {
@@ -12241,7 +12459,39 @@ index 92b55c664..74cf80c0c 100644
 +        coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
 +    }
 +
-@@ -110 +192 @@ class MigrationRestartVMTest {
++    @Test
++    fun returningAfterAnAdmittedCancellationCannotRestartAgain() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val result = CompletableDeferred<Boolean>()
++        val restart = mockk<RestartMigrationUseCase> {
++            coEvery { restartReviewed(original, any(), any()) } coAnswers { result.await() }
++        }
++        val vm = MigrationRestartVM(
++            restart, fakeSnapshot(1, 3), fakeBalance(Zatoshi(42)), router, fakeErrorMapper(),
++            writer, access, "restart",
++        )
++        val collect = launch { vm.state.collect {} }
++        val review = requireNotNull(vm.state.first { !it.isLoading }.content)
++        review.nextButton.onClick()
++        val displayed = vm.state.first { it.content?.confirmationDialog != null }
++        val dialog = requireNotNull(displayed.content?.confirmationDialog)
++        dialog.primaryAction.onClick()
++        advanceUntilIdle()
++        vm.endVisit()
++        collect.cancel()
++        result.complete(true)
++        advanceUntilIdle()
++        verify(exactly = 0) { router.custom(any()) }
++        review.nextButton.onClick()
++        val returned = requireNotNull(vm.state.first { !it.isLoading }.content)
++        assertNull(returned.summary)
++        assertNull(returned.confirmationDialog)
++        returned.nextButton.onClick()
++        verify(exactly = 1) { router.custom(any()) }
++        coVerify(exactly = 1) { restart.restartReviewed(original, any(), any()) }
++    }
++
+@@ -110 +226 @@ class MigrationRestartVMTest {
 -        return mockk { coEvery { this@mockk(null) } returns snapshot }
 +        return mockk { coEvery { this@mockk(original.accountKey) } returns snapshot }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt
@@ -35022,7 +35272,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..3d7fda1a3 100644
+index 7b9af8bf7..843145f22 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -35392,20 +35642,21 @@ index 7b9af8bf7..3d7fda1a3 100644
 @@ -1104 +1092 @@
 -    <string name="restartMigration_summaryRemainingLabel">Saldo restante</string>
 +    <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
-@@ -1106 +1094,2 @@
+@@ -1106 +1094,3 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
++    <string name="restartMigration_cancelled">Plan cancelado. Ya puedes revisar un nuevo plan de migración.</string>
 +    <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
-@@ -1109 +1098 @@
+@@ -1109 +1099 @@
 -    <string name="restartMigration_confirmMessage">Se creará un nuevo plan para tu saldo restante de %1$s. Las %2$d transferencias ya completadas se mantienen como están y no se repetirán.</string>
 +    <string name="restartMigration_confirmMessage">¿Cancelar este plan? Después podrás revisar un nuevo plan para los %1$s disponibles. Las transferencias ya enviadas (%2$d) no se pueden anular.</string>
-@@ -1132 +1121,4 @@
+@@ -1132 +1122,4 @@
 -    <string name="migrationPrivacy_bodyImmediate">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular tu saldo con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
 +    <string name="migrationReview_reviewAgain">Esta revisión ya no es válida. Vuelve atrás y revisa la migración de nuevo.</string>
 +    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para usar Tor, elige la migración inmediata y mantén Tor activado para la transferencia.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Usa Tor para enviar esta transferencia y reintentar el envío si es necesario. Si Tor no está disponible, la billetera no hará un envío directo. Las demás conexiones de tu billetera no cambiarán.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">Esta transferencia usará la conexión habitual de tu billetera. Sin Tor, el servidor o intermediario puede ver tu dirección IP.</string>
-@@ -1143,7 +1135 @@
+@@ -1143,7 +1136 @@
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
@@ -35414,54 +35665,54 @@ index 7b9af8bf7..3d7fda1a3 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
 +    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
-@@ -1160,3 +1146,3 @@
+@@ -1160,3 +1147,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 +    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1165,2 +1151,2 @@
+@@ -1165,2 +1152,2 @@
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
-@@ -1168,4 +1153,0 @@
+@@ -1168,4 +1154,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1158 @@
+@@ -1176 +1159 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1161 @@
+@@ -1179 +1162 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1168 @@
+@@ -1186 +1169 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1177 @@
+@@ -1195,3 +1178 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1195 @@
+@@ -1215 +1196 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1224 +1203,0 @@
+@@ -1224 +1204,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1241 +1220 @@
+@@ -1241 +1221 @@
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d). La migración continuará.</string>
-@@ -1247,2 +1226,2 @@
+@@ -1247,2 +1227,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1235 @@
+@@ -1256 +1236 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1241,26 @@
+@@ -1262 +1242,26 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -35489,30 +35740,30 @@ index 7b9af8bf7..3d7fda1a3 100644
 +    <string name="migrationReview_usual">Según la billetera</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1281 @@
+@@ -1277 +1282 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1283 @@
+@@ -1279 +1284 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1287,2 @@
+@@ -1283,2 +1288,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1298,0 +1303,4 @@
+@@ -1298,0 +1304,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Una transferencia ha caducado</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1313,0 @@
+@@ -1306 +1314,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1319,2 @@
+@@ -1312,2 +1320,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1345,7 @@
+@@ -1337,0 +1346,7 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -35560,7 +35811,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..883a32b9d 100644
+index f41234151..83b753a86 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -36132,20 +36383,21 @@ index f41234151..883a32b9d 100644
 @@ -1390 +1218 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_summaryRemainingLabel">Remaining balance</string>
 +    <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
-@@ -1392 +1220,2 @@ Your vote can no longer be submitted.</string>
+@@ -1392 +1220,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
++    <string name="restartMigration_cancelled">Plan cancelled. You can now review a new migration plan.</string>
 +    <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
-@@ -1395 +1224 @@ Your vote can no longer be submitted.</string>
+@@ -1395 +1225 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_confirmMessage">A new plan will be created for your remaining %1$s. The %2$d transfers already completed stay as they are and won\'t be repeated.</string>
 +    <string name="restartMigration_confirmMessage">Cancel this plan? You can then review a new plan for the available %1$s. Transfers already sent (%2$d) cannot be recalled.</string>
-@@ -1425 +1254,4 @@ Your vote can no longer be submitted.</string>
+@@ -1425 +1255,4 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationPrivacy_bodyImmediate">If Tor is available in your region, we strongly recommend enabling it to prevent linking your balance to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
 +    <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
 +    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">This transfer will use your usual wallet connection. Without Tor, your server or relay can see your IP address.</string>
-@@ -1436,7 +1268 @@ Your vote can no longer be submitted.</string>
+@@ -1436,7 +1269 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_title">Sending...</string>
 -    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
 -
@@ -36154,59 +36406,59 @@ index f41234151..883a32b9d 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
 +    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
-@@ -1453,3 +1279,3 @@ Your vote can no longer be submitted.</string>
+@@ -1453,3 +1280,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
 -    <string name="migrationComplete_migrating">Migrating…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
 +    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
 +    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
-@@ -1458,2 +1284,2 @@ Your vote can no longer be submitted.</string>
+@@ -1458,2 +1285,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
-@@ -1461,4 +1286,0 @@ Your vote can no longer be submitted.</string>
+@@ -1461,4 +1287,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
-@@ -1469 +1291 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1292 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1294 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1295 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1301 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1302 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,3 +1310 @@ Your vote can no longer be submitted.</string>
+@@ -1488,3 +1311 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
 -    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1327,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1328,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1334 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1335 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1523 +1342,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1343,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1540 +1359 @@ Your vote can no longer be submitted.</string>
+@@ -1540 +1360 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers. Migration will continue.</string>
-@@ -1546,2 +1365,2 @@ Your vote can no longer be submitted.</string>
+@@ -1546,2 +1366,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
-@@ -1555 +1374 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1375 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1380,26 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1381,26 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationTimeline_ready">Ready now</string>
 +    <string name="migrationTimeline_done">Done</string>
@@ -36234,23 +36486,23 @@ index f41234151..883a32b9d 100644
 +    <string name="migrationReview_usual">Wallet setting</string>
 +    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1420 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1421 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1422 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1423 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1426,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1427,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1597,0 +1442,4 @@ Your vote can no longer be submitted.</string>
+@@ -1597,0 +1443,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A transfer expired</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1478,12 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1479,12 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>

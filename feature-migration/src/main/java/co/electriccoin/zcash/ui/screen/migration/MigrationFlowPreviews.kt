@@ -20,7 +20,6 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
-import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -43,7 +42,7 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyView
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressState
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressTransferState
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressView
-import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartState
+import co.electriccoin.zcash.ui.screen.migration.restart.previewRestartState
 import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartView
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewState
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewTransferState
@@ -476,24 +475,6 @@ private fun previewLockExplainerState() =
     MigrationLockExplainerState(
         onGotIt = {},
         onBack = {},
-    )
-
-private fun previewRestartState(confirming: Boolean) =
-    MigrationRestartState(
-        onBack = {},
-        body =
-            stringRes(
-                "If your migration looks stuck, you can restart it safely. This creates a new plan for your " +
-                    "remaining funds."
-            ),
-        migratedLabel = stringRes("Migrated"),
-        migratedValue = stringRes("1 of 9 transfers"),
-        remainingLabel = stringRes("Remaining balance"),
-        remainingValue = stringRes("4.99905 ZEC"),
-        warning = stringRes("This cancels the current migration plan. It cannot be undone once confirmed."),
-        support = stringRes("If restarting doesn't resolve the issue, please reach out to support."),
-        nextButton = ButtonState(text = stringRes("Next"), onClick = {}),
-        confirmationDialog = if (confirming) ZashiConfirmationState.preview else null,
     )
 
 private fun previewProgressStateComplete() =

@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
+import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
@@ -23,6 +24,7 @@ class RestartMigrationUseCase(
     private val pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
     private val restartMigrationScheduleRepository: RestartMigrationScheduleRepository,
     private val pendingKeystoneMigrationPcztsRepository: PendingKeystoneMigrationPcztsRepository,
+    private val pendingSchedule: PendingMigrationScheduleRepository,
     private val migrationNotifier: MigrationNotifier,
     private val migrationLiveDriver: MigrationLiveDriver,
     private val migrationTransferStateRepository: MigrationTransferStateRepository,
@@ -64,7 +66,11 @@ class RestartMigrationUseCase(
         // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
         // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
         // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
+        val plan = pendingSchedule.peek(accountKeyId)
+        val batch = pendingKeystoneMigrationPcztsRepository.get(accountKeyId)
         sdk.clearMigration()
+        plan?.let { pendingSchedule.clearIfCurrent(accountKeyId, it) }
+        batch?.let { pendingKeystoneMigrationPcztsRepository.clearIfCurrent(accountKeyId, it) }
         // Cancel the self-rechaining background worker chain for a run that no longer exists.
         // Cascades to the dead-man's-switch alarm (MigrationDueAlarmScheduler) and the worker
         // heartbeat too — see MigrationScheduler.cancel()'s own kdoc.
@@ -92,9 +98,7 @@ class RestartMigrationUseCase(
         pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
         // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
         restartMigrationScheduleRepository.consume(accountKeyId)
-        // A pending Keystone sign/scan hand-off points at the deleted run.
-        pendingKeystoneMigrationPcztsRepository.clear()
-        // Dismiss any migration notification whose tap routes into the deleted run.
+        migrationNotifier.cancelStepDue(accountKeyId)
         migrationNotifier.cancel(accountKeyId)
     }
 }
