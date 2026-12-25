@@ -87,7 +87,7 @@ class ShieldFundsUseCase(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
+                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
                 return
             }
         val permitted = { current() && selection?.canOperate() == true }
@@ -114,7 +114,7 @@ class ShieldFundsUseCase(
             throw e
         } catch (e: Exception) {
             if (permitted()) {
-                navigateToError(ErrorArgs.ShieldingGeneralError(e))
+                navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
             } else if (current()) {
                 showShieldUnavailable(current)
             }
@@ -156,7 +156,7 @@ class ShieldFundsUseCase(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
+            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
         } finally {
             if (delivered.complete(false)) prepared?.let(repository::clear)
         }

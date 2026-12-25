@@ -172,7 +172,7 @@ private fun Content(state: TransactionProgressState, modifier: Modifier = Modifi
             Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingLg))
             TransactionProgressSubtitle(state.subtitle)
 
-            if (state.transactionIds != null) {
+            if (!state.transactionIds.isNullOrEmpty()) {
                 Spacer(32.dp)
                 Text(
                     modifier = Modifier.fillMaxWidth(),

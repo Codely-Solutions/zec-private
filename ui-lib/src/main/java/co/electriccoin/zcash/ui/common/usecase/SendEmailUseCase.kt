@@ -53,8 +53,9 @@ class SendEmailUseCase(
     /**
      * Sends a support email for an exception with full stack trace and support info.
      */
-    suspend operator fun invoke(exception: Exception) {
+    suspend operator fun invoke(exception: Exception, isAllowed: () -> Boolean = { true }) {
         sendSupportEmail(
+            isAllowed = isAllowed,
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(

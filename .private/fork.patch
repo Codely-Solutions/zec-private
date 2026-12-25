@@ -49382,7 +49382,7 @@ index 78850d5f3..3fc0f4e98 100644
 +        accountDataSource.selectAccountIfAllowed(account, generation, canCommit)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
-index 51caa9e19..5df7e7e67 100644
+index 51caa9e19..b58e15fcc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -49397,12 +49397,17 @@ index 51caa9e19..5df7e7e67 100644
 +        sendSupportEmail(context.getString(R.string.app_name), "", isAllowed)
 +    }
 +
-@@ -78 +84 @@ class SendEmailUseCase(
+@@ -50 +56 @@ class SendEmailUseCase(
+-    suspend operator fun invoke(exception: Exception) {
++    suspend operator fun invoke(exception: Exception, isAllowed: () -> Boolean = { true }) {
+@@ -51,0 +58 @@ class SendEmailUseCase(
++            isAllowed = isAllowed,
+@@ -78 +85 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(submitResult: SubmitResult.Partial) {
 +    suspend operator fun invoke(submitResult: SubmitResult.Partial, isAllowed: () -> Boolean) {
-@@ -79,0 +86 @@ class SendEmailUseCase(
+@@ -79,0 +87 @@ class SendEmailUseCase(
 +            isAllowed = isAllowed,
-@@ -184,3 +191,4 @@ class SendEmailUseCase(
+@@ -184,3 +192,4 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(swapData: SwapData) {
 -        val status = swapData.status ?: return
 -        sendSupportEmail(
@@ -49410,17 +49415,17 @@ index 51caa9e19..5df7e7e67 100644
 +        if (!isAllowed()) return false
 +        return sendSupportEmail(
 +            isAllowed = isAllowed,
-@@ -193,3 +201,3 @@ class SendEmailUseCase(
+@@ -193,3 +202,3 @@ class SendEmailUseCase(
 -                            status.depositAddress.address,
 -                            status.originAsset.value(),
 -                            status.destinationAsset.value(),
 +                            saved.depositAddress,
 +                            saved.origin.value(),
 +                            saved.destination.value(),
-@@ -238 +246 @@ class SendEmailUseCase(
+@@ -238 +247 @@ class SendEmailUseCase(
 -     * Internal method to send support email with fallback to text sharing.
 +     * Export diagnostics through a user-selected share target; no upstream recipient.
-@@ -242,8 +250,8 @@ class SendEmailUseCase(
+@@ -242,8 +251,8 @@ class SendEmailUseCase(
 -        messageBody: String
 -    ) {
 -        EmailUtil.sendEmailWithTextFallback(
@@ -49437,12 +49442,12 @@ index 51caa9e19..5df7e7e67 100644
 +            null
 +        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 +        return isAllowed() && runCatching { context.startActivity(shareIntent) }.isSuccess
-@@ -252,3 +260 @@ class SendEmailUseCase(
+@@ -252,3 +261 @@ class SendEmailUseCase(
 -    private fun SwapAsset.value() =
 -        "$tokenTicker - " +
 -            blockchainProvider.getBlockchain(chainTicker).chainName.getString(context)
 +    private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
-@@ -278,0 +285 @@ internal fun grpcFailureReportDescription(
+@@ -278,0 +286 @@ internal fun grpcFailureReportDescription(
 +        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> "Wallet SDK submission state is uncertain"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt
 deleted file mode 100644
@@ -49771,7 +49776,7 @@ index 73da2bea1..1c79ce3cf 100644
 -            shieldFunds(closeCurrentScreen = false)
 +            shieldFunds(closeCurrentScreen = false) { visit.matches(it, message.owner, message.zatoshi) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..8a50e0380 100644
+index c6e75900c..7e5f00024 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -49836,7 +49841,7 @@ index c6e75900c..8a50e0380 100644
 +            } catch (e: CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
-+                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
++                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
 +                return
 +            }
 +        val permitted = { current() && selection?.canOperate() == true }
@@ -49861,7 +49866,7 @@ index c6e75900c..8a50e0380 100644
 -        } finally {
 -            zashiProposalRepository.clear()
 +            if (permitted()) {
-+                navigateToError(ErrorArgs.ShieldingGeneralError(e))
++                navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
 +            } else if (current()) {
 +                showShieldUnavailable(current)
 +            }
@@ -49920,7 +49925,7 @@ index c6e75900c..8a50e0380 100644
 @@ -122,2 +159,16 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
-+            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
++            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
 +        } finally {
 +            if (delivered.complete(false)) prepared?.let(repository::clear)
 +        }
@@ -55079,16 +55084,27 @@ index 000000000..563bd70b9
 +
 +internal class EditVisit(val entryId: String, val version: Long, val permits: () -> Boolean)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
-index ecf0a7dc2..05cd63fcd 100644
+index ecf0a7dc2..3673c1238 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
+@@ -202 +202 @@ class ErrorVM(
+-                    onClick = { sendReportClick(args.exception) }
++                    onClick = { sendReportClick(args.exception, args.permitsReport) }
 @@ -209,0 +210 @@ class ErrorVM(
 +                if (!args.permitsReport()) return@withContext
 @@ -221 +222 @@ class ErrorVM(
 -                        sendEmailUseCase(args.error)
 +                        sendEmailUseCase(args.error, args.permitsReport)
+@@ -243 +244 @@ class ErrorVM(
+-    private fun sendReportClick(exception: Exception) =
++    private fun sendReportClick(exception: Exception, permitsReport: () -> Boolean = { true }) =
+@@ -245,0 +247 @@ class ErrorVM(
++                if (!permitsReport()) return@withContext
+@@ -247 +249 @@ class ErrorVM(
+-                sendEmailUseCase(exception)
++                sendEmailUseCase(exception, permitsReport)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..a9bb064c3 100644
+index 45fe4b8f4..d6e1fa208 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 @@ -4,0 +5 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
@@ -55119,6 +55135,10 @@ index 45fe4b8f4..a9bb064c3 100644
 @@ -89 +111,2 @@ sealed interface ErrorArgs {
 -        val error: SubmitResult
 +        val error: SubmitResult,
++        val permitsReport: () -> Boolean,
+@@ -93 +116,2 @@ sealed interface ErrorArgs {
+-        val exception: Exception
++        val exception: Exception,
 +        val permitsReport: () -> Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerScreen.kt
 index c66d4f911..f2987534f 100644
@@ -65928,7 +65948,7 @@ index b93adcca4..4164a9258 100644
 +@Serializable
 +data class BoundTransactionProgressArgs(val submissionId: String?)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
-index 14718462c..9314149ab 100644
+index 14718462c..206d3c5fa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
 @@ -2,0 +3,6 @@ package co.electriccoin.zcash.ui.screen.transactionprogress
@@ -66147,7 +66167,7 @@ index 14718462c..9314149ab 100644
 +        )
 +    }
 @@ -445,0 +470,16 @@ class TransactionProgressVM(
-+private fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
++internal fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
 +    onBack = openActivity,
 +    background = null,
 +    title = stringRes(R.string.private_progress_unavailable_title),
@@ -66220,6 +66240,13 @@ index 14718462c..9314149ab 100644
 +    val address = (proposal as? SendTransactionProposal)?.destination?.address
 +    return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressView.kt
+index a620c4a84..b12c2d113 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressView.kt
+@@ -175 +175 @@ private fun Content(state: TransactionProgressState, modifier: Modifier = Modifi
+-            if (state.transactionIds != null) {
++            if (!state.transactionIds.isNullOrEmpty()) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 new file mode 100644
 index 000000000..7017cd978
@@ -81391,15 +81418,19 @@ index 000000000..e973aeb61
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
 new file mode 100644
-index 000000000..95f5b9165
+index 000000000..ac1685586
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,95 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import io.mockk.mockk
++import io.mockk.coEvery
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.SubmitResult
++import kotlinx.coroutines.test.runTest
 +import io.mockk.coVerify
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
@@ -81414,6 +81445,29 @@ index 000000000..95f5b9165
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class DiagnosticShareTest {
++    @Test
++    fun preparingShieldReportsCannotOutliveTheOriginalUnlock() = runTest {
++        val context = RuntimeEnvironment.getApplication()
++        val diagnostics = mockk<GetSupportUseCase>()
++        val reports = SendEmailUseCase(context, diagnostics, mockk())
++        val access = AppAccessSession().apply { unlock() }
++        val app = shadowOf(context)
++        coEvery { diagnostics() } coAnswers {
++            access.lock()
++            access.unlock()
++            mockk(relaxed = true)
++        }
++        val failure = IllegalStateException("test exception")
++        reports(failure, checkNotNull(access.capture()))
++        reports(SubmitResult.Partial(listOf("test"), listOf("pending")), checkNotNull(access.capture()))
++        coVerify(exactly = 2) { diagnostics() }
++        assertNull(app.nextStartedActivity)
++
++        coEvery { diagnostics() } returns mockk(relaxed = true)
++        reports(failure, checkNotNull(access.capture()))
++        assertEquals(Intent.ACTION_CHOOSER, app.nextStartedActivity.action)
++    }
++
 +    @Test
 +    fun blankWalletSupportChecksAccessAndSharesNoWalletData() {
 +        val context = RuntimeEnvironment.getApplication()
@@ -96648,6 +96702,48 @@ index 000000000..a0923db5b
 +        } finally {
 +            Dispatchers.resetMain()
 +        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressLayoutTest.kt
+new file mode 100644
+index 000000000..4ca780c01
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressLayoutTest.kt
+@@ -0,0 +1,36 @@
++package co.electriccoin.zcash.ui.screen.transactionprogress
++
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import kotlin.test.assertTrue
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
++class TransactionProgressLayoutTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun unavailablePaymentRemovesIdsAndTheirHeadingButKeepsActivity() {
++        var opened = false
++        val unavailable = unavailablePaymentProgress { opened = true }
++        val state = mutableStateOf(unavailable.copy(transactionIds = listOf(stringRes("fixture-id"))))
++        compose.setContent { ZcashTheme { TransactionProgressView(state.value) } }
++        compose.onNodeWithText("Transaction IDs").assertExists()
++        compose.onNodeWithText("fixture-id").assertExists()
++
++        compose.runOnIdle { state.value = unavailable }
++        compose.onNodeWithText("fixture-id").assertDoesNotExist()
++        compose.onNodeWithText("Transaction IDs").assertDoesNotExist()
++        compose.onNodeWithText("Open Activity", ignoreCase = true).performClick()
++        compose.runOnIdle { assertTrue(opened) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt

@@ -467,7 +467,7 @@ private fun SubmitResult.GrpcFailure.rejectionState(
     }
 }
 
-private fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
+internal fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
     onBack = openActivity,
     background = null,
     title = stringRes(R.string.private_progress_unavailable_title),

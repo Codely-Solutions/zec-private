@@ -3,6 +3,10 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Intent
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.mockk
+import io.mockk.coEvery
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.SubmitResult
+import kotlinx.coroutines.test.runTest
 import io.mockk.coVerify
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,6 +21,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DiagnosticShareTest {
+    @Test
+    fun preparingShieldReportsCannotOutliveTheOriginalUnlock() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val diagnostics = mockk<GetSupportUseCase>()
+        val reports = SendEmailUseCase(context, diagnostics, mockk())
+        val access = AppAccessSession().apply { unlock() }
+        val app = shadowOf(context)
+        coEvery { diagnostics() } coAnswers {
+            access.lock()
+            access.unlock()
+            mockk(relaxed = true)
+        }
+        val failure = IllegalStateException("test exception")
+        reports(failure, checkNotNull(access.capture()))
+        reports(SubmitResult.Partial(listOf("test"), listOf("pending")), checkNotNull(access.capture()))
+        coVerify(exactly = 2) { diagnostics() }
+        assertNull(app.nextStartedActivity)
+
+        coEvery { diagnostics() } returns mockk(relaxed = true)
+        reports(failure, checkNotNull(access.capture()))
+        assertEquals(Intent.ACTION_CHOOSER, app.nextStartedActivity.action)
+    }
+
     @Test
     fun blankWalletSupportChecksAccessAndSharesNoWalletData() {
         val context = RuntimeEnvironment.getApplication()

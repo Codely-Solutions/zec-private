@@ -199,7 +199,7 @@ class ErrorVM(
             negative =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
+                    onClick = { sendReportClick(args.exception, args.permitsReport) }
                 ),
             onBack = ::onBack,
         )
@@ -241,11 +241,12 @@ class ErrorVM(
             }
         }
 
-    private fun sendReportClick(exception: Exception) =
+    private fun sendReportClick(exception: Exception, permitsReport: () -> Boolean = { true }) =
         viewModelScope.launch {
             withContext(NonCancellable) {
+                if (!permitsReport()) return@withContext
                 navigationRouter.back()
-                sendEmailUseCase(exception)
+                sendEmailUseCase(exception, permitsReport)
             }
         }
 }
