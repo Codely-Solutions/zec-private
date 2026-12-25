@@ -93,7 +93,7 @@ class ShieldFundsUseCase(
         val permitted = { current() && selection?.canOperate() == true }
         if (!permitted()) {
             // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
-            if (current()) showShieldUnavailable()
+            if (current()) showShieldUnavailable(current)
             return
         }
         messageAvailabilityDataSource.onShieldingInitiated()
@@ -103,7 +103,7 @@ class ShieldFundsUseCase(
                 is SubmitResult.GrpcFailure,
                 is SubmitResult.Error,
                 is SubmitResult.Partial -> {
-                    if (current()) navigateToError(ErrorArgs.ShieldingError(result))
+                    if (current()) navigateToError(ErrorArgs.ShieldingError(result, current))
                 }
 
                 is SubmitResult.Success -> {
@@ -116,13 +116,14 @@ class ShieldFundsUseCase(
             if (permitted()) {
                 navigateToError(ErrorArgs.ShieldingGeneralError(e))
             } else if (current()) {
-                showShieldUnavailable()
+                showShieldUnavailable(current)
             }
         }
     }
 
-    private fun showShieldUnavailable() {
-        navigateToError(ErrorArgs.ShieldingError(SubmitResult.Error(IllegalStateException("Shielding unavailable"))))
+    private fun showShieldUnavailable(current: () -> Boolean) {
+        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
+        navigateToError(ErrorArgs.ShieldingError(failure, current))
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -140,7 +141,7 @@ class ShieldFundsUseCase(
             val selection = accountDataSource.confirmSelection(account)
             val permitted = { current() && selection?.canOperate() == true }
             val owner = PaymentDraftOwner(account, null, permitted) { permitted() && live() }
-            if (!permitted() && live()) showShieldUnavailable()
+            if (!permitted() && live()) showShieldUnavailable(current)
             owner.requireCurrent()
             val proposal = repository.prepareShield(owner).also { prepared = it }
             owner.requireCurrent()

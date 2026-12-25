@@ -108,7 +108,8 @@ sealed interface ErrorArgs {
     ) : ErrorArgs
 
     data class ShieldingError(
-        val error: SubmitResult
+        val error: SubmitResult,
+        val permitsReport: () -> Boolean,
     ) : ErrorArgs
 
     data class ShieldingGeneralError(

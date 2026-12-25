@@ -81,8 +81,9 @@ class SendEmailUseCase(
     /**
      * Sends a support email for partial transaction submission results.
      */
-    suspend operator fun invoke(submitResult: SubmitResult.Partial) {
+    suspend operator fun invoke(submitResult: SubmitResult.Partial, isAllowed: () -> Boolean) {
         sendSupportEmail(
+            isAllowed = isAllowed,
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(

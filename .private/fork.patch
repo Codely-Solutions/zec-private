@@ -49382,7 +49382,7 @@ index 78850d5f3..3fc0f4e98 100644
 +        accountDataSource.selectAccountIfAllowed(account, generation, canCommit)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
-index 51caa9e19..9f4901041 100644
+index 51caa9e19..5df7e7e67 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -49397,7 +49397,12 @@ index 51caa9e19..9f4901041 100644
 +        sendSupportEmail(context.getString(R.string.app_name), "", isAllowed)
 +    }
 +
-@@ -184,3 +190,4 @@ class SendEmailUseCase(
+@@ -78 +84 @@ class SendEmailUseCase(
+-    suspend operator fun invoke(submitResult: SubmitResult.Partial) {
++    suspend operator fun invoke(submitResult: SubmitResult.Partial, isAllowed: () -> Boolean) {
+@@ -79,0 +86 @@ class SendEmailUseCase(
++            isAllowed = isAllowed,
+@@ -184,3 +191,4 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(swapData: SwapData) {
 -        val status = swapData.status ?: return
 -        sendSupportEmail(
@@ -49405,17 +49410,17 @@ index 51caa9e19..9f4901041 100644
 +        if (!isAllowed()) return false
 +        return sendSupportEmail(
 +            isAllowed = isAllowed,
-@@ -193,3 +200,3 @@ class SendEmailUseCase(
+@@ -193,3 +201,3 @@ class SendEmailUseCase(
 -                            status.depositAddress.address,
 -                            status.originAsset.value(),
 -                            status.destinationAsset.value(),
 +                            saved.depositAddress,
 +                            saved.origin.value(),
 +                            saved.destination.value(),
-@@ -238 +245 @@ class SendEmailUseCase(
+@@ -238 +246 @@ class SendEmailUseCase(
 -     * Internal method to send support email with fallback to text sharing.
 +     * Export diagnostics through a user-selected share target; no upstream recipient.
-@@ -242,8 +249,8 @@ class SendEmailUseCase(
+@@ -242,8 +250,8 @@ class SendEmailUseCase(
 -        messageBody: String
 -    ) {
 -        EmailUtil.sendEmailWithTextFallback(
@@ -49432,12 +49437,12 @@ index 51caa9e19..9f4901041 100644
 +            null
 +        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 +        return isAllowed() && runCatching { context.startActivity(shareIntent) }.isSuccess
-@@ -252,3 +259 @@ class SendEmailUseCase(
+@@ -252,3 +260 @@ class SendEmailUseCase(
 -    private fun SwapAsset.value() =
 -        "$tokenTicker - " +
 -            blockchainProvider.getBlockchain(chainTicker).chainName.getString(context)
 +    private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
-@@ -278,0 +284 @@ internal fun grpcFailureReportDescription(
+@@ -278,0 +285 @@ internal fun grpcFailureReportDescription(
 +        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> "Wallet SDK submission state is uncertain"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt
 deleted file mode 100644
@@ -49766,7 +49771,7 @@ index 73da2bea1..1c79ce3cf 100644
 -            shieldFunds(closeCurrentScreen = false)
 +            shieldFunds(closeCurrentScreen = false) { visit.matches(it, message.owner, message.zatoshi) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..66d878092 100644
+index c6e75900c..8a50e0380 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -49837,7 +49842,7 @@ index c6e75900c..66d878092 100644
 +        val permitted = { current() && selection?.canOperate() == true }
 +        if (!permitted()) {
 +            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
-+            if (current()) showShieldUnavailable()
++            if (current()) showShieldUnavailable(current)
 +            return
 +        }
 +        messageAvailabilityDataSource.onShieldingInitiated()
@@ -49847,7 +49852,7 @@ index c6e75900c..66d878092 100644
 +            when (val result = zashiProposalRepository.submitShield(account, permitted)) {
 @@ -82 +106 @@ class ShieldFundsUseCase(
 -                    navigateToError(ErrorArgs.ShieldingError(result))
-+                    if (current()) navigateToError(ErrorArgs.ShieldingError(result))
++                    if (current()) navigateToError(ErrorArgs.ShieldingError(result, current))
 @@ -88,0 +113,2 @@ class ShieldFundsUseCase(
 +        } catch (e: CancellationException) {
 +            throw e
@@ -49858,9 +49863,9 @@ index c6e75900c..66d878092 100644
 +            if (permitted()) {
 +                navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            } else if (current()) {
-+                showShieldUnavailable()
++                showShieldUnavailable(current)
 +            }
-@@ -96,10 +124,2 @@ class ShieldFundsUseCase(
+@@ -96,10 +124,3 @@ class ShieldFundsUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun createKeystoneShieldProposal() {
 -        try {
@@ -49871,14 +49876,15 @@ index c6e75900c..66d878092 100644
 -            keystoneProposalRepository.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 -        }
-+    private fun showShieldUnavailable() {
-+        navigateToError(ErrorArgs.ShieldingError(SubmitResult.Error(IllegalStateException("Shielding unavailable"))))
-@@ -108,4 +127,0 @@ class ShieldFundsUseCase(
++    private fun showShieldUnavailable(current: () -> Boolean) {
++        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
++        navigateToError(ErrorArgs.ShieldingError(failure, current))
+@@ -108,4 +128,0 @@ class ShieldFundsUseCase(
 -    /**
 -     * A cancelled shield drops its half-made proposal, as nothing but the sign sheet would hold it,
 -     * and propagates the cancellation instead of reporting it as a shielding error.
 -     */
-@@ -113 +129,10 @@ class ShieldFundsUseCase(
+@@ -113 +130,10 @@ class ShieldFundsUseCase(
 -    private suspend fun createLedgerShieldProposal() {
 +    private suspend fun shieldHardware(
 +        account: WalletAccount,
@@ -49890,14 +49896,14 @@ index c6e75900c..66d878092 100644
 +        val live = { current() && selectedAccount(matches) != null }
 +        var prepared: ShieldTransactionProposal? = null
 +        val delivered = CompletableDeferred<Boolean>()
-@@ -115,3 +140,15 @@ class ShieldFundsUseCase(
+@@ -115,3 +141,15 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.createShieldProposal()
 -            ledgerProposalPipeline.createPCZTFromProposal()
 -            ledgerNavigator.forwardToSign()
 +            val selection = accountDataSource.confirmSelection(account)
 +            val permitted = { current() && selection?.canOperate() == true }
 +            val owner = PaymentDraftOwner(account, null, permitted) { permitted() && live() }
-+            if (!permitted() && live()) showShieldUnavailable()
++            if (!permitted() && live()) showShieldUnavailable(current)
 +            owner.requireCurrent()
 +            val proposal = repository.prepareShield(owner).also { prepared = it }
 +            owner.requireCurrent()
@@ -49909,9 +49915,9 @@ index c6e75900c..66d878092 100644
 +                BoundKeystoneSignArgs(approval.id)
 +            }
 +            deliverShield(route, delivered) { live() && payments.find(approval.id) === approval }
-@@ -119 +155,0 @@ class ShieldFundsUseCase(
+@@ -119 +156,0 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
-@@ -122,2 +158,16 @@ class ShieldFundsUseCase(
+@@ -122,2 +159,16 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e))
@@ -49930,14 +49936,14 @@ index c6e75900c..66d878092 100644
 +                    null
 +                }
 +            }
-@@ -124,0 +175 @@ class ShieldFundsUseCase(
+@@ -124,0 +176 @@ class ShieldFundsUseCase(
 +        withTimeoutOrNull(2.seconds) { delivered.await() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644
-index 000000000..729032d8e
+index 000000000..a88aef391
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,80 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -49964,7 +49970,7 @@ index 000000000..729032d8e
 +    fun begin(proposal: TransactionProposal, owner: AccountUuid? = selectedAccount()): SubmissionProgress? {
 +        val wallet = walletWriteAccess.token()
 +        return if (owner != null && walletWriteAccess.permits(wallet)) {
-+            SubmissionProgress(UUID.randomUUID().toString(), proposal, owner, wallet)
++            SubmissionProgress(UUID.randomUUID().toString(), proposal, owner, wallet, accounts.selectionRevision)
 +                .also { current.value = it }
 +        } else {
 +            null
@@ -49984,8 +49990,14 @@ index 000000000..729032d8e
 +        }
 +
 +    internal fun canShow(id: String?): Boolean = current.value?.let { submission ->
-+        submission.id == id && submission.owner == selectedAccount() && walletWriteAccess.permits(submission.wallet)
++        submission.id == id && submission.owner == selectedAccount() &&
++            submission.revision == accounts.selectionRevision && walletWriteAccess.permits(submission.wallet)
 +    } == true
++
++    internal fun ownsResult(id: String, result: SubmitResult): Boolean {
++        val displayed = current.value?.state?.value as? SubmitProposalState.Result ?: return false
++        return displayed.submitResult === result && canShow(id)
++    }
 +
 +    internal fun discard(id: String?) {
 +        val submission = current.value
@@ -50000,6 +50012,7 @@ index 000000000..729032d8e
 +    internal val proposal: TransactionProposal,
 +    internal val owner: AccountUuid,
 +    internal val wallet: Long,
++    internal val revision: Long,
 +) {
 +    internal val state = MutableStateFlow<SubmitProposalState>(SubmitProposalState.Submitting)
 +
@@ -55065,8 +55078,17 @@ index 000000000..563bd70b9
 +package co.electriccoin.zcash.ui.screen.editaccount
 +
 +internal class EditVisit(val entryId: String, val version: Long, val permits: () -> Boolean)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
+index ecf0a7dc2..05cd63fcd 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
+@@ -209,0 +210 @@ class ErrorVM(
++                if (!args.permitsReport()) return@withContext
+@@ -221 +222 @@ class ErrorVM(
+-                        sendEmailUseCase(args.error)
++                        sendEmailUseCase(args.error, args.permitsReport)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..b8adf9e25 100644
+index 45fe4b8f4..a9bb064c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 @@ -4,0 +5 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
@@ -55094,6 +55116,10 @@ index 45fe4b8f4..b8adf9e25 100644
 +            NavigationCommand.Forward(listOf(ErrorDialog))
 +        }
 +
+@@ -89 +111,2 @@ sealed interface ErrorArgs {
+-        val error: SubmitResult
++        val error: SubmitResult,
++        val permitsReport: () -> Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerScreen.kt
 index c66d4f911..f2987534f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerScreen.kt
@@ -65875,18 +65901,34 @@ index bced75ea2..165bed1bb 100644
 +    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt
-index b93adcca4..01c84f017 100644
+index b93adcca4..4164a9258 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt
-@@ -12 +12 @@ import org.koin.core.parameter.parametersOf
+@@ -5,0 +6,4 @@ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
++import androidx.compose.runtime.remember
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import co.electriccoin.zcash.ui.rememberScreenVisit
+@@ -12 +16 @@ import org.koin.core.parameter.parametersOf
 -fun TransactionProgressScreen(args: TransactionProgressArgs) {
 +fun TransactionProgressScreen(args: BoundTransactionProgressArgs) {
-@@ -20,0 +21,3 @@ data object TransactionProgressArgs
+@@ -14,3 +18,7 @@ fun TransactionProgressScreen(args: TransactionProgressArgs) {
+-    val state by vm.state.collectAsStateWithLifecycle()
+-    BackHandler { state?.onBack?.invoke() }
+-    state?.let { TransactionProgressView(it) }
++    val visit = rememberScreenVisit(LocalLifecycleOwner.current) ?: return
++    key(visit) {
++        val progress = remember(vm, visit) { vm.state(visit) }
++        val state by progress.collectAsStateWithLifecycle(initialValue = null)
++        BackHandler { state?.onBack?.invoke() }
++        state?.let { TransactionProgressView(it) }
++    }
+@@ -20,0 +29,3 @@ data object TransactionProgressArgs
 +
 +@Serializable
 +data class BoundTransactionProgressArgs(val submissionId: String?)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
-index 14718462c..a9054376a 100644
+index 14718462c..9314149ab 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressVM.kt
 @@ -2,0 +3,6 @@ package co.electriccoin.zcash.ui.screen.transactionprogress
@@ -65896,7 +65938,9 @@ index 14718462c..a9054376a 100644
 +import co.electriccoin.zcash.ui.common.mapper.failureTitle
 +import cash.z.ecc.android.sdk.model.TransactionId
 +import cash.z.ecc.android.sdk.model.SubmitRejection
-@@ -6,0 +13 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -6 +12,2 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.NavigationRouter
 @@ -7,0 +15,4 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
@@ -65907,17 +65951,28 @@ index 14718462c..a9054376a 100644
 -import co.electriccoin.zcash.ui.common.usecase.GetProposalUseCase
 @@ -22 +31,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
-@@ -47,2 +55,0 @@ class TransactionProgressVM(
+@@ -38,3 +47,2 @@ import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressSt
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
++import co.electriccoin.zcash.ui.ScreenVisit
++import kotlinx.coroutines.flow.Flow
+@@ -42 +49,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.stateIn
+@@ -47,2 +53,0 @@ class TransactionProgressVM(
 -    observeTransactionSubmitState: ObserveTransactionSubmitStateUseCase,
 -    private val getTransactionProposal: GetProposalUseCase,
-@@ -52 +59,5 @@ class TransactionProgressVM(
+@@ -52 +57,6 @@ class TransactionProgressVM(
 -    private val copyToClipboard: CopyToClipboardUseCase
 +    private val copyToClipboard: CopyToClipboardUseCase,
 +    private val submissions: SubmissionProgressStore? = null,
 +    private val args: BoundTransactionProgressArgs = BoundTransactionProgressArgs(null),
 +    private val navigationRouter: NavigationRouter? = null,
 +    synchronizerProvider: SynchronizerProvider,
-@@ -53,0 +65,11 @@ class TransactionProgressVM(
++    private val access: AppAccessSession,
+@@ -54,2 +64,15 @@ class TransactionProgressVM(
+-    val state: StateFlow<TransactionProgressState?> =
+-        combine(observeTransactionProposal(), observeTransactionSubmitState()) { proposal, submitState ->
 +    private val displayed = if (args.submissionId == null) {
 +        observeTransactionProposal.observeProgress()
 +    } else {
@@ -65929,47 +65984,66 @@ index 14718462c..a9054376a 100644
 +        engine?.rejectedTransactions?.onStart { emit(emptyMap()) } ?: flowOf(emptyMap())
 +    }
 +
-@@ -55 +77,2 @@ class TransactionProgressVM(
--        combine(observeTransactionProposal(), observeTransactionSubmitState()) { proposal, submitState ->
-+        combine(displayed, rejections) { (proposal, submitState), rejected ->
++    internal fun state(visit: ScreenVisit): Flow<TransactionProgressState?> =
++        combine(displayed, rejections, access.grant) { (proposal, submitState), rejected, grant ->
++            if (!visit.isCurrent() || !access.permits(grant)) return@combine null
 +            if (proposal == null) return@combine unavailablePaymentProgress(::openActivity)
-@@ -72 +95,16 @@ class TransactionProgressVM(
+@@ -61,0 +85,5 @@ class TransactionProgressVM(
++                    val permits = {
++                        val id = args.submissionId
++                        visit.isCurrent() && access.permits(grant) &&
++                            (id == null || submissions?.ownsResult(id, submitState.submitResult) == true)
++                    }
+@@ -68 +96 @@ class TransactionProgressVM(
+-                            createNonResubmittableErrorState(proposal, submitState.submitResult)
++                            createNonResubmittableErrorState(proposal, submitState.submitResult, permits)
+@@ -72 +100,2 @@ class TransactionProgressVM(
 -                            createPendingState(proposal, submitState.submitResult)
 +                            val result = submitState.submitResult
-+                            val refusals = result.rejectionsIn(rejected)
-+                            when {
-+                                refusals.isEmpty() -> createPendingState(proposal, result)
-+                                refusals.size < result.txIds.distinct().size ->
-+                                    unavailablePaymentProgress(::openActivity).copy(
-+                                        title = stringRes(R.string.rejected_some),
-+                                        subtitle = stringRes(R.string.rejected_check_activity).withStyle()
-+                                    )
-+                                else -> unavailablePaymentProgress(::openActivity).copy(
-+                                    background = ERROR,
-+                                    title = refusals.distinct().singleOrNull()?.failureTitle()
-+                                        ?: stringRes(R.string.rejected_multiple),
-+                                    subtitle = stringRes(R.string.rejected_check_activity).withStyle()
-+                                )
-+                            }
-@@ -84 +122 @@ class TransactionProgressVM(
++                            result.rejectionState(rejected, ::openActivity) ?: createPendingState(proposal, result)
+@@ -76 +105 @@ class TransactionProgressVM(
+-                            createFundsStuckState(submitState.submitResult)
++                            createFundsStuckState(submitState.submitResult, permits)
+@@ -81,5 +110,6 @@ class TransactionProgressVM(
+-        }.stateIn(
+-            scope = viewModelScope,
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -            initialValue = null
-+            initialValue = args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
-@@ -86,0 +125,5 @@ class TransactionProgressVM(
+-        )
++        }
++
 +    private fun openActivity() {
 +        submissions?.discard(args.submissionId)
 +        navigationRouter?.replaceAll(ActivityHistoryArgs)
 +    }
-+
-@@ -112 +155 @@ class TransactionProgressVM(
+@@ -87 +117,4 @@ class TransactionProgressVM(
+-    private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState =
++    private fun createFundsStuckState(
++        result: SubmitResult.Partial,
++        permits: () -> Boolean,
++    ): TransactionProgressState =
+@@ -97 +130,3 @@ class TransactionProgressVM(
+-                    onClick = { copyToClipboard(value = result.txIds.joinToString()) },
++                    onClick = {
++                        if (permits()) copyToClipboard(value = result.txIds.joinToString())
++                    },
+@@ -104 +139,5 @@ class TransactionProgressVM(
+-                    onClick = { viewModelScope.launch { sendEmail(result) } },
++                    onClick = {
++                        viewModelScope.launch {
++                            if (permits()) sendEmail(result, permits)
++                        }
++                    },
+@@ -112 +151 @@ class TransactionProgressVM(
 -    private suspend fun createSendingState(proposal: TransactionProposal?) =
 +    private fun createSendingState(proposal: TransactionProposal?) =
-@@ -134 +177 @@ class TransactionProgressVM(
+@@ -134 +173 @@ class TransactionProgressVM(
 -                            getAddressAbbreviated()
 +                            getAddressAbbreviated(proposal)
-@@ -151 +194 @@ class TransactionProgressVM(
+@@ -151 +190 @@ class TransactionProgressVM(
 -    private suspend fun createSuccessState(
 +    private fun createSuccessState(
-@@ -165,25 +208 @@ class TransactionProgressVM(
+@@ -165,25 +204 @@ class TransactionProgressVM(
 -            subtitle =
 -                when (proposal) {
 -                    is ShieldTransactionProposal -> {
@@ -65996,7 +66070,7 @@ index 14718462c..a9054376a 100644
 -                    }
 -                },
 +            subtitle = createSuccessSubtitle(proposal),
-@@ -289,20 +308 @@ class TransactionProgressVM(
+@@ -289,20 +304 @@ class TransactionProgressVM(
 -            subtitle =
 -                result.pendingDescription()
 -                    ?: when (proposal) {
@@ -66018,56 +66092,32 @@ index 14718462c..a9054376a 100644
 -                        }
 -                    }.withStyle(),
 +            subtitle = result.pendingSubtitle(proposal),
-@@ -317 +317 @@ class TransactionProgressVM(
+@@ -317 +313 @@ class TransactionProgressVM(
 -                        if (txId != null) {
 +                        if (txId != null && result.reason != SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN) {
-@@ -346 +346 @@ class TransactionProgressVM(
+@@ -346 +342 @@ class TransactionProgressVM(
 -                        if (txId != null) {
 +                        if (txId != null || args.submissionId != null) {
-@@ -349 +349,4 @@ class TransactionProgressVM(
+@@ -349 +345,4 @@ class TransactionProgressVM(
 -                                onClick = { onViewTransactionDetailClick(txId) },
 +                                onClick = {
 +                                    if (args.submissionId != null) openActivity()
 +                                    else txId?.let(::onViewTransactionDetailClick)
 +                                },
-@@ -436,2 +439,28 @@ class TransactionProgressVM(
+@@ -371 +370,2 @@ class TransactionProgressVM(
+-        result: SubmitResult.NonResubmittableError
++        result: SubmitResult.NonResubmittableError,
++        permits: () -> Boolean,
+@@ -411,0 +412 @@ class TransactionProgressVM(
++                            if (!permits()) return@launch
+@@ -436,3 +437,2 @@ class TransactionProgressVM(
 -    private suspend fun getAddressAbbreviated(): StyledStringResource {
 -        val address = (getTransactionProposal() as? SendTransactionProposal)?.destination?.address
-+    private fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =
-+        when (proposal) {
-+            is ShieldTransactionProposal -> {
-+                stringRes(R.string.send_successShieldingInfo).withStyle()
-+            }
-+
-+            is ExactInputSwapTransactionProposal -> {
-+                stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
-+            }
-+
-+            is ExactOutputSwapTransactionProposal -> {
-+                stringRes(R.string.swapAndPay_successPayInfo).withStyle()
-+            }
-+
-+            is MigrationSweepTransactionProposal -> {
-+                stringRes("Your ZEC was successfully\nmigrated to Ironwood.").withStyle()
-+            }
-+
-+            else -> {
-+                styledStringResource(
-+                    R.string.send_successInfo,
-+                    getAddressAbbreviated(proposal)
-+                )
-+            }
-+        }
-+
-+    private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringResource {
-+        val address = (proposal as? SendTransactionProposal)?.destination?.address
-@@ -441 +470,3 @@ class TransactionProgressVM(
--    private fun onCloseClick() = viewTransactionsAfterSuccessfulProposal()
+-        return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
 +    private fun onCloseClick() {
 +        if (args.submissionId == null) viewTransactionsAfterSuccessfulProposal() else openActivity()
-+    }
-@@ -443 +474,8 @@ class TransactionProgressVM(
--    private fun onViewTransactionDetailClick(txId: String) = viewTransactionDetailAfterSuccessfulProposal(txId)
+@@ -441 +441,9 @@ class TransactionProgressVM(
+-    private fun onCloseClick() = viewTransactionsAfterSuccessfulProposal()
 +    private fun onViewTransactionDetailClick(txId: String) {
 +        if (args.submissionId == null) {
 +            viewTransactionDetailAfterSuccessfulProposal(txId)
@@ -66076,7 +66126,27 @@ index 14718462c..a9054376a 100644
 +            navigationRouter?.replaceAll(TransactionDetailArgs(txId))
 +        }
 +    }
-@@ -445,0 +484,16 @@ class TransactionProgressVM(
++}
+@@ -443 +451,17 @@ class TransactionProgressVM(
+-    private fun onViewTransactionDetailClick(txId: String) = viewTransactionDetailAfterSuccessfulProposal(txId)
++private fun SubmitResult.GrpcFailure.rejectionState(
++    rejected: Map<TransactionId, SubmitRejection>,
++    openActivity: () -> Unit,
++): TransactionProgressState? {
++    val refusals = rejectionsIn(rejected)
++    return when {
++        refusals.isEmpty() -> null
++        refusals.size < txIds.distinct().size -> unavailablePaymentProgress(openActivity).copy(
++            title = stringRes(R.string.rejected_some),
++            subtitle = stringRes(R.string.rejected_check_activity).withStyle()
++        )
++        else -> unavailablePaymentProgress(openActivity).copy(
++            background = ERROR,
++            title = refusals.distinct().singleOrNull()?.failureTitle() ?: stringRes(R.string.rejected_multiple),
++            subtitle = stringRes(R.string.rejected_check_activity).withStyle()
++        )
++    }
+@@ -445,0 +470,16 @@ class TransactionProgressVM(
 +private fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
 +    onBack = openActivity,
 +    background = null,
@@ -66093,12 +66163,12 @@ index 14718462c..a9054376a 100644
 +)
 +
 +
-@@ -453,0 +508,4 @@ internal fun SubmitResult.GrpcFailure.pendingDescription(): StyledStringResource
+@@ -453,0 +494,4 @@ internal fun SubmitResult.GrpcFailure.pendingDescription(): StyledStringResource
 +        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> {
 +            stringRes(R.string.private_progress_unavailable_message).withStyle()
 +        }
 +
-@@ -464,0 +523,12 @@ internal fun SubmitResult.GrpcFailure.pendingDescription(): StyledStringResource
+@@ -464,0 +509,12 @@ internal fun SubmitResult.GrpcFailure.pendingDescription(): StyledStringResource
 +internal fun SubmitResult.GrpcFailure.pendingSubtitle(proposal: TransactionProposal): StyledStringResource =
 +    pendingDescription() ?: stringRes(
 +        when (proposal) {
@@ -66111,13 +66181,44 @@ index 14718462c..a9054376a 100644
 +        }
 +    ).withStyle()
 +
-@@ -478,0 +549,7 @@ private fun SubmitResult.NonResubmittableError.isAnchorError(): Boolean {
+@@ -478,0 +535,38 @@ private fun SubmitResult.NonResubmittableError.isAnchorError(): Boolean {
 +
 +internal fun SubmitResult.GrpcFailure.rejectionsIn(
 +    verdicts: Map<TransactionId, SubmitRejection>
 +): List<SubmitRejection> {
 +    val ids = txIds.toSet()
 +    return verdicts.filterKeys { it.txIdString() in ids }.values.toList()
++}
++
++private fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =
++    when (proposal) {
++        is ShieldTransactionProposal -> {
++            stringRes(R.string.send_successShieldingInfo).withStyle()
++        }
++
++        is ExactInputSwapTransactionProposal -> {
++            stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
++        }
++
++        is ExactOutputSwapTransactionProposal -> {
++            stringRes(R.string.swapAndPay_successPayInfo).withStyle()
++        }
++
++        is MigrationSweepTransactionProposal -> {
++            stringRes("Your ZEC was successfully\nmigrated to Ironwood.").withStyle()
++        }
++
++        else -> {
++            styledStringResource(
++                R.string.send_successInfo,
++                getAddressAbbreviated(proposal)
++            )
++        }
++    }
++
++private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringResource {
++    val address = (proposal as? SendTransactionProposal)?.destination?.address
++    return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 new file mode 100644
@@ -84962,7 +85063,7 @@ index 000000000..8073be625
 +
 +private const val DEPOSIT_QR_FILENAME_PREFIX = "swap_deposit_address_"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
-index 0efedffb4..22761bbd7 100644
+index 0efedffb4..48098ffaf 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 @@ -2,0 +3,13 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -84985,19 +85086,21 @@ index 0efedffb4..22761bbd7 100644
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 @@ -16,0 +32 @@ import io.mockk.coVerify
 +import io.mockk.every
-@@ -18,0 +35,3 @@ import io.mockk.verify
+@@ -17,0 +34 @@ import io.mockk.mockk
++import io.mockk.slot
+@@ -18,0 +36,3 @@ import io.mockk.verify
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
-@@ -21,0 +41 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -21,0 +42 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -27,3 +47,2 @@ import kotlinx.coroutines.test.setMain
+@@ -27,3 +48,2 @@ import kotlinx.coroutines.test.setMain
 -import kotlin.test.AfterTest
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 +import org.koin.dsl.koinApplication
 +import org.koin.dsl.module
-@@ -45,0 +65,54 @@ class ShieldFundsUseCaseTest {
+@@ -45,0 +66,54 @@ class ShieldFundsUseCaseTest {
 +    @Test
 +    fun previewWithoutWalletCannotStartShielding() = runTest(dispatcher) {
 +        val router = mockk<NavigationRouter>()
@@ -85052,16 +85155,31 @@ index 0efedffb4..22761bbd7 100644
 +        }
 +    }
 +
-@@ -52 +125 @@ class ShieldFundsUseCaseTest {
+@@ -52 +126,2 @@ class ShieldFundsUseCaseTest {
+-            useCase(submitResult = result, navigateToError = navigateToError)(false)
++            val session = AppAccessSession().apply { unlock() }
++            useCase(result, navigateToError, session = session)(false) { true }
+@@ -55 +130,7 @@ class ShieldFundsUseCaseTest {
+-            verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
++            val report = slot<ErrorArgs.ShieldingError>()
++            verify(exactly = 1) { navigateToError(capture(report), any()) }
++            assertEquals(result, report.captured.error)
++            assertEquals(true, report.captured.permitsReport())
++            session.lock()
++            session.unlock()
++            assertEquals(false, report.captured.permitsReport())
+@@ -64 +145 @@ class ShieldFundsUseCaseTest {
 -            useCase(submitResult = result, navigateToError = navigateToError)(false)
 +            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
-@@ -64 +137 @@ class ShieldFundsUseCaseTest {
--            useCase(submitResult = result, navigateToError = navigateToError)(false)
-+            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
-@@ -75 +148 @@ class ShieldFundsUseCaseTest {
+@@ -67 +148,3 @@ class ShieldFundsUseCaseTest {
+-            verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
++            verify(exactly = 1) {
++                navigateToError(match<ErrorArgs> { it is ErrorArgs.ShieldingError && it.error == result }, any())
++            }
+@@ -75 +158 @@ class ShieldFundsUseCaseTest {
 -            useCase(submitResult = SubmitResult.Success(txIds = listOf("a")), navigateToError = navigateToError)(false)
 +            useCase(SubmitResult.Success(listOf("a")), navigateToError)(false) { true }
-@@ -82,9 +155,20 @@ class ShieldFundsUseCaseTest {
+@@ -82,9 +165,20 @@ class ShieldFundsUseCaseTest {
 -    fun ledgerAccountCreatesProposalAndPcztThenOpensTheSignSheet() =
 -        runTest(dispatcher) {
 -            val ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true)
@@ -85091,7 +85209,7 @@ index 0efedffb4..22761bbd7 100644
 +            }
 +            val messages = mockk<MessageAvailabilityDataSource>(relaxed = true)
 +            ledgerUseCase(pipeline, navigator, router = router, messages = messages)(false) { live }
-@@ -92,5 +176,5 @@ class ShieldFundsUseCaseTest {
+@@ -92,5 +186,5 @@ class ShieldFundsUseCaseTest {
 -
 -            coVerify(exactly = 1) { ledgerProposalPipeline.createShieldProposal() }
 -            coVerify(exactly = 1) { ledgerProposalPipeline.createPCZTFromProposal() }
@@ -85102,9 +85220,9 @@ index 0efedffb4..22761bbd7 100644
 +            verify(exactly = if (leave) 0 else 1) { messages.onShieldingInitiated() }
 +            verify(exactly = if (leave) 1 else 0) { pipeline.clear(shield) }
 +            verify(exactly = 0) { pipeline.clear() }
-@@ -97,0 +182 @@ class ShieldFundsUseCaseTest {
+@@ -97,0 +192 @@ class ShieldFundsUseCaseTest {
 +    }
-@@ -100,12 +185,7 @@ class ShieldFundsUseCaseTest {
+@@ -100,12 +195,7 @@ class ShieldFundsUseCaseTest {
 -    fun aLedgerFailureClearsTheProposalAndShowsTheShieldingGeneralError() =
 -        runTest(dispatcher) {
 -            val ledgerProposalPipeline =
@@ -85124,14 +85242,14 @@ index 0efedffb4..22761bbd7 100644
 +            coEvery { pipeline.prepareShield(any()) } throws error
 +            val navigate = mockk<NavigateToErrorUseCase>(relaxed = true)
 +            ledgerUseCase(pipeline, navigateToError = navigate)(false) { true }
-@@ -112,0 +193,6 @@ class ShieldFundsUseCaseTest {
+@@ -112,0 +203,6 @@ class ShieldFundsUseCaseTest {
 +            verify(exactly = 0) { pipeline.clear() }
 +            verify(exactly = if (cancel) 0 else 1) {
 +                navigate(match<ErrorArgs> { it is ErrorArgs.ShieldingGeneralError }, any())
 +            }
 +        }
 +    }
-@@ -114,2 +200,20 @@ class ShieldFundsUseCaseTest {
+@@ -114,2 +210,20 @@ class ShieldFundsUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            verify(exactly = 1) { navigateToError(match<ErrorArgs> { it is ErrorArgs.ShieldingGeneralError }, any()) }
 +    @Test
@@ -85154,9 +85272,9 @@ index 0efedffb4..22761bbd7 100644
 +                }, { _, _, _ -> error("stale installation") }, { slot.compareAndSet(it, null) })
 +            }
 +            assertEquals(if (replace) replacement else null, slot.value)
-@@ -116,0 +221 @@ class ShieldFundsUseCaseTest {
+@@ -116,0 +231 @@ class ShieldFundsUseCaseTest {
 +    }
-@@ -119,5 +224,17 @@ class ShieldFundsUseCaseTest {
+@@ -119,5 +234,17 @@ class ShieldFundsUseCaseTest {
 -    fun aCancelledLedgerShieldClearsTheProposalWithoutShowingAnError() =
 -        runTest(dispatcher) {
 -            val ledgerProposalPipeline =
@@ -85179,7 +85297,7 @@ index 0efedffb4..22761bbd7 100644
 +                        revision++
 +                    }
 +                    ConfirmedAccountSelection { true }
-@@ -125,8 +242,15 @@ class ShieldFundsUseCaseTest {
+@@ -125,8 +252,15 @@ class ShieldFundsUseCaseTest {
 -            val ledgerNavigator = mockk<LedgerNavigator>(relaxed = true)
 -            val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 -
@@ -85203,13 +85321,13 @@ index 0efedffb4..22761bbd7 100644
 +            )
 +            shield(true) { true }
 +            verify(exactly = 1) { router.back() }
-@@ -133,0 +258,5 @@ class ShieldFundsUseCaseTest {
+@@ -133,0 +268,5 @@ class ShieldFundsUseCaseTest {
 +            verify(exactly = 1) { router.back() }
 +            coVerify(exactly = 1) { accounts.confirmSelection(account) }
 +            coVerify(exactly = 0) { software.submitShield(any(), any()) }
 +        }
 +    }
-@@ -135,3 +264,17 @@ class ShieldFundsUseCaseTest {
+@@ -135,3 +274,17 @@ class ShieldFundsUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            verify(exactly = 0) { navigateToError(any(), any()) }
 -            verify(exactly = 0) { ledgerNavigator.forwardToSign() }
@@ -85230,7 +85348,7 @@ index 0efedffb4..22761bbd7 100644
 +                available = false
 +                failure
 +            }
-@@ -138,0 +282,47 @@ class ShieldFundsUseCaseTest {
+@@ -138,0 +292,49 @@ class ShieldFundsUseCaseTest {
 +        val errors = mockk<NavigateToErrorUseCase>(relaxed = true)
 +        val messages = mockk<MessageAvailabilityDataSource>(relaxed = true)
 +        val shield = ShieldFundsUseCase(
@@ -85254,7 +85372,9 @@ index 0efedffb4..22761bbd7 100644
 +        shield(false) { true }
 +        advanceUntilIdle()
 +        verify(exactly = 1) { messages.onShieldingInitiated() }
-+        verify(exactly = 1) { errors(ErrorArgs.ShieldingError(failure), any()) }
++        verify(exactly = 1) {
++            errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError && it.error == failure }, any())
++        }
 +    }
 +
 +    @Test
@@ -85278,20 +85398,21 @@ index 0efedffb4..22761bbd7 100644
 +        advanceUntilIdle()
 +        verify(exactly = 1) { router.back() }
 +    }
-@@ -142 +332,2 @@ class ShieldFundsUseCaseTest {
+@@ -142 +344,3 @@ class ShieldFundsUseCaseTest {
 -        navigateToError: NavigateToErrorUseCase
 +        navigateToError: NavigateToErrorUseCase,
 +        router: NavigationRouter = mockk(relaxed = true),
-@@ -143,0 +335 @@ class ShieldFundsUseCaseTest {
-+        access = AppAccessSession().apply { unlock() },
-@@ -148,2 +340,4 @@ class ShieldFundsUseCaseTest {
++        session: AppAccessSession = AppAccessSession().apply { unlock() },
+@@ -143,0 +348 @@ class ShieldFundsUseCaseTest {
++        access = session,
+@@ -148,2 +353,4 @@ class ShieldFundsUseCaseTest {
 -            mockk<ZashiProposalRepository>(relaxed = true) { coEvery { submit() } returns submitResult },
 -        navigationRouter = mockk<NavigationRouter>(relaxed = true),
 +            mockk<ZashiProposalRepository>(relaxed = true) {
 +                coEvery { submitShield(any(), any()) } returns submitResult
 +            },
 +        navigationRouter = router,
-@@ -151 +345,6 @@ class ShieldFundsUseCaseTest {
+@@ -151 +358,6 @@ class ShieldFundsUseCaseTest {
 -            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<ZodlAccount>() },
 +            mockk<AccountDataSource> {
 +                val selected = mockk<ZodlAccount> { every { isSelected } returns true }
@@ -85299,15 +85420,15 @@ index 0efedffb4..22761bbd7 100644
 +                every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
 +            },
-@@ -159,0 +359,2 @@ class ShieldFundsUseCaseTest {
+@@ -159,0 +372,2 @@ class ShieldFundsUseCaseTest {
 +        router: NavigationRouter = mockk(relaxed = true),
 +        messages: MessageAvailabilityDataSource = mockk(relaxed = true),
-@@ -160,0 +362 @@ class ShieldFundsUseCaseTest {
+@@ -160,0 +375 @@ class ShieldFundsUseCaseTest {
 +        access = AppAccessSession().apply { unlock() },
-@@ -165 +367 @@ class ShieldFundsUseCaseTest {
+@@ -165 +380 @@ class ShieldFundsUseCaseTest {
 -        navigationRouter = mockk<NavigationRouter>(relaxed = true),
 +        navigationRouter = router,
-@@ -167 +369,6 @@ class ShieldFundsUseCaseTest {
+@@ -167 +382,6 @@ class ShieldFundsUseCaseTest {
 -            mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns mockk<LedgerAccount>() },
 +            mockk<AccountDataSource> {
 +                val selected = mockk<LedgerAccount> { every { isSelected } returns true }
@@ -85315,7 +85436,7 @@ index 0efedffb4..22761bbd7 100644
 +                every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                coEvery { confirmSelection(selected) } returns ConfirmedAccountSelection { true }
 +            },
-@@ -169 +376 @@ class ShieldFundsUseCaseTest {
+@@ -169 +389 @@ class ShieldFundsUseCaseTest {
 -        messageAvailabilityDataSource = mockk<MessageAvailabilityDataSource>(relaxed = true)
 +        messageAvailabilityDataSource = messages
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
@@ -96401,6 +96522,134 @@ index 39dd717c7..941ceec8e 100644
 +    private fun dismiss(): Boolean {
 +        closes++
 +        return acceptsClose
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressAccessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressAccessTest.kt
+new file mode 100644
+index 000000000..a0923db5b
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressAccessTest.kt
+@@ -0,0 +1,122 @@
++package co.electriccoin.zcash.ui.screen.transactionprogress
++
++import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.ScreenVisit
++import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.SubmitResult
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
++import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
++import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class TransactionProgressAccessTest {
++    private fun account(seed: Byte) = mockk<ZodlAccount> {
++        every { isSelected } returns true
++        every { sdkAccount.accountUuid } returns AccountUuid.new(ByteArray(16) { seed })
++    }
++
++    @Test
++    fun previousProgressCannotCopyOrShareAfterLossOfAccess() = runTest {
++        val original = account(1)
++        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(original))
++        var revision = 0L
++        val accounts = mockk<AccountDataSource> {
++            every { allAccounts } returns selected
++            every { selectionRevision } answers { revision }
++        }
++        val access = AppAccessSession().apply { unlock() }
++        val writes = WalletWriteAccess()
++        val submissions = SubmissionProgressStore(accounts, writes)
++        val progress = assertNotNull(submissions.begin(mockk<ShieldTransactionProposal>()))
++        val result = SubmitResult.Partial(listOf("example"), listOf("pending"))
++        progress.record(result)
++        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
++        val share = mockk<SendEmailUseCase>()
++        var permits: (() -> Boolean)? = null
++        coEvery { share(result, any()) } answers { permits = secondArg() }
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val vm = TransactionProgressVM(
++                mockk(), mockk(), mockk(), share, copy, submissions, BoundTransactionProgressArgs(progress.id),
++                synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(null) },
++                access = access,
++            )
++            try {
++                val visit = ScreenVisit()
++                var state: TransactionProgressState? = null
++                val collection = backgroundScope.launch { vm.state(visit).collect { state = it } }
++                testScheduler.runCurrent()
++                val shown = assertNotNull(state)
++                val copyIds = assertNotNull(shown.secondaryButton).onClick
++                val report = assertNotNull(shown.primaryButton).onClick
++                copyIds()
++                report()
++                testScheduler.runCurrent()
++                assertTrue(assertNotNull(permits).invoke())
++
++                selected.value = listOf(account(2))
++                copyIds()
++                report()
++                assertFalse(assertNotNull(permits).invoke())
++                testScheduler.runCurrent()
++                val unavailable = assertNotNull(state)
++                assertTrue(assertNotNull(unavailable.transactionIds).isEmpty())
++                assertNull(unavailable.secondaryButton)
++                selected.value = listOf(original)
++                access.lock()
++                access.unlock()
++                copyIds()
++                report()
++                testScheduler.runCurrent()
++                verify(exactly = 1) { copy("example") }
++                coVerify(exactly = 1) { share(result, any()) }
++
++                val beforeLeaving = assertNotNull(state?.secondaryButton)
++                visit.end()
++                collection.cancel()
++                beforeLeaving.onClick()
++                verify(exactly = 1) { copy("example") }
++                assertTrue(submissions.ownsResult(progress.id, result))
++                // Storage changed before the account rows caught up.
++                revision++
++                assertFalse(submissions.ownsResult(progress.id, result))
++                revision++
++                assertFalse(submissions.canShow(progress.id))
++                val fresh = assertNotNull(submissions.begin(mockk<ShieldTransactionProposal>()))
++                fresh.record(result)
++                assertTrue(submissions.ownsResult(fresh.id, result))
++                writes.beginReset()
++                assertFalse(submissions.ownsResult(fresh.id, result))
++            } finally {
++                vm.viewModelScope.cancel()
++            }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt
 index 73d5078f8..3b6a4f924 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt

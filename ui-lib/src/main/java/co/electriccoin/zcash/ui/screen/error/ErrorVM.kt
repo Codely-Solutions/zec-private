@@ -207,6 +207,7 @@ class ErrorVM(
     private fun sendReportClick(args: ErrorArgs.ShieldingError) =
         viewModelScope.launch {
             withContext(NonCancellable) {
+                if (!args.permitsReport()) return@withContext
                 navigationRouter.back()
                 when (args.error) {
                     is SubmitResult.Failure -> {
@@ -218,7 +219,7 @@ class ErrorVM(
                     }
 
                     is SubmitResult.Partial -> {
-                        sendEmailUseCase(args.error)
+                        sendEmailUseCase(args.error, args.permitsReport)
                     }
 
                     is SubmitResult.Error -> {
