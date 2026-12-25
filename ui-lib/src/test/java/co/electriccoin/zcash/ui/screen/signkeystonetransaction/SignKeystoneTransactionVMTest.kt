@@ -1,22 +1,37 @@
 package co.electriccoin.zcash.ui.screen.signkeystonetransaction
 
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.Pczt
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepositoryImpl
+import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.R
-import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
 import com.sparrowwallet.hummingbird.UREncoder
 import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.every
-import io.mockk.verify
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.runCurrent
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.filterNotNull
@@ -24,12 +39,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SignKeystoneTransactionVMTest {
@@ -88,11 +100,76 @@ class SignKeystoneTransactionVMTest {
             verify { router wasNot Called }
         }
 
+    @Test
+    fun backFromFailedShieldEncodingReleasesOnlyTheOriginalUnsignedApproval() =
+        runTest {
+            val router = mockk<NavigationRouter>()
+            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            every { router.custom(capture(pending)) } returns Unit
+            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
+            val account = EditAccountFixtures.keystone(isSelected = true)
+            val source = mockk<ProposalDataSource>()
+            val shield = ShieldTransactionProposal(proposal = mockk())
+            coEvery { source.createShieldProposal(account) } returns shield
+            coEvery { source.createPcztFromProposal(account, shield.proposal) } returns Pczt(byteArrayOf(1))
+            coEvery { source.addProofsToPczt(any()) } returns Pczt(byteArrayOf(2))
+            coEvery { source.redactPcztForSigner(any()) } throws IllegalStateException("Encoding failed")
+            val repo = KeystoneProposalRepositoryImpl(mockk(), source, mockk())
+            val owner = PaymentDraftOwner(account, null) { true }
+            suspend fun failedSign(): NavigationCommand.FromEntry {
+                repo.prepareShield(owner)
+                val approved = repo.hardwarePayments.approve(shield, account, null) { true }
+                val vm = signer(router, keystone = repo, id = approved.id)
+                vm.onVisit(ScreenVisit())
+                vm.encodingFailed.first { it }
+                vm.closeUnavailable()
+                return assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+            }
+
+            val close = failedSign()
+            assertSame(shield, repo.transactionProposal.value)
+            assertEquals(NavigationCommand.Back, close.resolve(entry))
+            assertNull(repo.transactionProposal.value)
+            assertNull(repo.hardwarePayments.preparedPayment())
+
+            val stale = failedSign()
+            val replacement = repo.hardwarePayments.approve(shield, account, null) { true }
+            stale.resolve(entry)
+            assertSame(replacement, repo.hardwarePayments.find(replacement.id))
+            assertTrue(repo.hardwarePayments.acceptSignature(replacement, Pczt(byteArrayOf(3))))
+            repo.discardUnsigned(replacement.id, null)
+            assertTrue(repo.hardwarePayments.hasSignature(replacement))
+        }
+
+    @Test
+    fun losingAccessDuringBoundPreparationNeverPublishesTheCode() =
+        runTest {
+            val repo = mockk<KeystoneProposalRepository>()
+            val approved = mockk<co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval>()
+            val ready = CompletableDeferred<UREncoder>()
+            val encoder = mockk<UREncoder>()
+            every { repo.hardwarePayments.find("owner") } returns approved
+            every { approved.reviewedQuote } returns null
+            coEvery { repo.createPCZTEncoder(approved) } coAnswers { ready.await() }
+            val vm = signer(keystone = repo, id = "owner")
+            runCurrent()
+            every { repo.hardwarePayments.find("owner") } returns null
+            ready.complete(encoder)
+            runCurrent()
+            assertTrue(vm.refusedSigning.value)
+            verify { encoder wasNot Called }
+        }
+
     private fun signer(
         router: NavigationRouter = mockk(),
         create: CreateKeystoneProposalPCZTEncoderUseCase = mockk(relaxed = true),
+        keystone: KeystoneProposalRepository? = null,
+        id: String = "",
     ) =
         SignKeystoneTransactionVM(
+            keystone = keystone,
+            approvalId = id,
+            entryId = "sign",
             observeSelectedWalletAccount =
                 mockk<ObserveSelectedWalletAccountUseCase> {
                     every { require() } returns flowOf(EditAccountFixtures.keystone(isSelected = true))

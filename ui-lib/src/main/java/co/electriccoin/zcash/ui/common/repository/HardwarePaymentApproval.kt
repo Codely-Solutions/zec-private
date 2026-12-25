@@ -134,6 +134,13 @@ class HardwarePaymentApprovals(
     fun find(id: String): HardwarePaymentApproval? =
         approval?.takeIf { it.id == id && it.prepared.permits() && it.permits(current()) }
 
+    // Empty identifies an unbound preparation. A signed or submitted approval cannot be discarded here.
+    internal val unsignedApprovalId: String?
+        @Synchronized get() {
+            val active = approval ?: return if (prepared != null) "" else null
+            return active.id.takeIf { active.signature == null && !active.submitted }
+        }
+
     @Synchronized
     fun acceptSignature(expected: HardwarePaymentApproval, signature: Pczt): Boolean {
         if (find(expected.id) !== expected || expected.signature != null || expected.submitted) return false

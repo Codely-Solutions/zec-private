@@ -45833,10 +45833,10 @@ index f1a3fd737..e1c1bfbfd 100644
 +        toAddress: suspend () -> GiftDestination
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt
 new file mode 100644
-index 000000000..b0a74ecb9
+index 000000000..8eac588c5
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,210 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
@@ -45973,6 +45973,13 @@ index 000000000..b0a74ecb9
 +    fun find(id: String): HardwarePaymentApproval? =
 +        approval?.takeIf { it.id == id && it.prepared.permits() && it.permits(current()) }
 +
++    // Empty identifies an unbound preparation. A signed or submitted approval cannot be discarded here.
++    internal val unsignedApprovalId: String?
++        @Synchronized get() {
++            val active = approval ?: return if (prepared != null) "" else null
++            return active.id.takeIf { active.signature == null && !active.submitted }
++        }
++
 +    @Synchronized
 +    fun acceptSignature(expected: HardwarePaymentApproval, signature: Pczt): Boolean {
 +        if (find(expected.id) !== expected || expected.signature != null || expected.submitted) return false
@@ -46051,7 +46058,7 @@ index 6c3044c28..3c9e83d63 100644
 +        val zatoshi: Zatoshi,
 +        val owner: AccountUuid
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
-index f9a562c53..624b1c0ad 100644
+index f9a562c53..e68310266 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.repository
@@ -46103,19 +46110,22 @@ index f9a562c53..624b1c0ad 100644
 +        approval: HardwarePaymentApproval? = null,
 +        permits: () -> Boolean = { true },
 +    )
-@@ -135,0 +143,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -101,0 +109,2 @@ interface KeystoneProposalRepository {
++    fun discardUnsigned(id: String, legacy: PreparedHardwarePayment?)
++
+@@ -135,0 +145,2 @@ class KeystoneProposalRepositoryImpl(
 +    appAccess: AppAccessSession? = null,
 +    walletWrites: WalletWriteAccess? = null,
-@@ -141,0 +151,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -141,0 +153,3 @@ class KeystoneProposalRepositoryImpl(
 +    override val hardwarePayments = HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites) {
 +        transactionProposal.value
 +    }
-@@ -143,2 +154,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -143,2 +156,0 @@ class KeystoneProposalRepositoryImpl(
 -    private val pcztWithProofs = MutableStateFlow(PcztState(isLoading = false, pczt = null))
 -    private var proposalPczt: Pczt? = null
-@@ -147 +156,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -147 +158,0 @@ class KeystoneProposalRepositoryImpl(
 -    private var pcztWithProofsJob: Job? = null
-@@ -190,4 +199,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -190,4 +201,4 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createShieldProposal() {
 -        createProposalInternal {
 -            proposalDataSource.createShieldProposal(
@@ -46124,9 +46134,9 @@ index f9a562c53..624b1c0ad 100644
 +        hardwarePayments.shielding.run {
 +            transactionProposal.prepareOwnedShield(
 +                owner, proposalDataSource, ::createReviewPczt, ::installPczt, ::clear
-@@ -196 +204,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -196 +206,0 @@ class KeystoneProposalRepositoryImpl(
 -    }
-@@ -199 +207,12 @@ class KeystoneProposalRepositoryImpl(
+@@ -199 +209,12 @@ class KeystoneProposalRepositoryImpl(
 -        transactionProposal.update { MigrationSweepTransactionProposal(amount, proposal) }
 +        replaceProposal(MigrationSweepTransactionProposal(amount, proposal))
 +    }
@@ -46140,7 +46150,7 @@ index f9a562c53..624b1c0ad 100644
 +            installPczt(prepared, owner.account, pczt)
 +        }
 +        return prepared
-@@ -203,12 +222,7 @@ class KeystoneProposalRepositoryImpl(
+@@ -203,12 +224,7 @@ class KeystoneProposalRepositoryImpl(
 -        val transactionProposal = getTransactionProposal()
 -        val result =
 -            try {
@@ -46160,7 +46170,7 @@ index f9a562c53..624b1c0ad 100644
 +            check(transactionProposal.value === proposed) { "The prepared transaction changed." }
 +            installPczt(proposed, account, pczt)
 +        }
-@@ -217,2 +231,6 @@ class KeystoneProposalRepositoryImpl(
+@@ -217,2 +233,6 @@ class KeystoneProposalRepositoryImpl(
 -    private fun TransactionProposal.paysTexAddress(): Boolean =
 -        this is SendTransactionProposal && destination is WalletAddress.Tex
 +    private suspend fun createReviewPczt(proposal: TransactionProposal, account: WalletAccount): Pczt =
@@ -46169,7 +46179,7 @@ index f9a562c53..624b1c0ad 100644
 +        } catch (error: PcztException.MultiStepProposalUnsupportedException) {
 +            if (proposal.paysTexAddress()) throw TexUnsupportedOnKSException() else throw error
 +        }
-@@ -220,13 +238,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -220,13 +240,3 @@ class KeystoneProposalRepositoryImpl(
 -    private fun addProofsToPczt(proposalPczt: Pczt) {
 -        pcztWithProofsJob?.cancel()
 -        pcztWithProofsJob =
@@ -46186,27 +46196,27 @@ index f9a562c53..624b1c0ad 100644
 +    private fun installPczt(proposal: TransactionProposal, account: WalletAccount, result: Pczt) {
 +        hardwarePayments.prepare(proposal, account, result)
 +        pcztWithSignatures = null
-@@ -234,0 +243,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -234,0 +245,3 @@ class KeystoneProposalRepositoryImpl(
 +    private fun TransactionProposal.paysTexAddress(): Boolean =
 +        this is SendTransactionProposal && destination is WalletAddress.Tex
 +
-@@ -236 +247 @@ class KeystoneProposalRepositoryImpl(
+@@ -236 +249 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createPCZTEncoder(): UREncoder =
 +    override suspend fun createPCZTEncoder(approval: HardwarePaymentApproval?): UREncoder =
-@@ -238 +249,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -238 +251,4 @@ class KeystoneProposalRepositoryImpl(
 -            val pczt = proposalPczt ?: throw IllegalStateException("Proposal not created")
 +            if (approval != null) {
 +                check(hardwarePayments.find(approval.id) === approval) { "The hardware payment approval expired." }
 +            }
 +            val pczt = checkNotNull(approval?.proposalPczt ?: getProposalPCZT()) { "Proposal not created" }
-@@ -247 +261,5 @@ class KeystoneProposalRepositoryImpl(
+@@ -247 +263,5 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun parsePCZT(ur: UR) =
 +    override suspend fun parsePCZT(
 +        ur: UR,
 +        approval: HardwarePaymentApproval?,
 +        permits: () -> Boolean,
 +    ) =
-@@ -270 +288,7 @@ class KeystoneProposalRepositoryImpl(
+@@ -270 +290,7 @@ class KeystoneProposalRepositoryImpl(
 -            pcztWithSignatures = Pczt(parsed)
 +            if (approval == null) {
 +                pcztWithSignatures = Pczt(parsed)
@@ -46215,7 +46225,7 @@ index f9a562c53..624b1c0ad 100644
 +                    "The hardware payment approval expired."
 +                }
 +            }
-@@ -286,21 +310,11 @@ class KeystoneProposalRepositoryImpl(
+@@ -286,21 +312,3 @@ class KeystoneProposalRepositoryImpl(
 -                    val pcztWithProofsState = pcztWithProofs.filter { !it.isLoading }.first()
 -                    val pcztWithProofs = pcztWithProofsState.pczt
 -                    if (pcztWithProofs == null) {
@@ -46240,7 +46250,7 @@ index f9a562c53..624b1c0ad 100644
 +                    try {
 +                        val prepared = checkNotNull(hardwarePayments.preparedPayment()) {
 +                            "The payment has no signing preparation."
-+                        }
+@@ -307,0 +316,19 @@ class KeystoneProposalRepositoryImpl(
 +                        val pcztWithProofs = prepared.awaitProofs()
 +                        check(prepared.proposal === transactionProposal &&
 +                            hardwarePayments.preparedPayment() === prepared) {
@@ -46248,7 +46258,7 @@ index f9a562c53..624b1c0ad 100644
 +                        }
 +                        if (transactionProposal is SwapTransactionProposal) {
 +                            ZecSwapComposition.validate(transactionProposal.quote)
-@@ -307,0 +322,11 @@ class KeystoneProposalRepositoryImpl(
++                        }
 +                        val result =
 +                            proposalDataSource.submitTransaction(
 +                                pcztWithProofs = pcztWithProofs,
@@ -46260,7 +46270,7 @@ index f9a562c53..624b1c0ad 100644
 +                        val result = SubmitResult.Error(e)
 +                        submitState.update { SubmitProposalState.Result(result) }
 +                        throw e
-@@ -311,0 +337,23 @@ class KeystoneProposalRepositoryImpl(
+@@ -311,0 +339,23 @@ class KeystoneProposalRepositoryImpl(
 +    @Suppress("TooGenericExceptionCaught")
 +    override suspend fun submitHardwarePayment(
 +        approval: HardwarePaymentApproval,
@@ -46284,40 +46294,51 @@ index f9a562c53..624b1c0ad 100644
 +        }
 +    }
 +
-@@ -314 +362 @@ class KeystoneProposalRepositoryImpl(
+@@ -314 +364 @@ class KeystoneProposalRepositoryImpl(
 -    override fun getProposalPCZT(): Pczt? = proposalPczt
 +    override fun getProposalPCZT(): Pczt? = hardwarePayments.preparedPayment()?.pczt
-@@ -316,4 +364,5 @@ class KeystoneProposalRepositoryImpl(
+@@ -316,4 +366,10 @@ class KeystoneProposalRepositoryImpl(
 -    override fun clear() {
 -        pcztWithProofsJob?.cancel()
 -        pcztWithProofsJob = null
 -        pcztWithProofs.update { PcztState(isLoading = false, pczt = null) }
++    override fun discardUnsigned(id: String, legacy: PreparedHardwarePayment?) {
++        synchronized(transactionProposal) {
++            synchronized(hardwarePayments) {
++                val matches = id.isNotEmpty() || (legacy != null && hardwarePayments.preparedPayment() === legacy)
++                if (matches && pcztWithSignatures == null && hardwarePayments.unsignedApprovalId == id) {
++                    clearCurrent()
++                }
++            }
++        }
++    }
+@@ -320,0 +377,8 @@ class KeystoneProposalRepositoryImpl(
 +    override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
 +        if (transactionProposal.value === expected) clearCurrent()
 +    }
 +
 +    override fun clear() = synchronized(transactionProposal) { clearCurrent() }
-@@ -320,0 +370,2 @@ class KeystoneProposalRepositoryImpl(
++
 +    private fun clearCurrent() {
 +        hardwarePayments.clear()
-@@ -323 +373,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -323 +386,0 @@ class KeystoneProposalRepositoryImpl(
 -        proposalPczt = null
-@@ -326,0 +377,5 @@ class KeystoneProposalRepositoryImpl(
+@@ -326,0 +390,5 @@ class KeystoneProposalRepositoryImpl(
 +    private fun replaceProposal(replacement: TransactionProposal?) = synchronized(transactionProposal) {
 +        hardwarePayments.clear()
 +        transactionProposal.value = replacement
 +    }
 +
-@@ -333 +388 @@ class KeystoneProposalRepositoryImpl(
+@@ -333 +401 @@ class KeystoneProposalRepositoryImpl(
 -                transactionProposal.update { null }
 +                replaceProposal(null)
-@@ -337 +392 @@ class KeystoneProposalRepositoryImpl(
+@@ -337 +405 @@ class KeystoneProposalRepositoryImpl(
 -                transactionProposal.update { null }
 +                replaceProposal(null)
-@@ -340 +395 @@ class KeystoneProposalRepositoryImpl(
+@@ -340 +408 @@ class KeystoneProposalRepositoryImpl(
 -        transactionProposal.update { proposal }
 +        replaceProposal(proposal)
-@@ -344,6 +398,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -344,6 +411,0 @@ class KeystoneProposalRepositoryImpl(
 -
 -private data class PcztState(
 -    val isLoading: Boolean,
@@ -66447,7 +66468,7 @@ index 5969920d1..f75ad1e51 100644
 +@Serializable
 +data class BoundKeystoneSignArgs(val approvalId: String)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
-index 285d9d850..1ad5e7e1f 100644
+index 285d9d850..66fde5715 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 @@ -6,0 +7,5 @@ import co.electriccoin.zcash.ui.BuildConfig
@@ -66466,7 +66487,9 @@ index 285d9d850..1ad5e7e1f 100644
 +    private val keystone: KeystoneProposalRepository? = null,
 +    private val approvalId: String = "",
 +    private val entryId: String = "",
-@@ -40,0 +51,18 @@ class SignKeystoneTransactionVM(
+@@ -39,0 +50 @@ class SignKeystoneTransactionVM(
++    private val legacyPreparation = if (approvalId.isEmpty()) keystone?.hardwarePayments?.preparedPayment() else null
+@@ -40,0 +52,21 @@ class SignKeystoneTransactionVM(
 +    private var visit: ScreenVisit? = null
 +
 +    internal fun onVisit(current: ScreenVisit?) {
@@ -66483,22 +66506,25 @@ index 285d9d850..1ad5e7e1f 100644
 +
 +    internal fun closeUnavailable() {
 +        val opened = visit ?: return
-+        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) { NavigationCommand.Back }
++        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) {
++            keystone?.discardUnsigned(approvalId, legacyPreparation)
++            NavigationCommand.Back
++        }
 +    }
-@@ -77,0 +106 @@ class SignKeystoneTransactionVM(
+@@ -77,0 +110 @@ class SignKeystoneTransactionVM(
 +            if (wallet !is KeystoneAccount || isUnavailable()) return@combine null
-@@ -94 +123 @@ class SignKeystoneTransactionVM(
+@@ -94 +127 @@ class SignKeystoneTransactionVM(
 -                generateNextQrCode = { currentQrPart.update { encoder?.nextPart() } },
 +                generateNextQrCode = ::nextFrame,
-@@ -98,0 +128 @@ class SignKeystoneTransactionVM(
+@@ -98,0 +132 @@ class SignKeystoneTransactionVM(
 +                        isEnabled = qrData != null,
-@@ -104 +134 @@ class SignKeystoneTransactionVM(
+@@ -104 +138 @@ class SignKeystoneTransactionVM(
 -                        onClick = ::onRejectClick
 +                        onClick = ::onBack
-@@ -110 +140 @@ class SignKeystoneTransactionVM(
+@@ -110 +144 @@ class SignKeystoneTransactionVM(
 -                    ).takeIf { BuildConfig.DEBUG },
 +                    ).takeIf { BuildConfig.DEBUG && approvalId.isEmpty() },
-@@ -122,2 +152,5 @@ class SignKeystoneTransactionVM(
+@@ -122,2 +156,5 @@ class SignKeystoneTransactionVM(
 -                encoder = createKeystoneProposalPCZTEncoder()
 -                currentQrPart.update { encoder?.nextPart() }
 +                val approved = approval()
@@ -66506,11 +66532,11 @@ index 285d9d850..1ad5e7e1f 100644
 +                encoder = if (approved == null) createKeystoneProposalPCZTEncoder()
 +                else keystone?.createPCZTEncoder(approved)
 +                nextFrame()
-@@ -125 +158,2 @@ class SignKeystoneTransactionVM(
+@@ -125 +162,2 @@ class SignKeystoneTransactionVM(
 -                // do nothing
 +                ensureActive()
 +                encodingFailed.value = true
-@@ -129,0 +164,15 @@ class SignKeystoneTransactionVM(
+@@ -129,0 +168,15 @@ class SignKeystoneTransactionVM(
 +    private fun nextFrame() {
 +        if (encodingFailed.value) return
 +        if (isUnavailable()) {
@@ -66526,24 +66552,19 @@ index 285d9d850..1ad5e7e1f 100644
 +        }
 +    }
 +
-@@ -134 +183,10 @@ class SignKeystoneTransactionVM(
+@@ -134 +187,5 @@ class SignKeystoneTransactionVM(
 -            cancelKeystoneProposalFlow()
 +            if (approvalId.isEmpty()) {
 +                cancelKeystoneProposalFlow()
 +            } else {
-+                val opened = visit ?: return@launch
-+                val approved = approval()
-+                navigationRouter.navigateFromVisit(entryId, opened::isCurrent) {
-+                    approved?.let { keystone?.clear(it.proposal) }
-+                    NavigationCommand.Back
-+                }
++                closeUnavailable()
 +            }
-@@ -151,4 +208,0 @@ class SignKeystoneTransactionVM(
+@@ -151,4 +207,0 @@ class SignKeystoneTransactionVM(
 -    private fun onRejectClick() {
 -        isBottomSheetVisible.update { true }
 -    }
 -
-@@ -156 +210,14 @@ class SignKeystoneTransactionVM(
+@@ -156 +209,14 @@ class SignKeystoneTransactionVM(
 -        navigationRouter.forward(ScanKeystonePCZTRequest)
 +        if (currentQrPart.value == null || encodingFailed.value) return
 +        if (approvalId.isEmpty()) {
@@ -97603,24 +97624,48 @@ index 57fcc6f0e..6287dfbee 100644
 +            validateAddress = mockk(relaxed = true),
 +            savedStateHandle = SavedStateHandle(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
-index 4970e1ee1..6b3d793a5 100644
+index 4970e1ee1..eb7851667 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVMTest.kt
-@@ -7,0 +8,5 @@ import co.electriccoin.zcash.ui.design.R
+@@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.screen.signkeystonetransaction
++import androidx.navigation.NavBackStackEntry
++import cash.z.ecc.android.sdk.model.Pczt
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
++import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
+@@ -3,0 +11,3 @@ import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
++import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
++import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepositoryImpl
 +import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
+@@ -7,0 +18,3 @@ import co.electriccoin.zcash.ui.design.R
 +import com.sparrowwallet.hummingbird.UREncoder
 +import io.mockk.Called
 +import io.mockk.coEvery
-@@ -8,0 +14,5 @@ import io.mockk.every
+@@ -9,0 +23,12 @@ import io.mockk.mockk
++import io.mockk.slot
 +import io.mockk.verify
-+import kotlinx.coroutines.CompletableDeferred
-+import kotlinx.coroutines.test.runCurrent
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
++import kotlin.test.assertIs
++import kotlin.test.assertNull
++import kotlin.test.assertSame
 +import kotlin.test.assertTrue
-@@ -24 +33,0 @@ import kotlin.test.assertEquals
++import kotlinx.coroutines.CompletableDeferred
+@@ -16,0 +42 @@ import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
+@@ -19,4 +44,0 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+@@ -24 +45,0 @@ import kotlin.test.assertEquals
 -/** The signing account's row shows the Keystone account's own icon, not the generic info icon. */
-@@ -40,16 +49 @@ class SignKeystoneTransactionVMTest {
+@@ -40,16 +61 @@ class SignKeystoneTransactionVMTest {
 -            val vm =
 -                SignKeystoneTransactionVM(
 -                    observeSelectedWalletAccount =
@@ -97638,7 +97683,7 @@ index 4970e1ee1..6b3d793a5 100644
 -                )
 -
 +            val vm = signer()
-@@ -63,0 +58,51 @@ class SignKeystoneTransactionVMTest {
+@@ -63,0 +70,116 @@ class SignKeystoneTransactionVMTest {
 +
 +    @Test
 +    fun failedPreparationStopsWaitingAndCannotOpenTheScanner() =
@@ -97672,11 +97717,76 @@ index 4970e1ee1..6b3d793a5 100644
 +            verify { router wasNot Called }
 +        }
 +
++    @Test
++    fun backFromFailedShieldEncodingReleasesOnlyTheOriginalUnsignedApproval() =
++        runTest {
++            val router = mockk<NavigationRouter>()
++            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++            every { router.custom(capture(pending)) } returns Unit
++            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
++            val account = EditAccountFixtures.keystone(isSelected = true)
++            val source = mockk<ProposalDataSource>()
++            val shield = ShieldTransactionProposal(proposal = mockk())
++            coEvery { source.createShieldProposal(account) } returns shield
++            coEvery { source.createPcztFromProposal(account, shield.proposal) } returns Pczt(byteArrayOf(1))
++            coEvery { source.addProofsToPczt(any()) } returns Pczt(byteArrayOf(2))
++            coEvery { source.redactPcztForSigner(any()) } throws IllegalStateException("Encoding failed")
++            val repo = KeystoneProposalRepositoryImpl(mockk(), source, mockk())
++            val owner = PaymentDraftOwner(account, null) { true }
++            suspend fun failedSign(): NavigationCommand.FromEntry {
++                repo.prepareShield(owner)
++                val approved = repo.hardwarePayments.approve(shield, account, null) { true }
++                val vm = signer(router, keystone = repo, id = approved.id)
++                vm.onVisit(ScreenVisit())
++                vm.encodingFailed.first { it }
++                vm.closeUnavailable()
++                return assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
++            }
++
++            val close = failedSign()
++            assertSame(shield, repo.transactionProposal.value)
++            assertEquals(NavigationCommand.Back, close.resolve(entry))
++            assertNull(repo.transactionProposal.value)
++            assertNull(repo.hardwarePayments.preparedPayment())
++
++            val stale = failedSign()
++            val replacement = repo.hardwarePayments.approve(shield, account, null) { true }
++            stale.resolve(entry)
++            assertSame(replacement, repo.hardwarePayments.find(replacement.id))
++            assertTrue(repo.hardwarePayments.acceptSignature(replacement, Pczt(byteArrayOf(3))))
++            repo.discardUnsigned(replacement.id, null)
++            assertTrue(repo.hardwarePayments.hasSignature(replacement))
++        }
++
++    @Test
++    fun losingAccessDuringBoundPreparationNeverPublishesTheCode() =
++        runTest {
++            val repo = mockk<KeystoneProposalRepository>()
++            val approved = mockk<co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval>()
++            val ready = CompletableDeferred<UREncoder>()
++            val encoder = mockk<UREncoder>()
++            every { repo.hardwarePayments.find("owner") } returns approved
++            every { approved.reviewedQuote } returns null
++            coEvery { repo.createPCZTEncoder(approved) } coAnswers { ready.await() }
++            val vm = signer(keystone = repo, id = "owner")
++            runCurrent()
++            every { repo.hardwarePayments.find("owner") } returns null
++            ready.complete(encoder)
++            runCurrent()
++            assertTrue(vm.refusedSigning.value)
++            verify { encoder wasNot Called }
++        }
++
 +    private fun signer(
 +        router: NavigationRouter = mockk(),
 +        create: CreateKeystoneProposalPCZTEncoderUseCase = mockk(relaxed = true),
++        keystone: KeystoneProposalRepository? = null,
++        id: String = "",
 +    ) =
 +        SignKeystoneTransactionVM(
++            keystone = keystone,
++            approvalId = id,
++            entryId = "sign",
 +            observeSelectedWalletAccount =
 +                mockk<ObserveSelectedWalletAccountUseCase> {
 +                    every { require() } returns flowOf(EditAccountFixtures.keystone(isSelected = true))

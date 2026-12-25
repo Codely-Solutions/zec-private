@@ -106,6 +106,8 @@ interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, Propos
 
     suspend fun submit(): SubmitResult
 
+    fun discardUnsigned(id: String, legacy: PreparedHardwarePayment?)
+
     fun clear()
 
     suspend fun getTransactionProposal(): TransactionProposal
@@ -360,6 +362,17 @@ class KeystoneProposalRepositoryImpl(
     override suspend fun getTransactionProposal(): TransactionProposal = transactionProposal.filterNotNull().first()
 
     override fun getProposalPCZT(): Pczt? = hardwarePayments.preparedPayment()?.pczt
+
+    override fun discardUnsigned(id: String, legacy: PreparedHardwarePayment?) {
+        synchronized(transactionProposal) {
+            synchronized(hardwarePayments) {
+                val matches = id.isNotEmpty() || (legacy != null && hardwarePayments.preparedPayment() === legacy)
+                if (matches && pcztWithSignatures == null && hardwarePayments.unsignedApprovalId == id) {
+                    clearCurrent()
+                }
+            }
+        }
+    }
 
     override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
         if (transactionProposal.value === expected) clearCurrent()

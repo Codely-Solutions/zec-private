@@ -47,6 +47,7 @@ class SignKeystoneTransactionVM(
     private val approvalId: String = "",
     private val entryId: String = "",
 ) : ViewModel() {
+    private val legacyPreparation = if (approvalId.isEmpty()) keystone?.hardwarePayments?.preparedPayment() else null
     private var encoder: UREncoder? = null
     private var visit: ScreenVisit? = null
 
@@ -64,7 +65,10 @@ class SignKeystoneTransactionVM(
 
     internal fun closeUnavailable() {
         val opened = visit ?: return
-        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) { NavigationCommand.Back }
+        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) {
+            keystone?.discardUnsigned(approvalId, legacyPreparation)
+            NavigationCommand.Back
+        }
     }
 
     private val isBottomSheetVisible = MutableStateFlow(false)
@@ -183,12 +187,7 @@ class SignKeystoneTransactionVM(
             if (approvalId.isEmpty()) {
                 cancelKeystoneProposalFlow()
             } else {
-                val opened = visit ?: return@launch
-                val approved = approval()
-                navigationRouter.navigateFromVisit(entryId, opened::isCurrent) {
-                    approved?.let { keystone?.clear(it.proposal) }
-                    NavigationCommand.Back
-                }
+                closeUnavailable()
             }
         }
     }
