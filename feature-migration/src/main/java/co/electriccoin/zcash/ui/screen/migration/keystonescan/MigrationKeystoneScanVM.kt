@@ -68,7 +68,7 @@ class MigrationKeystoneScanVM(
             try {
                 val owner = origin ?: captureOwner().also { origin = it }
                 val accountKeyId = owner.accountKey
-                val sched = pendingSchedule.get(accountKeyId)
+                val sched = pendingSchedule.peek(accountKeyId)
                 val pending = pendingKeystonePczts.get(accountKeyId)
                 if (sched == null || pending == null) {
                     // Edge case only (e.g. process death mid-flow) — bounce back to Confirm Transfer
@@ -179,7 +179,7 @@ class MigrationKeystoneScanVM(
                     accumulatedTransferSigned = accumulatedTransferSigned,
                 )
                 val accepted = migrationWrites.updateForOwner(owner) {
-                    val matches = pendingSchedule.get(accountKeyId) === sched &&
+                    val matches = pendingSchedule.peek(accountKeyId) === sched &&
                         pendingKeystonePczts.get(accountKeyId) === pending
                     if (matches) pendingKeystonePczts.set(accountKeyId, signedRound)
                     matches

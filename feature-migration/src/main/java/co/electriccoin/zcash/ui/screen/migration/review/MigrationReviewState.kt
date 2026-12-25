@@ -30,6 +30,7 @@ data class MigrationReviewState(
     val preparationDetails: MigrationPreparationDetails? = null,
     val transfers: List<MigrationReviewTransferState>,
     val isKeystone: Boolean = false,
+    val alreadySigned: Boolean = false,
     // See MigrationKeystoneRound's kdoc — only non-null for a genuine multi-round Keystone
     // campaign (estimated run count > 1); null otherwise, including single-round Keystone
     // migrations and all non-Keystone accounts.

@@ -295,10 +295,10 @@ private fun ScheduleHeader(state: MigrationReviewState) {
         Text(
             text =
                 stringRes(
-                    if (state.isKeystone) {
-                        DesignR.string.migrationReview_keystoneBody
-                    } else {
-                        DesignR.string.migrationReview_privacyBody
+                    when {
+                        state.alreadySigned -> DesignR.string.migrationReview_alreadySigned
+                        state.isKeystone -> DesignR.string.migrationReview_keystoneBody
+                        else -> DesignR.string.migrationReview_privacyBody
                     },
                     state.transfers.size,
                     state.estimatedDuration.getValue()
@@ -414,16 +414,13 @@ private fun PrivacyReviewContent(
         ZashiButton(
             state =
                 ButtonState(
-                    // Figma node 5596:55122: "Start Migration" for the idle state (AUTOMATIC
-                    // mode only — ImmediateReviewContent's "Confirm" is a different screen/copy).
-                    text =
-                        stringRes(
-                            if (state.isConfirming) {
-                                DesignR.string.migrationReview_signing
-                            } else {
-                                DesignR.string.migrationReview_startMigration
-                            }
-                        ),
+                    text = stringRes(
+                        when {
+                            state.alreadySigned -> DesignR.string.migrationReview_resume
+                            state.isConfirming -> DesignR.string.migrationReview_signing
+                            else -> DesignR.string.migrationReview_startMigration
+                        }
+                    ),
                     isEnabled = !state.isConfirming,
                     isLoading = state.isConfirming,
                     onClick = state.onConfirm,

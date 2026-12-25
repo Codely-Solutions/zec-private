@@ -638,9 +638,9 @@ class MigrationReviewVMTest {
                     id = 0L, isTransfer = false, isSent = false, isProved = false, scheduledHeight = 10L,
                     anchorBoundaryHeight = null, prepLayer = 0, prepIndex = 0, dependsOn = emptyList(),
                 )
-                MigrationTransferStates(transfers = listOf(row, split), tipHeight = 50L)
+                MigrationTransferStates(transfers = listOf(row, split), tipHeight = if (complete) 101L else 50L)
             }
-            coEvery { estimatedChainTip() } returns 101L
+            coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
             coEvery { estimatedSecondsPerBlock() } returns 75L
         }
         val vm = vm(
@@ -660,6 +660,7 @@ class MigrationReviewVMTest {
         } else {
             if (changeAmount) amount++
             val review = assertNotNull(vm.state.value.content)
+            assertEquals(complete, review.alreadySigned)
             assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
             assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
             review.onConfirm()

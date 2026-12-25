@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import co.electriccoin.zcash.ui.common.model.migration.migrationFiatAmount
+import kotlin.time.Clock
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.PreparationStep
@@ -85,6 +89,18 @@ class MigrationReviewPlanShapeTest {
     // ──────────────────────────────────────────────────────────────────────────────────────────────
     // Shape 1 — N-prep (4 preparations × 3 layers, 11 transfers)
     // ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun migrationUsesOnlyFreshEstimatesForTheSelectedCurrency() {
+        val amount = cash.z.ecc.android.sdk.model.Zatoshi(100_000_000)
+        val usd = ExchangeRateState.Data(
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        checkNotNull(migrationFiatAmount(amount, usd))
+        assertNull(migrationFiatAmount(amount, usd.copy(isStale = true)))
+        assertNull(migrationFiatAmount(amount, usd.copy(expectedCurrency = FiatCurrency("EUR"))))
+    }
 
     /**
      * A realistic 4-preparation, 11-transfer schedule is mapped to 4 numbered rows and 11 transfer

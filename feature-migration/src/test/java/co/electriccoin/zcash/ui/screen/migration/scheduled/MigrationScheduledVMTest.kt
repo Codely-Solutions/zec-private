@@ -89,6 +89,27 @@ class MigrationScheduledVMTest {
         }
 
     @Test
+    fun openingAnotherAccountsCompletionKeepsAnInterruptedSigningSession() = runTest {
+        val pending = PendingMigrationScheduleRepositoryImpl()
+        val signatures = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val original = schedule()
+        val signed = PendingKeystoneMigrationPczts(
+            requestId = byteArrayOf(1),
+            splitUnsignedPczt = null,
+            transferUnsignedPczts = listOf(11L to byteArrayOf(2)),
+            roundIndex = 1,
+            accumulatedTransferSigned = listOf(11L to byteArrayOf(3)),
+        )
+        pending.set("other", original)
+        signatures.set("other", signed)
+        val vm = vm(pendingSchedule = pending, pendingKeystonePczts = signatures)
+        advanceUntilIdle()
+        assertFalse(vm.isFinalizing.value)
+        assertTrue(pending.peek("other") === original)
+        assertTrue(signatures.get("other") === signed)
+    }
+
+    @Test
     fun backgroundNotAvailableShowsHint() =
         runTest {
             val backgroundAvailable =

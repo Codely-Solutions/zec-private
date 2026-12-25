@@ -31,7 +31,7 @@ enum class ExchangeRateError {
 
 internal val EXCHANGE_RATE_MAX_AGE = 15.minutes
 
-internal fun ExchangeRateState.usableConversion(): FiatCurrencyConversion? {
+fun ExchangeRateState.usableConversion(): FiatCurrencyConversion? {
     val rate = this as? ExchangeRateState.Data ?: return null
     return rate.currencyConversion?.takeIf {
         it.fiatCurrency == rate.expectedCurrency && it.priceOfZec.isFinite() &&

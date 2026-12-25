@@ -57,6 +57,10 @@ class MigrationReviewRouteTest {
         compose.onNodeWithText("Scheduled transfers require Tor.").assertDoesNotExist()
         compose.onNodeWithText("Sign with Keystone", substring = true).assertExists()
         compose.onNodeWithText("Approve once", substring = true).assertDoesNotExist()
+        compose.runOnIdle { state.value = scheduled.copy(alreadySigned = true) }
+        compose.onNodeWithText("Already signed", substring = true).assertExists()
+        compose.onNodeWithText("Sign with Keystone", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Resume migration", ignoreCase = true).assertIsDisplayed()
     }
 
     @Test

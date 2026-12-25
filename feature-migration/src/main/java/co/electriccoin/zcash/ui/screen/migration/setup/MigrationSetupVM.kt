@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.migration.setup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -23,10 +22,9 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.model.migration.migrationFiatAmount
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.screen.ExternalUrl
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 import kotlinx.coroutines.delay
@@ -36,8 +34,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import co.electriccoin.zcash.ui.common.model.LceContent
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.math.MathContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -131,7 +127,7 @@ class MigrationSetupVM(
         currentGate: MigrationSetupGate,
     ) = MigrationSetupState(
         orchardBalance = stringRes(balance),
-        fiatBalance = fiatAmount(balance, exchangeRateState),
+        fiatBalance = migrationFiatAmount(balance, exchangeRateState),
         isKeystone = isKeystone,
         mode = mode,
         onModeChange = { selectedMode.value = it },
@@ -140,18 +136,6 @@ class MigrationSetupVM(
         onBack = ::onBack,
         gate = currentGate,
     )
-
-    private fun fiatAmount(zatoshi: Zatoshi, exchangeRateState: ExchangeRateState): StringResource? {
-        val data = exchangeRateState as? ExchangeRateState.Data ?: return null
-        val conversion = data.currencyConversion ?: return null
-        return stringResByDynamicCurrencyNumber(
-            amount =
-                zatoshi
-                    .convertZatoshiToZec()
-                    .multiply(BigDecimal(conversion.priceOfZec), MathContext.DECIMAL128),
-            ticker = data.expectedCurrency.symbol,
-        )
-    }
 
     private fun onFindOutMore() =
         navigationRouter.forward(

@@ -1264,6 +1264,8 @@
     <string name="migrationReview_noTor">Las transferencias programadas se pueden enviar sin Tor.</string>
     <string name="migrationReview_torRequired">Tor obligatorio</string>
     <string name="migrationReview_usual">Según la billetera</string>
+    <string name="migrationReview_alreadySigned">Ya firmaste con Keystone. Reanuda para terminar de programar %1$d transferencias en %2$s.</string>
+    <string name="migrationReview_resume">Reanudar migración</string>
     <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
     <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
     <string name="migrationReview_roundOfTotal">Ronda %1$d de %2$d</string>

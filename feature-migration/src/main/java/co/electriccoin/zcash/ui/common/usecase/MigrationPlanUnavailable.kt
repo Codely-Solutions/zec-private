@@ -11,8 +11,10 @@ internal class MigrationPlanUnavailable : IllegalStateException("Review the exis
 
 // On an active run the SDK reuses persisted transactions without consulting a new proposal handle.
 // Match the terms shown in the review before reusing the original signing request.
-internal suspend fun OrchardMigrationSdk.requireReviewedMigration(schedule: MigrationSchedule) {
-    if (getMigrationTransferStates()?.matches(schedule) != true) throw MigrationPlanUnavailable()
+internal suspend fun OrchardMigrationSdk.requireReviewedMigration(schedule: MigrationSchedule): Long {
+    val states = getMigrationTransferStates() ?: throw MigrationPlanUnavailable()
+    if (!states.matches(schedule)) throw MigrationPlanUnavailable()
+    return states.tipHeight
 }
 
 private fun MigrationTransferStates.matches(schedule: MigrationSchedule): Boolean {

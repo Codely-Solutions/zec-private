@@ -1403,6 +1403,8 @@
     <string name="migrationReview_noTor">Scheduled transfers can be sent without Tor.</string>
     <string name="migrationReview_torRequired">Tor required</string>
     <string name="migrationReview_usual">Wallet setting</string>
+    <string name="migrationReview_alreadySigned">Already signed with Keystone. Resume to finish scheduling %1$d transfers over %2$s.</string>
+    <string name="migrationReview_resume">Resume migration</string>
     <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
     <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
     <string name="migrationReview_roundOfTotal">Round %1$d of %2$d</string>

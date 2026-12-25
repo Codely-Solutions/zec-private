@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.progress
 
 import androidx.lifecycle.ViewModel
-import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -27,18 +26,16 @@ import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
+import co.electriccoin.zcash.ui.common.model.migration.migrationFiatAmount
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import java.math.BigDecimal
-import java.math.MathContext
 import kotlin.time.Clock
 import kotlin.time.Instant
 import co.electriccoin.zcash.ui.design.R as DesignR
@@ -123,7 +120,7 @@ class MigrationProgressVM(
             title = stringRes(DesignR.string.migration_common_progressTitle),
             subtitle = subtitle,
             totalAmount = totalAmount,
-            totalFiatAmount = fiatAmount(Zatoshi(totalZatoshi), exchangeRateState),
+            totalFiatAmount = migrationFiatAmount(Zatoshi(totalZatoshi), exchangeRateState),
             // Figma "PR App Designs Q3'26" node 3480:7638: a balance-tracker card showing the
             // live Orchard (source) → Ironwood (destination) split, so the user sees the
             // migration's real-time progress at a glance, not just the transfer list below it.
@@ -149,9 +146,9 @@ class MigrationProgressVM(
                     val orchardRemaining = orchardRemainingZatoshi(totalZatoshi, snapshot.transfers)
                     MigrationProgressBalanceTracker(
                         orchardAmount = stringRes(orchardRemaining),
-                        orchardFiatAmount = fiatAmount(orchardRemaining, exchangeRateState),
+                        orchardFiatAmount = migrationFiatAmount(orchardRemaining, exchangeRateState),
                         ironwoodAmount = stringRes(ironwood),
-                        ironwoodFiatAmount = fiatAmount(ironwood, exchangeRateState),
+                        ironwoodFiatAmount = migrationFiatAmount(ironwood, exchangeRateState),
                     )
                 },
             preparations =
@@ -184,7 +181,7 @@ class MigrationProgressVM(
                     MigrationProgressTransferState(
                         index = t.index + 1,
                         amount = stringRes(Zatoshi(t.amountZatoshi)),
-                        fiatAmount = fiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
+                        fiatAmount = migrationFiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
                         statusLabel = display.label,
                         isReadyNow = display.isReadyNow,
                         isAttention = isAttention(t.blocker),
@@ -260,18 +257,6 @@ class MigrationProgressVM(
                     )
                 },
             onDismiss = {},
-        )
-    }
-
-    private fun fiatAmount(zatoshi: Zatoshi, exchangeRateState: ExchangeRateState): StringResource? {
-        val data = exchangeRateState as? ExchangeRateState.Data ?: return null
-        val conversion = data.currencyConversion ?: return null
-        return stringResByDynamicCurrencyNumber(
-            amount =
-                zatoshi
-                    .convertZatoshiToZec()
-                    .multiply(BigDecimal(conversion.priceOfZec), MathContext.DECIMAL128),
-            ticker = data.expectedCurrency.symbol,
         )
     }
 

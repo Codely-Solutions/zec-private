@@ -9,7 +9,6 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
-import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -44,6 +43,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
@@ -60,14 +60,12 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.hasCommittedMigration
 import co.electriccoin.zcash.ui.common.usecase.requireReviewedMigration
+import co.electriccoin.zcash.ui.common.model.migration.migrationFiatAmount
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
-import java.math.BigDecimal
-import java.math.MathContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -143,7 +141,13 @@ class MigrationReviewVM(
     private val failure = MutableStateFlow<TransferResult?>(null)
     private var ownerOfAutomaticReview: MigrationWriteOwner? = null
     private var committedSchedule: MigrationSchedule? = null
-    private var resuming: MigrationSchedule? = null
+    private data class Recovery(
+        val schedule: MigrationSchedule,
+        val tip: Long,
+        val batch: PendingKeystoneMigrationPczts?,
+    )
+
+    private var resuming: Recovery? = null
 
     init {
         proposeLce.execute {
@@ -203,7 +207,7 @@ class MigrationReviewVM(
                         rateReferenceTip =
                             rateReferenceHeight(
                                 estimatedTip = sdk.estimatedChainTip(),
-                                fallbackHeight = schedule.transfers.maxOfOrNull { it.anchorHeight },
+                                fallbackHeight = resuming?.tip ?: schedule.transfers.maxOfOrNull { it.anchorHeight },
                             )
                         migrationLog(
                             "MIGRATION_DIAG ReviewVM: estimatedSecondsPerBlock done in " +
@@ -290,7 +294,7 @@ class MigrationReviewVM(
         return MigrationReviewState(
             mode = args.mode,
             totalAmount = totalAmount,
-            totalFiatAmount = fiatAmount(Zatoshi(total), exchangeRateState),
+            totalFiatAmount = migrationFiatAmount(Zatoshi(total), exchangeRateState),
             estimatedDuration = stringRes(formatMigrationDuration(spanSeconds)),
             preparations =
                 if (sched.preparations.size > 1) {
@@ -311,11 +315,12 @@ class MigrationReviewVM(
                         index = i + 1,
                         totalCount = sched.transfers.size,
                         amount = stringRes(Zatoshi(t.amountZatoshi)),
-                        fiatAmount = fiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
+                        fiatAmount = migrationFiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
                         scheduledLabel = scheduledLabel(t),
                     )
                 },
             isKeystone = isKeystone,
+            alreadySigned = resuming?.batch?.hasAllSignatures() == true,
             requireTor = checkNotNull(args.useTor),
             keystoneRound =
                 proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
@@ -348,7 +353,7 @@ class MigrationReviewVM(
         return MigrationReviewState(
             mode = args.mode,
             totalAmount = stringRes(proposal.amountZatoshi),
-            totalFiatAmount = fiatAmount(proposal.amountZatoshi, exchangeRateState),
+            totalFiatAmount = migrationFiatAmount(proposal.amountZatoshi, exchangeRateState),
             estimatedDuration = stringRes(formatMigrationDuration(0L)),
             transfers =
                 listOf(
@@ -356,7 +361,7 @@ class MigrationReviewVM(
                         index = 1,
                         totalCount = 1,
                         amount = stringRes(proposal.amountZatoshi),
-                        fiatAmount = fiatAmount(proposal.amountZatoshi, exchangeRateState),
+                        fiatAmount = migrationFiatAmount(proposal.amountZatoshi, exchangeRateState),
                         scheduledLabel = stringRes(DesignR.string.migrationReview_sendImmediately),
                     )
                 ),
@@ -370,18 +375,6 @@ class MigrationReviewVM(
         )
     }
 
-    private fun fiatAmount(zatoshi: Zatoshi, exchangeRateState: ExchangeRateState): StringResource? {
-        val data = exchangeRateState as? ExchangeRateState.Data ?: return null
-        val conversion = data.currencyConversion ?: return null
-        return stringResByDynamicCurrencyNumber(
-            amount =
-                zatoshi
-                    .convertZatoshiToZec()
-                    .multiply(BigDecimal(conversion.priceOfZec), MathContext.DECIMAL128),
-            ticker = data.expectedCurrency.symbol,
-        )
-    }
-
     private suspend fun scheduledPlan(
         sdk: OrchardMigrationSdk,
         key: String,
@@ -391,8 +384,8 @@ class MigrationReviewVM(
         if (sdk.hasCommittedMigration()) {
             val stored = pendingMigrationScheduleRepository.peek(key)
             if (!keystone || stored == null || migrationTor.get(key) != args.useTor) throw MigrationPlanUnavailable()
-            sdk.requireReviewedMigration(stored)
-            resuming = stored
+            val tip = sdk.requireReviewedMigration(stored)
+            resuming = Recovery(stored, tip, pendingKeystonePczts.get(key))
             return stored to pendingMigrationScheduleRepository.reviewedSplit(key, stored)
         }
 
@@ -456,7 +449,9 @@ class MigrationReviewVM(
 
     private fun resumeSigning(key: String, schedule: MigrationSchedule) {
         if (pendingMigrationScheduleRepository.peek(key) !== schedule) return
-        if (pendingKeystonePczts.get(key)?.hasAllSignatures() == true) {
+        val batch = pendingKeystonePczts.get(key)
+        if (batch !== resuming?.batch) throw MigrationPlanUnavailable()
+        if (batch?.hasAllSignatures() == true) {
             navigationRouter.forward(MigrationScheduledArgs)
         } else {
             navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
@@ -472,9 +467,12 @@ class MigrationReviewVM(
         // Retrying finalization must neither change the stored route nor replace a committed plan.
         if (committedSchedule == null) {
             val active = sdk.hasCommittedMigration()
-            if (resuming != null) {
+            val recovery = resuming
+            if (recovery != null) {
                 val stored = pendingMigrationScheduleRepository.peek(owner.accountKey)
-                if (!active || schedule !== resuming || stored !== schedule) throw MigrationPlanUnavailable()
+                val samePlan = schedule === recovery.schedule && stored === schedule
+                val sameBatch = pendingKeystonePczts.get(owner.accountKey) === recovery.batch
+                if (!active || !samePlan || !sameBatch) throw MigrationPlanUnavailable()
                 sdk.requireReviewedMigration(schedule)
             } else {
                 if (active) throw MigrationPlanUnavailable()
