@@ -49382,32 +49382,50 @@ index 78850d5f3..3fc0f4e98 100644
 +        accountDataSource.selectAccountIfAllowed(account, generation, canCommit)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
-index 51caa9e19..b58e15fcc 100644
+index 51caa9e19..d3a085d88 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
-@@ -3,0 +4 @@ import android.content.Context
+@@ -3,0 +4,3 @@ import android.content.Context
 +import android.content.Intent
-@@ -7 +8 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
+@@ -7 +10 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 -import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
-@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
+@@ -11,0 +15 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-@@ -24,0 +27,4 @@ class SendEmailUseCase(
+@@ -23,0 +28,2 @@ class SendEmailUseCase(
++    private val access: AppAccessSession,
++    private val selection: SelectedAccountUUIDProvider,
+@@ -24,0 +31,11 @@ class SendEmailUseCase(
++    private fun reportPermission(): (() -> Boolean)? {
++        val unlocked = access.capture()
++        val revision = selection.revision
++        if (unlocked == null || selection.selectionWritePending) return null
++        return { unlocked() && revision == selection.revision }
++    }
++
 +    internal fun sendBlankSupport(isAllowed: () -> Boolean) {
 +        sendSupportEmail(context.getString(R.string.app_name), "", isAllowed)
 +    }
 +
-@@ -50 +56 @@ class SendEmailUseCase(
+@@ -50 +67,3 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(exception: Exception) {
 +    suspend operator fun invoke(exception: Exception, isAllowed: () -> Boolean = { true }) {
-@@ -51,0 +58 @@ class SendEmailUseCase(
-+            isAllowed = isAllowed,
-@@ -78 +85 @@ class SendEmailUseCase(
++        if (!isAllowed()) return
++        val permitted = reportPermission() ?: return
+@@ -51,0 +71 @@ class SendEmailUseCase(
++            isAllowed = { permitted() && isAllowed() },
+@@ -64,0 +85 @@ class SendEmailUseCase(
++        val permitted = reportPermission() ?: return
+@@ -65,0 +87 @@ class SendEmailUseCase(
++            isAllowed = permitted,
+@@ -78 +100 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(submitResult: SubmitResult.Partial) {
 +    suspend operator fun invoke(submitResult: SubmitResult.Partial, isAllowed: () -> Boolean) {
-@@ -79,0 +87 @@ class SendEmailUseCase(
+@@ -79,0 +102 @@ class SendEmailUseCase(
 +            isAllowed = isAllowed,
-@@ -184,3 +192,4 @@ class SendEmailUseCase(
+@@ -184,3 +207,4 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(swapData: SwapData) {
 -        val status = swapData.status ?: return
 -        sendSupportEmail(
@@ -49415,17 +49433,21 @@ index 51caa9e19..b58e15fcc 100644
 +        if (!isAllowed()) return false
 +        return sendSupportEmail(
 +            isAllowed = isAllowed,
-@@ -193,3 +202,3 @@ class SendEmailUseCase(
+@@ -193,3 +217,3 @@ class SendEmailUseCase(
 -                            status.depositAddress.address,
 -                            status.originAsset.value(),
 -                            status.destinationAsset.value(),
 +                            saved.depositAddress,
 +                            saved.origin.value(),
 +                            saved.destination.value(),
-@@ -238 +247 @@ class SendEmailUseCase(
+@@ -214,0 +239 @@ class SendEmailUseCase(
++        val permitted = reportPermission() ?: return
+@@ -215,0 +241 @@ class SendEmailUseCase(
++            isAllowed = permitted,
+@@ -238 +264 @@ class SendEmailUseCase(
 -     * Internal method to send support email with fallback to text sharing.
 +     * Export diagnostics through a user-selected share target; no upstream recipient.
-@@ -242,8 +251,8 @@ class SendEmailUseCase(
+@@ -242,8 +268,8 @@ class SendEmailUseCase(
 -        messageBody: String
 -    ) {
 -        EmailUtil.sendEmailWithTextFallback(
@@ -49442,12 +49464,12 @@ index 51caa9e19..b58e15fcc 100644
 +            null
 +        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 +        return isAllowed() && runCatching { context.startActivity(shareIntent) }.isSuccess
-@@ -252,3 +261 @@ class SendEmailUseCase(
+@@ -252,3 +278 @@ class SendEmailUseCase(
 -    private fun SwapAsset.value() =
 -        "$tokenTicker - " +
 -            blockchainProvider.getBlockchain(chainTicker).chainName.getString(context)
 +    private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
-@@ -278,0 +286 @@ internal fun grpcFailureReportDescription(
+@@ -278,0 +303 @@ internal fun grpcFailureReportDescription(
 +        SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> "Wallet SDK submission state is uncertain"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendSupportEmailUseCase.kt
 deleted file mode 100644
@@ -81418,16 +81440,19 @@ index 000000000..e973aeb61
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
 new file mode 100644
-index 000000000..ac1685586
+index 000000000..e6f9a0576
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,133 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import io.mockk.mockk
 +import io.mockk.coEvery
++import io.mockk.every
++import co.electriccoin.zcash.ui.common.model.SynchronizerError
++import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
 +import kotlinx.coroutines.test.runTest
@@ -81446,11 +81471,46 @@ index 000000000..ac1685586
 +@Config(sdk = [34])
 +class DiagnosticShareTest {
 +    @Test
++    fun genericAndSyncReportsCheckAccessAfterDiagnostics() = runTest {
++        val context = RuntimeEnvironment.getApplication()
++        val app = shadowOf(context)
++        val diagnostics = mockk<GetSupportUseCase>()
++        val access = AppAccessSession().apply { unlock() }
++        var version = 0L
++        val selection = mockk<SelectedAccountUUIDProvider> {
++            every { revision } answers { version }
++            every { selectionWritePending } returns false
++        }
++        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, selection)
++        val failure = IllegalStateException("fixture")
++        coEvery { diagnostics() } coAnswers {
++            version += 2
++            mockk(relaxed = true)
++        }
++        reports(failure)
++        assertNull(app.nextStartedActivity)
++        coEvery { diagnostics() } coAnswers {
++            access.lock()
++            access.unlock()
++            mockk(relaxed = true)
++        }
++        reports(SynchronizerError.Processor(failure))
++        assertNull(app.nextStartedActivity)
++        coEvery { diagnostics() } returns mockk(relaxed = true)
++        reports(SynchronizerError.Processor(failure))
++        assertEquals(Intent.ACTION_CHOOSER, app.nextStartedActivity.action)
++        access.lock()
++        reports(failure)
++        coVerify(exactly = 3) { diagnostics() }
++        assertNull(app.nextStartedActivity)
++    }
++
++    @Test
 +    fun preparingShieldReportsCannotOutliveTheOriginalUnlock() = runTest {
 +        val context = RuntimeEnvironment.getApplication()
 +        val diagnostics = mockk<GetSupportUseCase>()
-+        val reports = SendEmailUseCase(context, diagnostics, mockk())
 +        val access = AppAccessSession().apply { unlock() }
++        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, mockk(relaxed = true))
 +        val app = shadowOf(context)
 +        coEvery { diagnostics() } coAnswers {
 +            access.lock()
@@ -81472,7 +81532,7 @@ index 000000000..ac1685586
 +    fun blankWalletSupportChecksAccessAndSharesNoWalletData() {
 +        val context = RuntimeEnvironment.getApplication()
 +        val diagnostics = mockk<GetSupportUseCase>()
-+        val useCase = SendEmailUseCase(context, diagnostics, mockk())
++        val useCase = SendEmailUseCase(context, diagnostics, mockk(), mockk(), mockk())
 +        val app = shadowOf(context)
 +        useCase.sendBlankSupport { false }
 +        assertNull(app.nextStartedActivity)
@@ -81500,7 +81560,7 @@ index 000000000..ac1685586
 +    @Test(timeout = 30_000)
 +    fun diagnosticsRequireRecipientSelectionAndContainNoUpstreamAddress() {
 +        val context = RuntimeEnvironment.getApplication()
-+        val useCase = SendEmailUseCase(context, mockk(), mockk())
++        val useCase = SendEmailUseCase(context, mockk(), mockk(), mockk(), mockk())
 +        useCase(
 +            address = stringRes("user-selected"),
 +            subject = stringRes("Diagnostic report"),
@@ -85859,7 +85919,7 @@ index 000000000..9d683bd80
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt
 new file mode 100644
-index 000000000..d5067011d
+index 000000000..72e26324b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt
 @@ -0,0 +1,111 @@
@@ -85932,7 +85992,7 @@ index 000000000..d5067011d
 +            val access = AppAccessSession().apply { unlock() }
 +            val vm = SwapSupportVM(
 +                SwapSupportArgs("test-deposit"), metadata, accounts, access, WalletWriteAccess(), router,
-+                SendEmailUseCase(context, diagnostics, mockk()),
++                SendEmailUseCase(context, diagnostics, mockk(), access, mockk()),
 +            )
 +            val visit = ScreenVisit()
 +            val report = vm.state("support", visit, SwapSupportVM.Status.READY).reportIssueButton.onClick

@@ -4,6 +4,9 @@ import android.content.Intent
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.mockk
 import io.mockk.coEvery
+import io.mockk.every
+import co.electriccoin.zcash.ui.common.model.SynchronizerError
+import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import kotlinx.coroutines.test.runTest
@@ -22,11 +25,46 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class DiagnosticShareTest {
     @Test
+    fun genericAndSyncReportsCheckAccessAfterDiagnostics() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val app = shadowOf(context)
+        val diagnostics = mockk<GetSupportUseCase>()
+        val access = AppAccessSession().apply { unlock() }
+        var version = 0L
+        val selection = mockk<SelectedAccountUUIDProvider> {
+            every { revision } answers { version }
+            every { selectionWritePending } returns false
+        }
+        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, selection)
+        val failure = IllegalStateException("fixture")
+        coEvery { diagnostics() } coAnswers {
+            version += 2
+            mockk(relaxed = true)
+        }
+        reports(failure)
+        assertNull(app.nextStartedActivity)
+        coEvery { diagnostics() } coAnswers {
+            access.lock()
+            access.unlock()
+            mockk(relaxed = true)
+        }
+        reports(SynchronizerError.Processor(failure))
+        assertNull(app.nextStartedActivity)
+        coEvery { diagnostics() } returns mockk(relaxed = true)
+        reports(SynchronizerError.Processor(failure))
+        assertEquals(Intent.ACTION_CHOOSER, app.nextStartedActivity.action)
+        access.lock()
+        reports(failure)
+        coVerify(exactly = 3) { diagnostics() }
+        assertNull(app.nextStartedActivity)
+    }
+
+    @Test
     fun preparingShieldReportsCannotOutliveTheOriginalUnlock() = runTest {
         val context = RuntimeEnvironment.getApplication()
         val diagnostics = mockk<GetSupportUseCase>()
-        val reports = SendEmailUseCase(context, diagnostics, mockk())
         val access = AppAccessSession().apply { unlock() }
+        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, mockk(relaxed = true))
         val app = shadowOf(context)
         coEvery { diagnostics() } coAnswers {
             access.lock()
@@ -48,7 +86,7 @@ class DiagnosticShareTest {
     fun blankWalletSupportChecksAccessAndSharesNoWalletData() {
         val context = RuntimeEnvironment.getApplication()
         val diagnostics = mockk<GetSupportUseCase>()
-        val useCase = SendEmailUseCase(context, diagnostics, mockk())
+        val useCase = SendEmailUseCase(context, diagnostics, mockk(), mockk(), mockk())
         val app = shadowOf(context)
         useCase.sendBlankSupport { false }
         assertNull(app.nextStartedActivity)
@@ -76,7 +114,7 @@ class DiagnosticShareTest {
     @Test(timeout = 30_000)
     fun diagnosticsRequireRecipientSelectionAndContainNoUpstreamAddress() {
         val context = RuntimeEnvironment.getApplication()
-        val useCase = SendEmailUseCase(context, mockk(), mockk())
+        val useCase = SendEmailUseCase(context, mockk(), mockk(), mockk(), mockk())
         useCase(
             address = stringRes("user-selected"),
             subject = stringRes("Diagnostic report"),

@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
 import android.content.Intent
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.NEAR_SWAP_PROVIDER
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -23,7 +25,16 @@ class SendEmailUseCase(
     private val context: Context,
     private val getSupport: GetSupportUseCase,
     private val blockchainProvider: BlockchainProvider,
+    private val access: AppAccessSession,
+    private val selection: SelectedAccountUUIDProvider,
 ) {
+    private fun reportPermission(): (() -> Boolean)? {
+        val unlocked = access.capture()
+        val revision = selection.revision
+        if (unlocked == null || selection.selectionWritePending) return null
+        return { unlocked() && revision == selection.revision }
+    }
+
     internal fun sendBlankSupport(isAllowed: () -> Boolean) {
         sendSupportEmail(context.getString(R.string.app_name), "", isAllowed)
     }
@@ -54,8 +65,10 @@ class SendEmailUseCase(
      * Sends a support email for an exception with full stack trace and support info.
      */
     suspend operator fun invoke(exception: Exception, isAllowed: () -> Boolean = { true }) {
+        if (!isAllowed()) return
+        val permitted = reportPermission() ?: return
         sendSupportEmail(
-            isAllowed = isAllowed,
+            isAllowed = { permitted() && isAllowed() },
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(
@@ -69,7 +82,9 @@ class SendEmailUseCase(
      * Sends a support email for a synchronizer error.
      */
     suspend operator fun invoke(synchronizerError: SynchronizerError) {
+        val permitted = reportPermission() ?: return
         sendSupportEmail(
+            isAllowed = permitted,
             subject = context.getString(R.string.app_name),
             messageBody =
                 EmailUtil.formatMessage(
@@ -221,7 +236,9 @@ class SendEmailUseCase(
      * Sends a support email for a swap quote that failed the request-vs-response validation (MOB-1340).
      */
     suspend operator fun invoke(args: SwapQuoteMismatchArgs) {
+        val permitted = reportPermission() ?: return
         sendSupportEmail(
+            isAllowed = permitted,
             subject = context.getString(R.string.swap_mismatch_support_email_subject),
             messageBody =
                 EmailUtil.formatMessage(

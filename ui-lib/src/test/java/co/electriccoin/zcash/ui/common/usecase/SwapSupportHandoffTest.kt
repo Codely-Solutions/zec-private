@@ -67,7 +67,7 @@ class SwapSupportHandoffTest {
             val access = AppAccessSession().apply { unlock() }
             val vm = SwapSupportVM(
                 SwapSupportArgs("test-deposit"), metadata, accounts, access, WalletWriteAccess(), router,
-                SendEmailUseCase(context, diagnostics, mockk()),
+                SendEmailUseCase(context, diagnostics, mockk(), access, mockk()),
             )
             val visit = ScreenVisit()
             val report = vm.state("support", visit, SwapSupportVM.Status.READY).reportIssueButton.onClick
