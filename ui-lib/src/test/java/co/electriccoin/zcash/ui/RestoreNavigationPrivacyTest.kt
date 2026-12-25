@@ -95,6 +95,8 @@ class RestoreNavigationPrivacyTest {
         assertNull(MainActivity.restorableNavigationState(previous))
         val release51 = Bundle().apply { putInt("wallet_navigation_state_version", 2) }
         assertNull(MainActivity.restorableNavigationState(release51))
+        val beforeErrorTokens = Bundle().apply { putInt("wallet_navigation_state_version", 3) }
+        assertNull(MainActivity.restorableNavigationState(beforeErrorTokens))
         val current = Bundle()
         MainActivity.stampNavigationState(current)
         assertSame(current, MainActivity.restorableNavigationState(current))
