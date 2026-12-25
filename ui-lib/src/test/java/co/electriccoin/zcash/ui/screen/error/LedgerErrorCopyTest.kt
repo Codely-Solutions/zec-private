@@ -52,7 +52,6 @@ class LedgerErrorCopyTest {
         val vm =
             ErrorVM(
                 args = ErrorArgs.General(AccountOperationUnsupportedException.ledger()),
-                navigateToErrorBottom = mockk(relaxed = true),
                 navigationRouter = mockk<NavigationRouter>(relaxed = true),
                 sendEmailUseCase = mockk(relaxed = true),
                 viewOnlyContent = mockk(relaxed = true),
@@ -75,7 +74,6 @@ class LedgerErrorCopyTest {
         val vm =
             ErrorVM(
                 args = ErrorArgs.General(RuntimeException("boom")),
-                navigateToErrorBottom = mockk(relaxed = true),
                 navigationRouter = mockk<NavigationRouter>(relaxed = true),
                 sendEmailUseCase = mockk(relaxed = true),
                 viewOnlyContent = mockk(relaxed = true),

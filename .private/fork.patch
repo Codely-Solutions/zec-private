@@ -39147,7 +39147,7 @@ index 11ab4c65f..af27ade44 100644
 -            .open(activity)
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
-index 36840dcc5..3b3be56b0 100644
+index 36840dcc5..28d5a612a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 @@ -3,0 +4,7 @@ import androidx.activity.ComponentActivity
@@ -39205,17 +39205,20 @@ index 36840dcc5..3b3be56b0 100644
 +                onCreateWallet = createWallet@{
 +                    if (!canStart()) return@createWallet
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
-@@ -77,6 +108,2 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -77,9 +108,82 @@ fun NavGraphBuilder.onboardingNavGraph(
 -        composable<RestoreSeedArgs> { RestoreSeedScreen() }
 -        composable<RestoreHeight> { AndroidRestoreHeight(it.toRoute()) }
 -        composable<RestoreDateArgs> { RestoreDateScreen(it.toRoute()) }
 -        composable<RestoreEstimationArgs> { RestoreEstimationScreen(it.toRoute()) }
 -        dialogComposable<SeedInfo> { AndroidSeedInfo() }
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
+-        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
+-        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
+-        dialogComposable<RestoreTorArgs> { RestoreTorScreen(it.toRoute()) }
 +        restoreScreens({ walletViewModel.secretState.value }, hasAppAccess)
 +        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = false) }
-@@ -85 +112,78 @@ fun NavGraphBuilder.onboardingNavGraph(
--        dialogComposable<RestoreTorArgs> { RestoreTorScreen(it.toRoute()) }
++        dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
++        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
 +    }
 +}
 +
@@ -39577,7 +39580,7 @@ index 000000000..a3d294796
 +
 +private val PAYMENT_NAVIGATION_BUDGET = 2.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..e4ede664a 100644
+index 4b540bea1..c0add6f37 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -39670,9 +39673,14 @@ index 4b540bea1..e4ede664a 100644
 @@ -337 +351 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
 +        walletBackupInfoDestination(navController)
+@@ -344,2 +358,2 @@ fun NavGraphBuilder.walletNavGraph(
+-        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
+-        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
++        dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
++        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
 @@ -347 +361 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SyncErrorArgs> { SyncErrorScreen() }
-+        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.id) }
++        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it) }
 @@ -351,7 +365,9 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
 -        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
@@ -58494,80 +58502,226 @@ index 000000000..563bd70b9
 +package co.electriccoin.zcash.ui.screen.editaccount
 +
 +internal class EditVisit(val entryId: String, val version: Long, val permits: () -> Boolean)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
+index 7eedf8ff8..09b55bc15 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
+@@ -9 +9,2 @@ import org.koin.androidx.compose.koinViewModel
+-import org.koin.compose.koinInject
++import androidx.navigation.NavBackStackEntry
++import androidx.navigation.toRoute
+@@ -14,3 +15,3 @@ import org.koin.core.parameter.parametersOf
+-fun AndroidErrorBottomSheet() {
+-    val useCase = koinInject<NavigateToErrorUseCase>()
+-    val vm = koinViewModel<ErrorVM> { parametersOf(useCase.requireCurrentArgs()) }
++fun AndroidErrorBottomSheet(entry: NavBackStackEntry) {
++    val args = errorForEntry(entry, entry.toRoute<ErrorBottomSheet>()) ?: return
++    val vm = koinViewModel<ErrorVM> { parametersOf(args) }
+@@ -22 +23 @@ fun AndroidErrorBottomSheet() {
+-data object ErrorBottomSheet
++data class ErrorBottomSheet(val token: String = "")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
+index 9ef5eaea1..cfde52e84 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
+@@ -8 +8,2 @@ import org.koin.androidx.compose.koinViewModel
+-import org.koin.compose.koinInject
++import androidx.navigation.NavBackStackEntry
++import androidx.navigation.toRoute
+@@ -12,3 +13,3 @@ import org.koin.core.parameter.parametersOf
+-fun AndroidErrorDialog() {
+-    val useCase = koinInject<NavigateToErrorUseCase>()
+-    val vm = koinViewModel<ErrorVM> { parametersOf(useCase.requireCurrentArgs()) }
++fun AndroidErrorDialog(entry: NavBackStackEntry) {
++    val args = errorForEntry(entry, entry.toRoute<ErrorDialog>()) ?: return
++    val vm = koinViewModel<ErrorVM> { parametersOf(args) }
+@@ -20 +21 @@ fun AndroidErrorDialog() {
+-data object ErrorDialog
++data class ErrorDialog(val token: String = "")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorEntry.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorEntry.kt
+new file mode 100644
+index 000000000..4ba00f67f
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorEntry.kt
+@@ -0,0 +1,25 @@
++package co.electriccoin.zcash.ui.screen.error
++
++import androidx.compose.runtime.Composable
++import androidx.lifecycle.ViewModel
++import androidx.lifecycle.compose.LifecycleResumeEffect
++import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.design.util.LocalNavController
++import org.koin.compose.koinInject
++
++private class ErrorEntry(val args: ErrorArgs?) : ViewModel()
++
++@Composable
++internal fun errorForEntry(entry: NavBackStackEntry, route: Any): ErrorArgs? {
++    val errors = koinInject<NavigateToErrorUseCase>()
++    val holder = viewModel<ErrorEntry>(viewModelStoreOwner = entry) { ErrorEntry(errors.take(route)) }
++    if (holder.args == null) {
++        val controller = LocalNavController.current
++        LifecycleResumeEffect(entry, lifecycleOwner = entry) {
++            if (controller.currentBackStackEntry?.id == entry.id) controller.popBackStack()
++            onPauseOrDispose {}
++        }
++    }
++    return holder.args
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
-index ecf0a7dc2..3673c1238 100644
+index ecf0a7dc2..445161461 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
-@@ -202 +202 @@ class ErrorVM(
+@@ -26 +25,0 @@ class ErrorVM(
+-    private val navigateToErrorBottom: NavigateToErrorUseCase,
+@@ -33,5 +31,0 @@ class ErrorVM(
+-    override fun onCleared() {
+-        navigateToErrorBottom.clear()
+-        super.onCleared()
+-    }
+-
+@@ -202 +196 @@ class ErrorVM(
 -                    onClick = { sendReportClick(args.exception) }
 +                    onClick = { sendReportClick(args.exception, args.permitsReport) }
-@@ -209,0 +210 @@ class ErrorVM(
+@@ -209,0 +204 @@ class ErrorVM(
 +                if (!args.permitsReport()) return@withContext
-@@ -221 +222 @@ class ErrorVM(
+@@ -221 +216 @@ class ErrorVM(
 -                        sendEmailUseCase(args.error)
 +                        sendEmailUseCase(args.error, args.permitsReport)
-@@ -243 +244 @@ class ErrorVM(
+@@ -243 +238 @@ class ErrorVM(
 -    private fun sendReportClick(exception: Exception) =
 +    private fun sendReportClick(exception: Exception, permitsReport: () -> Boolean = { true }) =
-@@ -245,0 +247 @@ class ErrorVM(
+@@ -245,0 +241 @@ class ErrorVM(
 +                if (!permitsReport()) return@withContext
-@@ -247 +249 @@ class ErrorVM(
+@@ -247 +243 @@ class ErrorVM(
 -                sendEmailUseCase(exception)
 +                sendEmailUseCase(exception, permitsReport)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..d6e1fa208 100644
+index 45fe4b8f4..b83364f43 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-@@ -4,0 +5 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+@@ -4,0 +5,3 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
++import java.util.UUID
++import java.util.concurrent.atomic.AtomicReference
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.deliverFromVisit
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -75,0 +79,19 @@ class NavigateToErrorUseCase(
+@@ -15,11 +20,12 @@ class NavigateToErrorUseCase(
+-    private var args: ErrorArgs? = null
+-
+-    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
+-        this.args = args
+-        when (args) {
+-            is ErrorArgs.ShieldingError -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.SyncError -> navigateToSyncError(args, navigate)
+-            is ErrorArgs.General -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.ShieldingGeneralError -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.KeystoneFirmwareUpdateRequired -> navigationRouter.navigate(ErrorBottomSheet)
+-            is ErrorArgs.KeystoneAccountUnsupported -> navigationRouter.navigate(ErrorBottomSheet)
++    private data class Pending(val route: Any, val args: ErrorArgs)
++    private val pending = AtomicReference<Pending?>()
++
++    // The back stack contains only an opaque token. Delivered errors live in the entry's ViewModel.
++    private fun routeFor(args: ErrorArgs): Any {
++        val token = UUID.randomUUID().toString()
++        val route = when (args) {
++            is ErrorArgs.General, is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> ErrorDialog(token)
++            is ErrorArgs.SyncError -> if (isSyncError(args.synchronizerError)) SyncErrorArgs(token)
++                else ErrorBottomSheet(token)
++            is ErrorArgs.KeystoneFirmwareUpdateRequired, is ErrorArgs.KeystoneAccountUnsupported ->
++                ErrorBottomSheet(token)
+@@ -26,0 +33,2 @@ class NavigateToErrorUseCase(
++        pending.set(Pending(route, args))
++        return route
+@@ -29,11 +37,4 @@ class NavigateToErrorUseCase(
+-    /**
+-     * @return true if [message] is sync error and navigation to sync error screen was performed.
+-     */
+-    fun navigateToSyncError(message: HomeMessageData.Error): Boolean =
+-        if (isSyncError(message.synchronizerError)) {
+-            this.args = ErrorArgs.SyncError(message.synchronizerError)
+-            navigationRouter.forward(SyncErrorArgs)
+-            true
+-        } else {
+-            false
+-        }
++    internal fun take(route: Any): ErrorArgs? {
++        val expected = pending.get()?.takeIf { it.route == route } ?: return null
++        return expected.args.takeIf { pending.compareAndSet(expected, null) }
++    }
+@@ -41,7 +42,8 @@ class NavigateToErrorUseCase(
+-    @Suppress("MagicNumber")
+-    private fun navigateToSyncError(args: ErrorArgs.SyncError, navigate: NavigationRouter.(Any) -> Unit) {
+-        if (isSyncError(args.synchronizerError)) {
+-            navigationRouter.navigate(SyncErrorArgs)
+-        } else {
+-            navigationRouter.navigate(ErrorBottomSheet)
+-        }
++    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
++        navigationRouter.navigate(routeFor(args))
++    }
++
++    fun navigateToSyncError(message: HomeMessageData.Error): Boolean {
++        if (!isSyncError(message.synchronizerError)) return false
++        navigationRouter.forward(routeFor(ErrorArgs.SyncError(message.synchronizerError)))
++        return true
+@@ -76,4 +78,4 @@ class NavigateToErrorUseCase(
+-    fun requireCurrentArgs() = args as ErrorArgs
+-
+-    fun clear() {
+-        args = null
 +    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
 +        navigationRouter.navigateFromVisit(entryId, permits) {
-+            args = failure
-+            NavigationCommand.Forward(listOf(ErrorDialog))
++            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }
-+    }
+@@ -80,0 +83,10 @@ class NavigateToErrorUseCase(
 +
 +    suspend fun replaceFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
 +        navigationRouter.deliverFromVisit(entryId, permits) {
-+            args = failure
-+            NavigationCommand.Replace(listOf(ErrorDialog))
++            NavigationCommand.Replace(listOf(routeFor(failure)))
 +        }
 +
 +    internal suspend fun deliverFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
 +        navigationRouter.deliverFromVisit(entryId, permits) {
-+            args = failure
-+            NavigationCommand.Forward(listOf(ErrorDialog))
++            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }
-+
-@@ -89 +111,2 @@ sealed interface ErrorArgs {
+@@ -89 +101,2 @@ sealed interface ErrorArgs {
 -        val error: SubmitResult
 +        val error: SubmitResult,
 +        val permitsReport: () -> Boolean,
-@@ -93 +116,2 @@ sealed interface ErrorArgs {
+@@ -93 +106,2 @@ sealed interface ErrorArgs {
 -        val exception: Exception
 +        val exception: Exception,
 +        val permitsReport: () -> Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
-index 59f9821db..2d6f0ff15 100644
+index 59f9821db..d85d2d1b9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
 @@ -8,0 +9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.lifecycle.compose.LifecycleResumeEffect
-@@ -16 +17 @@ import org.koin.core.parameter.parametersOf
+@@ -11 +12,2 @@ import org.koin.androidx.compose.koinViewModel
+-import org.koin.compose.koinInject
++import androidx.navigation.NavBackStackEntry
++import androidx.navigation.toRoute
+@@ -16,6 +18,7 @@ import org.koin.core.parameter.parametersOf
 -internal fun SyncErrorScreen() {
-+internal fun SyncErrorScreen(entryId: String) {
-@@ -20 +21 @@ internal fun SyncErrorScreen() {
+-    val navigateToErrorUseCase = koinInject<NavigateToErrorUseCase>()
+-    val vm =
+-        koinViewModel<SyncErrorVM> {
 -            parametersOf(navigateToErrorUseCase.requireCurrentArgs() as ErrorArgs.SyncError)
-+            parametersOf(navigateToErrorUseCase.requireCurrentArgs() as ErrorArgs.SyncError, entryId)
-@@ -21,0 +23,4 @@ internal fun SyncErrorScreen() {
+-        }
++internal fun SyncErrorScreen(entry: NavBackStackEntry) {
++    val args = errorForEntry(entry, entry.toRoute<SyncErrorArgs>()) as? ErrorArgs.SyncError ?: return
++    val vm = koinViewModel<SyncErrorVM> { parametersOf(args, entry.id) }
 +    LifecycleResumeEffect(vm) {
 +        vm.beginVisit()
 +        onPauseOrDispose { vm.endVisit() }
 +    }
+@@ -27 +30 @@ internal fun SyncErrorScreen() {
+-data object SyncErrorArgs
++data class SyncErrorArgs(val token: String = "")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt
 index c7058657a..1bb67edab 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt
@@ -92878,6 +93032,137 @@ index dec0b8db0..1f2fb5248 100644
 @@ -11 +11 @@ import androidx.compose.ui.test.assertTextEquals
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorEntryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorEntryTest.kt
+new file mode 100644
+index 000000000..2f1230207
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorEntryTest.kt
+@@ -0,0 +1,39 @@
++package co.electriccoin.zcash.ui.screen.error
++
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.SynchronizerError
++import io.mockk.mockk
++import kotlin.test.Test
++import kotlin.test.assertIs
++import kotlin.test.assertNotEquals
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++
++class ErrorEntryTest {
++    @Test
++    fun missingOrSupersededRoutesDoNotConsumeAnotherError() {
++        val navigation = NavigateToErrorUseCase(mockk<NavigationRouter>())
++        val routes = mutableListOf<Any>()
++        val first = ErrorArgs.General(IllegalStateException("private"))
++        val second = ErrorArgs.General(IllegalArgumentException("replacement"))
++        navigation(first) { routes.add(it) }
++        navigation(second) { routes.add(it) }
++        val current = assertIs<ErrorDialog>(routes.last())
++        assertNotEquals(routes.first(), current)
++        assertNull(navigation.take(routes.first()))
++        assertNull(navigation.take(SyncErrorArgs(current.token)))
++        assertNull(navigation.take(ErrorBottomSheet(current.token)))
++        assertNull(NavigateToErrorUseCase(mockk()).take(current))
++        assertSame(second, navigation.take(current.copy()))
++        assertNull(navigation.take(current))
++    }
++
++    @Test
++    fun genericSyncFailureRemainsABottomSheet() {
++        val navigation = NavigateToErrorUseCase(mockk())
++        val failure = ErrorArgs.SyncError(SynchronizerError.Setup(null))
++        navigation(failure) { route ->
++            assertSame(failure, navigation.take(assertIs<ErrorBottomSheet>(route)))
++        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
+new file mode 100644
+index 000000000..6c65584b4
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
+@@ -0,0 +1,66 @@
++package co.electriccoin.zcash.ui.screen.error
++
++import androidx.compose.material3.Text
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.navigation.NavDestination.Companion.hasRoute
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.NavHost
++import androidx.navigation.compose.composable
++import androidx.navigation.compose.rememberNavController
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.LocalNavController
++import co.electriccoin.zcash.ui.dialogComposable
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import io.mockk.mockk
++import org.junit.After
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.koin.compose.KoinIsolatedContext
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class ErrorRestoreTest {
++    @get:Rule val compose = createComposeRule()
++    private val context = koinApplication {
++        modules(module { single { NavigateToErrorUseCase(mockk()) } })
++    }
++
++    @After
++    fun close() = context.close()
++
++    @Test
++    fun missingProcessLocalErrorsReturnToTheUnderlyingWallet() {
++        lateinit var controller: NavHostController
++        compose.setContent {
++            KoinIsolatedContext(context) {
++                ZcashTheme {
++                    val nav = rememberNavController()
++                    controller = nav
++                    CompositionLocalProvider(LocalNavController provides nav) {
++                        NavHost(nav, startDestination = HomeArgs) {
++                            composable<HomeArgs> { Text("Wallet home") }
++                            dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
++                            dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
++                            dialogComposable<SyncErrorArgs> { SyncErrorScreen(it) }
++                        }
++                    }
++                }
++            }
++        }
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
++        for (route in listOf(ErrorDialog("gone"), ErrorBottomSheet("gone"), SyncErrorArgs("gone"))) {
++            compose.runOnIdle { controller.navigate(route) }
++            compose.waitForIdle()
++            compose.runOnIdle { assertTrue(controller.currentDestination?.hasRoute<HomeArgs>() == true) }
++        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt
+index 722cda691..7c049c9ca 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt
+@@ -55 +54,0 @@ class LedgerErrorCopyTest {
+-                navigateToErrorBottom = mockk(relaxed = true),
+@@ -78 +76,0 @@ class LedgerErrorCopyTest {
+-                navigateToErrorBottom = mockk(relaxed = true),
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ViewOnlyErrorCopyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ViewOnlyErrorCopyTest.kt
+index 5544e91f2..5070c445a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ViewOnlyErrorCopyTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ViewOnlyErrorCopyTest.kt
+@@ -53 +52,0 @@ class ViewOnlyErrorCopyTest {
+-                navigateToErrorBottom = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyChoiceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyChoiceTest.kt
 new file mode 100644
 index 000000000..c3336dd43

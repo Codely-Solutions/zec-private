@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.error
 
 import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.deliverFromVisit
@@ -15,39 +17,36 @@ import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
 class NavigateToErrorUseCase(
     private val navigationRouter: NavigationRouter,
 ) {
-    private var args: ErrorArgs? = null
+    private data class Pending(val route: Any, val args: ErrorArgs)
+    private val pending = AtomicReference<Pending?>()
 
-    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
-        this.args = args
-        when (args) {
-            is ErrorArgs.ShieldingError -> navigationRouter.navigate(ErrorDialog)
-            is ErrorArgs.SyncError -> navigateToSyncError(args, navigate)
-            is ErrorArgs.General -> navigationRouter.navigate(ErrorDialog)
-            is ErrorArgs.ShieldingGeneralError -> navigationRouter.navigate(ErrorDialog)
-            is ErrorArgs.KeystoneFirmwareUpdateRequired -> navigationRouter.navigate(ErrorBottomSheet)
-            is ErrorArgs.KeystoneAccountUnsupported -> navigationRouter.navigate(ErrorBottomSheet)
+    // The back stack contains only an opaque token. Delivered errors live in the entry's ViewModel.
+    private fun routeFor(args: ErrorArgs): Any {
+        val token = UUID.randomUUID().toString()
+        val route = when (args) {
+            is ErrorArgs.General, is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> ErrorDialog(token)
+            is ErrorArgs.SyncError -> if (isSyncError(args.synchronizerError)) SyncErrorArgs(token)
+                else ErrorBottomSheet(token)
+            is ErrorArgs.KeystoneFirmwareUpdateRequired, is ErrorArgs.KeystoneAccountUnsupported ->
+                ErrorBottomSheet(token)
         }
+        pending.set(Pending(route, args))
+        return route
     }
 
-    /**
-     * @return true if [message] is sync error and navigation to sync error screen was performed.
-     */
-    fun navigateToSyncError(message: HomeMessageData.Error): Boolean =
-        if (isSyncError(message.synchronizerError)) {
-            this.args = ErrorArgs.SyncError(message.synchronizerError)
-            navigationRouter.forward(SyncErrorArgs)
-            true
-        } else {
-            false
-        }
+    internal fun take(route: Any): ErrorArgs? {
+        val expected = pending.get()?.takeIf { it.route == route } ?: return null
+        return expected.args.takeIf { pending.compareAndSet(expected, null) }
+    }
 
-    @Suppress("MagicNumber")
-    private fun navigateToSyncError(args: ErrorArgs.SyncError, navigate: NavigationRouter.(Any) -> Unit) {
-        if (isSyncError(args.synchronizerError)) {
-            navigationRouter.navigate(SyncErrorArgs)
-        } else {
-            navigationRouter.navigate(ErrorBottomSheet)
-        }
+    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
+        navigationRouter.navigate(routeFor(args))
+    }
+
+    fun navigateToSyncError(message: HomeMessageData.Error): Boolean {
+        if (!isSyncError(message.synchronizerError)) return false
+        navigationRouter.forward(routeFor(ErrorArgs.SyncError(message.synchronizerError)))
+        return true
     }
 
     @Suppress("MagicNumber")
@@ -78,28 +77,19 @@ class NavigateToErrorUseCase(
 
     internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
         navigationRouter.navigateFromVisit(entryId, permits) {
-            args = failure
-            NavigationCommand.Forward(listOf(ErrorDialog))
+            NavigationCommand.Forward(listOf(routeFor(failure)))
         }
     }
 
     suspend fun replaceFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
         navigationRouter.deliverFromVisit(entryId, permits) {
-            args = failure
-            NavigationCommand.Replace(listOf(ErrorDialog))
+            NavigationCommand.Replace(listOf(routeFor(failure)))
         }
 
     internal suspend fun deliverFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
         navigationRouter.deliverFromVisit(entryId, permits) {
-            args = failure
-            NavigationCommand.Forward(listOf(ErrorDialog))
+            NavigationCommand.Forward(listOf(routeFor(failure)))
         }
-
-    fun requireCurrentArgs() = args as ErrorArgs
-
-    fun clear() {
-        args = null
-    }
 }
 
 sealed interface ErrorArgs {

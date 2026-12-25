@@ -23,17 +23,11 @@ import kotlinx.coroutines.withContext
 @Suppress("TooManyFunctions")
 class ErrorVM(
     args: ErrorArgs,
-    private val navigateToErrorBottom: NavigateToErrorUseCase,
     private val navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
     private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
     val state: StateFlow<ErrorState> = MutableStateFlow(createState(args)).asStateFlow()
-
-    override fun onCleared() {
-        navigateToErrorBottom.clear()
-        super.onCleared()
-    }
 
     private fun onBack() = navigationRouter.back()
 

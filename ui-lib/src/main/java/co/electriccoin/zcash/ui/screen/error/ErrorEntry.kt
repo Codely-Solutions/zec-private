@@ -1,0 +1,25 @@
+package co.electriccoin.zcash.ui.screen.error
+
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.design.util.LocalNavController
+import org.koin.compose.koinInject
+
+private class ErrorEntry(val args: ErrorArgs?) : ViewModel()
+
+@Composable
+internal fun errorForEntry(entry: NavBackStackEntry, route: Any): ErrorArgs? {
+    val errors = koinInject<NavigateToErrorUseCase>()
+    val holder = viewModel<ErrorEntry>(viewModelStoreOwner = entry) { ErrorEntry(errors.take(route)) }
+    if (holder.args == null) {
+        val controller = LocalNavController.current
+        LifecycleResumeEffect(entry, lifecycleOwner = entry) {
+            if (controller.currentBackStackEntry?.id == entry.id) controller.popBackStack()
+            onPauseOrDispose {}
+        }
+    }
+    return holder.args
+}

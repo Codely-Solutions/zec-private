@@ -50,7 +50,6 @@ class ViewOnlyErrorCopyTest {
         val vm =
             ErrorVM(
                 args = ErrorArgs.General(exception),
-                navigateToErrorBottom = mockk(relaxed = true),
                 navigationRouter = mockk<NavigationRouter>(relaxed = true),
                 sendEmailUseCase = mockk(relaxed = true),
                 viewOnlyContent = viewOnlyContent,
