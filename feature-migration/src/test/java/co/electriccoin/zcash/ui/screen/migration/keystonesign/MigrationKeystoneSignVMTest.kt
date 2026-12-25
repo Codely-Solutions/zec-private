@@ -641,10 +641,6 @@ class MigrationKeystoneSignVMTest {
     @Test
     fun whenNoteSplitNeededSdkBuildPathIsFollowed() =
         runTest {
-            // When isNoteSplitNeeded() = true, buildBatch calls:
-            //   prepareNoteSplit() → proposeMigrationTransfersFromSplit(proposal) →
-            //   createUnsignedNoteSplitPczt(proposal) → createUnsignedTransferPczts(scheduleFromSplit)
-            // Stub all four so the happy path completes; assert failureSheet == null.
             val fakeProposal =
                 cash.z.ecc.android.sdk.NoteSplitProposal(
                     outputNotes = listOf(50_000L, 50_000L),
@@ -658,8 +654,6 @@ class MigrationKeystoneSignVMTest {
                         cash.z.ecc.android.sdk
                             .KeystoneSigningRoundBudget(96, 16, 3)
                     coEvery { isNoteSplitNeeded() } returns true
-                    coEvery { prepareNoteSplit() } returns fakeProposal
-                    coEvery { proposeMigrationTransfersFromSplit(fakeProposal) } returns fakeScheduleFromSplit
                     coEvery { createUnsignedNoteSplitPczt(fakeProposal) } returns Pczt(byteArrayOf(0x02))
                     coEvery { createUnsignedTransferPczts(fakeScheduleFromSplit) } returns
                         listOf(1L to Pczt(byteArrayOf(0x01)))
@@ -667,7 +661,7 @@ class MigrationKeystoneSignVMTest {
                 }
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+                    .apply { set(testAccountKeyId, fakeScheduleFromSplit, fakeProposal) }
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -677,12 +671,14 @@ class MigrationKeystoneSignVMTest {
 
             // No failure sheet → the split path completed without error.
             assertNull(vm.failureSheet.value)
+            coVerify(exactly = 0) { sdk.prepareNoteSplit() }
+            coVerify(exactly = 1) { sdk.createUnsignedNoteSplitPczt(fakeProposal) }
 
             collectJob.cancel()
         }
 
     @Test
-    fun whenNoteSplitNeededAndSdkFailsShowsFailureSheet() =
+    fun missingReviewedSplitRequiresAnotherReview() =
         runTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -690,7 +686,6 @@ class MigrationKeystoneSignVMTest {
                         cash.z.ecc.android.sdk
                             .KeystoneSigningRoundBudget(96, 16, 3)
                     coEvery { isNoteSplitNeeded() } returns true
-                    coEvery { prepareNoteSplit() } throws RuntimeException("split failed")
                 }
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()

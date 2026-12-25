@@ -24,8 +24,8 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
+import kotlin.time.Duration
 
 class SpendableBalanceVM(
     accountDataSource: AccountDataSource,
@@ -37,18 +37,11 @@ class SpendableBalanceVM(
     val state =
         combine(accountDataSource.selectedAccount, shieldVisit) { account, visit ->
             createState(account, visit)
-        }.filterNotNull()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue =
-                    createState(
-                        account =
-                            accountDataSource.allAccounts.value
-                                .orEmpty()
-                                .firstOrNull { it.isSelected }
-                    )
-            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
+            initialValue = null
+        )
 
     @Suppress("ReturnCount")
     private fun createState(account: WalletAccount?, visit: ShieldVisit? = null): SpendableBalanceState? {

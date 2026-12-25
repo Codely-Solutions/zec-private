@@ -37,6 +37,25 @@ class ChooseServerRefreshViewTest {
     }
 
     @Test
+    fun relayCanBeChosenWithoutOpeningManualServers() {
+        var clicks = 0
+        val state = emptyBenchmark(manual = false) {}
+        val title = RuntimeEnvironment.getApplication().getString(R.string.choose_server_relay)
+        val modes = state.connectionMode.copy(
+            relay = RadioButtonState(
+                text = stringRes(R.string.choose_server_relay),
+                isChecked = false,
+                subtitle = stringRes(R.string.choose_server_relay_detail),
+                onClick = { clicks++ },
+            ),
+        )
+        compose.setContent { ZcashTheme { ChooseServerView(state.copy(connectionMode = modes)) } }
+        compose.onNodeWithText(title).assertIsDisplayed().performClick()
+        compose.onNodeWithText(refreshLabel).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
     fun refusedGatewayDoesNotShowAnActiveBadge() {
         val marker = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
         val ordinary = LightWalletEndpoint("test.invalid", 443, true)

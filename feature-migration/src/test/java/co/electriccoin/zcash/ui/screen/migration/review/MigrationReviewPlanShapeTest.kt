@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -366,6 +367,7 @@ class MigrationReviewPlanShapeTest {
             args = MigrationReviewArgs(MigrationMode.AUTOMATIC, "reviewed-account", true),
             migrationTor = mockk(relaxed = true),
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            pendingKeystonePczts = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true),
             pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
             restartMigrationScheduleRepository =
                 mockk<RestartMigrationScheduleRepository>(relaxed = true) {

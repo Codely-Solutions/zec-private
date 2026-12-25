@@ -1,18 +1,10 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import android.Manifest
-import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraControl
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,20 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,8 +32,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
@@ -57,31 +39,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.SmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.TopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.screen.scankeystone.view.CAMERA_TRANSLUCENT_BORDER
-import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionState
 import com.google.accompanist.permissions.PermissionStatus
@@ -89,8 +62,6 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -344,6 +315,7 @@ private fun ScanMainContent(
                             isTorchOn = isTorchOn,
                             onScan = onScan,
                             permissionState = permissionState,
+                            deliveries = ::distinctScanFrames,
                             setScanState = setScanState,
                         )
                     }
@@ -383,7 +355,7 @@ private fun ScanMainContent(
                             ).padding(top = 36.dp),
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    ImageButton(
+                    ScanImageButton(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
                         onClick = {
@@ -402,7 +374,7 @@ private fun ScanMainContent(
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    ImageButton(
+                    ScanImageButton(
                         painter =
                             if (isTorchOn) {
                                 painterResource(R.drawable.ic_scan_torch_off)
@@ -484,167 +456,6 @@ private fun ScanMainContent(
                             horizontal = 24.dp
                         )
             )
-        }
-    }
-}
-
-@Composable
-private fun ImageButton(
-    painter: Painter,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Image(
-        painter = painter,
-        contentDescription = contentDescription,
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onClick() }
-    )
-}
-
-@Composable
-fun ScanFrame(modifier: Modifier = Modifier) {
-    @Suppress("MagicNumber")
-    Box(
-        modifier = modifier.testTag(ScanTag.QR_FRAME)
-    ) {
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_scan_corner),
-            tint = Color.White,
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .rotate(270f)
-                    .align(Alignment.TopStart),
-        )
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_scan_corner),
-            tint = Color.White,
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .rotate(0f)
-                    .align(Alignment.TopEnd),
-        )
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_scan_corner),
-            tint = Color.White,
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .rotate(180f)
-                    .align(Alignment.BottomStart),
-        )
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_scan_corner),
-            tint = Color.White,
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .rotate(90f)
-                    .align(Alignment.BottomEnd),
-        )
-    }
-}
-
-@OptIn(ExperimentalPermissionsApi::class)
-@Suppress("LongMethod")
-@Composable
-fun ScanCameraView(
-    framePosition: FramePosition,
-    isTorchOn: Boolean,
-    onScan: (result: String) -> Unit,
-    permissionState: PermissionState,
-    setScanState: (ScanScreenState) -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // We check the permission first, as the ProcessCameraProvider's emit won't be called again after
-    // recomposition with the permission granted
-    val cameraProviderFlow =
-        if (permissionState.status.isGranted) {
-            remember {
-                flow<ProcessCameraProvider> { emit(ProcessCameraProvider.getInstance(context).await()) }
-            }
-        } else {
-            null
-        }
-
-    val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
-
-    val cameraController = remember { mutableStateOf<CameraControl?>(null) }
-    var boundPreview by remember { mutableStateOf<PreviewView?>(null) }
-    cameraController.value?.enableTorch(isTorchOn)
-
-    if (null == collectedCameraProvider) {
-        // Show loading indicator
-    } else {
-        val contentDescription = stringResource(id = R.string.scan_preview_content_description)
-
-        val imageAnalysis = remember {
-            ImageAnalysis
-                .Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-        }
-
-        AndroidView(
-            factory = { factoryContext ->
-                val previewView =
-                    PreviewView(factoryContext).apply {
-                        this.scaleType = PreviewView.ScaleType.FILL_CENTER
-                        layoutParams =
-                            ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                    }
-                previewView.contentDescription = contentDescription
-                val selector =
-                    CameraSelector
-                        .Builder()
-                        .requireLensFacing(CameraSelector.LENS_FACING_BACK)
-                        .build()
-                val preview =
-                    androidx.camera.core.Preview.Builder().build().apply {
-                        surfaceProvider = previewView.surfaceProvider
-                    }
-
-                runCatching {
-                    // We must unbind the use-cases before rebinding them
-                    collectedCameraProvider.unbindAll()
-                    cameraController.value =
-                        collectedCameraProvider
-                            .bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageAnalysis
-                            ).cameraControl
-                }.onFailure {
-                    Twig.error { "Scan QR failed in bind phase with: ${it.message}" }
-                    setScanState(ScanScreenState.Failed)
-                }
-
-                boundPreview = previewView
-                previewView
-            },
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .testTag(ScanTag.CAMERA_VIEW)
-        )
-
-        val onFrame by rememberUpdatedState(onScan)
-        val frames = imageAnalysis.qrCodeFlow(framePosition) { boundPreview?.sensorToViewTransform }
-        LaunchedEffect(frames, lifecycleOwner) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                frames.distinctUntilChanged().filterNotNull().collect { onFrame(it) }
-            }
         }
     }
 }

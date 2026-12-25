@@ -159,79 +159,52 @@ private fun ConnectionModeSection(state: ServerConnectionModeState) {
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        ZashiRadioButton(
-            state = state.automatic,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .then(
-                        if (state.automatic.isChecked) {
-                            Modifier.background(ZashiColors.Surfaces.bgSecondary, RoundedCornerShape(12.dp))
-                        } else {
-                            Modifier
-                        }
-                    ),
-            checkedContent = {
-                if (state.automaticBadge != null) {
-                    LottieProgress(size = 20.dp)
-                } else {
-                    RadioButtonCheckedContent(state.automatic)
-                }
-            },
-            uncheckedContent = {
-                if (!(state.automaticBadge != null && state.automatic.isChecked)) {
-                    RadioButtonUncheckedContent(state.automatic)
-                }
-            },
-            trailingContent = {
-                if (state.automaticBadge != null && state.automatic.isChecked) {
-                    ZashiBadge(
-                        text = state.automaticBadge,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        colors = ZashiBadgeDefaults.warningColors()
-                    )
-                }
-            }
-        )
+        ConnectionOption(state.automatic, state.automaticBadge)
+        state.relay?.let { relay ->
+            Spacer(modifier = Modifier.height(4.dp))
+            ConnectionOption(relay)
+        }
         Spacer(modifier = Modifier.height(4.dp))
-        ZashiRadioButton(
-            state = state.manual,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .then(
-                        if (state.manual.isChecked) {
-                            Modifier.background(ZashiColors.Surfaces.bgSecondary, RoundedCornerShape(12.dp))
-                        } else {
-                            Modifier
-                        }
-                    ),
-            checkedContent = {
-                if (state.automaticBadge != null) {
-                    LottieProgress(size = 20.dp)
-                } else {
-                    RadioButtonCheckedContent(state.manual)
-                }
-            },
-            uncheckedContent = {
-                if (!(state.automaticBadge != null && state.isManualSelected)) {
-                    RadioButtonUncheckedContent(state.manual)
-                }
-            },
-            trailingContent = {
-                if (state.automaticBadge != null && state.isManualSelected) {
-                    ZashiBadge(
-                        text = state.automaticBadge,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        colors = ZashiBadgeDefaults.warningColors()
-                    )
-                }
-            }
-        )
+        ConnectionOption(state.manual, state.automaticBadge)
         Spacer(modifier = Modifier.height(32.dp))
     }
+}
+
+@Composable
+private fun ConnectionOption(option: RadioButtonState, badge: StringResource? = null) {
+    ZashiRadioButton(
+        state = option,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .then(
+                    if (option.isChecked) {
+                        Modifier.background(ZashiColors.Surfaces.bgSecondary, RoundedCornerShape(12.dp))
+                    } else {
+                        Modifier
+                    }
+                ),
+        checkedContent = {
+            if (badge != null && option.isChecked) {
+                LottieProgress(size = 20.dp)
+            } else {
+                RadioButtonCheckedContent(option)
+            }
+        },
+        uncheckedContent = {
+            RadioButtonUncheckedContent(option)
+        },
+        trailingContent = {
+            if (badge != null && option.isChecked) {
+                ZashiBadge(
+                    text = badge,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    colors = ZashiBadgeDefaults.warningColors()
+                )
+            }
+        }
+    )
 }
 
 @Composable

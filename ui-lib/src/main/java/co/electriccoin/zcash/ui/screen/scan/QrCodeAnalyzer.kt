@@ -4,7 +4,6 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.camera.core.ImageAnalysis
-import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import kotlin.math.ceil
 import kotlin.math.floor
 

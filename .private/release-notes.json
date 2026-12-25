@@ -276,5 +276,13 @@
     "Immediate Orchard transfers show the amount after the network fee. Switching accounts during setup stops the previous account’s review from opening.",
     "Discover Funds shows the result on the same screen. It checks the selected account and Tor connection before looking up the address.",
     "Opening Activity repeatedly no longer starts duplicate swap status checks. Help links now open the relevant wallet guide sections."
+  ],
+  "v1.1.2-private.63": [
+    "Choose OHTTP via Zodl directly in Server settings on mainnet. Tap Save selection to switch. Your existing server and Tor settings stay unchanged. Swap providers can still see your IP when Tor is off.",
+    "Home waits 20 seconds before warning about a disconnect and clears the warning when syncing resumes.",
+    "Switching accounts clears outdated shielding offers and migration amounts. The balance screen drops amounts that are no longer available.",
+    "Software and Keystone migrations use the schedule you reviewed, including note splits. If a plan expires, review it again before signing.",
+    "Dismissing a Keystone scheduling error returns you to the wallet. A replacement plan starts a fresh signing round.",
+    "Payment and Keystone QR scans share camera handling while keeping their separate rules for repeated frames."
   ]
 }

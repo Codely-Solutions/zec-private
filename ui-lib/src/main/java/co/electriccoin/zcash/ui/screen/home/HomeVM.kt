@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.matchesShieldOffer
 import co.electriccoin.zcash.ui.common.usecase.IsRestoreSuccessDialogVisibleUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToNearPayUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToReceiveUseCase
@@ -111,8 +112,15 @@ class HomeVM(
             messageData,
             shieldFundsInfoProvider.observe(),
             shieldVisit,
-        ) { message, info, visit ->
-            createMessageState(message, info, visit)
+            getSelectedWalletAccount.observe(),
+        ) { message, info, visit, account ->
+            if (message is HomeMessageData.ShieldFunds &&
+                account?.matchesShieldOffer(message.owner, message.zatoshi) != true
+            ) {
+                null
+            } else {
+                createMessageState(message, info, visit)
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(0, 0),
@@ -155,7 +163,7 @@ class HomeVM(
             createState(messageState, isSyncComplete, isSpendable)
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
             initialValue = null
         )
 

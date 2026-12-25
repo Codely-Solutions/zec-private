@@ -75,7 +75,7 @@ class ChooseServerVM(
             val local = inner.requireLocal()
             val persisted = inner.requirePersisted()
             ChooseServerState(
-                connectionMode = createConnectionMode(local, persisted, fastestServers),
+                connectionMode = createConnectionMode(local, persisted, fastestServers, inner.availableServers),
                 fastest = createFastest(local, persisted, fastestServers),
                 other = createOther(local, persisted, fastestServers),
                 saveButton = createSaveButton(local, persisted),
@@ -92,7 +92,11 @@ class ChooseServerVM(
         local: InnerState.Local,
         persisted: InnerState.Persisted,
         fastestServers: FastestServersState,
+        servers: List<LightWalletEndpoint>,
     ): ServerConnectionModeState {
+        val relay = servers.firstOrNull(WalletRelay::isRelay)
+        val useRelay = !local.isAutomatic && relay != null && local.selectedEndpoint == relay
+        val manual = !local.isAutomatic && !useRelay
         val fastestServer = fastestServers.servers?.firstOrNull()
         return ServerConnectionModeState(
             automatic =
@@ -118,18 +122,27 @@ class ChooseServerVM(
                     onClick = ::onAutomaticModeClicked,
                     hapticFeedbackType = if (local.isAutomatic) null else HapticFeedbackType.SegmentTick
                 ),
+            relay = relay?.let { endpoint ->
+                RadioButtonState(
+                    text = stringRes(R.string.choose_server_relay),
+                    subtitle = relayDescription(endpoint),
+                    isChecked = useRelay,
+                    isEnabled = WalletRelay.available() == endpoint,
+                    onClick = { onEndpointClicked(endpoint) },
+                )
+            },
             manual =
                 RadioButtonState(
                     text = stringRes(R.string.serverSetup_manual),
                     subtitle =
-                        if (!local.isAutomatic && fastestServers.isLoading) {
+                        if (manual && fastestServers.isLoading) {
                             stringRes(R.string.serverSetup_performingTest)
                         } else {
                             null
                         },
-                    isChecked = !local.isAutomatic,
+                    isChecked = manual,
                     onClick = ::onManualModeClicked,
-                    hapticFeedbackType = if (!local.isAutomatic) null else HapticFeedbackType.SegmentTick
+                    hapticFeedbackType = if (manual) null else HapticFeedbackType.SegmentTick
                 ),
             automaticBadge =
                 if (fastestServers.isLoading) stringRes(R.string.serverSetup_testing) else null
@@ -179,6 +192,7 @@ class ChooseServerVM(
                 },
             servers =
                 innerState.value.availableServers
+                    .filterNot(WalletRelay::isRelay)
                     .filter { !fastestServers.servers.orEmpty().contains(it) }
                     .map<LightWalletEndpoint, ServerState> { endpoint ->
                         createDefaultServerState(
@@ -322,17 +336,11 @@ class ChooseServerVM(
             key = "default_${endpoint.host}_${endpoint.port}",
             radioButtonState =
                 RadioButtonState(
-                    text =
-                        if (WalletRelay.isRelay(endpoint)) {
-                            stringRes(R.string.choose_server_relay)
-                        } else {
-                            stringRes(R.string.choose_server_full_server_name, endpoint.host, endpoint.port)
-                        },
+                    text = stringRes(R.string.choose_server_full_server_name, endpoint.host, endpoint.port),
                     isChecked = isEndpointChecked,
                     onClick = { onEndpointClicked(endpoint) },
                     subtitle =
                         when {
-                            WalletRelay.isRelay(endpoint) -> relayDescription(endpoint)
                             endpoint == defaultEndpoint -> stringRes(R.string.serverSetup_default)
                             else -> null
                         },
@@ -385,7 +393,7 @@ class ChooseServerVM(
                 local =
                     inner.requireLocal().copy(
                         isAutomatic = false,
-                        selectedEndpoint = if (!pickCustom) persisted.endpoint else null,
+                        selectedEndpoint = persisted.endpoint.takeUnless { pickCustom || WalletRelay.isRelay(it) },
                         isCustomSelected = pickCustom
                     )
             )

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.NoteSplitProposal
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * account's Keystone sign/scan path.
  */
 interface PendingMigrationScheduleRepository {
-    fun set(accountKeyId: String, schedule: MigrationSchedule)
+    fun set(accountKeyId: String, schedule: MigrationSchedule, split: NoteSplitProposal? = null)
+
+    fun reviewedSplit(accountKeyId: String, schedule: MigrationSchedule): NoteSplitProposal?
 
     /**
      * Reads the stored schedule. Clears the stored value **only** when the stored account key id
@@ -51,33 +54,49 @@ interface PendingMigrationScheduleRepository {
     fun clear()
 }
 
-class PendingMigrationScheduleRepositoryImpl : PendingMigrationScheduleRepository {
-    private val pending = MutableStateFlow<Pair<String, MigrationSchedule>?>(null)
+// Called under the wallet write lock. Only retries of the same approved plan can reuse signatures.
+internal fun PendingMigrationScheduleRepository.approveKeystonePlan(
+    key: String,
+    schedule: MigrationSchedule,
+    split: NoteSplitProposal?,
+    rounds: PendingKeystoneMigrationPcztsRepository,
+) {
+    if (peek(key) !== schedule || reviewedSplit(key, schedule) !== split) rounds.clear()
+    set(key, schedule, split)
+}
 
-    override fun set(accountKeyId: String, schedule: MigrationSchedule) {
-        pending.value = accountKeyId to schedule
+class PendingMigrationScheduleRepositoryImpl : PendingMigrationScheduleRepository {
+    private class Pending(val key: String, val schedule: MigrationSchedule, val split: NoteSplitProposal?)
+
+    private val pending = MutableStateFlow<Pending?>(null)
+
+    override fun set(accountKeyId: String, schedule: MigrationSchedule, split: NoteSplitProposal?) {
+        pending.value = Pending(accountKeyId, schedule, split)
     }
+
+    override fun reviewedSplit(accountKeyId: String, schedule: MigrationSchedule): NoteSplitProposal? =
+        pending.value?.takeIf { it.key == accountKeyId && it.schedule === schedule }?.split
 
     override fun get(accountKeyId: String): MigrationSchedule? {
         val current = pending.value ?: return null
-        return if (current.first == accountKeyId) {
+        return if (current.key == accountKeyId) {
             // Intentionally not cleared here — see the [get] KDoc: multi-round Keystone sign/scan
             // re-reads this value across several rounds before an explicit [clear] call.
-            current.second
+            current.schedule
         } else {
-            pending.value = null
+            pending.compareAndSet(current, null)
             null
         }
     }
 
     override fun peek(accountKeyId: String): MigrationSchedule? {
         val current = pending.value ?: return null
-        return if (current.first == accountKeyId) current.second else null
+        return if (current.key == accountKeyId) current.schedule else null
     }
 
     override fun clearIfCurrent(accountKeyId: String, schedule: MigrationSchedule): Boolean {
         val current = pending.value ?: return false
-        return current.first == accountKeyId && current.second === schedule && pending.compareAndSet(current, null)
+        return current.key == accountKeyId && current.schedule === schedule && pending.compareAndSet(current, null)
     }
 
     override fun clear() {

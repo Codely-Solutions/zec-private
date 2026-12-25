@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -139,6 +140,46 @@ class HomeVMButtonsTest {
         }
 
     @Test
+    fun returningAfterAccountSelectionDoesNotReplayThePreviousBalance() = runTest {
+        val amount = Zatoshi(200_000)
+        val selected = MutableStateFlow<WalletAccount?>(zodl().copy(transparentBalance = amount))
+        val vm = vm(selected, homeMessage = HomeMessageData.ShieldFunds(amount, sdkAccount.accountUuid))
+        val visit = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        runCurrent()
+        assertIs<ShieldFundsMessageState>(assertNotNull(vm.state.value).message)
+        visit.cancel()
+        advanceTimeBy(6_000)
+        selected.value = viewOnly()
+        runCurrent()
+        assertNull(vm.state.value)
+        collect(vm)
+        runCurrent()
+        val current = assertNotNull(vm.state.value)
+        assertNull(current.message)
+        assertEquals(2, current.buttons().size)
+    }
+
+    @Test
+    fun shieldAmountDisappearsBeforeTheDelayedMessageIsReplaced() = runTest {
+        val amount = Zatoshi(200_000)
+        val original = zodl().copy(transparentBalance = amount)
+        val selected = MutableStateFlow<WalletAccount?>(original)
+        val vm = vm(
+            selectedAccount = selected,
+            homeMessage = HomeMessageData.ShieldFunds(amount, sdkAccount.accountUuid),
+        )
+        collect(vm)
+        runCurrent()
+        assertIs<ShieldFundsMessageState>(assertNotNull(vm.state.value).message)
+        selected.value = original.copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
+        runCurrent()
+        assertNull(assertNotNull(vm.state.value).message)
+        selected.value = original.copy(transparentBalance = Zatoshi(300_000))
+        runCurrent()
+        assertNull(assertNotNull(vm.state.value).message)
+    }
+
+    @Test
     fun staleShieldBannerBodyOpensHelpAndOnlyTheButtonCanShield() = runTest {
         val navigation = mockk<NavigationRouter>(relaxed = true)
         val shield = mockk<ShieldFundsUseCase>(relaxed = true)
@@ -147,8 +188,8 @@ class HomeVMButtonsTest {
             coEvery { get() } returns false
         }
         val vm = vm(
-            selectedAccount = MutableStateFlow(zodl()),
-            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000), sdkAccount.accountUuid),
+            selectedAccount = MutableStateFlow(zodl().copy(transparentBalance = Zatoshi(200_000))),
+            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(200_000), sdkAccount.accountUuid),
             shieldFundsInfo = preferences,
             navigation = navigation,
             shieldFundsFromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences),

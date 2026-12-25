@@ -262,8 +262,10 @@ class MigrationScheduledVMTest {
                     coEvery { storeSignedSchedulePczts(any()) } throws RuntimeException("database is locked")
                 }
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+            val router = mockk<NavigationRouter>(relaxed = true)
             val vm =
                 vm(
+                    navigationRouter = router,
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
                     getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
@@ -272,7 +274,13 @@ class MigrationScheduledVMTest {
 
             advanceUntilIdle()
 
-            assertNotNull(vm.failureSheet.value)
+            val failure = assertNotNull(vm.failureSheet.value)
+            failure.onDismiss()
+            failure.onRetry?.invoke()
+            advanceUntilIdle()
+            assertNull(vm.failureSheet.value)
+            coVerify(exactly = 1) { router.backToRoot() }
+            coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
             assertTrue(vm.isFinalizing.value)
             coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.

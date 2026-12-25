@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -39,6 +39,23 @@ import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+
+// Delay only the banner. A disconnected wallet must never show the preceding action during the grace period.
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+internal fun Flow<HomeMessageData?>.withDisconnectGrace(): Flow<HomeMessageData?> =
+    distinctUntilChanged().transformLatest { message ->
+        if (message == HomeMessageData.Disconnected) {
+            emit(null)
+            delay(20.seconds)
+        }
+        emit(message)
+    }.debounce { message ->
+        when (message) {
+            null, HomeMessageData.Disconnected, is HomeMessageData.Syncing, is HomeMessageData.Restoring,
+            is HomeMessageData.Resyncing -> 0L
+            else -> 1.seconds.inWholeMilliseconds
+        }
+    }
 
 class GetHomeMessageUseCase(
     private val walletBackupMessageUseCase: WalletBackupMessageUseCase,
@@ -81,12 +98,13 @@ class GetHomeMessageUseCase(
             launch {
                 walletSnapshotDataSource
                     .observe()
-                    .filterNotNull()
-                    .map { it.status }
+                    .map { it?.status }
+                    .distinctUntilChanged()
                     .flatMapLatest {
                         when (it) {
+                            null,
                             Synchronizer.Status.STOPPED,
-                            Synchronizer.Status.INITIALIZING -> emptyFlow()
+                            Synchronizer.Status.INITIALIZING -> flowOf(null)
 
                             else -> messages
                         }
@@ -95,7 +113,7 @@ class GetHomeMessageUseCase(
             }
 
             awaitClose()
-        }.debounce(1.seconds)
+        }.withDisconnectGrace()
             .distinctUntilChanged()
             .map { message -> prioritizeMessage(message) }
 

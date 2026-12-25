@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
@@ -166,16 +165,20 @@ class MigrationScheduledVM(
     }
 
     private fun showFinalizationError(message: StringResource) {
-        failureSheet.update {
-            MigrationTransferFailureState(
-                message = message,
-                onRetry = {
-                    failureSheet.value = null
+        lateinit var failure: MigrationTransferFailureState
+        failure = MigrationTransferFailureState(
+            message = message,
+            onRetry = {
+                if (failureSheet.compareAndSet(failure, null)) {
                     viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
-                },
-                onDismiss = { failureSheet.value = null },
-            )
-        }
+                }
+            },
+            onDismiss = {
+                // The scan behind us has already handed off its signatures.
+                if (failureSheet.compareAndSet(failure, null)) navigationRouter.backToRoot()
+            },
+        )
+        failureSheet.value = failure
     }
 
     private data class BatchResult(val result: TransferResult?)

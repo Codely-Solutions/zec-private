@@ -40,10 +40,8 @@ data class PendingKeystoneMigrationPczts(
  * signatures back to them) — sibling to [PendingMigrationScheduleRepository], same "not persisted,
  * re-enter from Confirm Transfer Plan on process death" contract.
  *
- * The PCZTs are stored together with the [accountKeyId] of the account that set them. [get]
- * returns `null` and clears the stored value when the caller's key id does not match the stored
- * one, preventing an account switch mid-flow from feeding one account's unsigned PCZTs (which
- * carry that account's private key material) into another account's scan path.
+ * A mismatched account cannot read or discard another owner's round. Approving a different
+ * schedule through [approveKeystonePlan] retires the old round, even for the same account.
  */
 interface PendingKeystoneMigrationPcztsRepository {
     fun set(accountKeyId: String, pczts: PendingKeystoneMigrationPczts)

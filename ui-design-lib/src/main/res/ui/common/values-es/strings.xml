@@ -197,6 +197,8 @@
         <xliff:g id="hostname" example="example.com">%1$s</xliff:g>:<xliff:g id="port" example="508">%2$d</xliff:g>
     </string>
     <string name="serverSetup_placeholder">&lt;nombre del host&gt;:&lt;puerto&gt;</string>
+    <string name="choose_server_relay_unavailable">No disponible. Elige otro servidor para volver a conectarte.</string>
+    <string name="choose_server_relay_detail">Un intermediario independiente oculta tu IP al servidor de la billetera. Sin Tor, los proveedores de intercambio pueden ver tu IP.</string>
     <string name="serverSetup_save">Guardar selección</string>
     <string name="choose_server_saving">Guardando selección</string>
     <string name="choose_server_validation_dialog_error_title">Punto final del servidor no válido</string>
@@ -217,7 +219,7 @@
     <string name="serverSetup_active">Activo</string>
     <string name="serverSetup_testing">Probando</string>
     <string name="serverSetup_default">Predeterminado</string>
-    <string name="choose_server_multi_server_info">Podemos usar varios servidores para optimizar el rendimiento. Para reducir la exposición de metadatos, selecciona el modo de conexión Manual para elegir un único servidor de tu preferencia y asegúrate de que Tor esté habilitado en Configuración Avanzada.</string>
+    <string name="choose_server_multi_server_info">El modo automático puede difundir una transacción a varios servidores. El modo manual la difunde a uno. Las pruebas de velocidad pueden contactar con otros.</string>
 
     <!-- ===== connect_keystone ===== -->
     <string name="keystone_addHWWallet_scan">Escanea el código QR de tu dispositivo para conectarte.</string>
@@ -355,7 +357,7 @@
     <string name="smartBanner_content_backup_title">Respaldo de la Wallet Requerido</string>
     <string name="smartBanner_content_backup_info">Evita la posible pérdida de fondos</string>
     <string name="smartBanner_content_backup_button">Iniciar</string>
-    <string name="smartBanner_content_disconnected_info">Revisa tu conexión y recarga ZEC Private</string>
+    <string name="smartBanner_content_disconnected_info">Revisa tu conexión y el servidor de la wallet</string>
     <string name="home_message_transparent_balance_subtitle">%1$s %2$s</string>
     <string name="smartBanner_content_shield_title">Saldo No Protegido</string>
     <string name="smartBanner_content_currencyConversion_info">Activa para mostrar valores fiat</string>
@@ -387,7 +389,7 @@
     <string name="smartBanner_help_shield_info1">Para proteger la privacidad del usuario, ZEC Private no permite gastar %s transparentes. Toca el botón "Proteger" abajo para hacer que tus fondos transparentes sean utilizables y tu balance total en ZEC Private sea privado.</string>
     <string name="smartBanner_help_shield_info2">Esto creará una transacción de protección dentro de la wallet, consolidando tus fondos transparentes y protegidos. (Comisión típica: %1$s %2$s)</string>
     <string name="smartBanner_content_disconnected_title">Wallet Desconectada</string>
-    <string name="smartBanner_help_diconnected_info">Parece que estás sin conexión. Restaura tu conexión a internet para usar la wallet ZEC Private.</string>
+    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Revisa tu conexión a internet. Si otras apps funcionan, es posible que el servidor o la ruta que elegiste no estén disponibles. Vuelve a intentarlo más tarde.</string>
     <string name="smartBanner_help_restore_title">Restauración de Wallet en Progreso</string>
     <string name="smartBanner_help_restore_info">ZEC Private está escaneando la blockchain para recuperar tus transacciones. Restaurar wallets antiguas puede tardar horas. Sigue estos pasos para evitar interrupciones:</string>
     <string name="home_info_restoring_bullet_1">Mantén la app de ZEC Private abierta en la pantalla activa del teléfono.</string>
@@ -1116,6 +1118,7 @@
 
     <string name="migration_status_done">Listo</string>
 
+    <string name="migrationReview_reviewAgain">Esta revisión ya no es válida. Vuelve atrás y revisa la migración de nuevo.</string>
     <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para mantener Tor activado, elige la migración inmediata con Tor activado en la billetera.</string>
     <string name="migrationPrivacy_walletTorOff">Tor está desactivado en la billetera</string>
     <string name="migrationPrivacy_bodyImmediate">La migración inmediata usa la configuración de Tor de tu billetera. Activa Tor en Ajustes antes de continuar si quieres ocultar tu dirección IP al servidor.</string>

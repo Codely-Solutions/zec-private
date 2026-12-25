@@ -4,10 +4,12 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import androidx.camera.core.ImageInfo
 import androidx.camera.core.ImageProxy
-import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -20,6 +22,12 @@ import kotlin.test.assertNull
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScanCameraTargetTest {
+    @Test
+    fun stationaryPaymentCodeNeedsToLeaveTheFrameBeforeRepeating() = runTest {
+        val frames = flowOf("a", "a", null, "a", "b", "b")
+        assertEquals(listOf("a", "a", "b"), distinctScanFrames(frames).toList())
+    }
+
     @Test
     fun paymentCameraWaitsForAnAccountBeforeConsumingAStationaryCode() {
         assertEquals(false, ScanFlow.SEND.readyForCamera(null))

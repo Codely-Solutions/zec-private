@@ -2,6 +2,18 @@
 
 ZEC Private selects its shipping swap provider in `app/.../ZecPrivateProductModule.kt`. The existing application module remains the product entry point. There is one shipping wallet engine and one swap provider.
 
+## Find the wallet code
+
+- **Startup and sync.** [`ZcashApplication`](../app/src/main/java/co/electriccoin/zcash/app/ZcashApplication.kt) starts the app. [`WalletRepository`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt) manages wallet setup and server selection. [`SynchronizerProvider`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt) owns the running sync engine.
+- **Recovery.** Start at [`RestoreSeedVM`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt) for seed entry and [`RestoreTorVM`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt) for the connection choice. Follow the restore into `WalletRepository`. For a swap refund, use the flow table below.
+- **QR scans.** [`ScanCamera`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanCamera.kt) shares camera access and framing. Ordinary scans ignore a stationary repeat. Keystone can retry a visible frame while assembling a multi-part code.
+
+### Trace a send
+
+1. [`SendViewModel`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt) passes the amount and recipient to [`CreateProposalUseCase`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt). Follow [`PreparePaymentReviewUseCase`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt) to see how the draft stays with the account that started it.
+2. [`ReviewTransactionVM`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt) passes the displayed proposal and screen visit to [`SubmitProposalUseCase`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt) on confirmation. Check this boundary when changing what the user approves.
+3. Follow the signing path for the selected account in [`ZashiProposalRepository`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt), [`KeystoneProposalRepository`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt) or [`LedgerProposalRepository`](../feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt). [`ProposalDataSource`](../ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt) selects submission endpoints and handles SDK results.
+
 ## Dependency direction
 
 `app` selects integrations → `ui-lib` coordinates Zcash/NEAR and retained presentation → `wallet-foundation-lib` supplies engine-independent values, deposit capability validation and request ownership.

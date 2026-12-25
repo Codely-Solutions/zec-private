@@ -9,7 +9,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import co.electriccoin.zcash.ui.screen.scan.util.QrCodeAnalyzerImpl
-import co.electriccoin.zcash.ui.screen.scankeystone.view.FramePosition
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow

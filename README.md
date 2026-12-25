@@ -18,13 +18,13 @@ Install updates over the existing app. Keep your recovery phrase and birthday sa
 - **Shielded payments:** Send and receive ZEC, recover your wallet with its recovery phrase and birthday, and redeem gift links.
 - **Bitcoin and cross-chain swaps:** Swap Bitcoin (BTC) and other supported assets into shielded ZEC, or pay external addresses from ZEC with CrossPay. Other assets use external wallets.
 - **No app or affiliate fees:** Network and swap-provider costs still apply; review the amounts before confirming.
-- **Tor and OHTTP** — Tor covers block downloads as well as sensitive wallet and provider requests. Mainnet wallets can also choose OHTTP under Manual. See [privacy](docs/PRIVACY.md) for what providers can see.
+- **Tor and OHTTP** — Tor covers block downloads as well as sensitive wallet and provider requests. Mainnet wallets can also choose OHTTP directly in server settings. See [privacy](docs/PRIVACY.md) for what providers can see.
 - **Hardware and view-only wallets:** Ledger and Keystone integrations, plus accounts without spending keys.
 
 Read the [wallet guide](docs/WALLET-GUIDE.md) for payments, swaps and recovery, or [support development](docs/DONATIONS.md).
 
 ## Development
 
-[Build and maintain the fork](.private/MAINTENANCE.md) · [Release verification](.private/STATUS.md) · [Report a vulnerability](.github/SECURITY.md)
+[Find the wallet code](docs/FOUNDATION.md#find-the-wallet-code) · [Build and maintain the fork](.private/MAINTENANCE.md) · [Release verification](.private/STATUS.md) · [Report a vulnerability](.github/SECURITY.md)
 
 This fork tracks stable [Zodl Android](https://github.com/zodl-inc/zodl-android) releases. The [license](LICENSE) applies MITNC-1.0 to original fork contributions where the project holds the necessary rights. It excludes Anthropic and related parties. Upstream code remains MIT-licensed. [Third-party notices](docs/Third%20party%20licenses.md) and prior grants remain in effect. The [original README](docs/UPSTREAM-README.md) is retained for reference.

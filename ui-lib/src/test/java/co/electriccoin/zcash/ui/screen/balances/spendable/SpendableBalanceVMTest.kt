@@ -134,6 +134,20 @@ class SpendableBalanceVMTest {
             )
         }
 
+    @Test
+    fun clearedAccountRemovesTheOpenBalanceSheetContents() = runTest {
+        val selected = MutableStateFlow<WalletAccount?>(account(isSpendable = true))
+        val vm = SpendableBalanceVM(
+            accountDataSource = mockk { every { selectedAccount } returns selected },
+            navigationRouter = mockk(relaxed = true),
+            shieldFunds = mockk(relaxed = true),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        assertNotNull(vm.state.value)
+        selected.value = null
+        assertNull(vm.state.value)
+    }
+
     private fun TestScope.stateFor(account: WalletAccount, syncing: Boolean = false): SpendableBalanceState {
         val accountDataSource =
             mockk<AccountDataSource> {

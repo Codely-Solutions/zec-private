@@ -18,6 +18,43 @@ class MigrationHandoffAccountGuardTest {
     }
 
     @Test
+    fun splitIsBoundToTheReviewedScheduleAndAccount() {
+        val repo = PendingMigrationScheduleRepositoryImpl()
+        val plan = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        val replacement = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        val split = mockk<cash.z.ecc.android.sdk.NoteSplitProposal>()
+        repo.set("accountA", plan, split)
+        assertNull(repo.reviewedSplit("accountB", plan))
+        assertNull(repo.reviewedSplit("accountA", replacement))
+        assertSame(split, repo.reviewedSplit("accountA", plan))
+        repo.set("accountA", replacement)
+        assertNull(repo.reviewedSplit("accountA", plan))
+        assertNull(repo.reviewedSplit("accountA", replacement))
+    }
+
+    @Test
+    fun completedKeystoneRoundSurvivesRetryButNotReplanningTheSameAccount() {
+        val plans = PendingMigrationScheduleRepositoryImpl()
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val plan = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        val replacement = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        val signed = PendingKeystoneMigrationPczts(
+            requestId = byteArrayOf(1),
+            splitUnsignedPczt = null,
+            transferUnsignedPczts = listOf(1L to byteArrayOf(2)),
+            roundIndex = 1,
+            accumulatedTransferSigned = listOf(1L to byteArrayOf(3)),
+        )
+        plans.approveKeystonePlan("A", plan, null, rounds)
+        rounds.set("A", signed)
+        plans.approveKeystonePlan("A", plan, null, rounds)
+        assertSame(signed, rounds.get("A"))
+        plans.approveKeystonePlan("A", replacement, null, rounds)
+        assertNull(rounds.get("A"))
+        assertSame(replacement, plans.get("A"))
+    }
+
+    @Test
     fun pendingScheduleReturnsValueForSameAccount() {
         val repo = PendingMigrationScheduleRepositoryImpl()
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()

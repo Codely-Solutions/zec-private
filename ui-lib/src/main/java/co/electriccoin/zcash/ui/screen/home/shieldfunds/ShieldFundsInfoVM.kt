@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 
 class ShieldFundsInfoVM(
     getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
@@ -75,7 +76,7 @@ class ShieldFundsInfoVM(
             )
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
             initialValue = null
         )
 

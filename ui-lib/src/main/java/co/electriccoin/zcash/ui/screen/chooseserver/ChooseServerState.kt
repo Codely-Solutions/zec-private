@@ -19,7 +19,8 @@ data class ChooseServerState(
 data class ServerConnectionModeState(
     val automatic: RadioButtonState,
     val manual: RadioButtonState,
-    val automaticBadge: StringResource? = null
+    val automaticBadge: StringResource? = null,
+    val relay: RadioButtonState? = null
 ) {
     val isManualSelected = manual.isChecked
 }

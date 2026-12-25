@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -204,70 +205,83 @@ class MigrationReviewVMTest {
             collectJob.cancel()
         }
 
-    // Regression (root cause of the live "No pending migration proposal for this account — call
-    // propose/prepare first" crash): on the Zashi in-process signing split path,
-    // proposeMigrationTransfersFromSplit() MUST run before submitNoteSplit(). submitNoteSplit()
-    // signs the split via the SDK's commit_or_reuse, which clears the in-memory migration-plan
-    // cache the handle identifies — so deriving the from-split schedule AFTER submitting throws,
-    // because the plan the handle points at is already gone. Mirrors MigrationKeystoneSignVM, which
-    // likewise derives the from-split schedule before its first commit.
+    // Submitting a split consumes the SDK plan handle. Review its schedule before submission.
     @Test
-    fun automaticConfirmWithNoteSplitDerivesScheduleFromSplitBeforeSubmittingIt() =
-        runTest {
-            val usk = mockk<UnifiedSpendingKey>()
-            val router = FakeNavigationRouter()
-            val splitProposal =
-                NoteSplitProposal(
-                    outputNotes = listOf(100_000L),
-                    fee = 1_000L,
-                    proposalHandle = 42L,
-                )
-            val scheduleFromSplit =
-                MigrationSchedule(
-                    transfers =
-                        listOf(
-                            TransferProposal(
-                                id = 300L,
-                                amountZatoshi = 100_000L,
-                                anchorHeight = 0L,
-                                nextExecutableAfterHeight = 100L,
-                                expiryHeight = 200L,
-                            )
-                        ),
-                    estimatedDurationHours = 1,
-                    proposalHandle = 42L,
-                )
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationState() } returns MigrationState.NotStarted
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
-                    coEvery { isNoteSplitNeeded() } returns true
-                    coEvery { prepareNoteSplit() } returns splitProposal
-                    coEvery { proposeMigrationTransfersFromSplit(splitProposal) } returns scheduleFromSplit
-                    coEvery { submitNoteSplit(splitProposal, usk) } returns
-                        TransferResult.Success(TransactionId.new("splittx".toByteArray()))
-                }
-            val finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
-            val vm =
-                vm(
-                    router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
-                    zashiSpendingKeyDataSource = mockk { coEvery { getZashiSpendingKey() } returns usk },
-                    finalizeMigrationSchedule = finalizeMigrationSchedule,
-                    mode = MigrationMode.AUTOMATIC,
-                )
+    fun automaticConfirmUsesReviewedSplitOnceEvenAfterExpiry() = runTest {
+        verifySplit(TransferResult.Success(TransactionId.new("splittx".toByteArray())))
+        verifySplit(TransferResult.Expired)
+    }
 
-            advanceUntilIdle()
-            invokeOnConfirmAutomatic(vm, scheduleFromSplit)
-            advanceUntilIdle()
-
-            // Schedule is derived from the split before the split is submitted (the engine's own
-            // committed state is the recovery signal — no app-side write-ahead exists anymore).
-            coVerifyOrder {
-                sdk.proposeMigrationTransfersFromSplit(splitProposal)
-                sdk.submitNoteSplit(splitProposal, usk)
+    private suspend fun TestScope.verifySplit(result: TransferResult) {
+        val usk = mockk<UnifiedSpendingKey>()
+        val router = FakeNavigationRouter()
+        val splitProposal =
+            NoteSplitProposal(
+                outputNotes = listOf(100_000L),
+                fee = 1_000L,
+                proposalHandle = 42L,
+            )
+        val scheduleFromSplit =
+            MigrationSchedule(
+                transfers =
+                    listOf(
+                        TransferProposal(
+                            id = 300L,
+                            amountZatoshi = 100_000L,
+                            anchorHeight = 0L,
+                            nextExecutableAfterHeight = 100L,
+                            expiryHeight = 200L,
+                        )
+                    ),
+                estimatedDurationHours = 1,
+                proposalHandle = 42L,
+            )
+        val sdk =
+            mockk<OrchardMigrationSdk>(relaxed = true) {
+                coEvery { getMigrationState() } returns MigrationState.NotStarted
+                coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+                coEvery { isNoteSplitNeeded() } returns true
+                coEvery { prepareNoteSplit() } returns splitProposal
+                coEvery { proposeMigrationTransfersFromSplit(splitProposal) } returns scheduleFromSplit
+                coEvery { submitNoteSplit(splitProposal, usk) } returns result
             }
+        val finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        val vm =
+            vm(
+                router = router,
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                zashiSpendingKeyDataSource = mockk { coEvery { getZashiSpendingKey() } returns usk },
+                finalizeMigrationSchedule = finalizeMigrationSchedule,
+                mode = MigrationMode.AUTOMATIC,
+            )
+
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val displayed = assertNotNull(vm.state.value.content)
+        assertEquals(1, displayed.transfers.size)
+        coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+        coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
+        displayed.onConfirm()
+        advanceUntilIdle()
+        if (result is TransferResult.Success) {
+            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(refEq(scheduleFromSplit), usk) }
+        } else {
+            val failure = assertNotNull(vm.state.value.content?.failureSheet)
+            assertEquals(null, failure.onRetry)
+            displayed.onConfirm()
+            advanceUntilIdle()
+            coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
         }
+        coVerify(exactly = 1) { sdk.submitNoteSplit(any(), any()) }
+        collection.cancel()
+
+        // Schedule is derived from the split before the split is submitted (the engine's own
+        // committed state is the recovery signal — no app-side write-ahead exists anymore).
+        coVerifyOrder {
+            sdk.proposeMigrationTransfersFromSplit(splitProposal)
+            sdk.submitNoteSplit(splitProposal, usk)
+        }
+    }
 
     @Test
     fun immediateConfirmOnAViewOnlyAccountIsRefusedWithoutSigningOrAdopting() =
@@ -448,6 +462,76 @@ class MigrationReviewVMTest {
         coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
     }
 
+    @Test
+    fun reviewClearsWhenSelectionIsLostOrReplaced() = runTest {
+        for (mode in listOf(MigrationMode.IMMEDIATE, MigrationMode.AUTOMATIC)) {
+            val account = spendable<ZodlAccount>()
+            val selected = MutableStateFlow<WalletAccount?>(account)
+            val proposal = sweepFixture()
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+                coEvery { proposeImmediateMigration() } returns proposal
+                coEvery { proposeMigrationTransfers(any()) } returns
+                    MigrationSchedule(
+                        transfers = listOf(
+                            TransferProposal(
+                                id = 100L,
+                                amountZatoshi = 500_000L,
+                                anchorHeight = 0L,
+                                nextExecutableAfterHeight = 100L,
+                                expiryHeight = 200L,
+                            )
+                        ),
+                        estimatedDurationHours = 1,
+                        proposalHandle = 0L,
+                    )
+            }
+            val vm = vm(
+                router = FakeNavigationRouter(),
+                ownerAccount = account,
+                stillSelected = { selected.value === account },
+                getSelectedWalletAccount = mockk {
+                    coEvery { this@mockk() } returns account
+                    every { observe() } returns selected
+                },
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                mode = mode,
+            )
+            val collection = launch { vm.state.collect {} }
+            advanceUntilIdle()
+            assertNotNull(vm.state.value.content)
+            selected.value = if (mode == MigrationMode.IMMEDIATE) null else spendable<KeystoneAccount>()
+            advanceUntilIdle()
+            assertEquals(null, vm.state.value.content)
+            assertNotNull(vm.state.value.error)
+            collection.cancel()
+        }
+    }
+
+    @Test
+    fun expiredScheduleCannotBeReplacedOrRetriedWithoutAnotherReview() = runTest {
+        for (reason in listOf("StalePlan", "BoundaryCheckpointMissing")) {
+            val schedule = mockk<MigrationSchedule>(relaxed = true)
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+                coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+                coEvery { isNoteSplitNeeded() } returns false
+                coEvery { signAndStoreMigrationSchedule(any(), any()) } throws IllegalStateException(reason)
+            }
+            val vm = vm(
+                router = FakeNavigationRouter(),
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                mode = MigrationMode.AUTOMATIC,
+                restartMigrationScheduleRepository = mockk { every { consume(any()) } returns schedule },
+            )
+            advanceUntilIdle()
+            repeat(2) {
+                invokeOnConfirmAutomatic(vm, schedule)
+                advanceUntilIdle()
+            }
+            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+            coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+        }
+    }
+
     private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
         val method =
             MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
@@ -455,13 +539,6 @@ class MigrationReviewVMTest {
         method.invoke(vm, sched)
     }
 
-    // MigrationReviewVM's IMMEDIATE-mode `onConfirm` callback only becomes reachable through
-    // `state.value.content`, which is backed by a `combine(...).stateIn(WhileSubscribed)` chain
-    // that (by design, same as every other LCE-driven VM in this codebase, e.g.
-    // MigrationCompleteVM) only starts computing once actively collected — exercising it through a
-    // real subscriber is exactly the kind of Flow-timing plumbing this test isn't meant to be
-    // about. `MigrationCompleteVMTest.invokeOnDone` establishes the same
-    // call-the-private-handler-via-reflection pattern for the identical reason.
     private fun vm(
         router: NavigationRouter,
         ownerAccount: WalletAccount = spendable<ZodlAccount>(),
@@ -480,6 +557,7 @@ class MigrationReviewVMTest {
         mode: MigrationMode = MigrationMode.IMMEDIATE,
         useTor: Boolean = false,
         reviewOwner: String = "reviewed-account",
+        stillSelected: () -> Boolean = { true },
         tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
             coEvery { this@mockk.get("reviewed-account") } returns useTor
         },
@@ -489,6 +567,7 @@ class MigrationReviewVMTest {
         args = MigrationReviewArgs(mode, reviewOwner, useTor),
         migrationTor = tor,
         getOrchardMigrationSdk = getOrchardMigrationSdk,
+        pendingKeystonePczts = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true),
         pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
         restartMigrationScheduleRepository = restartMigrationScheduleRepository,
         finalizeMigrationSchedule = finalizeMigrationSchedule,
@@ -507,7 +586,7 @@ class MigrationReviewVMTest {
         migrationWrites = mockk<MigrationWalletWrites> {
             val owner = MigrationWriteOwner("reviewed-account", 0, 0)
             every { captureSelected() } returns owner
-            every { currentAccount(owner) } returns ownerAccount
+            every { currentAccount(owner) } answers { ownerAccount.takeIf { stillSelected() } }
             coEvery { mutate<Boolean>(owner, any()) } coAnswers {
                 secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
             }

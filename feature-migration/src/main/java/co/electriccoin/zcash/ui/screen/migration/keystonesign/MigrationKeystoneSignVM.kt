@@ -230,7 +230,6 @@ class MigrationKeystoneSignVM(
             if (!caller.isActive || !isCurrent(round)) throw CancellationException("Migration signing round changed")
         }
         requireCurrentRound()
-        var finalSchedule = sched
         val splitUnsignedPczt: ByteArray?
         val prepUnsignedPczts: List<Pair<Long, ByteArray>>
         val transferUnsignedPczts: List<Pair<Long, ByteArray>>
@@ -247,22 +246,11 @@ class MigrationKeystoneSignVM(
             accumulatedPrepSigned = existing.accumulatedPrepSigned
             accumulatedTransferSigned = existing.accumulatedTransferSigned
         } else {
-            // Opaque-handle contract (SDK 2.6.5+): createUnsignedNoteSplitPczt(proposal)
-            // and createUnsignedTransferPczts(schedule) must refer to the SAME cached plan
-            // (same proposalHandle) or the split call throws "plan superseded". When a
-            // split is needed we therefore prepare it and re-derive the schedule FROM it —
-            // proposeMigrationTransfersFromSplit() keeps the same handle — mirroring
-            // MigrationReviewVM's Zashi path, which re-derives for the same reason (a
-            // pre-split proposeMigrationTransfers() schedule can name denominations the
-            // split never actually mints). The re-derived schedule is written back to
-            // pendingSchedule so the scan screen finalizes THIS plan, not the pre-split one.
-            val needsSplit = sdk.isNoteSplitNeeded()
+            // Only the reviewed split and schedule share the approved SDK plan.
+            val splitProposal = pendingSchedule.reviewedSplit(accountKeyId, sched)
+            check(sdk.isNoteSplitNeeded() == (splitProposal != null)) { "Review the migration plan again" }
             requireCurrentRound()
-            if (needsSplit) {
-                val splitProposal = sdk.prepareNoteSplit()
-                requireCurrentRound()
-                val scheduleFromSplit = sdk.proposeMigrationTransfersFromSplit(splitProposal)
-                requireCurrentRound()
+            if (splitProposal != null) {
                 splitUnsignedPczt = sdk.createUnsignedNoteSplitPczt(splitProposal).toByteArray()
                 requireCurrentRound()
                 // The WHOLE note-split tree is built (and pre-signable) at commit — every
@@ -272,15 +260,14 @@ class MigrationKeystoneSignVM(
                 // AwaitingSignature forever).
                 prepUnsignedPczts =
                     sdk
-                        .createUnsignedPreparationPczts(scheduleFromSplit)
+                        .createUnsignedPreparationPczts(sched)
                         .filterNot { it.layer == 0 && it.index == 0 }
                         .map { it.id to it.pczt.toByteArray() }
                 requireCurrentRound()
                 transferUnsignedPczts =
                     sdk
-                        .createUnsignedTransferPczts(scheduleFromSplit)
+                        .createUnsignedTransferPczts(sched)
                         .map { it.first to it.second.toByteArray() }
-                finalSchedule = scheduleFromSplit
             } else {
                 splitUnsignedPczt = null
                 prepUnsignedPczts =
@@ -330,9 +317,8 @@ class MigrationKeystoneSignVM(
             accumulatedPrepSigned = accumulatedPrepSigned,
             accumulatedTransferSigned = accumulatedTransferSigned,
         )
-        if (finalSchedule !== sched) pendingSchedule.set(accountKeyId, finalSchedule)
         pendingKeystonePczts.set(accountKeyId, pczts)
-        activeRound = SigningRound(owner, finalSchedule, pczts)
+        activeRound = SigningRound(owner, sched, pczts)
         val totalRounds =
             keystoneBatchTotalRounds(
                 hasSplit = splitUnsignedPczt != null,

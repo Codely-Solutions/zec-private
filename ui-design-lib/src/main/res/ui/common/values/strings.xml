@@ -213,7 +213,7 @@
         successfully saved.</string>
     <string name="choose_server_relay">OHTTP via Zodl</string>
     <string name="choose_server_relay_unavailable">Unavailable. Choose another server to reconnect.</string>
-    <string name="choose_server_relay_detail">An independent relay hides your IP from the wallet server. Sync may be slower.</string>
+    <string name="choose_server_relay_detail">An independent relay hides your IP from the wallet server. Swap providers can still see your IP when Tor is off.</string>
     <string name="serverSetup_default">Default</string>
     <string name="serverSetup_performingTest">Performing server test…</string>
     <string name="serverSetup_couldTakeTime">This may take a moment…</string>
@@ -226,7 +226,7 @@
     <string name="serverSetup_refresh">Refresh</string>
     <string name="serverSetup_active">Active</string>
     <string name="serverSetup_testing">Testing</string>
-    <string name="choose_server_multi_server_info">We may use multiple servers to optimize performance. To reduce metadata exposure, choose Manual connection mode to select your single server of choice, and ensure Tor is enabled in Advanced Settings.</string>
+    <string name="choose_server_multi_server_info">Automatic can broadcast a transaction to several servers. Manual broadcasts to one. Speed tests may contact other servers.</string>
 
     <!-- ===== connect_keystone ===== -->
     <string name="keystone_addHWWallet_scan">Scan your device’s QR code to connect.</string>
@@ -383,7 +383,7 @@
     <string name="smartBanner_content_backup_info">Prevent potential loss of funds</string>
     <string name="smartBanner_content_backup_button">Start</string>
     <string name="smartBanner_content_disconnected_title">Wallet Disconnected</string>
-    <string name="smartBanner_content_disconnected_info">Check your connection and reload ZEC Private</string>
+    <string name="smartBanner_content_disconnected_info">Check your connection and wallet server</string>
     <string name="home_message_transparent_balance_subtitle">%1$s %2$s</string>
     <string name="smartBanner_content_shield_title">Unshielded Balance</string>
     <string name="smartBanner_content_currencyConversion_info">Enable to display fiat values</string>
@@ -420,8 +420,7 @@
         %s. Tap the \"Shield\" button below to make your transparent funds spendable and your total ZEC Private balance private. </string>
     <string name="smartBanner_help_shield_info2">This will create a shielding in-wallet transaction, consolidating your
         transparent and shielded funds. (Typical fee: &lt; %1$s %2$s)</string>
-    <string name="smartBanner_help_diconnected_info">You appear to be offline. Please restore your internet connection
-        to use ZEC Private wallet.</string>
+    <string name="smartBanner_help_diconnected_info">Sync has paused. Check your internet connection. If other apps work, the wallet server or your selected route may be unavailable. Try again later.</string>
     <string name="smartBanner_help_restore_title">Wallet Restore in Progress</string>
     <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
         wallets can take hours to restore. Follow these steps to prevent interruption:</string>
@@ -1252,6 +1251,7 @@
          Localizing them needs that test harness reworked first; tracked as a known gap. -->
     <string name="migration_status_done">Done</string>
 
+    <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
     <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To keep Tor on, choose immediate migration with wallet Tor enabled.</string>
     <string name="migrationPrivacy_walletTorOff">Wallet Tor is off</string>
     <string name="migrationPrivacy_bodyImmediate">Immediate migration uses your wallet’s Tor setting. Turn on Tor in Settings before continuing if you want to hide your IP address from the server.</string>
