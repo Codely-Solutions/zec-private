@@ -28230,10 +28230,10 @@ index 000000000..94fcb20e4
 +}
 diff --git a/sdk-ext-lib/src/test/java/cash/z/ecc/sdk/model/OhttpPolicyTest.kt b/sdk-ext-lib/src/test/java/cash/z/ecc/sdk/model/OhttpPolicyTest.kt
 new file mode 100644
-index 000000000..0b705e9f3
+index 000000000..e5c51a1ef
 --- /dev/null
 +++ b/sdk-ext-lib/src/test/java/cash/z/ecc/sdk/model/OhttpPolicyTest.kt
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,68 @@
 +package cash.z.ecc.sdk.model
 +
 +import cash.z.ecc.android.sdk.model.WalletAddress
@@ -28259,6 +28259,8 @@ index 000000000..0b705e9f3
 +    @Test
 +    fun mainnetPolicyRetainsRelayAndEnvelopeSettings() {
 +        val network = checkNotNull(WalletRelay.configuration(folder.newFolder().absolutePath).mainnet)
++        // Existing SDK submit plans store this host independently of the wallet marker.
++        check(network.gatewayHost == "ohttp-gateway.zodl.com")
 +        check(network.signingPublicKeyPq != null)
 +        check(network.relayUrl.split(',').size == 2)
 +    }

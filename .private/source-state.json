@@ -873,7 +873,7 @@
   "sdk-ext-lib/src/main/java/cash/z/ecc/sdk/type/ZcashNetwork.kt": "56b12c1c7005cbf9dbf887bd53e270bdf6c28796edc447e217046fb783278a05",
   "sdk-ext-lib/src/main/res/values/bools.xml": "14a95741ec0c7787842f9cd4ecf0c268a7a76250e0b411c126b6345f6220b130",
   "sdk-ext-lib/src/main/res/values/strings.xml": "6a04a0e4faacdd2b69d758c19a7ea412d73913740f61bd77bc419095a06e367c",
-  "sdk-ext-lib/src/test/java/cash/z/ecc/sdk/model/OhttpPolicyTest.kt": "7da68e6b70a4a723e7d69a710e3545b240a6f6a5377430b9902118f0c0050346",
+  "sdk-ext-lib/src/test/java/cash/z/ecc/sdk/model/OhttpPolicyTest.kt": "00c459a6d235b108481946d994e32fab628e33b4d46004c1977376b99d78dc49",
   "settings.gradle.kts": "47215da57ee33ae67dacec3a59c5dd9d8e9749920fc3f0b5b7223757fd4451bb",
   "spackle-android-lib/build.gradle.kts": "1ee517179a77c9210e49ee1d5babc36d0042c0e588978fa94b2ca5d420e6cf63",
   "spackle-android-lib/proguard-consumer.txt": "97d616e80babf01e8f5df1ca75847c8f8b0018d5020caab15daaf9126d3db814",
