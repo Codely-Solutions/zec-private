@@ -14,6 +14,7 @@ import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -58,7 +59,13 @@ class SendFiatFieldTest {
         )
         val typed = AmountState.newFromFiat("100", false, usd)
         val saver = AmountState.getSaver(context)
-        val saved = with(saver) { androidx.compose.runtime.saveable.SaverScope { true }.save(typed) }
+        val zero = AmountState.newFromZec("0", "0", true, usd, AmountField.FIAT, "USD")
+        val scope = androidx.compose.runtime.saveable.SaverScope { true }
+        val savedZero = with(saver) { scope.save(zero) }
+        val restoredZero = requireNotNull(saver.restore(requireNotNull(savedZero)))
+        val invalid = assertIs<AmountState.Invalid>(restoredZero.refreshFiat(context, true, usd))
+        assertEquals("0", invalid.fiatValue.getString(context))
+        val saved = with(saver) { scope.save(typed) }
         val restored = requireNotNull(saver.restore(requireNotNull(saved)))
         val unavailable = restored.refreshFiat(context, false, ExchangeRateState.OptedOut)
         assertEquals(typed, unavailable.refreshFiat(context, false, usd))

@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.toZatoshi
+import cash.z.ecc.sdk.extension.floor
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldParser
@@ -50,7 +51,7 @@ sealed interface AmountState {
         ): AmountState {
             val normalized = ZashiNumberTextFieldParser.normalizeInput(value)
             val expected = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
-            val sameCurrency = previousCode == null || expected == null || expected == previousCode
+            val sameCurrency = previousCode.matchesCurrency(expected)
             val fiatEdit = lastFieldChangedByUser == AmountField.FIAT
             val retainedFiat = if (fiatEdit && normalized.isNotBlank() && sameCurrency) {
                 fiatValue
@@ -58,31 +59,23 @@ sealed interface AmountState {
                 ""
             }
 
-            val zecAmount =
-                ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
-                    ?: return Invalid(
-                        stringRes(normalized),
-                        stringRes(retainedFiat),
-                        lastFieldChangedByUser
-                    )
-
-            val zatoshi =
-                try {
-                    zecAmount.convertZecToZatoshi()
-                } catch (_: IllegalArgumentException) {
-                    return Invalid(
-                        stringRes(normalized),
-                        stringRes(retainedFiat),
-                        lastFieldChangedByUser
-                    )
-                }
+            fun invalid() = Invalid(
+                stringRes(normalized), stringRes(retainedFiat), lastFieldChangedByUser,
+                previousCode.takeIf { retainedFiat.isNotEmpty() },
+            )
+            val zecAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized) ?: return invalid()
+            val zatoshi = try {
+                zecAmount.convertZecToZatoshi()
+            } catch (_: IllegalArgumentException) {
+                return invalid()
+            }
 
             val currencyConversion = exchangeRateState.usableConversion()
 
             // Note that the zero funds sending is supported for sending a memo-only shielded transaction
             return when {
                 (zatoshi.value == 0L && isTransparentOrTextRecipient) -> {
-                    Invalid(stringRes(normalized), stringRes(retainedFiat), lastFieldChangedByUser)
+                    invalid()
                 }
 
                 else -> {
@@ -112,15 +105,18 @@ sealed interface AmountState {
             fiatValue: String,
             isTransparentOrTextRecipient: Boolean,
             exchangeRateState: ExchangeRateState,
+            roundForSend: Boolean = true,
         ): AmountState {
             val normalized = ZashiNumberTextFieldParser.normalizeInput(fiatValue)
             val fiatAmount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
             val conversion = exchangeRateState.usableConversion()
             val code = (exchangeRateState as? ExchangeRateState.Data)?.expectedCurrency?.code
-            val zatoshi = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
+            val converted = fiatAmount?.let { conversion?.toZatoshi(amount = it) }
+            val zatoshi = if (roundForSend) converted?.floor() else converted
+            val invalidZero = zatoshi?.value == 0L && (isTransparentOrTextRecipient || fiatAmount?.signum() == 1)
 
             // A later recipient or rate change must not revive a previous ZEC amount.
-            return if (zatoshi == null || (zatoshi.value == 0L && isTransparentOrTextRecipient)) {
+            return if (zatoshi == null || invalidZero) {
                 Invalid(
                     value = stringRes(""),
                     fiatValue = stringRes(normalized),
@@ -228,11 +224,14 @@ internal fun AmountState.refreshFiat(
     context: Context,
     publicRecipient: Boolean,
     rate: ExchangeRateState,
+    roundForSend: Boolean = true,
 ): AmountState {
     val expected = (rate as? ExchangeRateState.Data)?.expectedCurrency?.code
     val input = if (expected != null && expected != fiatCode) "" else fiatValue.getString(context)
     return when {
         expected == null -> AmountState.Invalid(stringRes(""), stringRes(input), AmountField.FIAT, fiatCode)
-        else -> AmountState.newFromFiat(input, publicRecipient, rate)
+        else -> AmountState.newFromFiat(input, publicRecipient, rate, roundForSend)
     }
 }
+
+private fun String?.matchesCurrency(expected: String?) = this != null && (expected == null || this == expected)

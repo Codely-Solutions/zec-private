@@ -17,9 +17,9 @@ class CreateProposalUseCase(
     private val navigationRouter: NavigationRouter,
 ) {
     internal suspend operator fun invoke(zecSend: ZecSend, floor: Boolean, origin: PaymentReviewOrigin) {
-        val normalized = if (floor) zecSend.copy(amount = zecSend.amount.floor()) else zecSend
+        require(!floor || zecSend.amount == zecSend.amount.floor()) { "Review the rounded payment amount" }
         try {
-            review.open(origin, PaymentDraft.Send(normalized)) { route, _ ->
+            review.open(origin, PaymentDraft.Send(zecSend)) { route, _ ->
                 NavigationCommand.Forward(listOf(route))
             }
         } catch (_: TexUnsupportedOnKSException) {

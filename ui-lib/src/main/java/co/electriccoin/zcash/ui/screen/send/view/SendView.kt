@@ -535,6 +535,7 @@ fun SendFormAmountTextField(
     setAmountState: (AmountState) -> Unit,
     spendableShieldedBalance: Zatoshi?,
     enabled: Boolean = true,
+    roundForSend: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -663,6 +664,7 @@ fun SendFormAmountTextField(
                                 fiatValue = newValue,
                                 isTransparentOrTextRecipient = isTransparentOrTextRecipient,
                                 exchangeRateState = exchangeRateState,
+                                roundForSend = roundForSend,
                             )
                         )
                     },

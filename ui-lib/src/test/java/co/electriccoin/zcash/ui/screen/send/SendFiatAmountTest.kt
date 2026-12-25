@@ -46,7 +46,7 @@ class SendFiatAmountTest {
             val edited = assertIs<AmountState.Valid>(AmountState.newFromZec("2", "100", true, unavailable))
             assertEquals(stringRes(""), edited.fiatValue)
             assertEquals(Zatoshi(200_000_000), edited.zatoshi)
-            val fiatEdit = AmountState.newFromZec("1", "100", true, unavailable, AmountField.FIAT)
+            val fiatEdit = AmountState.newFromZec("1", "100", true, unavailable, AmountField.FIAT, "USD")
             assertEquals(stringRes("100"), fiatEdit.fiatValue)
         }
         val zero = assertIs<AmountState.Invalid>(AmountState.newFromZec("0", "100", true, rate))
@@ -70,6 +70,21 @@ class SendFiatAmountTest {
             assertEquals(stringRes(""), AmountState.newFromZec("1", "100", false, invalid).fiatValue)
         }
         assertIs<AmountState.Valid>(AmountState.newFromFiat("50", false, rate))
+    }
+
+    @Test
+    fun sendValidatesTheRoundedAmountBeforeReviewAndLeavesDonationsExact() {
+        val quote = rate.copy(currencyConversion = FiatCurrencyConversion(Clock.System.now(), 400.0, FiatCurrency.USD))
+        for (public in listOf(true, false)) {
+            assertIs<AmountState.Invalid>(AmountState.newFromFiat("0.01", public, quote))
+            val valid = assertIs<AmountState.Valid>(AmountState.newFromFiat("0.03", public, quote))
+            assertEquals(Zatoshi(5_000), valid.zatoshi)
+        }
+        assertIs<AmountState.Valid>(AmountState.newFromFiat("0", false, quote))
+        val donation = AmountState.newFromFiat("0.01", false, quote, roundForSend = false)
+        assertEquals(Zatoshi(2_500), assertIs<AmountState.Valid>(donation).zatoshi)
+        val exact = AmountState.newFromZec("0.000025", "", true, quote)
+        assertEquals(Zatoshi(2_500), assertIs<AmountState.Valid>(exact).zatoshi)
     }
 
     @Test

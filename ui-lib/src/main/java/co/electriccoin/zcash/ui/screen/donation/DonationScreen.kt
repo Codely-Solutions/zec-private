@@ -61,7 +61,7 @@ fun DonationScreen(entry: NavBackStackEntry) {
     LaunchedEffect(exchangeRate, busy) {
         if (!busy) {
             amountState = if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
-                amountState.refreshFiat(context, false, exchangeRate)
+                amountState.refreshFiat(context, false, exchangeRate, roundForSend = false)
             } else {
                 AmountState.newFromZec(
                     amountState.value.getString(context), amountState.fiatValue.getString(context), false, exchangeRate
@@ -94,7 +94,7 @@ fun DonationScreen(entry: NavBackStackEntry) {
             val reviewedAmount = zatoshi ?: return@review
             if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
                 val latest = rates.state.value
-                val current = amountState.refreshFiat(context, false, latest)
+                val current = amountState.refreshFiat(context, false, latest, roundForSend = false)
                 if (current !is AmountState.Valid || current.zatoshi != reviewedAmount) {
                     amountState = current
                     return@review
