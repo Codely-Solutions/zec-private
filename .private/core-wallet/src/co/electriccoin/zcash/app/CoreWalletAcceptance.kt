@@ -175,6 +175,7 @@ class CoreWalletAcceptance {
                     awaitReviewSync()
                     val sdk = dependency<SynchronizerProvider>().getSynchronizer()
                     val account = dependency<AccountDataSource>().getZashiAccount()
+                    verifyShieldedMax(destination, before, proposals)
                     beginClipboardCheck(state)
                     val multiUri = "zcash:$destination?amount=0.001&address.1=" +
                         state.getString("senderAddress") + "&amount.1=0.001"
@@ -199,7 +200,11 @@ class CoreWalletAcceptance {
                     save(state.put("multiRecipientSdkAccepted", true).put("multiRecipientRejectedByWallet", true)
                         .put("multiRecipientPayments", requested).put("multiRecipientSubmitted", false))
                     co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy.setIsolatedTestnetRecipient(destination)
-                    dependency<NavigationRouter>().forward(co.electriccoin.zcash.ui.screen.donation.DonationArgs("2"))
+                    dependency<NavigationRouter>().replace(co.electriccoin.zcash.ui.screen.donation.DonationArgs("2"))
+                    waitUi(
+                        context.getString(co.electriccoin.zcash.ui.R.string.private_support_add_message),
+                        "donation_ready"
+                    )
                     enterEditableText("0.01")
                     clickUi(context.getString(co.electriccoin.zcash.ui.R.string.private_support_add_message), "expand_memo")
                     enterEditableText(reviewedDonationMemo, co.electriccoin.zcash.ui.screen.send.SendTag.SEND_MEMO_FIELD)
@@ -1068,6 +1073,36 @@ class CoreWalletAcceptance {
         val node = findUi(text, true, false, UiProbe()) ?: return false
         node.recycle()
         return true
+    }
+
+    // The controller also compiles this source against the previous APK, which lacks the Max labels.
+    // Only the upgraded wallet runs this step. Missing controls must fail the check.
+    private suspend fun verifyShieldedMax(destination: String, before: Long, proposals: ZashiProposalRepository) {
+        fun label(name: String): String {
+            val id = context.resources.getIdentifier(name, "string", context.packageName)
+            check(id != 0)
+            return context.getString(id)
+        }
+        val action = label("private_max_review")
+        dependency<NavigationRouter>().forward(
+            co.electriccoin.zcash.ui.screen.send.Send(destination, cash.z.ecc.sdk.model.AddressType.UNIFIED)
+        )
+        waitUi(context.getString(co.electriccoin.zcash.ui.R.string.send_amount), "max_form")
+        scrollToText(action)
+        clickUi(action, "form_review")
+        val review = withTimeout(60_000) { proposals.transactionProposal.filterNotNull().first() }
+        check(review is co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal)
+        check(review.destination.address == destination && review.memo.value.isEmpty() && !review.isDonation)
+        check(review.amount.value > 0 && (review.amount + review.proposal.totalFeeRequired()).value == before)
+        if (review.proposal.usesOrchardInputs()) {
+            clickUi(context.getString(co.electriccoin.zcash.ui.R.string.send_orchardWarning_continue), "max_orchard")
+        }
+        waitUi(label("private_max_title").uppercase(), "max_review")
+        check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        withTimeout(15_000) { proposals.transactionProposal.first { it == null } }
+        waitUi(context.getString(co.electriccoin.zcash.ui.R.string.send_amount), "max_cancelled")
+        scrollToText(action)
+        check(approvalActions == 0 && proposals.submitState.value == null && balance() == before)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
