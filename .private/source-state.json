@@ -1846,7 +1846,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownScreen.kt": "ab3ae08e1886b3ed23d59a5101b57cfd17c725e2b4386fc3345d38503efa4619",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt": "d28919fa80f3036cff60f7708dcb91346a6fa51bf605e80008b1e59e83776c14",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt": "91bbd8a8f6640d1cccaea2295fc7d526fd872ad9eead83f7c2ef6e110d49fdcf",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt": "3e51fad8515c1b4eccf3417bdc301bfa4f819ef182a49e6056be70f349f13a10",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt": "0e994827b9bf5dfab8064e29cac3a70aaef2738bbb6409e252756b31ccc0ecdd",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt": "cd2243180fbd45ada569d7f05b7ff1f882efb8e38e650624a7a8f282e25d0975",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt": "7c4cc40d3ed5dfc04cf0bf4e1647f833651985f9eae1011d1f29511722c2b0b8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt": "d94312de44ce7a23ec85824fc6a522ea90b121e9e32c30182135f5c83d09a00e",

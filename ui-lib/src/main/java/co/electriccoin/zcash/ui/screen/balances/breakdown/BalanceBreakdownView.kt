@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,7 +134,7 @@ private fun BottomSheetContent(
 }
 
 @Composable
-internal fun PqBalance(item: BalanceBreakdownItemState?) {
+internal fun ColumnScope.PqBalance(item: BalanceBreakdownItemState?) {
     if (item == null || !LocalBalancesAvailable.current) return
     Spacer(8.dp)
     BalanceCard(item, modifier = Modifier.fillMaxWidth())

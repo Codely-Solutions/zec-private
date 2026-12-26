@@ -55981,19 +55981,21 @@ index d9d2b9f3d..1d7673ada 100644
 -            ticker = data.expectedCurrency.symbol,
 +            ticker = conversion.fiatCurrency.symbol,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
-index bd88cb940..10c1bc2a9 100644
+index bd88cb940..4eaf4f1dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
-@@ -26,0 +27 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.ColumnScope
+@@ -26,0 +28 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.R
-@@ -90 +91 @@ private fun BottomSheetContent(
+@@ -90 +92 @@ private fun BottomSheetContent(
 -            BalanceCard(state.total, modifier = Modifier.fillMaxWidth())
 +            state.total?.let { BalanceCard(it, modifier = Modifier.fillMaxWidth()) }
-@@ -105,0 +107 @@ private fun BottomSheetContent(
+@@ -105,0 +108 @@ private fun BottomSheetContent(
 +            PqBalance(state.pqTransparent)
-@@ -132,0 +135,13 @@ private fun BottomSheetContent(
+@@ -132,0 +136,13 @@ private fun BottomSheetContent(
 +@Composable
-+internal fun PqBalance(item: BalanceBreakdownItemState?) {
++internal fun ColumnScope.PqBalance(item: BalanceBreakdownItemState?) {
 +    if (item == null || !LocalBalancesAvailable.current) return
 +    Spacer(8.dp)
 +    BalanceCard(item, modifier = Modifier.fillMaxWidth())
