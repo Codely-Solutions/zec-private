@@ -27,9 +27,28 @@ class Zip321PaymentCountTest {
     @Test
     fun generatedRequestPreservesTheExactPayment() = runBlocking {
         val uri = Zip321BuildUriUseCase()(RECIPIENT, java.math.BigDecimal("0.00000057"), "")
-        val payment = assertIs<Zip321ParseUriValidation.Valid>(validator()(uri)).payment.payments.single()
-        kotlin.test.assertEquals(RECIPIENT, payment.recipientAddress.value)
-        kotlin.test.assertEquals("0.00000057", payment.nonNegativeAmount?.toZecValueString())
+        val payment = assertIs<Zip321ParseUriValidation.Valid>(validator()(uri))
+        kotlin.test.assertEquals(RECIPIENT, payment.recipient)
+        kotlin.test.assertEquals("0.00000057", payment.amount?.toPlainString())
+    }
+
+    @Test
+    fun shortUnifiedRequestRequiresSdkConfirmationAndNeverDropsExtraFields() = runBlocking {
+        val address = "u1" + "x".repeat(90)
+        val uri = "zcash:$address?amount=0.00000057"
+        val sdk = mockk<Synchronizer>()
+        coEvery { sdk.validateAddress(address) } returns AddressType.Unified
+        coEvery { sdk.isTPQAddress(address) } returns true
+        val parse = Zip321ParseUriValidationUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
+        val result = assertIs<Zip321ParseUriValidation.Valid>(parse(uri))
+        kotlin.test.assertEquals(address, result.recipient)
+        kotlin.test.assertEquals(address, result.editableDraft().address)
+        kotlin.test.assertEquals(57L, result.editableDraft().amount.value)
+        kotlin.test.assertEquals("0.00000057", result.amount?.toPlainString())
+        assertIs<Zip321ParseUriValidation.Invalid>(parse("$uri&req-extra=1"))
+        coEvery { sdk.isTPQAddress(address) } returns false
+        assertIs<Zip321ParseUriValidation.Invalid>(parse(uri))
+        Unit
     }
 
     @Test

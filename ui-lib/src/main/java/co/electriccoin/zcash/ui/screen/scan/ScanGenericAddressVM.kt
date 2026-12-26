@@ -76,9 +76,8 @@ internal class ScanGenericAddressVM(
         accepted(navigateToScanAddress.onScanned(result.address, null, args, rawInput = raw))
 
     private fun onZip321Scanned(result: Zip321ParseUriValidation.Valid, raw: String) {
-        val payment = result.payment.payments[0]
-        val amount = payment.nonNegativeAmount?.toZecValueString()?.toBigDecimal() ?: BigDecimal.ZERO
-        accepted(navigateToScanAddress.onScanned(payment.recipientAddress.value, amount, args, rawInput = raw))
+        val amount = result.amount ?: BigDecimal.ZERO
+        accepted(navigateToScanAddress.onScanned(result.recipient, amount, args, rawInput = raw))
     }
 
     private fun onInvalidImage(result: ImageToQrCodeResult, visit: PickerVisit) =

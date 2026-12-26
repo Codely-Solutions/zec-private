@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.NetworkDimension
+import co.electriccoin.zcash.ui.common.model.PublicPayment
+import co.electriccoin.zcash.ui.common.model.plainPqPayment
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,9 @@ class Zip321ParseUriValidationUseCase(
         val paymentRequest =
             withContext(Dispatchers.Default) {
                 runCatching {
+                    synchronizer.plainPqPayment(zip321Uri)?.let {
+                        return@withContext Zip321ParseUriValidation.Valid.publicPayment(zip321Uri, it)
+                    }
                     ZIP321.request(
                         uriString = zip321Uri,
                         context =
@@ -41,6 +46,7 @@ class Zip321ParseUriValidationUseCase(
             }
 
         return when (paymentRequest) {
+            is Zip321ParseUriValidation.Valid -> paymentRequest
             is ZIP321.ParserResult.Request -> {
                 if (paymentRequest.paymentRequest.payments.size == 1) {
                     Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
@@ -84,10 +90,27 @@ class Zip321ParseUriValidationUseCase(
         }
 
     sealed class Zip321ParseUriValidation {
-        data class Valid(
+        class Valid private constructor(
             val zip321Uri: String,
-            val payment: PaymentRequest,
-        ) : Zip321ParseUriValidation()
+            private val payment: PaymentRequest?,
+            private val publicPayment: PublicPayment?,
+        ) : Zip321ParseUriValidation() {
+            constructor(uri: String, payment: PaymentRequest) : this(uri, payment, null)
+
+            val isSingle get() = publicPayment != null || payment?.payments?.size == 1
+            val recipient get() = publicPayment?.address
+                ?: checkNotNull(payment).payments.single().recipientAddress.value
+            val amount get() = publicPayment?.amount
+                ?: payment?.payments?.single()?.nonNegativeAmount?.toZecValueString()?.toBigDecimal()
+
+            internal fun editableDraft() = publicPayment?.let {
+                PrefillSendData.All(amount = it.zatoshi, address = it.address, fee = null, memos = null)
+            } ?: checkNotNull(payment).editableDraft()
+
+            internal companion object {
+                fun publicPayment(uri: String, payment: PublicPayment) = Valid(uri, null, payment)
+            }
+        }
 
         data class SingleAddress(
             val address: String

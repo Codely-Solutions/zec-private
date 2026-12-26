@@ -25,6 +25,7 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.paymentRecipient
+import co.electriccoin.zcash.ui.common.model.plainPqPayment
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
@@ -163,6 +164,17 @@ class ProposalDataSourceImpl(
         withContext(Dispatchers.IO) {
             account.requireSpendable()
             getOrThrow { synchronizer ->
+                synchronizer.plainPqPayment(zip321Uri)?.let { request ->
+                    val amount = request.zatoshi
+                    val destination = synchronizer.paymentRecipient(request.address, account, amount, hasMemo = false)
+                    require(destination is WalletAddress.TPQ && destination.address != DonationPolicy.recipient())
+                    val send = ZecSend(destination = destination, amount = amount, memo = Memo(""), proposal = null)
+                    return@getOrThrow Zip321TransactionProposal(
+                        destination, amount, send.memo,
+                        synchronizer.proposeSend(account = account.sdkAccount, send = send)
+                            .requireCompatibleSaplingInputs()
+                    )
+                }
                 val payment =
                     when (
                         val request =
@@ -203,7 +215,7 @@ class ProposalDataSourceImpl(
                     destination = destination,
                     amount = amount,
                     memo = Memo(payment.memo?.data?.decodeToString() ?: ""),
-                    proposal = synchronizer.proposeCheckedPayment(account, zip321Uri, destination, amount)
+                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
                         .requireCompatibleSaplingInputs(),
                 ).also { reviewed ->
                     if (reviewed.destination.address == DonationPolicy.recipient()) {
@@ -471,32 +483,6 @@ class ProposalDataSourceImpl(
             throw TransactionProposalNotCreatedException(e)
         }
 }
-
-// Slipstream 9.1 rejects TPQ recipients in URIs even when its transfer API accepts the same payment.
-// Use that API only for a single exact address and amount. Preserve the whole URI for any other fields.
-private suspend fun Synchronizer.proposeCheckedPayment(
-    owner: WalletAccount,
-    uri: String,
-    destination: WalletAddress,
-    amount: Zatoshi,
-): Proposal {
-    if (destination is WalletAddress.TPQ) {
-        val prefix = "zcash:${destination.address}?amount="
-        val value = uri.removePrefix(prefix)
-        if (plainZecAmount.matches(value) &&
-            value.toBigDecimal().movePointRight(ZEC_DECIMAL_PLACES).longValueExact() == amount.value
-        ) {
-            return proposeSend(
-                account = owner.sdkAccount,
-                send = ZecSend(destination = destination, amount = amount, memo = Memo(""), proposal = null)
-            )
-        }
-    }
-    return proposeFulfillingPaymentUri(account = owner.sdkAccount, uri = uri)
-}
-
-private const val ZEC_DECIMAL_PLACES = 8
-private val plainZecAmount = Regex("[0-9]{1,8}([.][0-9]{1,8})?")
 
 private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
     txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
