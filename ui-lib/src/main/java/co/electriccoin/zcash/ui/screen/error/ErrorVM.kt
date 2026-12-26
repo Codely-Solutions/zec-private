@@ -9,7 +9,9 @@ import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.errorCopy
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
-import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
+import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
+import co.electriccoin.zcash.ui.common.datasource.UnsupportedZip321PaymentCountException
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -42,21 +44,9 @@ class ErrorVM(
         }
 
     private fun createSyncErrorState(args: ErrorArgs.SyncError) =
-        ErrorState(
-            title = stringRes(R.string.smartBanner_help_syncError_title),
-            message = stringRes(args.synchronizerError.getStackTrace(STACKTRACE_LIMIT).orEmpty()),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args) }
-                ),
-            onBack = ::onBack,
-        )
+        dialog(stringRes(R.string.smartBanner_help_syncError_title), stringRes(R.string.private_sync_error)) {
+            sendReportClick(args)
+        }
 
     private fun createKeystoneAccountUnsupportedState(args: ErrorArgs.KeystoneAccountUnsupported) =
         ErrorState(
@@ -103,100 +93,52 @@ class ErrorVM(
         )
 
     private fun createShieldingErrorState(args: ErrorArgs.ShieldingError) =
-        ErrorState(
-            title = stringRes(R.string.shieldFunds_error_title),
-            message =
-                when (args.error) {
-                    is SubmitResult.Error,
-                    is SubmitResult.GrpcFailure -> {
-                        stringRes(R.string.shieldFunds_error_gprc_message)
-                    }
+        dialog(
+            stringRes(R.string.shieldFunds_error_title),
+            stringRes(
+                if (args.error is SubmitResult.Partial) R.string.private_shield_partial
+                else R.string.shieldFunds_error_gprc_message
+            )
+        ) {
+            sendReportClick(args)
+        }
 
-                    is SubmitResult.Failure -> {
-                        stringRes(
-                            R.string.shieldFunds_error_failure_message,
-                            stringRes(
-                                buildString {
-                                    appendLine("Error code: ${args.error.code}")
-                                    appendLine(args.error.description ?: "Unknown error")
-                                }
-                            )
-                        )
-                    }
-
-                    is SubmitResult.Partial -> {
-                        stringRes(
-                            R.string.shieldFunds_error_failure_message,
-                            args.error.statuses.joinToString()
-                        )
-                    }
-
-                    is SubmitResult.Success -> {
-                        stringRes("")
-                    }
-                },
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args) }
-                ),
-            onBack = ::onBack,
-        )
-
-    /**
-     * [AccountOperationUnsupportedException] is a product limitation, not a failure — it gets the
-     * copy of its kind instead of the generic title plus a stack trace.
-     */
     private fun createGeneralErrorState(args: ErrorArgs.General): ErrorState {
-        val unsupported =
-            (args.exception as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
-        return ErrorState(
-            title = unsupported?.title ?: stringRes(R.string.error_general_title),
-            message =
-                unsupported?.message
-                    ?: stringRes(
-                        R.string.error_general_message,
-                        stringRes(args.exception.stackTraceToString().take(STACKTRACE_LIMIT))
-                    ),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
-                ),
-            onBack = ::onBack,
-        )
+        val exception = args.exception
+        val unsupported = (exception as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
+        val message = when (exception) {
+            is FreshShieldedAddressUnavailableException -> R.string.private_fresh_address_unavailable
+            is UnsupportedZip321PaymentCountException -> R.string.private_single_payment_required
+            else -> args.messageRes ?: R.string.error_general_message
+        }
+        return dialog(
+            unsupported?.title ?: stringRes(R.string.error_general_title),
+            unsupported?.message ?: stringRes(message)
+        ) { sendReportClick(exception) }
     }
 
     private fun createGeneralShieldingErrorState(args: ErrorArgs.ShieldingGeneralError) =
-        ErrorState(
-            title = stringRes(R.string.shieldFunds_error_title),
-            message =
-                stringRes(
-                    R.string.shieldFunds_error_failure_message,
-                    stringRes(args.exception.stackTraceToString().take(STACKTRACE_LIMIT))
-                ),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception, args.permitsReport) }
-                ),
-            onBack = ::onBack,
-        )
+        dialog(stringRes(R.string.shieldFunds_error_title), stringRes(R.string.shieldFunds_error_gprc_message)) {
+            sendReportClick(args.exception, args.permitsReport)
+        }
+
+    private fun dialog(
+        title: StringResource,
+        message: StringResource,
+        report: () -> Unit,
+    ) = ErrorState(
+        title = title,
+        message = message,
+        positive = ButtonState(
+            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
+            onClick = ::onBack
+        ),
+        negative = ButtonState(
+            text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
+            onClick = report
+        ),
+        onBack = ::onBack,
+    )
 
     private fun sendReportClick(args: ErrorArgs.ShieldingError) =
         viewModelScope.launch {

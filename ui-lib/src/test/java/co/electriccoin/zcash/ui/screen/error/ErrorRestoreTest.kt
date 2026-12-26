@@ -12,7 +12,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.LocalNavController
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
+import co.electriccoin.zcash.ui.common.datasource.UnsupportedZip321PaymentCountException
+import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.model.SynchronizerError
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.dialogComposable
+import kotlin.test.assertEquals
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import io.mockk.mockk
 import org.junit.After
@@ -36,6 +43,35 @@ class ErrorRestoreTest {
 
     @After
     fun close() = context.close()
+
+    private fun state(args: ErrorArgs) = ErrorVM(args, mockk(), mockk(), mockk()).state.value
+
+    @Test
+    fun rawErrorsNeverSupplyDialogInstructions() {
+        val error = IllegalArgumentException("Synthetic private detail")
+        val cases = listOf(
+            ErrorArgs.General(error) to R.string.error_general_message,
+            ErrorArgs.General(FreshShieldedAddressUnavailableException()) to R.string.private_fresh_address_unavailable,
+            ErrorArgs.General(UnsupportedZip321PaymentCountException()) to R.string.private_single_payment_required,
+            ErrorArgs.SyncError(SynchronizerError.Processor(error)) to R.string.private_sync_error,
+            ErrorArgs.ShieldingGeneralError(error) { true } to R.string.shieldFunds_error_gprc_message,
+            ErrorArgs.ShieldingError(SubmitResult.Failure(emptyList(), 1, error.message)) { true } to
+                R.string.shieldFunds_error_gprc_message,
+            ErrorArgs.ShieldingError(SubmitResult.Partial(emptyList(), listOf("private"))) { true } to
+                R.string.private_shield_partial,
+        )
+        for ((args, resource) in cases) assertEquals(stringRes(resource), state(args).message)
+    }
+
+    @Test
+    fun generalDialogRendersGuidanceAndDismissAction() {
+        val view = state(ErrorArgs.General(IllegalArgumentException("Synthetic private detail")))
+        compose.setContent { ZcashTheme { DialogView(view) } }
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(app.getString(R.string.error_general_message)).assertIsDisplayed()
+        compose.onNodeWithText("Synthetic private detail", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(co.electriccoin.zcash.ui.design.R.string.general_ok)).assertIsDisplayed()
+    }
 
     @Test
     fun missingProcessLocalErrorsReturnToTheUnderlyingWallet() {

@@ -12,11 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-/**
- * A Ledger refusal is a product limitation, not a crash, so both error surfaces render its own
- * copy rather than the generic title plus a stack trace — and the Lce sheet does so even when the
- * call site passed a title of its own, because no call site can know a Ledger was selected.
- */
+/** A Ledger refusal has specific guidance even when the caller supplied a generic title. */
 class LedgerErrorCopyTest {
     @Test
     fun theLceSheetOverridesWhateverTheCallSitePassed() {
@@ -70,7 +66,7 @@ class LedgerErrorCopyTest {
     }
 
     @Test
-    fun theErrorDialogStillShowsTheStackTraceForAnythingElse() {
+    fun unknownErrorsUseFixedWalletGuidance() {
         val vm =
             ErrorVM(
                 args = ErrorArgs.General(RuntimeException("boom")),

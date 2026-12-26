@@ -108,7 +108,8 @@ sealed interface ErrorArgs {
     ) : ErrorArgs
 
     data class General(
-        val exception: Exception
+        val exception: Exception,
+        @androidx.annotation.StringRes val messageRes: Int? = null,
     ) : ErrorArgs
 
     /**

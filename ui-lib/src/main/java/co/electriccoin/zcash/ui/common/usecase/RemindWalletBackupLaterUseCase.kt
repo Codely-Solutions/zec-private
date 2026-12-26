@@ -56,7 +56,10 @@ class RemindWalletBackupLaterUseCase(
                 }
             }.onFailure {
                 error.showFromVisit(
-                    entryId, permits, ErrorArgs.General(IOException("Could not save the backup reminder."))
+                    entryId, permits, ErrorArgs.General(
+                        IOException("Could not save the backup reminder."),
+                        co.electriccoin.zcash.ui.R.string.private_reminder_not_saved
+                    )
                 )
             }.getOrNull() == true
             if (saved) navigation.navigateFromVisit(entryId, permits) { NavigationCommand.BackToRoot }

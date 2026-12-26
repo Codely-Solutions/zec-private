@@ -288,10 +288,15 @@
 
     <!-- ===== error ===== -->
     <string name="error_general_title">Ocurrió un error</string>
-    <string name="error_general_message">Causa desconocida. Por favor, exporta el diagnóstico si el problema persiste.\n\n%s</string>
+    <string name="error_general_message">Si estabas haciendo un pago, consulta Actividad antes de repetirlo. Si el problema persiste, envía un informe.</string>
+    <string name="private_shield_partial">Quedaron transacciones de protección sin enviar. Consulta Actividad antes de volver a intentarlo.</string>
+    <string name="private_sync_error">Es posible que tu saldo y tus pagos recientes no estén al día. Comprueba tu conexión y espera a que termine la sincronización.</string>
+    <string name="private_single_payment_required">Esta cartera solo admite solicitudes de un pago. Pide una solicitud por cada pago.</string>
+    <string name="private_invalid_swap_recipient">Comprueba que la dirección del destinatario corresponda al activo y a la red seleccionados.</string>
+    <string name="private_reminder_not_saved">No se pudo guardar el recordatorio. Vuelve a configurarlo o haz una copia de seguridad ahora.</string>
+    <string name="private_fresh_address_unavailable">No se pudo crear una nueva dirección protegida. Espera a que termine la sincronización y vuelve a intentarlo.</string>
     <string name="smartBanner_help_syncError_title">Error de sincronización</string>
     <string name="shieldFunds_error_title">Error de protección</string>
-    <string name="shieldFunds_error_failure_message">Ocurrió un error durante la última transacción de protección. Puedes intentarlo nuevamente más tarde o reportar este problema si persiste.\n\n%s</string>
     <string name="shieldFunds_error_gprc_message">Se produjo un error al proteger los fondos. Consulta la actividad antes de volver a intentarlo.</string>
     <string name="error_keystone_firmware_title">Actualización de Firmware de Keystone Requerida</string>
     <string name="error_keystone_firmware_message">El firmware de tu Keystone (%1$s) está por debajo de la versión mínima admitida (%2$s). Actualiza el firmware de tu dispositivo y vuelve a intentarlo.</string>

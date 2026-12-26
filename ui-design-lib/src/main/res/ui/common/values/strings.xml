@@ -300,12 +300,15 @@
 
     <!-- ===== error ===== -->
     <string name="error_general_title">An error occurred</string>
-    <string name="error_general_message">Unknown cause. Export diagnostics if the problem persists
-        .\n\n%s</string>
+    <string name="error_general_message">If you were making a payment, check Activity before trying again. If the problem continues, send a report.</string>
+    <string name="private_shield_partial">Some shielding transactions were not submitted. Check Activity before trying again.</string>
+    <string name="private_sync_error">Your balance and recent payments may be out of date. Check your connection and let the wallet finish syncing.</string>
+    <string name="private_single_payment_required">This wallet can only open requests for one payment. Ask for a separate request for each payment.</string>
+    <string name="private_invalid_swap_recipient">Check that the recipient address matches the selected asset and network.</string>
+    <string name="private_reminder_not_saved">The wallet could not save your backup reminder. Set it again or back up your wallet now.</string>
+    <string name="private_fresh_address_unavailable">The wallet could not create a new shielded address. Wait for sync to finish and try again.</string>
     <string name="smartBanner_help_syncError_title">Syncing error</string>
     <string name="shieldFunds_error_title">Shielding error</string>
-    <string name="shieldFunds_error_failure_message">An error happened during the last shielding transaction. You can try again
-        later or report this issue if the problem persists.\n\n%s</string>
     <string name="shieldFunds_error_gprc_message">Shielding encountered an error. Check Activity before trying again.</string>
     <string name="error_keystone_firmware_title">Keystone Firmware Update Required</string>
     <string name="error_keystone_firmware_message">Your Keystone’s firmware (%1$s) is below the minimum supported version (%2$s). Update your device’s firmware, then try again.</string>

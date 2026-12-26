@@ -209,7 +209,10 @@ class RequestSwapQuoteUseCase(
         if (validation.isValid && sdkValid) return address
         if (canNavigate()) {
             navigateToErrorUseCase(
-                ErrorArgs.General(IllegalArgumentException("Invalid swap recipient for selected asset"))
+                ErrorArgs.General(
+                    IllegalArgumentException("Invalid swap recipient for selected asset"),
+                    co.electriccoin.zcash.ui.R.string.private_invalid_swap_recipient
+                )
             )
         }
         return null
