@@ -71,6 +71,7 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
 import co.electriccoin.zcash.ui.design.component.ZashiButton
+import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiTextButton
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.component.ZashiTextFieldDefaults
@@ -122,6 +123,7 @@ fun Send(
     exchangeRateState: ExchangeRateState,
     sendAddressBookState: SendAddressBookState,
     zashiMainTopAppBarState: ZashiMainTopAppBarState?,
+    onReviewMax: (() -> Unit)? = null,
 ) {
     if (selectedAccount == null) {
         return
@@ -169,6 +171,7 @@ fun Send(
                 memoState = memoState,
                 setMemoState = setMemoState,
                 sendState = sendAddressBookState,
+                onReviewMax = onReviewMax,
                 modifier = Modifier.scaffoldPadding(paddingValues)
             )
         }
@@ -193,6 +196,7 @@ private fun SendMainContent(
     memoState: MemoState,
     setMemoState: (MemoState) -> Unit,
     sendState: SendAddressBookState,
+    onReviewMax: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     // For now, we merge [SendStage.Form] and [SendStage.Proposing] into one stage. We could eventually display a
@@ -212,6 +216,7 @@ private fun SendMainContent(
         onQrScannerOpen = onQrScannerOpen,
         hasCameraFeature = hasCameraFeature,
         sendState = sendState,
+        onReviewMax = onReviewMax,
         modifier = modifier
     )
 
@@ -244,6 +249,7 @@ private fun SendForm(
     onQrScannerOpen: () -> Unit,
     hasCameraFeature: Boolean,
     sendState: SendAddressBookState,
+    onReviewMax: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -317,6 +323,10 @@ private fun SendForm(
 
         Spacer(modifier = Modifier.height(28.dp))
 
+        if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
+            ShieldedMaxButton(onReviewMax)
+            Spacer(Modifier.height(8.dp))
+        }
         SendButton(
             amountState = amountState,
             memoState = memoState,
@@ -325,6 +335,16 @@ private fun SendForm(
             selectedAccount = selectedAccount,
         )
     }
+}
+
+@Composable
+fun ShieldedMaxButton(onReview: () -> Unit) {
+    ZashiButton(
+        text = stringResource(R.string.private_max_review),
+        onClick = onReview,
+        colors = ZashiButtonDefaults.secondaryColors(),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 private suspend fun RecipientAddressState.destination(): WalletAddress? =

@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import androidx.lifecycle.SavedStateHandle
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
@@ -100,6 +103,33 @@ class SendViewModelLedgerTest {
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
         coVerify(exactly = 1) { proposal(any(), any(), any()) }
+    }
+
+    @Test
+    fun maxIsBoundToTheRenderedFormAndDropsHiddenMemo() = runTest {
+        val proposal = mockk<CreateProposalUseCase>()
+        val captured = io.mockk.slot<PaymentReviewOrigin>()
+        val draft = io.mockk.slot<PaymentDraft>()
+        coEvery { proposal.open(capture(draft), capture(captured)) } coAnswers {
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val vm = vm(proposal)
+        val recipient = RecipientAddressState.new("recipient", AddressType.Transparent)
+        val origin = PaymentReviewOrigin("send", mockk<ZodlAccount>()) { true }
+        vm.onRecipientAddressChanged(recipient)
+        val rendered = vm.formRevision
+        fun tap() = vm.reviewShieldedMax(recipient, MemoState.Correct("hidden", 6), origin, rendered, { mockk() }) {}
+        tap()
+        tap()
+        runCurrent()
+        val request = draft.captured as PaymentDraft.ShieldedMax
+        assertEquals("", request.memo)
+        assertEquals("recipient", request.address)
+        vm.onAmountOrMemoEdited()
+        tap()
+        runCurrent()
+        kotlin.test.assertFalse(captured.captured.isCurrent())
+        coVerify(exactly = 1) { proposal.open(any(), any()) }
     }
 
     private fun amountState() = mockk<AmountState>(relaxed = true)

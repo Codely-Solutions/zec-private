@@ -6,7 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.model.TransactionSizeBound
 import cash.z.ecc.android.sdk.model.ZecSend
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -199,7 +204,6 @@ class SendViewModel(
         recipient.value = state
     }
 
-    @Suppress("TooGenericExceptionCaught")
     internal fun onCreateZecSendClick(
         newZecSend: ZecSend,
         amountState: AmountState,
@@ -208,22 +212,49 @@ class SendViewModel(
         renderedForm: Any,
         setSendStage: (SendStage) -> Unit
     ) {
+        if (newZecSend.destination.address != renderedRecipient.address) return
+        startReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
+            invoke(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    internal fun startReview(
+        renderedRecipient: RecipientAddressState,
+        origin: PaymentReviewOrigin,
+        renderedForm: Any,
+        setSendStage: (SendStage) -> Unit,
+        prepare: suspend CreateProposalUseCase.(PaymentReviewOrigin) -> Unit,
+    ) {
         val request = PaymentReviewOrigin(origin.entryId, origin.account) {
             renderedForm === formRevision && origin.isCurrent()
         }
         if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
-        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value ||
-            newZecSend.destination.address != renderedRecipient.address
-        ) return
+        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
                 try {
-                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
+                    createProposal.prepare(request)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
                     if (request.isCurrent()) setSendStage(SendStage.SendFailure)
                 }
             }
+    }
+}
+
+internal fun SendViewModel.reviewShieldedMax(
+    recipient: RecipientAddressState,
+    memo: MemoState,
+    origin: PaymentReviewOrigin,
+    renderedForm: Any,
+    bound: () -> TransactionSizeBound,
+    setSendStage: (SendStage) -> Unit,
+) {
+    if (origin.account !is ZodlAccount || memo !is MemoState.Correct) return
+    val text = if (recipient.paymentType.isPublicRecipient) "" else memo.text
+    startReview(recipient, origin, renderedForm, setSendStage) { request ->
+        open(PaymentDraft.ShieldedMax(recipient.address, text, bound()), request)
     }
 }

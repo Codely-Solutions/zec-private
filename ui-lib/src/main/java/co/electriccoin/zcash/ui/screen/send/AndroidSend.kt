@@ -2,6 +2,11 @@
 
 package co.electriccoin.zcash.ui.screen.send
 
+import android.app.ActivityManager
+import android.content.Context
+import cash.z.ecc.android.sdk.model.TransactionSizeBound
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
@@ -219,6 +224,10 @@ internal fun WrapSend(
         CircularScreenProgressIndicator()
     } else {
         val renderedForm = viewModel.formRevision
+        val emptyAmount = amountState.value.isEmpty() && amountState.fiatValue.isEmpty()
+        val canSweep = selectedAccount is ZodlAccount &&
+            (selectedAccount.spendableShieldedBalance?.value ?: 0L) > 0L &&
+            recipientAddressState.address != DonationPolicy.recipient()
         Send(
             balanceWidgetState = balanceWidgetState,
             sendStage = sendStage,
@@ -228,6 +237,17 @@ internal fun WrapSend(
                         newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
                     )
                 }
+            },
+            onReviewMax = if (canSweep && emptyAmount && memoState is MemoState.Correct) {
+                {
+                    capturePaymentOrigin(selectedAccount)?.let { origin ->
+                        viewModel.reviewShieldedMax(
+                            recipientAddressState, memoState, origin, renderedForm, context::provingBound, setSendStage
+                        )
+                    }
+                }
+            } else {
+                null
             },
             onBack = onBackAction,
             onQrScannerOpen = goToQrScanner,
@@ -282,4 +302,14 @@ internal fun ApplySendPrefill(
             deliver(draft.data, amount)
         }
     }
+}
+
+private const val MEMORY_RESERVE_DIVISOR = 5L
+
+private fun Context.provingBound(): TransactionSizeBound {
+    val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val available = if (manager.isLowRamDevice) 0L else ActivityManager.MemoryInfo().apply {
+        manager.getMemoryInfo(this)
+    }.availMem
+    return TransactionSizeBound.forProvingMemory(available - available / MEMORY_RESERVE_DIVISOR)
 }

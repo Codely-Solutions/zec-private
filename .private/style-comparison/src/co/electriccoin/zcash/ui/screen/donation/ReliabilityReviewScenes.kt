@@ -26,6 +26,11 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsState
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsView
 import co.electriccoin.zcash.ui.screen.onboarding.view.Onboarding
 import co.electriccoin.zcash.ui.screen.receive.*
+import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.screen.send.view.Send
+import co.electriccoin.zcash.ui.screen.send.model.*
+import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.screen.reviewtransaction.FinancialInfoState
 import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicPaymentNotice
 import co.electriccoin.zcash.ui.screen.reviewtransaction.ReceiverState
@@ -109,6 +114,18 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
+        "reliability-max" -> Send(
+            balanceWidgetState = BalanceWidgetState(true, Zatoshi(500000L), null, ExchangeRateState.OptedOut),
+            sendStage = SendStage.Form, onCreateZecSend = {}, onBack = {}, onQrScannerOpen = {},
+            hasCameraFeature = true,
+            recipientAddressState = RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified),
+            onRecipientAddressChange = {}, setAmountState = {},
+            amountState = AmountState.newFromZec("", "", false, ExchangeRateState.OptedOut),
+            setMemoState = {}, memoState = MemoState.new(""), selectedAccount = originalAccount,
+            exchangeRateState = ExchangeRateState.OptedOut,
+            sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
+            zashiMainTopAppBarState = null, onReviewMax = {}
+        )
         "reliability-public", "reliability-pq" -> ReviewTransactionView(
             ReviewTransactionState(
                 title = stringRes(R.string.send_review),

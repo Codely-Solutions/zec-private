@@ -41118,10 +41118,10 @@ index a5bcffdcd..63b8bbfec 100644
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt
 new file mode 100644
-index 000000000..ca6883786
+index 000000000..5186e149d
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,125 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.model.Pczt
@@ -41139,6 +41139,12 @@ index 000000000..ca6883786
 +
 +sealed interface PaymentDraft {
 +    data class Send(val value: ZecSend) : PaymentDraft
++
++    class ShieldedMax(
++        val address: String,
++        val memo: String,
++        val sizeBound: cash.z.ecc.android.sdk.model.TransactionSizeBound,
++    ) : PaymentDraft
 +
 +    data class Donation(val value: ZecSend) : PaymentDraft
 +
@@ -41164,6 +41170,10 @@ index 000000000..ca6883786
 +    val account = owner.account
 +    return when (draft) {
 +        is PaymentDraft.Send -> createProposal(account, draft.value)
++        is PaymentDraft.ShieldedMax -> {
++            require(account is ZodlAccount && draft.address != DonationPolicy.recipient())
++            createShieldedMax(account, draft)
++        }
 +        is PaymentDraft.Donation -> {
 +            require(account is ZodlAccount && draft.value.destination.address == DonationPolicy.recipient())
 +            createProposal(account, draft.value).copy(isDonation = true)
@@ -41238,57 +41248,64 @@ index 000000000..ca6883786
 +    return shield
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..b57d7e202 100644
+index bf147a8b5..bfc8734da 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
 +import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
-@@ -13 +13,0 @@ import cash.z.ecc.android.sdk.model.TransactionSubmitResult
+@@ -9,0 +11,4 @@ import cash.z.ecc.android.sdk.model.Memo
++import cash.z.ecc.android.sdk.model.MemoContent
++import cash.z.ecc.android.sdk.model.RecipientAddress
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import kotlinx.coroutines.CancellationException
+@@ -13 +17,0 @@ import cash.z.ecc.android.sdk.model.TransactionSubmitResult
 -import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
-@@ -18 +18,3 @@ import cash.z.ecc.android.sdk.model.proposeSend
+@@ -18 +22,3 @@ import cash.z.ecc.android.sdk.model.proposeSend
 -import cash.z.ecc.android.sdk.type.AddressType
 +import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 +import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 +import cash.z.ecc.sdk.model.WalletRelay
-@@ -24,0 +27,2 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -24,0 +31,2 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.common.model.paymentRecipient
 +import co.electriccoin.zcash.ui.common.model.plainPqPayment
-@@ -26,0 +31,2 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
+@@ -26,0 +35,2 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
-@@ -30,0 +37,4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -30,0 +41,4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import java.math.BigDecimal
-@@ -31,0 +42,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -31,0 +46,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -32,0 +45,2 @@ import kotlinx.coroutines.withContext
+@@ -32,0 +49,2 @@ import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlin.time.Duration.Companion.seconds
-@@ -35 +48,0 @@ import org.zecdev.zip321.parser.ParserContext
+@@ -35 +52,0 @@ import org.zecdev.zip321.parser.ParserContext
 -import java.math.BigDecimal
-@@ -37 +50 @@ import java.math.BigDecimal
+@@ -37 +54,3 @@ import java.math.BigDecimal
 -interface ProposalDataSource {
 +interface ProposalDataSource : TransactionSubmissionDataSource {
-@@ -75,0 +89,5 @@ interface ProposalDataSource {
++    suspend fun createShieldedMax(account: ZodlAccount, draft: PaymentDraft.ShieldedMax): RegularTransactionProposal
++
+@@ -75,0 +95,5 @@ interface ProposalDataSource {
 +    @Throws(PcztException.RedactPcztForSignerException::class)
 +    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
 +}
 +
 +interface TransactionSubmissionDataSource {
-@@ -78 +96 @@ interface ProposalDataSource {
+@@ -78 +102 @@ interface ProposalDataSource {
 -    suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult
 +    suspend fun submitTransaction(proposal: Proposal, signer: PaymentSigner): SubmitResult
-@@ -80,2 +98,4 @@ interface ProposalDataSource {
+@@ -80,2 +104,4 @@ interface ProposalDataSource {
 -    @Throws(PcztException.RedactPcztForSignerException::class)
 -    suspend fun redactPcztForSigner(pczt: Pczt): Pczt
 +    suspend fun submitApprovedTransaction(
 +        payment: ApprovedSdkPayment,
 +        admission: PaymentSubmissionAdmission,
 +    ): SubmitResult
-@@ -83,0 +104,12 @@ interface ProposalDataSource {
+@@ -83,0 +110,12 @@ interface ProposalDataSource {
 +sealed interface ApprovedSdkPayment {
 +    data class Software(val proposal: Proposal, val signer: PaymentSigner) : ApprovedSdkPayment
 +
@@ -41301,20 +41318,40 @@ index bf147a8b5..b57d7e202 100644
 +    val onBroadcastAttempt: (String) -> Unit = {},
 +)
 +
-@@ -93,0 +126,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
+@@ -93,0 +132,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
 +class UnsupportedZip321PaymentCountException : Exception("ZIP321 requests must contain exactly one payment")
 +
-@@ -104,0 +139,2 @@ class ProposalDataSourceImpl(
+@@ -104,0 +145,2 @@ class ProposalDataSourceImpl(
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -109,0 +146,3 @@ class ProposalDataSourceImpl(
+@@ -105,0 +148,19 @@ class ProposalDataSourceImpl(
++    override suspend fun createShieldedMax(
++        account: ZodlAccount,
++        draft: PaymentDraft.ShieldedMax,
++    ): RegularTransactionProposal = withContext(Dispatchers.IO) {
++        val available = checkNotNull(account.requireSpendable().spendableShieldedBalance)
++        require(available.value > 0 && draft.address != DonationPolicy.recipient())
++        getOrThrow { sdk ->
++            val recipient = RecipientAddress.new(draft.address, sdk.network)
++            val memo = draft.memo.takeIf { it.isNotEmpty() }?.let { MemoContent.fromString(it) }
++            val proposal = sdk.proposeSendMax(account.sdkAccount, recipient, memo, draft.sizeBound)
++                .requireCompatibleSaplingInputs()
++            currentCoroutineContext().ensureActive()
++            val amount = proposal.totalPaymentAmount()
++            proposal.requireShieldedMax(available, amount)
++            val checked = sdk.paymentRecipient(draft.address, account, amount, memo != null)
++            RegularTransactionProposal(checked, amount, Memo(draft.memo), proposal, isShieldedMax = true)
++        }
++    }
++
+@@ -109,0 +171,3 @@ class ProposalDataSourceImpl(
 +                val checked = synchronizer.paymentRecipient(
 +                    send.destination.address, account, send.amount, send.memo.value.isNotEmpty()
 +                )
-@@ -111 +150 @@ class ProposalDataSourceImpl(
+@@ -111 +175 @@ class ProposalDataSourceImpl(
 -                    destination = send.destination,
 +                    destination = checked,
-@@ -114 +153,6 @@ class ProposalDataSourceImpl(
+@@ -114 +178,6 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send),
 +                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
 +                        proposal.requireCompatibleSaplingInputs()
@@ -41322,7 +41359,7 @@ index bf147a8b5..b57d7e202 100644
 +                            DonationPolicy.requireShielded(proposal, send)
 +                        }
 +                    },
-@@ -122,0 +167,11 @@ class ProposalDataSourceImpl(
+@@ -122,0 +192,11 @@ class ProposalDataSourceImpl(
 +                synchronizer.plainPqPayment(zip321Uri)?.let { request ->
 +                    val amount = request.zatoshi
 +                    val destination = synchronizer.paymentRecipient(request.address, account, amount, hasMemo = false)
@@ -41334,7 +41371,7 @@ index bf147a8b5..b57d7e202 100644
 +                            .requireCompatibleSaplingInputs()
 +                    )
 +                }
-@@ -137 +192,7 @@ class ProposalDataSourceImpl(
+@@ -137 +217,7 @@ class ProposalDataSourceImpl(
 -                        is ZIP321.ParserResult.Request -> request.paymentRequest.payments[0]
 +                        is ZIP321.ParserResult.Request -> {
 +                            // Review shows one payment; the SDK fulfills the entire URI.
@@ -41343,7 +41380,7 @@ index bf147a8b5..b57d7e202 100644
 +                            }
 +                            request.paymentRequest.payments.single()
 +                        }
-@@ -148,4 +209,4 @@ class ProposalDataSourceImpl(
+@@ -148,4 +234,4 @@ class ProposalDataSourceImpl(
 -                val destination =
 -                    synchronizer
 -                        .validateAddress(payment.recipientAddress.value)
@@ -41352,14 +41389,14 @@ index bf147a8b5..b57d7e202 100644
 +                val destination = synchronizer.paymentRecipient(
 +                    payment.recipientAddress.value, account, amount, payment.memo != null
 +                )
-@@ -155,5 +216 @@ class ProposalDataSourceImpl(
+@@ -155,5 +241 @@ class ProposalDataSourceImpl(
 -                    amount =
 -                        payment.nonNegativeAmount
 -                            ?.toZecValueString()
 -                            ?.toBigDecimal()
 -                            .convertZecToZatoshi(),
 +                    amount = amount,
-@@ -161,2 +218,9 @@ class ProposalDataSourceImpl(
+@@ -161,2 +243,9 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri),
 -                )
 +                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
@@ -41371,21 +41408,21 @@ index bf147a8b5..b57d7e202 100644
 +                        )
 +                    }
 +                }
-@@ -178 +242 @@ class ProposalDataSourceImpl(
+@@ -178 +267 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -196 +260 @@ class ProposalDataSourceImpl(
+@@ -196 +285 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -217 +281 @@ class ProposalDataSourceImpl(
+@@ -217 +306 @@ class ProposalDataSourceImpl(
 -                    ?.let { ShieldTransactionProposal(proposal = it) }
 +                    ?.let { ShieldTransactionProposal(proposal = it.requireCompatibleSaplingInputs()) }
-@@ -239,2 +303,2 @@ class ProposalDataSourceImpl(
+@@ -239,2 +328,2 @@ class ProposalDataSourceImpl(
 -        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) {
 -            it.broadcaster.createTransactionFromPczt(
 +        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) { sync, _ ->
 +            sync.broadcaster.createTransactionFromPczt(
-@@ -246,6 +310,22 @@ class ProposalDataSourceImpl(
+@@ -246,6 +335,22 @@ class ProposalDataSourceImpl(
 -    override suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult =
 -        submitTransactionInternal(MULTI_SUBMIT_TAG) {
 -            it.broadcaster.createProposedTransactions(
@@ -41414,11 +41451,11 @@ index bf147a8b5..b57d7e202 100644
 +                        pcztWithSignatures = payment.signatures,
 +                    )
 +                }
-@@ -264 +344,2 @@ class ProposalDataSourceImpl(
+@@ -264 +369,2 @@ class ProposalDataSourceImpl(
 -        block: suspend (Synchronizer) -> List<CreatedTransaction>
 +        admission: PaymentSubmissionAdmission? = null,
 +        block: suspend (Synchronizer, () -> Unit) -> List<CreatedTransaction>
-@@ -267,15 +348,26 @@ class ProposalDataSourceImpl(
+@@ -267,15 +373,26 @@ class ProposalDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
 -            val transactions = block(synchronizer)
 -
@@ -41460,7 +41497,7 @@ index bf147a8b5..b57d7e202 100644
 +                    }
 +                    return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
 +                }
-@@ -283,7 +375,7 @@ class ProposalDataSourceImpl(
+@@ -283,7 +400,7 @@ class ProposalDataSourceImpl(
 -            val submitResults =
 -                submitCreatedTransactions(
 -                    synchronizer = synchronizer,
@@ -41475,7 +41512,7 @@ index bf147a8b5..b57d7e202 100644
 +                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
 +                    )
 +                }
-@@ -291 +383,25 @@ class ProposalDataSourceImpl(
+@@ -291 +408,25 @@ class ProposalDataSourceImpl(
 -            Twig.debug { "Internal transaction submit results: $submitResults" }
 +                val result = runCatchingRecoverable {
 +                    val endpoints = getSubmissionEndpoints()
@@ -41502,7 +41539,7 @@ index bf147a8b5..b57d7e202 100644
 +                    if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return@whileOperating uncertain
 +                    uncertain
 +                }
-@@ -293 +409,9 @@ class ProposalDataSourceImpl(
+@@ -293 +434,9 @@ class ProposalDataSourceImpl(
 -            val result = submitResults.toSubmitResult()
 +                if (synchronizer is SdkSynchronizer) {
 +                    runCatchingRecoverable {
@@ -41513,34 +41550,34 @@ index bf147a8b5..b57d7e202 100644
 +                        Twig.warn { "Could not refresh wallet after submission" }
 +                    }
 +                }
-@@ -295,3 +419 @@ class ProposalDataSourceImpl(
+@@ -295,3 +444 @@ class ProposalDataSourceImpl(
 -            if (synchronizer is SdkSynchronizer) {
 -                synchronizer.refreshTransactions()
 -                synchronizer.refreshAllBalances()
 +                result
-@@ -299,3 +420,0 @@ class ProposalDataSourceImpl(
+@@ -299,3 +445,0 @@ class ProposalDataSourceImpl(
 -
 -            Twig.debug { "Transaction submit result: $result" }
 -            result
-@@ -308 +427,4 @@ class ProposalDataSourceImpl(
+@@ -308 +452,4 @@ class ProposalDataSourceImpl(
 -        logTag: String
 +        logTag: String,
 +        beforeFirstSubmission: () -> Unit,
 +        lease: WalletTransportAccess.Lease,
 +        onBroadcastAttempt: (String) -> Unit,
-@@ -310,0 +433,2 @@ class ProposalDataSourceImpl(
+@@ -310,0 +458,2 @@ class ProposalDataSourceImpl(
 +            onDrained = lease.retainUntilDrain(),
 +            beforeFirstSubmission = beforeFirstSubmission,
-@@ -312 +436,4 @@ class ProposalDataSourceImpl(
+@@ -312 +461,4 @@ class ProposalDataSourceImpl(
 -                synchronizer.broadcaster.submit(transaction, endpoint)
 +                val broadcaster = synchronizer.broadcaster
 +                currentCoroutineContext().ensureActive()
 +                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
 +                broadcaster.submit(transaction, endpoint)
-@@ -327 +454 @@ class ProposalDataSourceImpl(
+@@ -327 +479 @@ class ProposalDataSourceImpl(
 -    private suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
 +    internal suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
-@@ -329 +456,6 @@ class ProposalDataSourceImpl(
+@@ -329 +481,6 @@ class ProposalDataSourceImpl(
 -        val currentEndpoint = persistableWalletProvider.requirePersistableWallet().endpoint
 +        // Read the pair under the same lock as manual selection. Release it before any network I/O.
 +        val selection = walletWriteAccess.write(walletWriteAccess.token()) {
@@ -41548,13 +41585,16 @@ index bf147a8b5..b57d7e202 100644
 +        }
 +        val (currentEndpoint, automatic) = checkNotNull(selection) { "Wallet unavailable during server selection" }
 +        if (!WalletRelay.canValidate(currentEndpoint)) return emptyList()
-@@ -332 +464 @@ class ProposalDataSourceImpl(
+@@ -332 +489 @@ class ProposalDataSourceImpl(
 -                isAutomaticPreference = isServerSelectionAutomaticProvider.get(),
 +                isAutomaticPreference = automatic,
-@@ -347,0 +480,2 @@ class ProposalDataSourceImpl(
+@@ -343,0 +501,2 @@ class ProposalDataSourceImpl(
++        } catch (cancelled: CancellationException) {
++            throw cancelled
+@@ -347,0 +507,2 @@ class ProposalDataSourceImpl(
 +        } catch (e: UnsupportedZip321PaymentCountException) {
 +            throw e
-@@ -351,9 +484,0 @@ class ProposalDataSourceImpl(
+@@ -351,9 +511,0 @@ class ProposalDataSourceImpl(
 -
 -    private suspend fun AddressType.toWalletAddress(value: String) =
 -        when (this) {
@@ -41564,13 +41604,13 @@ index bf147a8b5..b57d7e202 100644
 -            AddressType.Tex -> WalletAddress.Tex.new(value)
 -            is AddressType.Invalid -> error("Invalid address type")
 -        }
-@@ -361,0 +487,5 @@ class ProposalDataSourceImpl(
+@@ -361,0 +514,5 @@ class ProposalDataSourceImpl(
 +private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
 +    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
 +    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
 +)
 +
-@@ -403,8 +532,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -403,8 +559,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
 -            SubmitResult.Failure(
 -                txIds = txIds,
@@ -41579,29 +41619,30 @@ index bf147a8b5..b57d7e202 100644
 -            )
 -        }
 -
-@@ -412,3 +534,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -412,3 +561,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
 -            // This includes server rejections: reporting a terminal partial failure would invite a
 -            // manual retry while background resubmission can still broadcast the same transaction.
 +            // A single endpoint cannot decide the outcome. Progress and history observe the
 +            // SDK's aggregate rejection verdict, which can change after a late acceptance.
-@@ -416 +537 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -416 +564 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -462,0 +584,6 @@ sealed interface SendTransactionProposal : TransactionProposal {
+@@ -462,0 +611,6 @@ sealed interface SendTransactionProposal : TransactionProposal {
 +// Payment outputs alone determine recipient visibility. Inputs and change belong to the sender.
 +internal fun Proposal.hasTransparentPayment(): Boolean =
 +    ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList.any { step ->
 +        step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
 +    }
 +
-@@ -481 +608,2 @@ data class RegularTransactionProposal(
+@@ -481 +635,3 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
-@@ -522,0 +651 @@ data class MigrationSweepTransactionProposal(
++    val isShieldedMax: Boolean = false,
+@@ -522,0 +679 @@ data class MigrationSweepTransactionProposal(
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-@@ -529,0 +659,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+@@ -529,0 +687,30 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
 +
 +// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
 +private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
@@ -41616,6 +41657,21 @@ index bf147a8b5..b57d7e202 100644
 +        }
 +    }
 +    return this
++}
++
++// Never expand a tap to include a later deposit or substitute public coins for shielded funds.
++internal fun Proposal.requireShieldedMax(available: Zatoshi, amount: Zatoshi) {
++    require(amount.value > 0 && amount + totalFeeRequired() == available)
++    val steps = ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList
++    require(steps.sumOf { it.paymentOutputPoolsCount } == 1)
++    val inputs = steps.flatMap { it.inputsList }.filter { it.hasReceivedOutput() }
++    require(inputs.isNotEmpty() && inputs.all {
++        when (it.receivedOutput.valuePool) {
++            ValuePool.Sapling, ValuePool.Orchard, ValuePool.Ironwood -> true
++            else -> false
++        }
++    })
++    require(inputs.fold(0L) { sum, input -> Math.addExact(sum, input.receivedOutput.value) } == available.value)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicy.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicy.kt
 index e20c360df..735a48861 100644
@@ -49352,7 +49408,7 @@ index c9908dc7c..3d5f4f511 100644
 +        currentCoroutineContext().ensureActive()
 +        if (!isSaved && isStillDisplayed()) showError()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt
-index 01bc0c9c1..a99fe038a 100644
+index 01bc0c9c1..6cb35322b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.sdk.extension.floor
@@ -49379,13 +49435,11 @@ index 01bc0c9c1..a99fe038a 100644
 -    private val zashiProposalRepository: ZashiProposalRepository,
 -    private val accountDataSource: AccountDataSource,
 +    private val review: PreparePaymentReviewUseCase,
-@@ -28,3 +19,2 @@ class CreateProposalUseCase(
+@@ -28,18 +19,4 @@ class CreateProposalUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    suspend operator fun invoke(zecSend: ZecSend, floor: Boolean) {
 -        val normalized = if (floor) zecSend.copy(amount = zecSend.amount.floor()) else zecSend
-+    internal suspend operator fun invoke(zecSend: ZecSend, floor: Boolean, origin: PaymentReviewOrigin) {
-+        require(!floor || zecSend.amount == zecSend.amount.floor()) { "Review the rounded payment amount" }
-@@ -32,18 +22,2 @@ class CreateProposalUseCase(
+-        try {
 -            when (accountDataSource.getSelectedAccount()) {
 -                is KeystoneAccount -> {
 -                    keystoneProposalRepository.createProposal(normalized)
@@ -49400,15 +49454,21 @@ index 01bc0c9c1..a99fe038a 100644
 -                is ViewOnlyAccount -> {
 -                    throw AccountOperationUnsupportedException.viewOnly()
 -                }
--
++    internal suspend operator fun invoke(zecSend: ZecSend, floor: Boolean, origin: PaymentReviewOrigin) {
++        require(!floor || zecSend.amount == zecSend.amount.floor()) { "Review the rounded payment amount" }
++        open(PaymentDraft.Send(zecSend), origin)
++    }
+@@ -47,3 +24,4 @@ class CreateProposalUseCase(
 -                is ZodlAccount -> {
 -                    zashiProposalRepository.createProposal(normalized)
 -                }
-+            review.open(origin, PaymentDraft.Send(zecSend)) { route, _ ->
++    internal suspend fun open(draft: PaymentDraft, origin: PaymentReviewOrigin) {
++        try {
++            review.open(origin, draft) { route, _ ->
 +                NavigationCommand.Forward(listOf(route))
-@@ -51 +24,0 @@ class CreateProposalUseCase(
+@@ -51 +28,0 @@ class CreateProposalUseCase(
 -            navigationRouter.forward(ReviewTransactionArgs)
-@@ -53,5 +26,3 @@ class CreateProposalUseCase(
+@@ -53,5 +30,3 @@ class CreateProposalUseCase(
 -            val isLedger = accountDataSource.getSelectedAccount() is LedgerAccount
 -            navigationRouter.forward(TEXUnsupportedArgs(isLedger = isLedger))
 -            keystoneProposalRepository.clear()
@@ -49417,7 +49477,7 @@ index 01bc0c9c1..a99fe038a 100644
 +            navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
 +                NavigationCommand.Forward(listOf(TEXUnsupportedArgs(isLedger = origin.account is LedgerAccount)))
 +            }
-@@ -59,9 +30,3 @@ class CreateProposalUseCase(
+@@ -59,9 +34,3 @@ class CreateProposalUseCase(
 -            keystoneProposalRepository.clear()
 -            ledgerProposalPipeline.clear()
 -            zashiProposalRepository.clear()
@@ -64655,7 +64715,7 @@ index 8c07924ac..a81f06495 100644
 -) : ReviewTransactionItemState
 +data class PublicPaymentNotice(val postQuantum: Boolean) : ReviewTransactionItemState
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..d1b238e78 100644
+index 7f73faf20..9343ca088 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -64666,36 +64726,38 @@ index 7f73faf20..d1b238e78 100644
 +import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPayment
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
-@@ -10,0 +17 @@ import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+@@ -9,0 +16 @@ import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProp
++import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
+@@ -10,0 +18 @@ import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.hasTransparentPayment
-@@ -18,2 +25,2 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -18,2 +26,2 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetExchangeRateUseCase
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 +import co.electriccoin.zcash.ui.common.wallet.usableConversion
-@@ -24 +30,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
+@@ -24 +31,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
-@@ -36 +41,0 @@ import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
+@@ -36 +42,0 @@ import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 -import co.electriccoin.zcash.ui.util.Quintuple
-@@ -43,0 +49,2 @@ import kotlinx.coroutines.flow.first
+@@ -43,0 +50,2 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.flowOf
-@@ -45 +51,0 @@ import kotlinx.coroutines.flow.flatMapLatest
+@@ -45 +52,0 @@ import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.flow
-@@ -47 +52,0 @@ import kotlinx.coroutines.flow.map
+@@ -47 +53,0 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.shareIn
-@@ -55 +59,0 @@ class ReviewTransactionVM(
+@@ -55 +60,0 @@ class ReviewTransactionVM(
 -    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
-@@ -58,2 +62 @@ class ReviewTransactionVM(
+@@ -58,2 +63 @@ class ReviewTransactionVM(
 -    private val cancelProposalFlow: CancelProposalFlowUseCase,
 -    private val getExchangeRate: GetExchangeRateUseCase,
 +    private val rates: ExchangeRateRepository,
-@@ -61,0 +65,4 @@ class ReviewTransactionVM(
+@@ -61,0 +66,4 @@ class ReviewTransactionVM(
 +    private val reviews: ReviewedPaymentStore,
 +    private val preparation: PreparePaymentReviewUseCase,
 +    private val args: ReviewTransactionArgs,
 +    private val entryId: String,
-@@ -62,0 +70,11 @@ class ReviewTransactionVM(
+@@ -62,0 +71,11 @@ class ReviewTransactionVM(
 +    internal val publicInputs = PublicInputWarning()
 +    private val visit = MutableStateFlow<ScreenVisit?>(null)
 +
@@ -64707,7 +64769,7 @@ index 7f73faf20..d1b238e78 100644
 +        expected?.takeIf { it.id == args.reviewId && it.proposal === published && reviews.permits(it) }
 +    }
 +
-@@ -67,8 +85,7 @@ class ReviewTransactionVM(
+@@ -67,8 +86,7 @@ class ReviewTransactionVM(
 -    private val exchangeRate =
 -        flow {
 -            emit(getExchangeRate())
@@ -64723,7 +64785,7 @@ index 7f73faf20..d1b238e78 100644
 +            state
 +        }
 +    }
-@@ -78 +95,9 @@ class ReviewTransactionVM(
+@@ -78 +96,9 @@ class ReviewTransactionVM(
 -    private val baseState =
 +    private val baseState = reviewed.flatMapLatest { expected ->
 +        if (expected == null) return@flatMapLatest flowOf(null)
@@ -64734,14 +64796,14 @@ index 7f73faf20..d1b238e78 100644
 +        } else {
 +            proposal.destination.address
 +        }
-@@ -80,4 +105,2 @@ class ReviewTransactionVM(
+@@ -80,4 +106,2 @@ class ReviewTransactionVM(
 -            combine(observeSelectedWalletAccount.require(), observeAccountIcon.observeAll()) { wallet, colors ->
 -                wallet to observeAccountIcon.iconOf(colors, wallet)
 -            },
 -            observeProposal.filterSend(),
 +            observeAccountIcon.observeAll(),
 +            observeContactByAddress(recipient),
-@@ -86,36 +109,7 @@ class ReviewTransactionVM(
+@@ -86,36 +110,7 @@ class ReviewTransactionVM(
 -            getWalletAccounts.observe()
 -        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
 -            Quintuple(wallet, zecSend, isReceiverExpanded, exchangeRate, accounts)
@@ -64785,9 +64847,9 @@ index 7f73faf20..d1b238e78 100644
 +                is Zip321TransactionProposal -> createZip321State(proposal, contact, account, icon, expanded, rate)
 +                else -> createState(account, icon, proposal, contact, rate, accounts)
 +            } to expected
-@@ -122,0 +117 @@ class ReviewTransactionVM(
+@@ -122,0 +118 @@ class ReviewTransactionVM(
 +    }
-@@ -125,2 +120,11 @@ class ReviewTransactionVM(
+@@ -125,2 +121,11 @@ class ReviewTransactionVM(
 -        combine(baseState, orchardWarningSheet) { base, sheet ->
 -            base.copy(orchardWarningSheet = sheet)
 +        combine(baseState, orchardWarningSheet, visit) { base, sheet, displayedVisit ->
@@ -64801,44 +64863,53 @@ index 7f73faf20..d1b238e78 100644
 +                    orchardWarningSheet = sheet?.copy(onBack = { onBack(displayedVisit, expected) }),
 +                )
 +            }
-@@ -140 +144,2 @@ class ReviewTransactionVM(
+@@ -140 +145,2 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend().first { it.proposal.usesOrchardInputs() }
 +            val expected = reviewed.filterNotNull().first()
 +            if (!expected.proposal.proposal.usesOrchardInputs()) return@launch
-@@ -145 +150 @@ class ReviewTransactionVM(
+@@ -145 +151 @@ class ReviewTransactionVM(
 -                    onCancel = ::onOrchardWarningCancel,
 +                    onCancel = { onBack(visit.value, expected) },
-@@ -168 +173 @@ class ReviewTransactionVM(
+@@ -163 +169,7 @@ class ReviewTransactionVM(
+-                is ZodlAccount -> stringRes(R.string.send_confirmationTitle)
++                is ZodlAccount -> if (transactionProposal is RegularTransactionProposal &&
++                    transactionProposal.isShieldedMax
++                ) {
++                    stringRes(R.string.private_max_title)
++                } else {
++                    stringRes(R.string.send_confirmationTitle)
++                }
+@@ -168 +180 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_amountSummary),
 +                    title = stringRes(R.string.private_total_zec_to_spend),
-@@ -187 +192 @@ class ReviewTransactionVM(
+@@ -187 +199 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -198,5 +203 @@ class ReviewTransactionVM(
+@@ -198,5 +210 @@ class ReviewTransactionVM(
 -                MessagePlaceholderState(
 -                    title = stringRes(R.string.send_message),
 -                    message = stringRes(R.string.send_info_memo),
 -                    icon = R.drawable.ic_confirmation_message_info,
 -                ).takeIf { transactionProposal.destination is WalletAddress.Transparent },
 +                transactionProposal.publicPaymentNotice(),
-@@ -215 +216 @@ class ReviewTransactionVM(
+@@ -215 +223 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = {}
-@@ -217 +218 @@ class ReviewTransactionVM(
+@@ -217 +225 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = {},
-@@ -274 +275 @@ class ReviewTransactionVM(
+@@ -274 +282 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -276,0 +278 @@ class ReviewTransactionVM(
+@@ -276,0 +285 @@ class ReviewTransactionVM(
 +                transactionProposal.publicPaymentNotice(),
-@@ -289 +291 @@ class ReviewTransactionVM(
+@@ -289 +298 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = {}
-@@ -291 +293 @@ class ReviewTransactionVM(
+@@ -291 +300 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = {},
-@@ -296,6 +298,10 @@ class ReviewTransactionVM(
+@@ -296,6 +305,10 @@ class ReviewTransactionVM(
 -    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
 -
 -    // "Continue anyway": dismiss the sheet and stay on the review screen; the user still has to tap
@@ -64855,14 +64926,14 @@ index 7f73faf20..d1b238e78 100644
 +            orchardWarningSheet.value = null
 +            NavigationCommand.Back
 +        }
-@@ -304,3 +310 @@ class ReviewTransactionVM(
+@@ -304,3 +317 @@ class ReviewTransactionVM(
 -    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
 -    // Send, reusing the screen's existing cancel-proposal-flow action.
 -    private fun onOrchardWarningCancel() {
 +    private fun onOrchardWarningContinue() {
-@@ -308 +311,0 @@ class ReviewTransactionVM(
+@@ -308 +318,0 @@ class ReviewTransactionVM(
 -        onBack()
-@@ -311,3 +314,5 @@ class ReviewTransactionVM(
+@@ -311,3 +321,5 @@ class ReviewTransactionVM(
 -    private fun onConfirmClick() {
 -        if (onConfirmClickJob?.isActive == true) return
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
@@ -64871,7 +64942,7 @@ index 7f73faf20..d1b238e78 100644
 +        onConfirmClickJob = viewModelScope.launch {
 +            submitProposal.submitReviewed(expected, entryId, displayedVisit) { publicInputs.confirm(displayedVisit) }
 +        }
-@@ -360,0 +366,23 @@ internal fun orchardWarningSheetState(
+@@ -360,0 +373,23 @@ internal fun orchardWarningSheetState(
 +
 +internal fun unavailableReview(
 +    @androidx.annotation.StringRes reason: Int = R.string.private_review_unavailable_title,
@@ -66675,57 +66746,62 @@ index 02557c26e..e9a36c83c 100644
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..7e2766c89 100644
+index ab537808f..131f6af2a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-@@ -5 +4,0 @@ package co.electriccoin.zcash.ui.screen.send
+@@ -5 +5,5 @@ package co.electriccoin.zcash.ui.screen.send
 -import android.content.pm.PackageManager
-@@ -10,0 +10 @@ import androidx.compose.runtime.getValue
++import android.app.ActivityManager
++import android.content.Context
++import cash.z.ecc.android.sdk.model.TransactionSizeBound
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
+@@ -10,0 +15 @@ import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.rememberUpdatedState
-@@ -12,2 +11,0 @@ import androidx.compose.runtime.mutableStateOf
+@@ -12,2 +16,0 @@ import androidx.compose.runtime.mutableStateOf
 -import androidx.compose.runtime.remember
 -import androidx.compose.runtime.rememberCoroutineScope
-@@ -16,0 +15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -16,0 +20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.navigation.NavBackStackEntry
-@@ -19 +17,0 @@ import cash.z.ecc.android.sdk.model.toZecString
+@@ -19 +22,0 @@ import cash.z.ecc.android.sdk.model.toZecString
 -import cash.z.ecc.android.sdk.type.AddressType
-@@ -24,0 +23 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -24,0 +28 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -27,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
+@@ -27,0 +32 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
-@@ -30 +29,0 @@ import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+@@ -30 +34,0 @@ import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -36,0 +36 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -36,0 +41 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.rememberScreenVisit
-@@ -40,2 +40,2 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
+@@ -40,2 +45,2 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
 -import co.electriccoin.zcash.ui.screen.scan.ScanArgs
 -import co.electriccoin.zcash.ui.screen.scan.ScanFlow
 +import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 +import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
-@@ -43,0 +44 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountState
+@@ -43,0 +49 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountState
 +import co.electriccoin.zcash.ui.screen.send.model.refreshSend
-@@ -46,0 +48 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
+@@ -46,0 +53 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
-@@ -48,2 +50 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
+@@ -48,2 +55 @@ import co.electriccoin.zcash.ui.screen.send.view.Send
 -import kotlinx.coroutines.Job
 -import kotlinx.coroutines.launch
 +import kotlinx.coroutines.flow.collectLatest
-@@ -55 +56,4 @@ import org.koin.core.parameter.parametersOf
+@@ -55 +61,4 @@ import org.koin.core.parameter.parametersOf
 -internal fun WrapSend(args: Send) {
 +internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
 +    val visit = rememberScreenVisit(entry)
 +    val access = koinInject<AppAccessSession>()
 +
-@@ -75 +79 @@ internal fun WrapSend(args: Send) {
+@@ -75 +84 @@ internal fun WrapSend(args: Send) {
 -    val hasCameraFeature = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 +    val hasCameraFeature = activity.packageManager.hasScanCamera()
-@@ -83 +87,4 @@ internal fun WrapSend(args: Send) {
+@@ -83 +92,4 @@ internal fun WrapSend(args: Send) {
 -    BackHandler { navigationRouter.back() }
 +    val actions = PaymentScanActions(
 +        navigationRouter, entry.id, visit, access, access.grant.collectAsStateWithLifecycle().value
 +    )
 +    BackHandler(onBack = actions::back)
-@@ -88,9 +95,2 @@ internal fun WrapSend(args: Send) {
+@@ -88,9 +100,2 @@ internal fun WrapSend(args: Send) {
 -        goToQrScanner = {
 -            navigationRouter.forward(
 -                ScanArgs(
@@ -66737,7 +66813,7 @@ index ab537808f..7e2766c89 100644
 -        goBack = { navigationRouter.back() },
 +        goToQrScanner = { actions.open(args.isScanZip321Enabled) },
 +        goBack = actions::back,
-@@ -99 +99,7 @@ internal fun WrapSend(args: Send) {
+@@ -99 +104,7 @@ internal fun WrapSend(args: Send) {
 -        selectedAccount = selectedAccount
 +        sendEntryId = entry.id,
 +        selectedAccount = selectedAccount,
@@ -66746,20 +66822,20 @@ index ab537808f..7e2766c89 100644
 +            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
 +            PaymentReviewOrigin(entry.id, displayed, permits).takeIf { permits() }
 +        },
-@@ -112,0 +119 @@ internal fun WrapSend(
+@@ -112,0 +124 @@ internal fun WrapSend(
 +    sendEntryId: String,
-@@ -113,0 +121 @@ internal fun WrapSend(
+@@ -113,0 +126 @@ internal fun WrapSend(
 +    capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
-@@ -115,2 +122,0 @@ internal fun WrapSend(
+@@ -115,2 +127,0 @@ internal fun WrapSend(
 -    val scope = rememberCoroutineScope()
 -
-@@ -119 +125 @@ internal fun WrapSend(
+@@ -119 +130 @@ internal fun WrapSend(
 -    val validateAddress = koinInject<ValidateAddressUseCase>()
 +    viewModel.initializeRecipient(sendArguments)
-@@ -134 +140 @@ internal fun WrapSend(
+@@ -134 +145 @@ internal fun WrapSend(
 -    val recipientAddressState by viewModel.recipientAddressState.collectAsStateWithLifecycle()
 +    val recipientAddressState = viewModel.recipientAddressState.collectAsStateWithLifecycle().value
-@@ -139,14 +144,0 @@ internal fun WrapSend(
+@@ -139,14 +149,0 @@ internal fun WrapSend(
 -    if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
 -        viewModel.onRecipientAddressChanged(
 -            RecipientAddressState.new(
@@ -66774,12 +66850,12 @@ index ab537808f..7e2766c89 100644
 -        )
 -    }
 -
-@@ -161,3 +153 @@ internal fun WrapSend(
+@@ -161,3 +158 @@ internal fun WrapSend(
 -                    isTransparentOrTextRecipient =
 -                        recipientAddressState.type?.let { it == AddressType.Transparent }
 -                            ?: false,
 +                    isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
-@@ -171,24 +161,2 @@ internal fun WrapSend(
+@@ -171,24 +166,2 @@ internal fun WrapSend(
 -        setAmountState(
 -            if (amountState.value.getString(context).isNotBlank() ||
 -                amountState.fiatValue.getString(context).isBlank()
@@ -66806,7 +66882,7 @@ index ab537808f..7e2766c89 100644
 -        )
 +        val publicRecipient = recipientAddressState.paymentType.isPublicRecipient
 +        setAmountState(amountState.refreshSend(context, publicRecipient, exchangeRateState))
-@@ -220,45 +188,8 @@ internal fun WrapSend(
+@@ -220,45 +193,8 @@ internal fun WrapSend(
 -    LaunchedEffect(Unit) {
 -        prefillSend().collect {
 -            when (it) {
@@ -66860,12 +66936,16 @@ index ab537808f..7e2766c89 100644
 +        if (data is PrefillSendData.All && amount != null) {
 +            setAmountState(amount)
 +            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
-@@ -284,2 +214,0 @@ internal fun WrapSend(
+@@ -284,2 +219,0 @@ internal fun WrapSend(
 -    val recipientValidationJob = remember { mutableStateOf<Job?>(null) }
 -
-@@ -291,0 +221 @@ internal fun WrapSend(
+@@ -291,0 +226,5 @@ internal fun WrapSend(
 +        val renderedForm = viewModel.formRevision
-@@ -296,5 +226,5 @@ internal fun WrapSend(
++        val emptyAmount = amountState.value.isEmpty() && amountState.fiatValue.isEmpty()
++        val canSweep = selectedAccount is ZodlAccount &&
++            (selectedAccount.spendableShieldedBalance?.value ?: 0L) > 0L &&
++            recipientAddressState.address != DonationPolicy.recipient()
+@@ -296,5 +235,16 @@ internal fun WrapSend(
 -                viewModel.onCreateZecSendClick(
 -                    newZecSend = newZecSend,
 -                    amountState = amountState,
@@ -66876,7 +66956,18 @@ index ab537808f..7e2766c89 100644
 +                        newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
 +                    )
 +                }
-@@ -306,13 +236,4 @@ internal fun WrapSend(
++            },
++            onReviewMax = if (canSweep && emptyAmount && memoState is MemoState.Correct) {
++                {
++                    capturePaymentOrigin(selectedAccount)?.let { origin ->
++                        viewModel.reviewShieldedMax(
++                            recipientAddressState, memoState, origin, renderedForm, context::provingBound, setSendStage
++                        )
++                    }
++                }
++            } else {
++                null
+@@ -306,13 +256,4 @@ internal fun WrapSend(
 -            onRecipientAddressChange = { newAddress ->
 -                recipientValidationJob.value?.cancel()
 -                recipientValidationJob.value =
@@ -66894,20 +66985,20 @@ index ab537808f..7e2766c89 100644
 +            setAmountState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setAmountState(it)
-@@ -320 +240,0 @@ internal fun WrapSend(
+@@ -320 +260,0 @@ internal fun WrapSend(
 -            setAmountState = setAmountState,
-@@ -322 +242,4 @@ internal fun WrapSend(
+@@ -322 +262,4 @@ internal fun WrapSend(
 -            setMemoState = setMemoState,
 +            setMemoState = {
 +                viewModel.onAmountOrMemoEdited()
 +                setMemoState(it)
 +            },
-@@ -326 +249,3 @@ internal fun WrapSend(
+@@ -326 +269,3 @@ internal fun WrapSend(
 -            sendAddressBookState = sendAddressBookState,
 +            sendAddressBookState = viewModel.bindAddressBook(sendAddressBookState) {
 +                capturePaymentOrigin(selectedAccount)
 +            },
-@@ -330,0 +256,30 @@ internal fun WrapSend(
+@@ -330,0 +276,40 @@ internal fun WrapSend(
 +
 +@Composable
 +internal fun ApplySendPrefill(
@@ -66938,6 +67029,16 @@ index ab537808f..7e2766c89 100644
 +        }
 +    }
 +}
++
++private const val MEMORY_RESERVE_DIVISOR = 5L
++
++private fun Context.provingBound(): TransactionSizeBound {
++    val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
++    val available = if (manager.isLowRamDevice) 0L else ActivityManager.MemoryInfo().apply {
++        manager.getMemoryInfo(this)
++    }.availMem
++    return TransactionSizeBound.forProvingMemory(available - available / MEMORY_RESERVE_DIVISOR)
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt
 index 234076c05..4468e4ee9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt
@@ -66953,7 +67054,7 @@ index fd16f97b7..4177cec48 100644
 @@ -7,0 +8 @@ object SendTag {
 +    const val SEND_MEMO_FIELD = "SEND_MEMO_FIELD"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..a34c66ca6 100644
+index fb69233f2..b24616382 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.send
@@ -66961,39 +67062,45 @@ index fb69233f2..a34c66ca6 100644
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.setValue
 +import androidx.lifecycle.SavedStateHandle
-@@ -5,0 +10 @@ import cash.z.ecc.android.sdk.model.ZecSend
+@@ -4,0 +9 @@ import androidx.lifecycle.viewModelScope
++import cash.z.ecc.android.sdk.model.TransactionSizeBound
+@@ -5,0 +11,5 @@ import cash.z.ecc.android.sdk.model.ZecSend
++import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.screen.send.model.MemoState
++import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 +import cash.z.ecc.android.sdk.type.AddressType
-@@ -7,2 +11,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -7,2 +16,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 -import co.electriccoin.zcash.spackle.Twig
 -import co.electriccoin.zcash.ui.NavigationRouter
-@@ -13 +15,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
+@@ -13 +20,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
-@@ -15 +17,4 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+@@ -15 +22,4 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 -import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 +import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 +import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -20,0 +26,2 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
+@@ -20,0 +31,2 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.CancellationException
-@@ -22,0 +30 @@ import kotlinx.coroutines.Job
+@@ -22,0 +35 @@ import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -23,0 +32 @@ import kotlinx.coroutines.delay
+@@ -23,0 +37 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -26,0 +36 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -26,0 +41 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -31 +40,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -31 +45,0 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.flow.update
-@@ -33 +41,0 @@ import kotlinx.coroutines.launch
+@@ -33 +46,0 @@ import kotlinx.coroutines.launch
 -import kotlin.time.Duration.Companion.seconds
-@@ -38 +45,0 @@ class SendViewModel(
+@@ -38 +50,0 @@ class SendViewModel(
 -    private val observeContactPicked: ObserveABContactPickedUseCase,
-@@ -42 +49,2 @@ class SendViewModel(
+@@ -42 +54,2 @@ class SendViewModel(
 -    private val navigationRouter: NavigationRouter,
 +    private val validateAddress: ValidateAddressUseCase,
 +    private val savedStateHandle: SavedStateHandle,
-@@ -44 +52,57 @@ class SendViewModel(
+@@ -44 +57,57 @@ class SendViewModel(
 -    val recipientAddressState = MutableStateFlow(RecipientAddressState.new("", null))
 +    internal data class AddressBookAction(
 +        val recipient: RecipientAddressState,
@@ -67052,10 +67159,10 @@ index fb69233f2..a34c66ca6 100644
 +
 +    private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
 +    val recipientAddressState = recipient.asStateFlow()
-@@ -49 +113 @@ class SendViewModel(
+@@ -49 +118 @@ class SendViewModel(
 -    val sendAddressBookState =
 +    internal val sendAddressBookState =
-@@ -74,8 +138,2 @@ class SendViewModel(
+@@ -74,8 +143,2 @@ class SendViewModel(
 -                            emit(
 -                                SendAddressBookState(
 -                                    mode = mode,
@@ -67066,7 +67173,7 @@ index fb69233f2..a34c66ca6 100644
 -
 +                            val action = AddressBookAction(recipientAddressState, mode, isHintVisible)
 +                            emit(action)
-@@ -84,7 +142 @@ class SendViewModel(
+@@ -84,7 +147 @@ class SendViewModel(
 -                                emit(
 -                                    SendAddressBookState(
 -                                        mode = mode,
@@ -67075,7 +67182,7 @@ index fb69233f2..a34c66ca6 100644
 -                                    )
 -                                )
 +                                emit(action.copy(isHintVisible = false))
-@@ -97,10 +149 @@ class SendViewModel(
+@@ -97,10 +154 @@ class SendViewModel(
 -                SendAddressBookState(
 -                    mode = SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK,
 -                    isHintVisible = false,
@@ -67087,14 +67194,14 @@ index fb69233f2..a34c66ca6 100644
 -                    }
 -                )
 +                AddressBookAction(recipientAddressState.value, SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false)
-@@ -110,5 +153 @@ class SendViewModel(
+@@ -110,5 +158 @@ class SendViewModel(
 -        viewModelScope.launch {
 -            observeContactPicked().collect {
 -                onRecipientAddressChanged(it)
 -            }
 -        }
 +        savedStateHandle.get<String>(RECIPIENT)?.let(::editRecipient)
-@@ -118,4 +157,13 @@ class SendViewModel(
+@@ -118,4 +162,13 @@ class SendViewModel(
 -    private fun onAddressBookButtonClicked(mode: SendAddressBookState.Mode, recipient: RecipientAddressState) {
 -        when (mode) {
 -            SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK -> {
@@ -67112,9 +67219,9 @@ index fb69233f2..a34c66ca6 100644
 +                    }
 +                    navigateToSelectRecipient(origin.entryId, current, add)
 +                }
-@@ -122,0 +171 @@ class SendViewModel(
+@@ -122,0 +176 @@ class SendViewModel(
 +        }
-@@ -124,3 +173,14 @@ class SendViewModel(
+@@ -124,3 +178,14 @@ class SendViewModel(
 -            SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
 -                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
 -            }
@@ -67132,7 +67239,7 @@ index fb69233f2..a34c66ca6 100644
 +            val checked = validateAddress(address)
 +            ensureActive()
 +            recipient.value = checked
-@@ -131 +191,9 @@ class SendViewModel(
+@@ -131 +196,9 @@ class SendViewModel(
 -        recipientAddressState.update { state }
 +        validatingDraft?.cancel()
 +        validatingDraft = null
@@ -67143,32 +67250,61 @@ index fb69233f2..a34c66ca6 100644
 +        onCreateZecSendClickJob?.cancel()
 +        validation?.cancel()
 +        recipient.value = state
-@@ -135 +203 @@ class SendViewModel(
+@@ -134,2 +207 @@ class SendViewModel(
+-    @Suppress("TooGenericExceptionCaught")
 -    fun onCreateZecSendClick(
 +    internal fun onCreateZecSendClick(
-@@ -137,0 +206,3 @@ class SendViewModel(
+@@ -137,0 +210,3 @@ class SendViewModel(
 +        renderedRecipient: RecipientAddressState,
 +        origin: PaymentReviewOrigin,
 +        renderedForm: Any,
-@@ -140 +211,7 @@ class SendViewModel(
+@@ -140 +215,19 @@ class SendViewModel(
 -        if (onCreateZecSendClickJob?.isActive == true) return
++        if (newZecSend.destination.address != renderedRecipient.address) return
++        startReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
++            invoke(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
++        }
++    }
++
++    @Suppress("TooGenericExceptionCaught")
++    internal fun startReview(
++        renderedRecipient: RecipientAddressState,
++        origin: PaymentReviewOrigin,
++        renderedForm: Any,
++        setSendStage: (SendStage) -> Unit,
++        prepare: suspend CreateProposalUseCase.(PaymentReviewOrigin) -> Unit,
++    ) {
 +        val request = PaymentReviewOrigin(origin.entryId, origin.account) {
 +            renderedForm === formRevision && origin.isCurrent()
 +        }
 +        if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
-+        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value ||
-+            newZecSend.destination.address != renderedRecipient.address
-+        ) return
-@@ -144,4 +221,5 @@ class SendViewModel(
++        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value) return
+@@ -144,4 +237,5 @@ class SendViewModel(
 -                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
 -                } catch (e: Exception) {
 -                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
 -                    Twig.error(e) { "Error creating proposal" }
-+                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
++                    createProposal.prepare(request)
 +                } catch (error: CancellationException) {
 +                    throw error
 +                } catch (_: Exception) {
 +                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
+@@ -151,0 +246,15 @@ class SendViewModel(
++
++internal fun SendViewModel.reviewShieldedMax(
++    recipient: RecipientAddressState,
++    memo: MemoState,
++    origin: PaymentReviewOrigin,
++    renderedForm: Any,
++    bound: () -> TransactionSizeBound,
++    setSendStage: (SendStage) -> Unit,
++) {
++    if (origin.account !is ZodlAccount || memo !is MemoState.Correct) return
++    val text = if (recipient.paymentType.isPublicRecipient) "" else memo.text
++    startReview(recipient, origin, renderedForm, setSendStage) { request ->
++        open(PaymentDraft.ShieldedMax(recipient.address, text, bound()), request)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
 index 8efabf05c..b7ea8b637 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
@@ -67591,7 +67727,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..7acf8292e 100644
+index 4e17a4f74..d8cf6a4f8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
@@ -67604,15 +67740,22 @@ index 4e17a4f74..7acf8292e 100644
 +import co.electriccoin.zcash.ui.common.wallet.usableConversion
 @@ -70 +71,0 @@ import co.electriccoin.zcash.ui.design.component.Spacer
 -import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
-@@ -72,0 +74 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
+@@ -72,0 +74,2 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
++import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 +import co.electriccoin.zcash.ui.design.component.ZashiTextButton
-@@ -92,0 +95 @@ import co.electriccoin.zcash.ui.screen.send.model.MemoState
+@@ -92,0 +96 @@ import co.electriccoin.zcash.ui.screen.send.model.MemoState
 +import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
-@@ -93,0 +97,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+@@ -93,0 +98,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 +import co.electriccoin.zcash.ui.screen.send.model.memoForReview
-@@ -195,18 +201,16 @@ private fun SendMainContent(
+@@ -118,0 +126 @@ fun Send(
++    onReviewMax: (() -> Unit)? = null,
+@@ -165,0 +174 @@ fun Send(
++                onReviewMax = onReviewMax,
+@@ -189,0 +199 @@ private fun SendMainContent(
++    onReviewMax: (() -> Unit)?,
+@@ -195,18 +205,17 @@ private fun SendMainContent(
 -    WithoutPersonalizedLearning {
 -        SendForm(
 -            balanceWidgetState = balanceWidgetState,
@@ -67645,11 +67788,14 @@ index 4e17a4f74..7acf8292e 100644
 +        onQrScannerOpen = onQrScannerOpen,
 +        hasCameraFeature = hasCameraFeature,
 +        sendState = sendState,
++        onReviewMax = onReviewMax,
 +        modifier = modifier
 +    )
-@@ -216 +219,0 @@ private fun SendMainContent(
+@@ -216 +224,0 @@ private fun SendMainContent(
 -            reason = sendStage.error,
-@@ -285,5 +288,2 @@ private fun SendForm(
+@@ -243,0 +252 @@ private fun SendForm(
++    onReviewMax: (() -> Unit)?,
+@@ -285,5 +294,2 @@ private fun SendForm(
 -                (
 -                    recipientAddressState.type is AddressType.Valid &&
 -                        recipientAddressState.type !is AddressType.Transparent &&
@@ -67657,19 +67803,34 @@ index 4e17a4f74..7acf8292e 100644
 -                )
 +                (recipientAddressState.type is AddressType.Valid &&
 +                    !recipientAddressState.paymentType.isPublicRecipient)
-@@ -294 +294 @@ private fun SendForm(
+@@ -294 +300 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
 +                if (!isMemoFieldAvailable) {
-@@ -299,4 +299 @@ private fun SendForm(
+@@ -299,4 +305 @@ private fun SendForm(
 -            isTransparentOrTextRecipient =
 -                recipientAddressState.type?.let {
 -                    it == AddressType.Transparent || it == AddressType.Tex
 -                } ?: false,
 +            isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
-@@ -305 +302 @@ private fun SendForm(
+@@ -305 +308 @@ private fun SendForm(
 -            selectedAccount = selectedAccount
 +            spendableShieldedBalance = selectedAccount.paymentBalance
-@@ -332,0 +330,9 @@ private fun SendForm(
+@@ -322,0 +326,4 @@ private fun SendForm(
++        if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
++            ShieldedMaxButton(onReviewMax)
++            Spacer(Modifier.height(8.dp))
++        }
+@@ -332,0 +340,19 @@ private fun SendForm(
++@Composable
++fun ShieldedMaxButton(onReview: () -> Unit) {
++    ZashiButton(
++        text = stringResource(R.string.private_max_review),
++        onClick = onReview,
++        colors = ZashiButtonDefaults.secondaryColors(),
++        modifier = Modifier.fillMaxWidth()
++    )
++}
++
 +private suspend fun RecipientAddressState.destination(): WalletAddress? =
 +    when (type) {
 +        AddressType.Shielded -> WalletAddress.Sapling.new(address)
@@ -67679,7 +67840,7 @@ index 4e17a4f74..7acf8292e 100644
 +        is AddressType.Invalid, null -> null
 +    }
 +
-@@ -345 +351,12 @@ fun SendButton(
+@@ -345 +371,12 @@ fun SendButton(
 -    // Common conditions continuously checked for validity
 +    val amount = (amountState as? AmountState.Valid)?.zatoshi
 +    val pqError = if (recipientAddressState.isPqOnly) pqRecipientError(selectedAccount, amount) else null
@@ -67693,14 +67854,14 @@ index 4e17a4f74..7acf8292e 100644
 +    }
 +    val reviewMemo =
 +        recipientAddressState.paymentType.memoForReview(amount, memoState)
-@@ -347 +364 @@ fun SendButton(
+@@ -347 +384 @@ fun SendButton(
 -        recipientAddressState.type !is AddressType.Invalid &&
 +        recipientAddressState.type is AddressType.Valid &&
-@@ -352,2 +369 @@ fun SendButton(
+@@ -352,2 +389 @@ fun SendButton(
 -            // A valid memo is necessary only for non-transparent recipient
 -            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
 +            pqError == null && reviewMemo != null
-@@ -364,7 +380 @@ fun SendButton(
+@@ -364,7 +400 @@ fun SendButton(
 -                        // Take memo for a valid non-transparent receiver only
 -                        memoString =
 -                            if (recipientAddressState.type == AddressType.Transparent) {
@@ -67709,7 +67870,7 @@ index 4e17a4f74..7acf8292e 100644
 -                                memoState.text
 -                            },
 +                        memoString = reviewMemo ?: return@launch,
-@@ -375,30 +385,2 @@ fun SendButton(
+@@ -375,30 +405,2 @@ fun SendButton(
 -                        onCreateZecSend(
 -                            zecSendValidation.zecSend.copy(
 -                                destination =
@@ -67742,7 +67903,7 @@ index 4e17a4f74..7acf8292e 100644
 -                        )
 +                        val destination = recipientAddressState.destination() ?: return@launch
 +                        onCreateZecSend(zecSendValidation.zecSend.copy(destination = destination))
-@@ -491,38 +473,15 @@ fun SendFormAddressTextField(
+@@ -491,38 +493,15 @@ fun SendFormAddressTextField(
 -            suffix =
 -                if (hasCameraFeature) {
 -                    {
@@ -67796,7 +67957,7 @@ index 4e17a4f74..7acf8292e 100644
 +                        painter = painterResource(sendAddressBookState.mode.icon),
 +                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
 +                    )
-@@ -530,2 +489,15 @@ fun SendFormAddressTextField(
+@@ -530,2 +509,15 @@ fun SendFormAddressTextField(
 -                            // Spacer(modifier = Modifier.width(6.dp))
 -                        }
 +                    if (hasCameraFeature) {
@@ -67814,42 +67975,42 @@ index 4e17a4f74..7acf8292e 100644
 +                            painter = painterResource(R.drawable.qr_code_icon),
 +                            contentDescription = stringResource(R.string.send_scan_content_description),
 +                        )
-@@ -533,3 +505,2 @@ fun SendFormAddressTextField(
+@@ -533,3 +525,2 @@ fun SendFormAddressTextField(
 -                } else {
 -                    null
 -                },
 +                }
 +            },
-@@ -560 +531,3 @@ fun SendFormAmountTextField(
+@@ -560 +551,3 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
 +    roundForSend: Boolean = true,
-@@ -579 +551,0 @@ fun SendFormAmountTextField(
+@@ -579 +571,0 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -610,0 +583 @@ fun SendFormAmountTextField(
+@@ -610,0 +603 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -617 +590 @@ fun SendFormAmountTextField(
+@@ -617 +610 @@ fun SendFormAmountTextField(
 -                            fiatValue = amountState.fiatValue.getString(context),
 +                            fiatValue = "",
-@@ -675 +648 @@ fun SendFormAmountTextField(
+@@ -675 +668 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
-@@ -676,0 +650,6 @@ fun SendFormAmountTextField(
+@@ -676,0 +670,6 @@ fun SendFormAmountTextField(
 +                    error =
 +                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
 +                            stringResource(id = R.string.send_error_invalidAmount)
 +                        } else {
 +                            null
 +                        },
-@@ -680 +658,0 @@ fun SendFormAmountTextField(
+@@ -680 +678,0 @@ fun SendFormAmountTextField(
 -                                value = amountState.value.getString(context),
-@@ -683,0 +662 @@ fun SendFormAmountTextField(
+@@ -683,0 +682 @@ fun SendFormAmountTextField(
 +                                roundForSend = roundForSend,
-@@ -715 +694 @@ fun SendFormAmountTextField(
+@@ -715 +714 @@ fun SendFormAmountTextField(
 -                                if (!exchangeRateState.isStale) {
 +                                if (exchangeRateState.usableConversion() != null) {
-@@ -726,0 +706,7 @@ fun SendFormAmountTextField(
+@@ -726,0 +726,7 @@ fun SendFormAmountTextField(
 +        if ((amountState as? AmountState.Valid)?.rounded == true) {
 +            Text(
 +                text = stringResource(R.string.send_roundedAmount),
@@ -67857,14 +68018,14 @@ index 4e17a4f74..7acf8292e 100644
 +                style = ZashiTypography.textSm,
 +            )
 +        }
-@@ -736,0 +723 @@ fun SendFormMemoTextField(
+@@ -736,0 +743 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +745 @@ fun SendFormMemoTextField(
+@@ -758 +765 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -813,0 +801 @@ fun SendFormMemoTextField(
+@@ -813,0 +821 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-@@ -817 +805,10 @@ fun SendFormMemoTextField(
+@@ -817 +825,10 @@ fun SendFormMemoTextField(
 -        if (isMemoFieldAvailable) {
 +        if (isMemoFieldAvailable && memoState.needsReplacement) {
 +            Text(
@@ -67876,18 +68037,18 @@ index 4e17a4f74..7acf8292e 100644
 +                Text(stringResource(R.string.send_memo_discard))
 +            }
 +        } else if (isMemoFieldAvailable) {
-@@ -848,2 +845 @@ private fun PreviewSendFailure() {
+@@ -848,2 +865 @@ private fun PreviewSendFailure() {
 -                onConfirm = {},
 -                reason = "Insufficient balance"
 +                onConfirm = {}
-@@ -858 +853,0 @@ private fun SendFailure(
+@@ -858 +873,0 @@ private fun SendFailure(
 -    reason: String,
-@@ -861,4 +855,0 @@ private fun SendFailure(
+@@ -861,4 +875,0 @@ private fun SendFailure(
 -    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
 -    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
 -    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
 -
-@@ -868,16 +859,4 @@ private fun SendFailure(
+@@ -868,16 +879,4 @@ private fun SendFailure(
 -            Column(
 -                Modifier.verticalScroll(rememberScrollState())
 -            ) {
@@ -78099,10 +78260,10 @@ index 813f56457..972dcc8f8 100644
 +    <string translatable="false" name="accounts_zashi">ZEC Private</string>
 diff --git a/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
 new file mode 100644
-index 000000000..6d6cc80bb
+index 000000000..25ae6406a
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="private_public_input_title">¿Usar fondos públicos?</string>
@@ -78112,13 +78273,15 @@ index 000000000..6d6cc80bb
 +    <string name="private_pq_hardware">Las carteras físicas no pueden pagar a esta dirección poscuántica. Pide una dirección protegida.</string>
 +    <string name="private_pq_minimum">Envía al menos 0,00000057 ZEC a esta dirección poscuántica.</string>
 +    <string name="private_output_public">El importe es público. Este pago no admite mensajes.</string>
++    <string name="private_max_title">Máximo blindado</string>
++    <string name="private_max_review">Revisar máximo de fondos blindados</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
 new file mode 100644
-index 000000000..64a3b542d
+index 000000000..5885d3f8b
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="private_public_input_title">Use public funds?</string>
@@ -78128,6 +78291,8 @@ index 000000000..64a3b542d
 +    <string name="private_pq_hardware">Hardware wallets cannot pay this post-quantum address. Ask for a shielded address.</string>
 +    <string name="private_pq_minimum">Send at least 0.00000057 ZEC to this post-quantum address.</string>
 +    <string name="private_output_public">Anyone can see the amount. This payment cannot include a memo.</string>
++    <string name="private_max_title">Shielded maximum</string>
++    <string name="private_max_review">Review max from shielded funds</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/swap/values/recipient_strings.xml b/ui-lib/src/main/res/ui/swap/values/recipient_strings.xml
 new file mode 100644
@@ -81050,7 +81215,7 @@ index 000000000..57595f579
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..b9df45ce9 100644
+index 4c13e2085..9c00ee671 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -81079,7 +81244,7 @@ index 4c13e2085..b9df45ce9 100644
 +import kotlin.test.assertEquals
 @@ -17,0 +34 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +50,231 @@ class ProposalDataSourceTest {
+@@ -32,0 +50,272 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun refusedRelayStopsBeforePaymentCreationWithoutUsingAutomaticServers() = runBlocking {
 +        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
@@ -81189,9 +81354,50 @@ index 4c13e2085..b9df45ce9 100644
 +        assertEquals(true, pq.publicPaymentNotice()?.postQuantum)
 +    }
 +
++    @Test
++    fun maxRequiresTheDisplayedShieldedBalanceIncludingFee() {
++        val available = Zatoshi(100_000L)
++        val net = Zatoshi(90_000L)
++        fun proposal(input: ValuePool): Proposal {
++            val result = poolProposal(input, ValuePool.Orchard, ValuePool.Orchard)
++            every { result.totalFeeRequired() } returns Zatoshi(10_000L)
++            return result
++        }
++        val valid = proposal(ValuePool.Ironwood)
++        valid.requireShieldedMax(available, net)
++        assertFailsWith<IllegalArgumentException> { valid.requireShieldedMax(Zatoshi(99_999L), net) }
++        assertFailsWith<IllegalArgumentException> { valid.requireShieldedMax(Zatoshi(100_001L), net) }
++        assertFailsWith<IllegalArgumentException> {
++            proposal(ValuePool.Transparent).requireShieldedMax(available, net)
++        }
++    }
++
++    @Test
++    fun maxCannotUseDonationHardwareOrExpiredOrigins() = runBlocking {
++        val source = mockk<ProposalDataSource>()
++        fun max(address: String) = PaymentDraft.ShieldedMax(address, "", mockk())
++        val signer = PaymentDraftOwner(account, "send") { true }
++        val hardware = PaymentDraftOwner(mockk<co.electriccoin.zcash.ui.common.model.LedgerAccount>(), "send") { true }
++        val expired = PaymentDraftOwner(account, "send") { false }
++        val donation = co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy.RECIPIENT
++        assertFailsWith<IllegalArgumentException> { source.preparePayment(signer, max(donation)) }
++        assertFailsWith<IllegalArgumentException> { source.preparePayment(hardware, max(RECIPIENT)) }
++        assertFailsWith<kotlinx.coroutines.CancellationException> { source.preparePayment(expired, max(RECIPIENT)) }
++        coVerify(exactly = 0) { source.createShieldedMax(any(), any()) }
++    }
++
++    @Test
++    fun proposalCancellationIsNotAnInvalidPayment() = runBlocking {
++        val sdk = mockk<Synchronizer>()
++        val source = dataSource(sdk)
++        coEvery { sdk.validateAddress(RECIPIENT) } throws kotlinx.coroutines.CancellationException("closed")
++        assertFailsWith<kotlinx.coroutines.CancellationException> { source.createProposal(account, send()) }
++        Unit
++    }
++
 +    private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
 +        fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
-+            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool)
++            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool).setValue(50_000L)
 +        )
 +        val step = ProposalOuterClass.ProposalStep.newBuilder()
 +            .addInputs(input(ValuePool.Sapling))
@@ -81311,7 +81517,7 @@ index 4c13e2085..b9df45ce9 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +382,64 @@ class ProposalDataSourceTest {
+@@ -134,2 +423,64 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
 +    @Test
@@ -81378,9 +81584,9 @@ index 4c13e2085..b9df45ce9 100644
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
 +        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
 +        return ProposalDataSourceImpl(
-@@ -140,0 +451 @@ class ProposalDataSourceTest {
+@@ -140,0 +492 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +462 @@ class ProposalDataSourceTest {
+@@ -150,0 +503 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
@@ -100397,34 +100603,37 @@ index 000000000..84f389b21
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
-index 57fcc6f0e..6287dfbee 100644
+index 57fcc6f0e..14a7ab809 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.send
+@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.send
 +import androidx.lifecycle.SavedStateHandle
-@@ -4 +5,3 @@ import cash.z.ecc.android.sdk.model.ZecSend
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
++import co.electriccoin.zcash.ui.screen.send.model.MemoState
+@@ -4 +8,3 @@ import cash.z.ecc.android.sdk.model.ZecSend
 -import co.electriccoin.zcash.ui.NavigationRouter
 +import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import io.mockk.every
-@@ -5,0 +9 @@ import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
+@@ -5,0 +12 @@ import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
-@@ -8,0 +13 @@ import io.mockk.coEvery
+@@ -8,0 +16 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -46 +51 @@ class SendViewModelLedgerTest {
+@@ -46 +54 @@ class SendViewModelLedgerTest {
 -                            coEvery { this@mockk.invoke(any(), any()) } throws RuntimeException("boom")
 +                            coEvery { this@mockk.invoke(any(), any(), any()) } throws RuntimeException("boom")
-@@ -50 +55,5 @@ class SendViewModelLedgerTest {
+@@ -50 +58,5 @@ class SendViewModelLedgerTest {
 -            vm.onCreateZecSendClick(mockk<ZecSend>(relaxed = true), amountState()) { stages += it }
 +            val origin = PaymentReviewOrigin("send", mockk()) { true }
 +            val recipient = RecipientAddressState.new("recipient", AddressType.Unified)
 +            vm.onRecipientAddressChanged(recipient)
 +            val draft = mockk<ZecSend> { every { destination.address } returns recipient.address }
 +            vm.onCreateZecSendClick(draft, amountState(), recipient, origin, vm.formRevision) { stages += it }
-@@ -53 +62 @@ class SendViewModelLedgerTest {
+@@ -53 +65 @@ class SendViewModelLedgerTest {
 -            assertEquals(listOf<SendStage>(SendStage.SendFailure("boom")), stages)
 +            assertEquals(listOf<SendStage>(SendStage.SendFailure), stages)
-@@ -55,0 +65,40 @@ class SendViewModelLedgerTest {
+@@ -55,0 +68,67 @@ class SendViewModelLedgerTest {
 +    @Test
 +    fun pendingOrReplacedRecipientCannotStartReview() = runTest {
 +        val proposal = mockk<CreateProposalUseCase>(relaxed = true)
@@ -100465,9 +100674,36 @@ index 57fcc6f0e..6287dfbee 100644
 +        coVerify(exactly = 1) { proposal(any(), any(), any()) }
 +    }
 +
-@@ -62 +110,0 @@ class SendViewModelLedgerTest {
++    @Test
++    fun maxIsBoundToTheRenderedFormAndDropsHiddenMemo() = runTest {
++        val proposal = mockk<CreateProposalUseCase>()
++        val captured = io.mockk.slot<PaymentReviewOrigin>()
++        val draft = io.mockk.slot<PaymentDraft>()
++        coEvery { proposal.open(capture(draft), capture(captured)) } coAnswers {
++            kotlinx.coroutines.awaitCancellation()
++        }
++        val vm = vm(proposal)
++        val recipient = RecipientAddressState.new("recipient", AddressType.Transparent)
++        val origin = PaymentReviewOrigin("send", mockk<ZodlAccount>()) { true }
++        vm.onRecipientAddressChanged(recipient)
++        val rendered = vm.formRevision
++        fun tap() = vm.reviewShieldedMax(recipient, MemoState.Correct("hidden", 6), origin, rendered, { mockk() }) {}
++        tap()
++        tap()
++        runCurrent()
++        val request = draft.captured as PaymentDraft.ShieldedMax
++        assertEquals("", request.memo)
++        assertEquals("recipient", request.address)
++        vm.onAmountOrMemoEdited()
++        tap()
++        runCurrent()
++        kotlin.test.assertFalse(captured.captured.isCurrent())
++        coVerify(exactly = 1) { proposal.open(any(), any()) }
++    }
++
+@@ -62 +140,0 @@ class SendViewModelLedgerTest {
 -            observeContactPicked = mockk(relaxed = true),
-@@ -66 +114,2 @@ class SendViewModelLedgerTest {
+@@ -66 +144,2 @@ class SendViewModelLedgerTest {
 -            navigationRouter = mockk<NavigationRouter>(relaxed = true),
 +            validateAddress = mockk(relaxed = true),
 +            savedStateHandle = SavedStateHandle(),

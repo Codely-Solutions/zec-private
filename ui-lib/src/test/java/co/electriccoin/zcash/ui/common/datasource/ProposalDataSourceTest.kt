@@ -156,9 +156,50 @@ class ProposalDataSourceTest {
         assertEquals(true, pq.publicPaymentNotice()?.postQuantum)
     }
 
+    @Test
+    fun maxRequiresTheDisplayedShieldedBalanceIncludingFee() {
+        val available = Zatoshi(100_000L)
+        val net = Zatoshi(90_000L)
+        fun proposal(input: ValuePool): Proposal {
+            val result = poolProposal(input, ValuePool.Orchard, ValuePool.Orchard)
+            every { result.totalFeeRequired() } returns Zatoshi(10_000L)
+            return result
+        }
+        val valid = proposal(ValuePool.Ironwood)
+        valid.requireShieldedMax(available, net)
+        assertFailsWith<IllegalArgumentException> { valid.requireShieldedMax(Zatoshi(99_999L), net) }
+        assertFailsWith<IllegalArgumentException> { valid.requireShieldedMax(Zatoshi(100_001L), net) }
+        assertFailsWith<IllegalArgumentException> {
+            proposal(ValuePool.Transparent).requireShieldedMax(available, net)
+        }
+    }
+
+    @Test
+    fun maxCannotUseDonationHardwareOrExpiredOrigins() = runBlocking {
+        val source = mockk<ProposalDataSource>()
+        fun max(address: String) = PaymentDraft.ShieldedMax(address, "", mockk())
+        val signer = PaymentDraftOwner(account, "send") { true }
+        val hardware = PaymentDraftOwner(mockk<co.electriccoin.zcash.ui.common.model.LedgerAccount>(), "send") { true }
+        val expired = PaymentDraftOwner(account, "send") { false }
+        val donation = co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy.RECIPIENT
+        assertFailsWith<IllegalArgumentException> { source.preparePayment(signer, max(donation)) }
+        assertFailsWith<IllegalArgumentException> { source.preparePayment(hardware, max(RECIPIENT)) }
+        assertFailsWith<kotlinx.coroutines.CancellationException> { source.preparePayment(expired, max(RECIPIENT)) }
+        coVerify(exactly = 0) { source.createShieldedMax(any(), any()) }
+    }
+
+    @Test
+    fun proposalCancellationIsNotAnInvalidPayment() = runBlocking {
+        val sdk = mockk<Synchronizer>()
+        val source = dataSource(sdk)
+        coEvery { sdk.validateAddress(RECIPIENT) } throws kotlinx.coroutines.CancellationException("closed")
+        assertFailsWith<kotlinx.coroutines.CancellationException> { source.createProposal(account, send()) }
+        Unit
+    }
+
     private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
         fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
-            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool)
+            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool).setValue(50_000L)
         )
         val step = ProposalOuterClass.ProposalStep.newBuilder()
             .addInputs(input(ValuePool.Sapling))

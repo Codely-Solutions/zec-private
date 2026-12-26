@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.usecase.ReviewedPayment
 import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.hasTransparentPayment
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
@@ -165,7 +166,13 @@ class ReviewTransactionVM(
                 is KeystoneAccount -> stringRes(R.string.send_review)
                 is LedgerAccount -> stringRes(R.string.send_review)
                 is ViewOnlyAccount -> stringRes(R.string.send_review)
-                is ZodlAccount -> stringRes(R.string.send_confirmationTitle)
+                is ZodlAccount -> if (transactionProposal is RegularTransactionProposal &&
+                    transactionProposal.isShieldedMax
+                ) {
+                    stringRes(R.string.private_max_title)
+                } else {
+                    stringRes(R.string.send_confirmationTitle)
+                }
             },
         items =
             listOfNotNull(

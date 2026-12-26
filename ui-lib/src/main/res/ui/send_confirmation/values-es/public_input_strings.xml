@@ -7,4 +7,6 @@
     <string name="private_pq_hardware">Las carteras físicas no pueden pagar a esta dirección poscuántica. Pide una dirección protegida.</string>
     <string name="private_pq_minimum">Envía al menos 0,00000057 ZEC a esta dirección poscuántica.</string>
     <string name="private_output_public">El importe es público. Este pago no admite mensajes.</string>
+    <string name="private_max_title">Máximo blindado</string>
+    <string name="private_max_review">Revisar máximo de fondos blindados</string>
 </resources>

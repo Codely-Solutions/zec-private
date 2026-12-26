@@ -18,8 +18,12 @@ class CreateProposalUseCase(
 ) {
     internal suspend operator fun invoke(zecSend: ZecSend, floor: Boolean, origin: PaymentReviewOrigin) {
         require(!floor || zecSend.amount == zecSend.amount.floor()) { "Review the rounded payment amount" }
+        open(PaymentDraft.Send(zecSend), origin)
+    }
+
+    internal suspend fun open(draft: PaymentDraft, origin: PaymentReviewOrigin) {
         try {
-            review.open(origin, PaymentDraft.Send(zecSend)) { route, _ ->
+            review.open(origin, draft) { route, _ ->
                 NavigationCommand.Forward(listOf(route))
             }
         } catch (_: TexUnsupportedOnKSException) {

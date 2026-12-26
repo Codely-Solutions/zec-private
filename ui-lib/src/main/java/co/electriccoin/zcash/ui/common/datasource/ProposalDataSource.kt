@@ -8,6 +8,10 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.CreatedTransaction
 import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.android.sdk.model.MemoContent
+import cash.z.ecc.android.sdk.model.RecipientAddress
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import kotlinx.coroutines.CancellationException
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
@@ -48,6 +52,8 @@ import org.zecdev.zip321.ZIP321
 import org.zecdev.zip321.parser.ParserContext
 
 interface ProposalDataSource : TransactionSubmissionDataSource {
+    suspend fun createShieldedMax(account: ZodlAccount, draft: PaymentDraft.ShieldedMax): RegularTransactionProposal
+
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal
 
@@ -139,6 +145,25 @@ class ProposalDataSourceImpl(
     private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : ProposalDataSource {
+    override suspend fun createShieldedMax(
+        account: ZodlAccount,
+        draft: PaymentDraft.ShieldedMax,
+    ): RegularTransactionProposal = withContext(Dispatchers.IO) {
+        val available = checkNotNull(account.requireSpendable().spendableShieldedBalance)
+        require(available.value > 0 && draft.address != DonationPolicy.recipient())
+        getOrThrow { sdk ->
+            val recipient = RecipientAddress.new(draft.address, sdk.network)
+            val memo = draft.memo.takeIf { it.isNotEmpty() }?.let { MemoContent.fromString(it) }
+            val proposal = sdk.proposeSendMax(account.sdkAccount, recipient, memo, draft.sizeBound)
+                .requireCompatibleSaplingInputs()
+            currentCoroutineContext().ensureActive()
+            val amount = proposal.totalPaymentAmount()
+            proposal.requireShieldedMax(available, amount)
+            val checked = sdk.paymentRecipient(draft.address, account, amount, memo != null)
+            RegularTransactionProposal(checked, amount, Memo(draft.memo), proposal, isShieldedMax = true)
+        }
+    }
+
     override suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal =
         withContext(Dispatchers.IO) {
             account.requireSpendable()
@@ -473,6 +498,8 @@ class ProposalDataSourceImpl(
         try {
             val synchronizer = synchronizerProvider.getSynchronizer()
             block(synchronizer)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: TransactionEncoderException.InsufficientFundsException) {
             throw InsufficientFundsException(e)
         } catch (e: TransactionProposalNotCreatedException) {
@@ -607,6 +634,7 @@ data class RegularTransactionProposal(
     override val memo: Memo,
     override val proposal: Proposal,
     val isDonation: Boolean = false,
+    val isShieldedMax: Boolean = false,
 ) : SendTransactionProposal
 
 data class Zip321TransactionProposal(
@@ -670,4 +698,19 @@ private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
         }
     }
     return this
+}
+
+// Never expand a tap to include a later deposit or substitute public coins for shielded funds.
+internal fun Proposal.requireShieldedMax(available: Zatoshi, amount: Zatoshi) {
+    require(amount.value > 0 && amount + totalFeeRequired() == available)
+    val steps = ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList
+    require(steps.sumOf { it.paymentOutputPoolsCount } == 1)
+    val inputs = steps.flatMap { it.inputsList }.filter { it.hasReceivedOutput() }
+    require(inputs.isNotEmpty() && inputs.all {
+        when (it.receivedOutput.valuePool) {
+            ValuePool.Sapling, ValuePool.Orchard, ValuePool.Ironwood -> true
+            else -> false
+        }
+    })
+    require(inputs.fold(0L) { sum, input -> Math.addExact(sum, input.receivedOutput.value) } == available.value)
 }

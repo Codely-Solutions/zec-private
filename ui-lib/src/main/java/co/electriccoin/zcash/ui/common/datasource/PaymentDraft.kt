@@ -16,6 +16,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 sealed interface PaymentDraft {
     data class Send(val value: ZecSend) : PaymentDraft
 
+    class ShieldedMax(
+        val address: String,
+        val memo: String,
+        val sizeBound: cash.z.ecc.android.sdk.model.TransactionSizeBound,
+    ) : PaymentDraft
+
     data class Donation(val value: ZecSend) : PaymentDraft
 
     data class Zip321(val uri: String) : PaymentDraft
@@ -40,6 +46,10 @@ suspend fun ProposalDataSource.preparePayment(owner: PaymentDraftOwner, draft: P
     val account = owner.account
     return when (draft) {
         is PaymentDraft.Send -> createProposal(account, draft.value)
+        is PaymentDraft.ShieldedMax -> {
+            require(account is ZodlAccount && draft.address != DonationPolicy.recipient())
+            createShieldedMax(account, draft)
+        }
         is PaymentDraft.Donation -> {
             require(account is ZodlAccount && draft.value.destination.address == DonationPolicy.recipient())
             createProposal(account, draft.value).copy(isDonation = true)
