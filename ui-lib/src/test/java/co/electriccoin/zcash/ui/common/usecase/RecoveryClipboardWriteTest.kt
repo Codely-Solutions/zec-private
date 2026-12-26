@@ -31,6 +31,7 @@ class RecoveryClipboardWriteTest {
     private val clipboard = mockk<ClipboardManager>(relaxUnitFun = true)
     private val userManager = mockk<UserManager>()
     private val toast = mockk<Toast>(relaxUnitFun = true)
+    private val failure = mockk<Toast>(relaxUnitFun = true)
     private val context = mockk<Context>()
 
     @BeforeTest
@@ -42,6 +43,7 @@ class RecoveryClipboardWriteTest {
         every { context.getSystemService(UserManager::class.java) } returns userManager
         every { userManager.isAdminUser } returns false
         mockkStatic(Toast::class)
+        every { Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT) } returns failure
         every { Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT) } returns toast
     }
 
@@ -74,13 +76,24 @@ class RecoveryClipboardWriteTest {
     @Test
     fun deniedRecoveryWriteReportsFailureOnceWithoutSuccessFeedback() {
         every { clipboard.setPrimaryClip(any()) } throws SecurityException("fake denial")
-        var failures = 0
-        val copied = copyRecoverySafely(
-            write = { CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()) },
-            onDenied = { failures++ }
-        )
-        assertFalse(copied)
-        assertEquals(1, failures)
+        assertFalse(CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()))
+        verify(exactly = 1) { failure.show() }
         verify(exactly = 0) { toast.show() }
+    }
+
+    @Test
+    fun deniedOrdinaryCopyDoesNotCrashOrClaimSuccess() {
+        every { clipboard.setPrimaryClip(any()) } throws SecurityException("fake denial")
+        CopyToClipboardUseCase(context)("fake address")
+        verify(exactly = 1) { failure.show() }
+        verify(exactly = 0) { toast.show() }
+    }
+
+    @Test
+    fun deniedProfileCheckPreservesWriteResultForRecoveryCleanup() {
+        every { userManager.isAdminUser } throws SecurityException("fake denial")
+        assertTrue(CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()))
+        verify(exactly = 1) { clipboard.setPrimaryClip(any()) }
+        verify(exactly = 0) { failure.show() }
     }
 }

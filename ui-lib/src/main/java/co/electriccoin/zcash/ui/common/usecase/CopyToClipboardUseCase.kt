@@ -32,9 +32,34 @@ class CopyToClipboardUseCase(
                 !AndroidApiVersion.isAtLeastUpsideDownCake ||
                 !context.getSystemService<UserManager>().isAdminUser
 
-    operator fun invoke(value: String) = copyWithMetadata(value, PersistableBundle())
+    operator fun invoke(value: String) {
+        copyWithMetadata(value, PersistableBundle())
+    }
 
-    internal fun copyWithMetadata(value: String, metadata: PersistableBundle) {
+    internal fun copyWithMetadata(value: String, metadata: PersistableBundle): Boolean {
+        val copied = try {
+            writeClip(value, metadata)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+        showFeedback(copied)
+        return copied
+    }
+
+    private fun showFeedback(copied: Boolean) {
+        try {
+            if (!copied) {
+                Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
+            } else if (needsManualClipboardToast) {
+                Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: SecurityException) {
+            // Denied feedback must not prevent cleanup of a successful recovery copy.
+        }
+    }
+
+    private fun writeClip(value: String, metadata: PersistableBundle) {
         val clipboardManager = context.getSystemService<ClipboardManager>()
         val data =
             ClipData
@@ -49,9 +74,6 @@ class CopyToClipboardUseCase(
             runBlocking(Dispatchers.IO) {
                 clipboardManager.setPrimaryClip(data)
             }
-        }
-        if (needsManualClipboardToast) {
-            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
         }
     }
 }

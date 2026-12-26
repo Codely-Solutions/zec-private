@@ -48787,10 +48787,10 @@ index 3b293edcc..f068db55e 100644
 +            // Loss of foreground access must not fail an accepted paste.
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt
 new file mode 100644
-index 000000000..4462ef3ee
+index 000000000..713683319
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,120 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.ClipData
@@ -48798,10 +48798,8 @@ index 000000000..4462ef3ee
 +import android.content.Context
 +import android.os.PersistableBundle
 +import android.os.SystemClock
-+import android.widget.Toast
 +import co.electriccoin.zcash.spackle.AndroidApiVersion
 +import co.electriccoin.zcash.spackle.getSystemService
-+import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 +import java.util.UUID
 +import kotlinx.coroutines.CoroutineScope
@@ -48844,16 +48842,9 @@ index 000000000..4462ef3ee
 +
 +    operator fun invoke(value: String) {
 +        val owner = UUID.randomUUID().toString()
-+        val copied = copyRecoverySafely(
-+            write = {
-+                copyToClipboard.copyWithMetadata(
-+                    value,
-+                    PersistableBundle().apply { putString(OWNER_KEY, owner) }
-+                )
-+            },
-+            onDenied = {
-+                Toast.makeText(applicationContext, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
-+            }
++        val copied = copyToClipboard.copyWithMetadata(
++            value,
++            PersistableBundle().apply { putString(OWNER_KEY, owner) }
 +        )
 +        if (!copied) return
 +        lease.start(owner, SystemClock.elapsedRealtime())
@@ -48920,27 +48911,45 @@ index 000000000..4462ef3ee
 +        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
 +    }
 +}
-+
-+internal fun copyRecoverySafely(write: () -> Unit, onDenied: () -> Unit): Boolean =
-+    try {
-+        write()
-+        true
-+    } catch (_: SecurityException) {
-+        onDenied()
-+        false
-+    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-index 8f2c7efe7..2c7990599 100644
+index 8f2c7efe7..e60a8f483 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-@@ -35 +35,3 @@ class CopyToClipboardUseCase(
--    operator fun invoke(value: String) {
-+    operator fun invoke(value: String) = copyWithMetadata(value, PersistableBundle())
+@@ -35,0 +36,27 @@ class CopyToClipboardUseCase(
++        copyWithMetadata(value, PersistableBundle())
++    }
 +
-+    internal fun copyWithMetadata(value: String, metadata: PersistableBundle) {
-@@ -41 +43 @@ class CopyToClipboardUseCase(
++    internal fun copyWithMetadata(value: String, metadata: PersistableBundle): Boolean {
++        val copied = try {
++            writeClip(value, metadata)
++            true
++        } catch (_: SecurityException) {
++            false
++        }
++        showFeedback(copied)
++        return copied
++    }
++
++    private fun showFeedback(copied: Boolean) {
++        try {
++            if (!copied) {
++                Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
++            } else if (needsManualClipboardToast) {
++                Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
++            }
++        } catch (_: SecurityException) {
++            // Denied feedback must not prevent cleanup of a successful recovery copy.
++        }
++    }
++
++    private fun writeClip(value: String, metadata: PersistableBundle) {
+@@ -41 +68 @@ class CopyToClipboardUseCase(
 -                    description.extras = PersistableBundle().apply { putBoolean(extraIsSensitive, true) }
 +                    description.extras = PersistableBundle(metadata).apply { putBoolean(extraIsSensitive, true) }
+@@ -51,3 +77,0 @@ class CopyToClipboardUseCase(
+-        if (needsManualClipboardToast) {
+-            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
+-        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCase.kt
 deleted file mode 100644
 index 572bbb6b4..000000000
@@ -88908,10 +88917,10 @@ index 000000000..cd3bfb9aa
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt
 new file mode 100644
-index 000000000..bc0e490ee
+index 000000000..2594f2306
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,99 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.ClipData
@@ -88945,6 +88954,7 @@ index 000000000..bc0e490ee
 +    private val clipboard = mockk<ClipboardManager>(relaxUnitFun = true)
 +    private val userManager = mockk<UserManager>()
 +    private val toast = mockk<Toast>(relaxUnitFun = true)
++    private val failure = mockk<Toast>(relaxUnitFun = true)
 +    private val context = mockk<Context>()
 +
 +    @BeforeTest
@@ -88956,6 +88966,7 @@ index 000000000..bc0e490ee
 +        every { context.getSystemService(UserManager::class.java) } returns userManager
 +        every { userManager.isAdminUser } returns false
 +        mockkStatic(Toast::class)
++        every { Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT) } returns failure
 +        every { Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT) } returns toast
 +    }
 +
@@ -88988,14 +88999,25 @@ index 000000000..bc0e490ee
 +    @Test
 +    fun deniedRecoveryWriteReportsFailureOnceWithoutSuccessFeedback() {
 +        every { clipboard.setPrimaryClip(any()) } throws SecurityException("fake denial")
-+        var failures = 0
-+        val copied = copyRecoverySafely(
-+            write = { CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()) },
-+            onDenied = { failures++ }
-+        )
-+        assertFalse(copied)
-+        assertEquals(1, failures)
++        assertFalse(CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()))
++        verify(exactly = 1) { failure.show() }
 +        verify(exactly = 0) { toast.show() }
++    }
++
++    @Test
++    fun deniedOrdinaryCopyDoesNotCrashOrClaimSuccess() {
++        every { clipboard.setPrimaryClip(any()) } throws SecurityException("fake denial")
++        CopyToClipboardUseCase(context)("fake address")
++        verify(exactly = 1) { failure.show() }
++        verify(exactly = 0) { toast.show() }
++    }
++
++    @Test
++    fun deniedProfileCheckPreservesWriteResultForRecoveryCleanup() {
++        every { userManager.isAdminUser } throws SecurityException("fake denial")
++        assertTrue(CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()))
++        verify(exactly = 1) { clipboard.setPrimaryClip(any()) }
++        verify(exactly = 0) { failure.show() }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RefundApprovalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RefundApprovalTest.kt
