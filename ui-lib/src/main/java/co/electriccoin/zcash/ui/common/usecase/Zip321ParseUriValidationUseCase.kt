@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.model.PublicPayment
 import co.electriccoin.zcash.ui.common.model.plainPqPayment
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -25,7 +26,13 @@ class Zip321ParseUriValidationUseCase(
 
         val paymentRequest =
             withContext(Dispatchers.Default) {
-                runCatching {
+                runCatchingRecoverable {
+                    // ZIP 321 1.0.2 rejects some SDK-issued addresses by length.
+                    // Strip the scheme only for a bare address, never discard request fields.
+                    val bare = addressOnly.matchEntire(zip321Uri)?.groupValues?.get(1)
+                    if (bare != null && synchronizer.validateAddress(bare) is AddressType.Valid) {
+                        return@withContext Zip321ParseUriValidation.SingleAddress(bare)
+                    }
                     synchronizer.plainPqPayment(zip321Uri)?.let {
                         return@withContext Zip321ParseUriValidation.Valid.publicPayment(zip321Uri, it)
                     }
@@ -46,7 +53,7 @@ class Zip321ParseUriValidationUseCase(
             }
 
         return when (paymentRequest) {
-            is Zip321ParseUriValidation.Valid -> paymentRequest
+            is Zip321ParseUriValidation -> paymentRequest
             is ZIP321.ParserResult.Request -> {
                 if (paymentRequest.paymentRequest.payments.size == 1) {
                     Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
@@ -119,3 +126,5 @@ class Zip321ParseUriValidationUseCase(
         data object Invalid : Zip321ParseUriValidation()
     }
 }
+
+private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")

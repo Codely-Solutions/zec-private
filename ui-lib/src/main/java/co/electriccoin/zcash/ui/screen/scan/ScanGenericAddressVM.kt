@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.screen.redeemgift.GallerySession
 import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import androidx.lifecycle.viewModelScope
@@ -44,8 +47,9 @@ internal class ScanGenericAddressVM(
                         onGiftCardScanned(result)
                         return@withLock
                     }
-                    runCatching {
+                    runCatchingRecoverable {
                         val zip321Result = parseZip321(result)
+                        currentCoroutineContext().ensureActive()
                         if (!visit.current()) return@withLock
                         when (zip321Result) {
                             is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result, result)

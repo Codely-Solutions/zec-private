@@ -48,6 +48,22 @@ class Zip321PaymentCountTest {
     }
 
     @Test
+    fun shortAddressLinkPreservesTheRecipientAndPropagatesCancellation() = runBlocking {
+        val address = "u1" + "x".repeat(90)
+        val uri = "zcash:$address"
+        val sdk = mockk<Synchronizer>()
+        val parse = Zip321ParseUriValidationUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
+        coEvery { sdk.validateAddress(address) } returns AddressType.Unified
+        kotlin.test.assertEquals(Zip321ParseUriValidation.SingleAddress(address), parse(uri))
+        assertIs<Zip321ParseUriValidation.Invalid>(parse("$uri?req-unsupported=1"))
+        coEvery { sdk.validateAddress(address) } returns AddressType.Invalid()
+        assertIs<Zip321ParseUriValidation.Invalid>(parse(uri))
+        coEvery { sdk.validateAddress(address) } throws kotlinx.coroutines.CancellationException("cancelled")
+        kotlin.test.assertFailsWith<kotlinx.coroutines.CancellationException> { parse(uri) }
+        Unit
+    }
+
+    @Test
     fun shortUnifiedRequestRequiresSdkConfirmationAndNeverDropsExtraFields() = runBlocking {
         val address = "u1" + "x".repeat(90)
         val uri = "zcash:$address?amount=0.00000057"
