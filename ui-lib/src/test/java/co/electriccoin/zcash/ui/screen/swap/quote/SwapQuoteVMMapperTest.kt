@@ -104,6 +104,26 @@ class SwapQuoteVMMapperTest {
     }
 
     @Test
+    fun outgoingPrivacyBadgeFollowsTheDeposit() {
+        val quote = FakeSwapQuote(
+            destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
+            originAsset = SwapAssetTestFixture.zecAsset(),
+            mode = SwapMode.EXACT_INPUT,
+        )
+        fun icon(address: co.electriccoin.zcash.ui.common.model.SwapAddress) = mapper.createState(
+            SwapQuoteInternalState(null, quote.copy(depositAddress = address), zashi()), {}, {}, {}
+        ).from.smallIcon
+        assertEquals(
+            co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+            icon(co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress("public"))
+        )
+        assertEquals(
+            co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
+            icon(co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress("shielded"))
+        )
+    }
+
+    @Test
     fun freshQuoteShowsSignedDifferenceAndStaleQuoteDoesNot() {
         val now = kotlin.time.Clock.System.now()
         val quote = FakeSwapQuote(

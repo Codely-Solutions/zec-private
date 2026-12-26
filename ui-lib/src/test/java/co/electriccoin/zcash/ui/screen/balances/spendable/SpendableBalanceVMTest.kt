@@ -143,10 +143,31 @@ class SpendableBalanceVMTest {
     }
 
     @Test
+    fun pendingOnlyPublicBalanceExplainsTheEntireUnavailableAmount() = runTest {
+        val zero = Zatoshi(0)
+        val balances = BALANCES.copy(
+            totalBalance = zero,
+            totalShieldedBalance = zero,
+            spendableShieldedBalance = zero,
+            totalTransparentBalance = zero,
+            transparentBalance = zero,
+            isShieldingAvailable = false,
+            pqTotal = Zatoshi(100_000_000),
+        )
+        val state = stateFor(account(true, balances))
+        val row = state.rows.single { it.title == stringRes(R.string.private_pq_unavailable) }
+        assertEquals(stringRes(balances.pqTotal), row.value)
+        assertEquals(stringRes(R.string.private_pq_unavailable_help), row.info)
+        assertEquals(true, row.hideWhenPrivate)
+        assertEquals(null, state.shieldButton)
+    }
+
+    @Test
     fun publicCoinsAreShownSeparatelyAndNeverAddedToTheShieldingOffer() = runTest {
         val balances = BALANCES.copy(spendablePq = Zatoshi(5), pqTotal = Zatoshi(9))
         val state = stateFor(account(true, balances))
         assertEquals(stringRes(Zatoshi(5)), state.rows[1].value)
+        assertEquals(stringRes(Zatoshi(4)), state.rows[2].value)
         assertEquals(TRANSPARENT, state.shieldButton?.amount)
     }
 

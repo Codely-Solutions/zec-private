@@ -13,4 +13,6 @@
     <string name="private_pq_spendable">Poscuántico disponible</string>
     <string name="private_pq_spending_help">Estos fondos son públicos. Pediremos confirmación antes de usarlos en un pago.</string>
     <string name="private_locked_funds">Fondos bloqueados</string>
+    <string name="private_pq_unavailable">Poscuántico no disponible</string>
+    <string name="private_pq_unavailable_help">Estos fondos públicos están pendientes o esta cuenta no permite gastarlos.</string>
 </resources>

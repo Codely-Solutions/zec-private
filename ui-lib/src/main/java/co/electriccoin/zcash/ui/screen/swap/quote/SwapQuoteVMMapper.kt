@@ -176,7 +176,7 @@ internal class SwapQuoteVMMapper {
     private fun SwapQuoteInternalState.createFromState(): SwapTokenAmountState =
         SwapTokenAmountState(
             bigIcon = quote.originAsset.swapQuoteTokenIcon(),
-            smallIcon = quote.originAsset.swapQuoteChainIcon(isShielded = true),
+            smallIcon = quote.originAsset.swapQuoteChainIcon(quote.depositAddress),
             amount = stringResByNumber(quote.amountInFormatted, minDecimals = 0),
             fiatAmount = quoteFiatAmount(quote.amountInUsd),
             token = stringRes(quote.originAsset.tokenTicker),
@@ -186,7 +186,7 @@ internal class SwapQuoteVMMapper {
     private fun SwapQuoteInternalState.createToState(): SwapTokenAmountState =
         SwapTokenAmountState(
             bigIcon = quote.destinationAsset.swapQuoteTokenIcon(),
-            smallIcon = quote.destinationAsset.swapQuoteChainIcon(isShielded = true),
+            smallIcon = quote.destinationAsset.swapQuoteChainIcon(quote.destinationAddress),
             amount =
                 stringResByNumber(
                     quote.amountOutFormatted.setScale(quote.destinationAsset.decimals, RoundingMode.DOWN),

@@ -182,7 +182,6 @@ internal class SwapVMMapper {
                         AssetCardState.Data(
                             token = stringRes(cash.z.ecc.sdk.ext.R.string.zcash_token_zec),
                             bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                            smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
                             onClick = null
                         )
                     }

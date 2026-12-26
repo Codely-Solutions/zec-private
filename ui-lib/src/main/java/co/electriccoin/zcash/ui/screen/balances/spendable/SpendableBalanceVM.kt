@@ -146,6 +146,15 @@ class SpendableBalanceVM(
                 info = stringRes(R.string.private_pq_spending_help),
                 hideWhenPrivate = true,
             ).takeIf { balances.pqTotal.value > 0 },
+            balances.pqTotal.takeIf { it > balances.spendablePq }?.let { total ->
+                SpendableBalanceRowState(
+                    title = stringRes(R.string.private_pq_unavailable),
+                    icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+                    value = stringRes(total - balances.spendablePq),
+                    info = stringRes(R.string.private_pq_unavailable_help),
+                    hideWhenPrivate = true,
+                )
+            },
             SpendableBalanceRowState(
                 title = stringRes(R.string.private_balance_transparent_row),
                 icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),

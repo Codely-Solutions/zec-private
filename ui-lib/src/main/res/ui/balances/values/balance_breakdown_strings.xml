@@ -13,4 +13,6 @@
     <string name="private_pq_spendable">Post-quantum (spendable)</string>
     <string name="private_pq_spending_help">These funds are public. We ask before using them in a payment.</string>
     <string name="private_locked_funds">Locked funds</string>
+    <string name="private_pq_unavailable">Post-quantum (unavailable)</string>
+    <string name="private_pq_unavailable_help">These public funds are pending or this account cannot spend them.</string>
 </resources>

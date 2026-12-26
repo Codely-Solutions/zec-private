@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
+import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 import co.electriccoin.zcash.ui.design.util.imageRes
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +31,7 @@ class SwapAssetIconTest {
     fun `zec asset uses the shielded chain icon when shielded`() {
         assertEquals(
             imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-            zec.swapQuoteChainIcon(isShielded = true)
+            zec.swapQuoteChainIcon(ZcashShieldedSwapAddress("private"))
         )
     }
 
@@ -37,13 +39,13 @@ class SwapAssetIconTest {
     fun `zec asset uses the transparent chain icon when not shielded`() {
         assertEquals(
             imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
-            zec.swapQuoteChainIcon(isShielded = false)
+            zec.swapQuoteChainIcon(ZcashTransparentSwapAddress("public"))
         )
     }
 
     @Test
     fun `non-zec asset uses its own chain icon regardless of shielding`() {
-        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(isShielded = true))
-        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(isShielded = false))
+        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(ZcashShieldedSwapAddress("private")))
+        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(ZcashTransparentSwapAddress("public")))
     }
 }

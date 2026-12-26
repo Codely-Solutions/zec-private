@@ -126,6 +126,22 @@ class SwapVMTest {
         }
 
     @Test
+    fun spendableBreakdownKeepsTheSwapFormAndIgnoresAnIncomingTap() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onChangeButtonClick()
+        val before = harness.capturedState
+        val button = assertNotNull(harness.vm.state.value?.amountTextField?.max)
+        button.onClick()
+        assertEquals(before, harness.capturedState)
+        harness.onChangeButtonClick()
+        button.onClick()
+        verify(exactly = 1) {
+            harness.navigationRouter.forward(co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs)
+        }
+    }
+
+    @Test
     fun changeButtonTogglesMode() =
         runTest {
             val harness = harness()

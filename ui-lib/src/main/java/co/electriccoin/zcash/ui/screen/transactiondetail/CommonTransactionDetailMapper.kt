@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.model.SwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
@@ -96,7 +97,7 @@ class CommonTransactionDetailMapper {
             from =
                 SwapTokenAmountState(
                     bigIcon = originAsset.swapQuoteTokenIcon(),
-                    smallIcon = originAsset.swapQuoteChainIcon(isShielded = true),
+                    smallIcon = originAsset.swapQuoteChainIcon(swap.depositAddress),
                     amount = stringResByNumber(swap.amountInFormatted),
                     fiatAmount = swap.amountInUsd?.let {
                         stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
@@ -107,10 +108,7 @@ class CommonTransactionDetailMapper {
             to =
                 SwapTokenAmountState(
                     bigIcon = destinationAsset.swapQuoteTokenIcon(),
-                    smallIcon =
-                        destinationAsset.swapQuoteChainIcon(
-                            isShielded = swap.destinationAddress is ZcashShieldedSwapAddress
-                        ),
+                    smallIcon = destinationAsset.swapQuoteChainIcon(swap.destinationAddress),
                     amount = stringResByNumber(swap.amountOutFormatted),
                     fiatAmount = swap.amountOutUsd?.let {
                         stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
@@ -139,12 +137,12 @@ internal fun SwapAsset.swapQuoteTokenIcon(): ImageResource =
 
 /**
  * The "small" chain icon for a swap quote row: ZEC assets use the shielded vs transparent ZEC chain
- * artwork depending on [isShielded]; every other asset uses its own [SwapAsset.chainIcon].
+ * artwork depending on [address]; every other asset uses its own [SwapAsset.chainIcon].
  */
-internal fun SwapAsset.swapQuoteChainIcon(isShielded: Boolean): ImageResource =
+internal fun SwapAsset.swapQuoteChainIcon(address: SwapAddress): ImageResource =
     if (isZCashAsset) {
         imageRes(
-            if (isShielded) {
+            if (address is ZcashShieldedSwapAddress) {
                 co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded
             } else {
                 co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded

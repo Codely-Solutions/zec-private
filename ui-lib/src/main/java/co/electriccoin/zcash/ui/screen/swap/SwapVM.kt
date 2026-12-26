@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapDirection
+import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_FROM_ZEC
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_INTO_ZEC
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -220,7 +221,13 @@ internal class SwapVM(
         )
 
     private fun onBalanceButtonClick() {
-        // navigationRouter.forward(SpendableBalanceArgs)
+        val current = internalState.value
+        if (isSelectedAccountSpendable.value == true && current.swapDirection == SWAP_FROM_ZEC &&
+            !current.isRequestingQuote && !quoteActionInProgress &&
+            state.value?.amountTextField?.max?.isLoading == false
+        ) {
+            navigationRouter.forward(SpendableBalanceArgs)
+        }
     }
 
     private fun onChangeButtonClick() {
