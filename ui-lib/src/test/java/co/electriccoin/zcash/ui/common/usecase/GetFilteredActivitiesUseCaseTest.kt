@@ -15,6 +15,8 @@ import io.mockk.coVerify
 import io.mockk.verify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -68,16 +70,8 @@ class GetFilteredActivitiesUseCaseTest {
         val rows = List(500) { row }
         val filters = TransactionFilterRepositoryImpl()
         val restored = mockk<RestoreTimestampDataSource> { coEvery { getOrCreate() } returns Instant.EPOCH }
-        val contacts = mockk<AddressBookRepository> {
-            every { this@mockk.contacts } returns flowOf(
-                listOf(
-                    mockk<EnhancedABContact> {
-                        every { name } returns "Alice"
-                        every { address } returns "recipient"
-                    }
-                )
-            )
-        }
+        val book = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns book }
         val transactions = mockk<TransactionRepository> {
             every { observeTransactionsByMemo("ali") } returns flowOf(emptyList())
         }
@@ -91,7 +85,15 @@ class GetFilteredActivitiesUseCaseTest {
         verify(exactly = 0) { contacts.contacts }
         filters.apply(listOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.UNREAD))
         filters.applyFulltext(" ali ")
-        assertEquals(rows, useCase.observe().filterNotNull().first())
+        val results = useCase.observe().produceIn(backgroundScope)
+        assertEquals(null, results.receive())
+        book.value = listOf(
+            mockk {
+                every { name } returns "Alice"
+                every { address } returns "recipient"
+            }
+        )
+        assertEquals(rows, results.receive())
         coVerify(exactly = 1) { restored.getOrCreate() }
         verify(exactly = 1) { contacts.contacts }
     }

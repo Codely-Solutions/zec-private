@@ -45,7 +45,7 @@ class GetFilteredActivitiesUseCase(
                     transactionRepository.observeTransactionsByMemo(query),
                     addressBookRepository.contacts
                 ) { ids, contacts ->
-                    val names = contacts.orEmpty().asReversed().associate { it.address to it.name }
+                    val names = contacts?.asReversed()?.associate { it.address to it.name }
                     ActivitySearch(query, ids.orEmpty().toSet(), names)
                 }
             }
@@ -54,12 +54,17 @@ class GetFilteredActivitiesUseCase(
     private val result = combine(
         getActivities.observe(), transactionFilterRepository.filters, search
     ) { activities, filters, criteria ->
-        val restored = if (!activities.isNullOrEmpty() && TransactionFilter.UNREAD in filters) {
+        if (activities.isNullOrEmpty()) return@combine activities
+        val loadingContacts = criteria != null && criteria.names == null
+        if (loadingContacts && activities.any { (it as? ActivityData.ByTransaction)?.transaction?.recipient != null }) {
+            return@combine null
+        }
+        val restored = if (TransactionFilter.UNREAD in filters) {
             restoreTimestampDataSource.getOrCreate()
         } else {
             null
         }
-        activities?.filter { row ->
+        activities.filter { row ->
             matchesFilters(row, filters, restored) && (criteria == null || matchesSearch(row, criteria))
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -97,7 +102,7 @@ class GetFilteredActivitiesUseCase(
                 val address = row.transaction.recipient
                 row.transaction.id in search.memos ||
                     address?.contains(text, true) == true ||
-                    address?.let { search.names[it] }?.contains(text, true) == true ||
+                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true
             }
         }
@@ -140,7 +145,7 @@ private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.
 private data class ActivitySearch(
     val query: String,
     val memos: Set<TransactionId>,
-    val names: Map<String, String>,
+    val names: Map<String, String>?,
 )
 
 const val MIN_TEXT_FILTER_LENGTH = 3
