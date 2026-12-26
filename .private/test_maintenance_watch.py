@@ -54,7 +54,7 @@ class MaintenanceWatchTest(unittest.TestCase):
             root = Path(temp)
             environment = {'GITHUB_OUTPUT': str(root/'output'), 'GITHUB_STEP_SUMMARY': str(root/'summary')}
             repository = {'has_pull_requests': True, 'pull_request_creation_policy': 'collaborators_only'}
-            with patch.dict(os.environ, environment), patch('maintenance_watch.pending_recovery', return_value=None), \
+            with patch.object(os, 'environ', {**os.environ, **environment}), patch('maintenance_watch.pending_recovery', return_value=None), \
                     patch('maintenance_watch.api', side_effect=[repository, {'state': 'active'},
                           {'workflow_runs': []}, []]) as api, patch('builtins.print') as emit:
                 main()
@@ -115,7 +115,7 @@ class MaintenanceWatchTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             env = {'GITHUB_SHA': base, 'GITHUB_OUTPUT': str(root/'out'), 'GITHUB_STEP_SUMMARY': str(root/'summary')}
-            with (patch.dict(os.environ, env), patch('maintenance_watch.pending_recovery', return_value=None),
+            with (patch.object(os, 'environ', {**os.environ, **env}), patch('maintenance_watch.pending_recovery', return_value=None),
                   patch('maintenance_watch.api', side_effect=responses),
                   patch('maintenance_watch.verified_wrapper', return_value=('9.9.2', None)),
                   patch('maintenance_watch.window', return_value=dt.datetime.fromisoformat(date)) as window):
@@ -193,7 +193,7 @@ class MaintenanceWatchTest(unittest.TestCase):
                 from refresh_source import generate_patch, patch_paths
                 (root/'.private/fork.patch').write_bytes(generate_patch(root, upstream, patch_paths([])))
 
-            with patch.dict(os.environ, environment), patch.object(prepare, 'ROOT', root), \
+            with patch.object(os, 'environ', {**os.environ, **environment}), patch.object(prepare, 'ROOT', root), \
                     patch.object(prepare, 'git', side_effect=remote_git), \
                     patch.object(prepare.Metadata, 'api', side_effect=lambda path, **_: (
                         {'id': 7} if not path else [[{'tag_name': 'v3.19.0-private.21'}]])), \

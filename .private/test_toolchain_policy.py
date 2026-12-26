@@ -1,6 +1,7 @@
 """Keep automated update proposals bounded and separate from signing."""
 from pathlib import Path
 import unittest
+import re
 import hashlib
 import os
 import subprocess
@@ -84,6 +85,24 @@ fetch test.jar ./out.jar "$expected" 64
         self.assertEqual(config.count('version-update:semver-major'),2)
         self.assertNotIn('dependency-name: com.',config)
         self.assertIn('open-pull-requests-limit: 1',config)
+
+    def test_hosted_tool_smoke_matches_the_actual_installers(self):
+        workflows = ROOT / '.github/workflows'
+        smoke = (workflows / 'toolchain-review.yml').read_text().split('  compatibility:')[0]
+        self.assertIn('    permissions: {}', smoke)
+        self.assertNotIn('actions/checkout', smoke)
+        workflows_using_tool = {
+            'actions/setup-node': {'hosted-core': 1, 'hosted-acceptance-probe': 1},
+            'oras-project/setup-oras': {'hosted-core': 2, 'hosted-acceptance-probe': 1, 'preserve-hosted-fixture': 2},
+        }
+        for tool, uses in workflows_using_tool.items():
+            pattern = rf'uses: {tool}@([a-f0-9]{{40}}).*?\n +with:\n +(?:node-)?version: (\S+)'
+            expected = re.findall(pattern, smoke)
+            self.assertEqual(1, len(expected))
+            for wf, count in uses.items():
+                text = (workflows / f'{wf}.yml').read_text()
+                self.assertEqual(count, text.count(f'uses: {tool}@'), wf)
+                self.assertEqual(expected * count, re.findall(pattern, text), wf)
 
     def test_pull_request_job_has_no_signing_or_write_credentials(self):
         workflow=(ROOT/'.github/workflows/toolchain-review.yml').read_text()
