@@ -101256,7 +101256,7 @@ index 38427672d..f0380a285 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-index 3027e6cda..c7ecd0179 100644
+index 3027e6cda..db6994a18 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -101301,7 +101301,7 @@ index 3027e6cda..c7ecd0179 100644
 +import kotlin.test.assertFalse
 @@ -42,0 +73 @@ import kotlin.test.assertNotNull
 +import kotlin.test.assertTrue
-@@ -96,0 +128,284 @@ class SwapQuoteVMTest {
+@@ -96,0 +128,308 @@ class SwapQuoteVMTest {
 +    @Test
 +    fun sheetDismissalCallbacksOnlyCancelOnce() =
 +        runTest {
@@ -101409,6 +101409,30 @@ index 3027e6cda..c7ecd0179 100644
 +        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
 +        poor.primaryButton.onClick()
 +        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any(), any()) }
++    }
++
++    @Test
++    fun approvingPublicInputsCannotConfirmAReplacedQuote() = runTest {
++        val account = zashi()
++        val first = SwapQuoteData.Success(
++            FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
++        )
++        val quotes = MutableStateFlow<SwapQuoteData?>(first)
++        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
++        val proposals = MutableStateFlow<TransactionProposal?>(reviews.prepareFunding(first, account).proposal)
++        var permitted: Boolean? = null
++        val submit = mockk<SubmitProposalUseCase>()
++        coEvery { submit.submitReviewed(any(), any(), any(), any()) } coAnswers {
++            permitted = arg<suspend () -> Boolean>(3).invoke()
++        }
++        val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
++        collect(vm)
++        (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
++        val prompt = checkNotNull(vm.publicInputs.state.value)
++        quotes.value = null
++        prompt.primaryAction.onClick()
++        assertEquals(false, permitted)
++        assertEquals(null, vm.publicInputs.state.value)
 +    }
 +
 +    @Test
@@ -101586,7 +101610,7 @@ index 3027e6cda..c7ecd0179 100644
 +        assertEquals("2.50% less value", result.getString(RuntimeEnvironment.getApplication(), Locale.US))
 +    }
 +
-@@ -105 +420,15 @@ class SwapQuoteVMTest {
+@@ -105 +444,15 @@ class SwapQuoteVMTest {
 -    private fun vm(account: WalletAccount) =
 +    private fun vm(
 +        account: WalletAccount,
@@ -101603,20 +101627,20 @@ index 3027e6cda..c7ecd0179 100644
 +        reviews: ReviewedPaymentStore? = null,
 +        router: NavigationRouter = mockk(relaxed = true),
 +    ) =
-@@ -109 +438 @@ class SwapQuoteVMTest {
+@@ -109 +462 @@ class SwapQuoteVMTest {
 -                    every { observeNullable() } returns flowOf(null)
 +                    every { observeNullable() } returns proposals
-@@ -122,5 +451 @@ class SwapQuoteVMTest {
+@@ -122,5 +475 @@ class SwapQuoteVMTest {
 -                        MutableStateFlow(
 -                            SwapQuoteData.Success(
 -                                quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
 -                            )
 -                        )
 +                        (quotes ?: MutableStateFlow(quoteData))
-@@ -128 +453 @@ class SwapQuoteVMTest {
+@@ -128 +477 @@ class SwapQuoteVMTest {
 -            cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +            cancelSwapQuote = cancelQuote,
-@@ -131,3 +456,18 @@ class SwapQuoteVMTest {
+@@ -131,3 +480,18 @@ class SwapQuoteVMTest {
 -            submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
 -            navigationRouter = mockk<NavigationRouter>(relaxed = true),
 -        )

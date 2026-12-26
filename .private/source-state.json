@@ -3110,7 +3110,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/QuoteValueComparisonTest.kt": "38091d126c3e0a3493e02f95749494820e91a2104a072134d864f0118895748c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMGiftCardLinkTest.kt": "372320c499f85d041066c783f7efe110da06e1b8a19194840a4fd75925724379",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt": "535c203253d82937f22c333db057e6f713c2f43583fa8fc208ab86702713f3e1",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt": "e2d1bc2d865c8ccc87d912cbd1bca563c4832a9b15cfdb646626f432f5f42e74",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt": "9ecbc1db70c56650e7e756d6043a18ac9cfd56bad8d4659a4eee558dd3054a1c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/refundwarning/SwapRefundWarningVMTest.kt": "521ba8cd4a04e59acb95f1a1d2377e072e1592d17057a93cc0b8165e06922e87",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt": "9ad9c106519fd1bb02171713000ca58efb7317436120294a184b0dea9249928c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt": "31cace1ee50c3f2fa197531915398e4202d4de9aedb040cbac0bcb81062b5d08",

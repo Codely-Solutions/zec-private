@@ -235,6 +235,30 @@ class SwapQuoteVMTest {
     }
 
     @Test
+    fun approvingPublicInputsCannotConfirmAReplacedQuote() = runTest {
+        val account = zashi()
+        val first = SwapQuoteData.Success(
+            FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        )
+        val quotes = MutableStateFlow<SwapQuoteData?>(first)
+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
+        val proposals = MutableStateFlow<TransactionProposal?>(reviews.prepareFunding(first, account).proposal)
+        var permitted: Boolean? = null
+        val submit = mockk<SubmitProposalUseCase>()
+        coEvery { submit.submitReviewed(any(), any(), any(), any()) } coAnswers {
+            permitted = arg<suspend () -> Boolean>(3).invoke()
+        }
+        val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
+        collect(vm)
+        (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
+        val prompt = checkNotNull(vm.publicInputs.state.value)
+        quotes.value = null
+        prompt.primaryAction.onClick()
+        assertEquals(false, permitted)
+        assertEquals(null, vm.publicInputs.state.value)
+    }
+
+    @Test
     fun callbacksFromReplacedQuoteCannotProceed() = runTest {
         val account = zashi()
         val first = SwapQuoteData.Success(
