@@ -110,16 +110,20 @@ class SwapQuoteVMMapperTest {
             originAsset = SwapAssetTestFixture.zecAsset(),
             mode = SwapMode.EXACT_INPUT,
         )
-        fun icon(address: co.electriccoin.zcash.ui.common.model.SwapAddress) = mapper.createState(
+        fun deposit(address: co.electriccoin.zcash.ui.common.model.SwapAddress) = mapper.createState(
             SwapQuoteInternalState(null, quote.copy(depositAddress = address), zashi()), {}, {}, {}
-        ).from.smallIcon
+        )
+        val public = deposit(co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress("public"))
+        val shielded = deposit(co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress("shielded"))
+        assertTrue(public.publicDeposit)
+        assertFalse(shielded.publicDeposit)
         assertEquals(
             co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
-            icon(co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress("public"))
+            public.from.smallIcon
         )
         assertEquals(
             co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-            icon(co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress("shielded"))
+            shielded.from.smallIcon
         )
     }
 

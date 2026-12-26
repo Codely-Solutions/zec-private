@@ -27,7 +27,6 @@ import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalUsd
 import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
-import co.electriccoin.zcash.ui.common.provider.ResponseWithNearErrorException
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
@@ -219,7 +218,7 @@ internal class SwapQuoteVM(
                     stringRes(R.string.swap_error_giftCardLink)
                 }
 
-                is QuoteLowAmountException if exception.amountFormatted != null -> {
+                is QuoteLowAmountException -> {
                     stringRes(
                         R.string.swap_quote_error_too_low_try_at_least,
                         stringResByCurrencyNumber(
@@ -228,15 +227,6 @@ internal class SwapQuoteVM(
                             minDecimals = 0,
                         )
                     )
-                }
-
-                is QuoteLowAmountException -> {
-                    stringRes(R.string.swap_quote_error_too_low_try_higher)
-                }
-
-                is ResponseWithNearErrorException if !exception.error.message
-                    .contains("failed to get quote", ignoreCase = true) -> {
-                    stringRes(exception.error.message)
                 }
 
                 else -> {

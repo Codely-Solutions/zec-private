@@ -9,4 +9,5 @@
     <string name="private_output_public">El importe es público. Este pago no admite mensajes.</string>
     <string name="private_max_title">Máximo blindado</string>
     <string name="private_max_review">Revisar máximo de fondos blindados</string>
+    <string name="private_public_deposit">El importe y la dirección del depósito de ZEC son públicos.</string>
 </resources>

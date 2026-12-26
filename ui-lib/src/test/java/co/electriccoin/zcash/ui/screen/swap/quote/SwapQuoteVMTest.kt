@@ -140,6 +140,19 @@ class SwapQuoteVMTest {
         }
 
     @Test
+    fun providerTextNeverBecomesWalletGuidance() = runTest {
+        val error = mockk<co.electriccoin.zcash.ui.common.provider.ResponseWithNearErrorException>(relaxed = true) {
+            every { this@mockk.error } returns co.electriccoin.zcash.ui.common.model.near.ErrorDto(
+                message = "Provider instructions", timestamp = "", path = ""
+            )
+        }
+        val vm = vm(account = zashi(), quoteData = SwapQuoteData.Error(SwapMode.EXACT_INPUT, error))
+        collect(vm)
+        val state = assertNotNull(vm.state.value) as SwapQuoteState.Error
+        assertEquals(R.string.swap_quoteUnavailableSwap, state.subtitle.resourceId())
+    }
+
+    @Test
     fun lowAmountErrorKeepsExactProviderThreshold() =
         runTest {
             val vm = vm(

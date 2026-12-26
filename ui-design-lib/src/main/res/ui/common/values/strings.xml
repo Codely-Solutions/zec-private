@@ -874,12 +874,11 @@
     <string name="swapAndPay_cancelMsg">If you leave this screen, all the information you entered will be lost.</string>
     <string name="swapAndPay_cancelSwap">Cancel swap</string>
     <string name="swap_cancel_positive">Don\’t cancel</string>
-    <string name="swap_quote_error_too_low_try_at_least">Amount is too low for bridge, try at least %s</string>
-    <string name="swap_quote_error_too_low_try_higher">Amount is too low for bridge, try higher amount.</string>
+    <string name="swap_quote_error_too_low_try_at_least">The provider reports a minimum of %s.</string>
     <string name="swap_error_giftCardLink">Gift card links can\'t be used as swap addresses. Use Redeem Gift Card instead.</string>
     <string name="contact_error_giftCardLink">Gift card links can\'t be saved as contacts. Use Redeem Gift Card instead.</string>
-    <string name="swap_quoteUnavailable">We tried but couldn\’t get a quote for a payment with your parameters. You can try to adjust the slippage or try again later.</string>
-    <string name="swap_quoteUnavailableSwap">We tried but couldn\’t get a quote for a swap with your parameters. You can try to adjust the slippage or try again later.</string>
+    <string name="swap_quoteUnavailable">No quote is available for this payment. Try again later.</string>
+    <string name="swap_quoteUnavailableSwap">No quote is available for this swap. Try again later.</string>
     <string name="swapAndPay_quoteUnavailable">Quote Unavailable</string>
     <string name="swapAndPay_cancelPayment">Cancel payment</string>
     <string name="swapAndPay_editPayment">Edit payment</string>

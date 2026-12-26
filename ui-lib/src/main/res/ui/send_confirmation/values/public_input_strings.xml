@@ -9,4 +9,5 @@
     <string name="private_output_public">Anyone can see the amount. This payment cannot include a memo.</string>
     <string name="private_max_title">Shielded maximum</string>
     <string name="private_max_review">Review max from shielded funds</string>
+    <string name="private_public_deposit">Anyone can see the ZEC deposit amount and address on the blockchain.</string>
 </resources>

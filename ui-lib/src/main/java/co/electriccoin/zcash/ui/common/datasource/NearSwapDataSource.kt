@@ -122,38 +122,18 @@ class NearSwapDataSource(
             try {
                 nearApiProvider.requestQuote(request)
             } catch (e: ResponseWithNearErrorException) {
-                when {
-                    e.error.message.contains("Amount is too low for bridge, try at least", true) -> {
-                        val errorAmount =
-                            e.error.message
-                                .split(" ")
-                                .lastOrNull()
-                                ?.toBigDecimalOrNull() ?: throw e
-                        val errorAsset =
-                            when (swapMode) {
-                                SwapMode.FLEX_INPUT -> originAsset
-                                SwapMode.EXACT_INPUT -> originAsset
-                                SwapMode.EXACT_OUTPUT -> destinationAsset
-                            }
-                        throw QuoteLowAmountException(
-                            asset = errorAsset,
-                            amount = errorAmount,
-                            amountFormatted = errorAmount.movePointLeft(errorAsset.decimals)
-                        )
+                val minimum = bridgeMinimum.matchEntire(e.error.message.trim()) ?: throw e
+                val errorAmount = minimum.groupValues[1].toBigDecimal()
+                val errorAsset =
+                    when (swapMode) {
+                        SwapMode.FLEX_INPUT, SwapMode.EXACT_INPUT -> originAsset
+                        SwapMode.EXACT_OUTPUT -> destinationAsset
                     }
-
-                    e.error.message.contains("No quotes found", true) -> {
-                        throw QuoteLowAmountException(
-                            asset = originAsset,
-                            amount = null,
-                            amountFormatted = null
-                        )
-                    }
-
-                    else -> {
-                        throw e
-                    }
-                }
+                throw QuoteLowAmountException(
+                    asset = errorAsset,
+                    amount = errorAmount,
+                    amountFormatted = errorAmount.movePointLeft(errorAsset.decimals)
+                )
             }
 
         return try {
@@ -260,3 +240,7 @@ class NearSwapDataSource(
 internal const val NEAR_SWAP_PROVIDER = "near"
 
 private const val QUOTE_WAITING_TIME = 3000
+
+// Extract only a positive integer in atomic units. Never render free-form service text.
+private val bridgeMinimum =
+    Regex("Amount is too low for bridge, try at least ([1-9][0-9]{0,77})", RegexOption.IGNORE_CASE)

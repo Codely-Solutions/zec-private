@@ -33,7 +33,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 
 /**
  * [NearSwapDataSource] maps the 1Click API: de-duplicating supported tokens and mapping them to
@@ -72,7 +71,7 @@ class NearSwapDataSourceTest {
                 for (outgoing in listOf(false, true)) {
                     val request = slot<QuoteRequest>()
                     coEvery { nearApiProvider.requestQuote(capture(request)) } throws nearError("No quotes found")
-                    assertFailsWith<QuoteLowAmountException> {
+                    assertFailsWith<ResponseWithNearErrorException> {
                         dataSource.requestQuote(
                             swapMode = if (outgoing) SwapMode.EXACT_OUTPUT else SwapMode.EXACT_INPUT,
                             amount = BigDecimal.ONE,
@@ -105,7 +104,7 @@ class NearSwapDataSourceTest {
                 for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT, SwapMode.FLEX_INPUT)) {
                     val request = slot<QuoteRequest>()
                     coEvery { nearApiProvider.requestQuote(capture(request)) } throws nearError("No quotes found")
-                    assertFailsWith<QuoteLowAmountException> {
+                    assertFailsWith<ResponseWithNearErrorException> {
                         dataSource.requestQuote(
                             swapMode = mode,
                             amount = BigDecimal(case.value),
@@ -156,7 +155,7 @@ class NearSwapDataSourceTest {
             val request = slot<QuoteRequest>()
             coEvery { nearApiProvider.requestQuote(capture(request)) } throws nearError("No quotes found")
 
-            assertFailsWith<QuoteLowAmountException> {
+            assertFailsWith<ResponseWithNearErrorException> {
                 dataSource.requestQuote(
                     swapMode = SwapMode.EXACT_INPUT,
                     amount = BigDecimal("1.5"),
@@ -233,12 +232,11 @@ class NearSwapDataSourceTest {
         }
 
     @Test
-    fun requestQuoteMapsNoQuotesFoundToNullAmounts() =
+    fun unavailableQuotesAndUnknownErrorsDoNotImplyAnAmountMinimum() {
         runBlocking {
-            coEvery { nearApiProvider.requestQuote(any()) } throws nearError("No quotes found")
-
-            val exception =
-                assertFailsWith<QuoteLowAmountException> {
+            for (message in listOf("No quotes found", "Some unrelated error")) {
+                coEvery { nearApiProvider.requestQuote(any()) } throws nearError(message)
+                assertFailsWith<ResponseWithNearErrorException> {
                     dataSource.requestQuote(
                         swapMode = SwapMode.EXACT_INPUT,
                         amount = BigDecimal("1"),
@@ -249,27 +247,6 @@ class NearSwapDataSourceTest {
                         slippage = BigDecimal("2")
                     )
                 }
-
-            assertEquals(origin, exception.asset)
-            assertNull(exception.amount)
-            assertNull(exception.amountFormatted)
-        }
-
-    @Test
-    fun requestQuoteRethrowsUnmappedNearError() {
-        runBlocking {
-            coEvery { nearApiProvider.requestQuote(any()) } throws nearError("Some unrelated error")
-
-            assertFailsWith<ResponseWithNearErrorException> {
-                dataSource.requestQuote(
-                    swapMode = SwapMode.EXACT_INPUT,
-                    amount = BigDecimal("1"),
-                    refundAddress = "refund",
-                    originAsset = origin,
-                    destinationAddress = "destination",
-                    destinationAsset = zec,
-                    slippage = BigDecimal("2")
-                )
             }
         }
     }
@@ -345,7 +322,7 @@ class NearSwapDataSourceTest {
             val request = slot<QuoteRequest>()
             coEvery { nearApiProvider.requestQuote(capture(request)) } throws nearError("No quotes found")
 
-            assertFailsWith<QuoteLowAmountException> {
+            assertFailsWith<ResponseWithNearErrorException> {
                 dataSource.requestQuote(
                     swapMode = SwapMode.EXACT_OUTPUT,
                     amount = BigDecimal("1.5"),
@@ -369,7 +346,7 @@ class NearSwapDataSourceTest {
             val request = slot<QuoteRequest>()
             coEvery { nearApiProvider.requestQuote(capture(request)) } throws nearError("No quotes found")
 
-            assertFailsWith<QuoteLowAmountException> {
+            assertFailsWith<ResponseWithNearErrorException> {
                 dataSource.requestQuote(
                     swapMode = SwapMode.FLEX_INPUT,
                     amount = BigDecimal("1.5"),
@@ -413,20 +390,20 @@ class NearSwapDataSourceTest {
     @Test
     fun requestQuoteRethrowsAmountTooLowWhenAmountIsNotParsable() {
         runBlocking {
-            // The trailing token isn't a number, so the error can't be mapped and is rethrown verbatim.
-            coEvery { nearApiProvider.requestQuote(any()) } throws
-                nearError("Amount is too low for bridge, try at least soon")
-
-            assertFailsWith<ResponseWithNearErrorException> {
-                dataSource.requestQuote(
-                    swapMode = SwapMode.EXACT_INPUT,
-                    amount = BigDecimal("1"),
-                    refundAddress = "refund",
-                    originAsset = origin,
-                    destinationAddress = "destination",
-                    destinationAsset = zec,
-                    slippage = BigDecimal("2")
-                )
+            for (token in listOf("soon", "-1", "0", "0.25", "1e8", "9".repeat(79), "instructions 1000")) {
+                coEvery { nearApiProvider.requestQuote(any()) } throws
+                    nearError("Amount is too low for bridge, try at least $token")
+                assertFailsWith<ResponseWithNearErrorException> {
+                    dataSource.requestQuote(
+                        swapMode = SwapMode.EXACT_INPUT,
+                        amount = BigDecimal("1"),
+                        refundAddress = "refund",
+                        originAsset = origin,
+                        destinationAddress = "destination",
+                        destinationAsset = zec,
+                        slippage = BigDecimal("2")
+                    )
+                }
             }
         }
     }
