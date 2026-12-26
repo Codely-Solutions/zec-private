@@ -202,6 +202,8 @@ class AccountDataSourceImpl(
                                         ->
                                         AccountSnapshot(
                                             balance = balance,
+                                            supportsPq = (balance?.tpq?.spendable?.value ?: 0L) > 0L &&
+                                                synchronizer.supportsTPQSpending,
                                             unifiedAddress = unifiedAddress,
                                             transparentAddress = transparentAddress,
                                             saplingAddress = saplingAddress,
@@ -561,7 +563,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    pqBalance = snapshot.balance?.tpq?.total,
+                    pqBalance = snapshot.balance?.tpq,
                     isSelected = snapshot.isSelected,
                     deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
                     zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
@@ -576,7 +578,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    pqBalance = snapshot.balance?.tpq?.total,
+                    pqBalance = snapshot.balance?.tpq,
                     isSelected = snapshot.isSelected,
                 )
             }
@@ -591,7 +593,7 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    pqBalance = snapshot.balance?.tpq?.total,
+                    pqBalance = snapshot.balance?.tpq,
                     isSelected = snapshot.isSelected,
                     name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
                     customName = customName,
@@ -605,11 +607,12 @@ class AccountDataSourceImpl(
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     saplingAddress = snapshot.saplingAddress!!,
+                    supportsPq = snapshot.supportsPq,
                     orchardBalance = snapshot.balance?.orchard,
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    pqBalance = snapshot.balance?.tpq?.total,
+                    pqBalance = snapshot.balance?.tpq,
                     isSelected = snapshot.isSelected,
                 )
             }
@@ -743,6 +746,7 @@ private data class AddressRequest(
  */
 private data class AccountSnapshot(
     val balance: AccountBalance?,
+    val supportsPq: Boolean,
     val unifiedAddress: String,
     val transparentAddress: String?,
     val saplingAddress: String?,

@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.screen.balances.spendable
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+import co.electriccoin.zcash.ui.design.util.imageRes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -25,6 +29,28 @@ import kotlin.test.assertEquals
 @Config(sdk = [34], qualifiers = "w400dp-h850dp")
 class SpendableBalanceViewTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun hidingAmountsAlsoHidesThePublicFundsRow() {
+        val visible = mutableStateOf(true)
+        val row = SpendableBalanceRowState(
+            stringRes("Post-quantum"), imageRes(R.drawable.ic_balance_shield), stringRes("57"), hideWhenPrivate = true
+        )
+        val state = SpendableBalanceState(
+            stringRes("Balance"), stringRes(""), listOf(row), null,
+            ButtonState(text = stringRes("Dismiss"), onClick = {}), {}
+        )
+        compose.setContent {
+            ZcashTheme {
+                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
+                    BottomSheetContent(state, PaddingValues())
+                }
+            }
+        }
+        compose.onNodeWithText("Post-quantum").assertIsDisplayed()
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText("Post-quantum").assertDoesNotExist()
+    }
 
     @Test
     fun busyWalletExplainsWhyTheShieldButtonIsDisabled() {

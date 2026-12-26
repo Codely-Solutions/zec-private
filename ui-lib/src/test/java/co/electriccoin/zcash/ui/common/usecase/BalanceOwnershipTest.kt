@@ -32,7 +32,7 @@ import kotlin.time.Clock
 @OptIn(ExperimentalCoroutinesApi::class)
 class BalanceOwnershipTest {
     @Test
-    fun changingAccountsClearsOldTotalsAndPaymentViewsExcludePq() = runTest {
+    fun changingAccountsClearsOldTotalsAcrossHomeAndPayments() = runTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
@@ -70,7 +70,7 @@ class BalanceOwnershipTest {
                 backgroundScope.launch(dispatcher) { pay.state.collect {} }
                 backgroundScope.launch(dispatcher) { sheet.state.collect {} }
                 assertEquals(Zatoshi(17), home.state.value.totalBalance)
-                assertEquals(Zatoshi(10), pay.state.value.totalBalance)
+                assertEquals(Zatoshi(17), pay.state.value.totalBalance)
                 assertEquals(Zatoshi(7), sheet.state.value.pqTransparent?.amount)
                 assertNull(sheet.state.value.total?.fiat)
                 selected.value = account(next)

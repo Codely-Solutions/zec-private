@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountBalance
+import cash.z.ecc.android.sdk.model.TPQBalance
+import co.electriccoin.zcash.ui.common.model.ownedTotal
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.WalletBalance
@@ -77,6 +79,7 @@ class AccountDataSourceImplTest {
             mockk<Synchronizer> {
                 every { accountsFlow } returns MutableStateFlow(listOf(sdkAccount))
                 every { this@mockk.walletBalances } returns walletBalances
+                every { supportsTPQSpending } returns true
                 coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } answers {
                     "unified-address-${addressRequests.size}"
                 }
@@ -107,6 +110,19 @@ class AccountDataSourceImplTest {
             viewOnlyContent = viewOnlyContent,
             context = mockk(relaxed = true),
         )
+    }
+
+    @Test
+    fun publicOnlyWalletKeepsPendingFundsOutOfThePaymentLimit() = runBlocking {
+        val snapshot = accountBalance(0L, 0L).mapValues {
+            it.value.copy(tpq = TPQBalance(spendable = Zatoshi(55), pending = Zatoshi(2)))
+        }
+        val source = dataSource(MutableStateFlow(snapshot))
+        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
+        assertEquals(Zatoshi(57), wallet.ownedTotal())
+        assertEquals(Zatoshi(55), wallet.paymentBalance)
+        assertEquals(Zatoshi(0), wallet.spendableShieldedBalance)
+        assertEquals(false, wallet.isShieldingAvailable)
     }
 
     @Test

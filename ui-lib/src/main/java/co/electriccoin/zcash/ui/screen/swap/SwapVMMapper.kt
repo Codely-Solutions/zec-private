@@ -289,44 +289,19 @@ internal class SwapVMMapper {
 
         val b = state.account?.loadedBalances ?: return loadingState
 
-        return when {
-            b.totalBalance > b.spendableShieldedBalance &&
-                b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) -> {
-                loadingState
-            }
-
-            b.totalBalance > b.spendableShieldedBalance &&
-                !b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) &&
-                b.totalTransparentBalance == Zatoshi(0) -> {
-                loadingState
-            }
-
-            else -> {
-                val amount =
-                    when (state.currencyType) {
-                        TOKEN -> {
-                            stringRes(b.spendableShieldedBalance, TickerLocation.HIDDEN)
-                        }
-
-                        FIAT -> {
-                            stringResByDynamicCurrencyNumber(
-                                state.getTotalSpendableFiatBalance(b.spendableShieldedBalance),
-                                FiatCurrency.USD.symbol
-                            )
-                        }
-                    }
-
-                ButtonState(
-                    text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
-                    isLoading = false,
-                    onClick = onBalanceButtonClick
-                )
-            }
+        if (b.waitingForFunds) return loadingState
+        val amount = when (state.currencyType) {
+            TOKEN -> stringRes(b.paymentBalance, TickerLocation.HIDDEN)
+            FIAT -> stringResByDynamicCurrencyNumber(
+                state.getTotalSpendableFiatBalance(b.paymentBalance),
+                FiatCurrency.USD.symbol
+            )
         }
+        return ButtonState(
+            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
+            isLoading = false,
+            onClick = onBalanceButtonClick
+        )
     }
 
     private fun createAmountTextState(
@@ -600,7 +575,7 @@ private data class SwapInternalState(
             SWAP_INTO_ZEC -> swapAssets.zecAsset
         }
 
-    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
+    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal {
         fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
             BigDecimal(this, MathContext.DECIMAL128)
                 .divide(
@@ -609,7 +584,7 @@ private data class SwapInternalState(
                 ).setScale(scale, ZEC_FORMATTER.roundingMode)
 
         if (swapAssets.zecAsset?.usdPrice == null) return BigDecimal(0)
-        return spendableShieldedBalance.value
+        return paymentAmount.value
             .convertZatoshiToZecBigDecimal()
             .multiply(swapAssets.zecAsset.usdPrice, MathContext.DECIMAL128)
     }

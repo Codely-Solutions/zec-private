@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.balances
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -52,9 +51,7 @@ class BalanceWidgetVM(
         exchangeRate: ExchangeRateState,
         pools: BalancePools?,
     ) = BalanceWidgetState(
-        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.let {
-            if (args.isBalanceBreakdownEnabled) it.total else it.standardTotal
-        } ?: if (args.isBalanceBreakdownEnabled) account?.ownedTotal() else account?.totalBalance,
+        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.total ?: account?.ownedTotal(),
         exchangeRate = if (args.isExchangeRateButtonEnabled) exchangeRate else null,
         button =
             when {
@@ -67,52 +64,15 @@ class BalanceWidgetVM(
             if (args.isBalanceBreakdownEnabled && account != null) ::onBalanceClick else null
     )
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun createBalanceButtonState(account: WalletAccount): BalanceButtonState? {
-        val isAllShielded = account.isAllShielded ?: return null
-        if (isAllShielded) return null
-
-        val b = account.loadedBalances ?: return null
-
-        return when {
-            b.totalBalance > b.spendableShieldedBalance &&
-                b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = null,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            b.totalBalance > b.spendableShieldedBalance &&
-                !b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) &&
-                b.totalTransparentBalance == Zatoshi(0) -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = null,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            b.totalBalance > b.spendableShieldedBalance -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = b.spendableShieldedBalance,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            else -> {
-                null
-            }
-        }
+        val balances = account.loadedBalances ?: return null
+        if (balances.isAllShielded) return null
+        return BalanceButtonState(
+            icon = R.drawable.ic_balances_expand,
+            text = stringRes(R.string.widget_balances_button_spendable),
+            amount = balances.paymentBalance.takeUnless { balances.waitingForFunds },
+            onClick = ::onBalanceButtonClick
+        )
     }
 
     private fun onBalanceButtonClick() = navigationRouter.forward(SpendableBalanceArgs)

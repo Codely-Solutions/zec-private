@@ -10,4 +10,7 @@
     <string name="balance_breakdown_got_it">Entendido</string>
     <string name="balance_breakdown_pool_pq">Transparente poscuántico</string>
     <string name="balance_breakdown_pq_notice">Este saldo es público e incluye fondos pendientes. Se muestra por separado del saldo privado.</string>
+    <string name="private_pq_spendable">Poscuántico disponible</string>
+    <string name="private_pq_spending_help">Estos fondos son públicos. Pediremos confirmación antes de usarlos en un pago.</string>
+    <string name="private_locked_funds">Fondos bloqueados</string>
 </resources>

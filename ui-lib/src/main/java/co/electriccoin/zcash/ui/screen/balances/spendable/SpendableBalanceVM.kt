@@ -140,6 +140,13 @@ class SpendableBalanceVM(
                     stringRes(balances.spendableShieldedBalance)
             ),
             SpendableBalanceRowState(
+                title = stringRes(R.string.private_pq_spendable),
+                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+                value = stringRes(balances.spendablePq),
+                info = stringRes(R.string.private_pq_spending_help),
+                hideWhenPrivate = true,
+            ).takeIf { balances.pqTotal.value > 0 },
+            SpendableBalanceRowState(
                 title = stringRes(R.string.private_balance_transparent_row),
                 icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
                 value = stringRes(balances.totalTransparentBalance),
@@ -148,6 +155,12 @@ class SpendableBalanceVM(
                     stringRes(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI))
                 ).takeUnless { balances.isShieldingAvailable }
             ).takeIf { balances.totalTransparentBalance > Zatoshi(0) },
+            SpendableBalanceRowState(
+                title = stringRes(R.string.private_locked_funds),
+                icon = imageRes(R.drawable.ic_balance_shield),
+                value = stringRes(balances.locked),
+                hideWhenPrivate = true,
+            ).takeIf { balances.locked.value > 0 },
             when {
                 balances.pendingShieldedBalance > Zatoshi(0) -> {
                     SpendableBalanceRowState(

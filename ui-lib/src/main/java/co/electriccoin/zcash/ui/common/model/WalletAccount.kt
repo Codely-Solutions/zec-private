@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.model
 
 import androidx.annotation.DrawableRes
 import cash.z.ecc.android.sdk.model.Account
+import cash.z.ecc.android.sdk.model.TPQBalance
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -47,7 +48,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
      */
     val ironwoodBalance: WalletBalance?
     val transparentBalance: Zatoshi?
-    val pqBalance: Zatoshi?
+    val pqBalance: TPQBalance?
     val isSelected: Boolean
 
     val name: StringResource
@@ -117,15 +118,18 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                     totalTransparentBalance > Zatoshi(0) &&
                     !isShieldingAvailable
 
-            return isAllShielded || isAllShieldedWithTransparentDustLeft
+            val hasPq = (pqBalance?.total?.value ?: 0L) > 0L
+            return !hasPq && lockedTotal().value == 0L && (isAllShielded || isAllShieldedWithTransparentDustLeft)
         }
 
-    /**
-     * Whether [amount] can currently be spent from this account. Null while the spendable shielded
-     * balance has not loaded yet — not enough information to answer, never coerced to true or
-     * false.
-     */
-    fun canSpend(amount: Zatoshi): Boolean? = spendableShieldedBalance?.let { it >= amount }
+    val spendablePq: Zatoshi
+        get() = if (this is ZodlAccount && supportsPq) pqBalance?.spendable ?: Zatoshi(0) else Zatoshi(0)
+
+    /** An estimate for ordinary payments. The SDK proposal determines the actual inputs and fee. */
+    val paymentBalance: Zatoshi?
+        get() = spendableShieldedBalance?.plus(spendablePq)
+
+    fun canSpend(amount: Zatoshi): Boolean? = paymentBalance?.let { it >= amount }
 
     /**
      * This account's [LoadedAccountBalances], bundled once every contributing figure has loaded.
@@ -143,6 +147,9 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                 isShieldedPending = isShieldedPending ?: return null,
                 isShieldingAvailable = isShieldingAvailable ?: return null,
                 transparentBalance = transparentBalance ?: return null,
+                spendablePq = spendablePq,
+                locked = lockedTotal(),
+                pqTotal = pqBalance?.total ?: Zatoshi(0),
             )
 }
 
@@ -161,7 +168,16 @@ data class LoadedAccountBalances(
     val isShieldedPending: Boolean,
     val isShieldingAvailable: Boolean,
     val transparentBalance: Zatoshi,
-)
+    val spendablePq: Zatoshi = Zatoshi(0),
+    val locked: Zatoshi = Zatoshi(0),
+    val pqTotal: Zatoshi = Zatoshi(0),
+) {
+    val paymentBalance get() = spendableShieldedBalance + spendablePq
+
+    val waitingForFunds: Boolean
+        get() = paymentBalance.value == 0L && totalShieldedBalance.value > 0L &&
+            (isShieldedPending || totalTransparentBalance.value == 0L)
+}
 
 /**
  * An account whose totals count its Sapling balance next to the unified and transparent ones: the
@@ -213,7 +229,8 @@ data class ZodlAccount(
     override val ironwoodBalance: WalletBalance?,
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
-    override val pqBalance: Zatoshi? = null,
+    override val pqBalance: TPQBalance? = null,
+    val supportsPq: Boolean = false,
 ) : SaplingBalanceAccount {
     override val name: StringResource
         get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_zashi)
@@ -248,7 +265,7 @@ data class KeystoneAccount(
     override val ironwoodBalance: WalletBalance?,
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
-    override val pqBalance: Zatoshi? = null,
+    override val pqBalance: TPQBalance? = null,
 ) : HWWalletAccount {
     override val icon: Int
         get() = R.drawable.ic_item_keystone
@@ -317,7 +334,7 @@ data class LedgerAccount(
     override val isSelected: Boolean,
     val deviceIdentity: String?,
     val zip32AccountIndex: Zip32AccountIndex?,
-    override val pqBalance: Zatoshi? = null,
+    override val pqBalance: TPQBalance? = null,
 ) : HWWalletAccount {
     /**
      * Whether the binding needed to sign with this account is stored. False means the account
@@ -408,7 +425,7 @@ data class ViewOnlyAccount(
     override val name: StringResource,
     val customName: String?,
     @param:DrawableRes override val icon: Int,
-    override val pqBalance: Zatoshi? = null,
+    override val pqBalance: TPQBalance? = null,
 ) : SaplingBalanceAccount {
     override val isSpendable: Boolean = false
 
@@ -443,12 +460,7 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
         locked = locked + other.locked,
     )
 
-/**
- * The single spendability primitive the whole app validates against, so a typing-time check and the
- * proposal-time check in the SDK can never disagree. A null receiver (no account selected yet)
- * definitively can spend nothing; a present account whose spendable balance has not loaded yet
- * answers null — not yet known, never coerced to a definitive answer.
- */
+// No selection cannot pay. A selected account may still be waiting for balances.
 fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false else canSpend(amount)
 
 /**
@@ -471,7 +483,8 @@ fun List<WalletAccount>?.canConnectHardwareWallet(): Boolean = canConnectKeyston
 
 /** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
 internal fun WalletAccount.ownedTotal(): Zatoshi? =
-    totalBalance?.let {
-        it + (pqBalance ?: Zatoshi(0)) + (orchardBalance?.locked ?: Zatoshi(0)) +
-            (ironwoodBalance?.locked ?: Zatoshi(0)) + (saplingBalance?.locked ?: Zatoshi(0))
-    }
+    totalBalance?.let { it + (pqBalance?.total ?: Zatoshi(0)) + lockedTotal() }
+
+private fun WalletAccount.lockedTotal(): Zatoshi =
+    (orchardBalance?.locked ?: Zatoshi(0)) + (ironwoodBalance?.locked ?: Zatoshi(0)) +
+        (saplingBalance?.locked ?: Zatoshi(0))

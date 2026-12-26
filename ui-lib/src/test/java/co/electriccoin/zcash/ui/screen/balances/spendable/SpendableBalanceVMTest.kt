@@ -135,6 +135,22 @@ class SpendableBalanceVMTest {
         }
 
     @Test
+    fun lockedNotesAreListedSeparatelyAndHiddenInPrivateMode() = runTest {
+        val state = stateFor(account(true, BALANCES.copy(locked = Zatoshi(13))))
+        val row = state.rows.single { it.title == stringRes(R.string.private_locked_funds) }
+        assertEquals(stringRes(Zatoshi(13)), row.value)
+        assertEquals(true, row.hideWhenPrivate)
+    }
+
+    @Test
+    fun publicCoinsAreShownSeparatelyAndNeverAddedToTheShieldingOffer() = runTest {
+        val balances = BALANCES.copy(spendablePq = Zatoshi(5), pqTotal = Zatoshi(9))
+        val state = stateFor(account(true, balances))
+        assertEquals(stringRes(Zatoshi(5)), state.rows[1].value)
+        assertEquals(TRANSPARENT, state.shieldButton?.amount)
+    }
+
+    @Test
     fun clearedAccountRemovesTheOpenBalanceSheetContents() = runTest {
         val selected = MutableStateFlow<WalletAccount?>(account(isSpendable = true))
         val vm = SpendableBalanceVM(

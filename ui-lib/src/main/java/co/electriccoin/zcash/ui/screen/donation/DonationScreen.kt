@@ -86,7 +86,8 @@ fun DonationScreen(entry: NavBackStackEntry) {
             error = failed,
             unsupported = displayed != null && displayed !is ZodlAccount,
             canReview = zatoshi != null && memoState is MemoState.Correct &&
-                DonationPolicy.recipient() != null && account is ZodlAccount && account?.canSpend(zatoshi) == true,
+                DonationPolicy.recipient() != null && displayed is ZodlAccount &&
+                displayed.spendableShieldedBalance?.let { it >= zatoshi } == true,
         ),
         onAmountChanged = { if (!busy) { amountState = it; failed = false } },
         onMemoChanged = { if (!busy) { memoState = it; failed = false } },

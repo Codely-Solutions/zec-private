@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.TPQBalance
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
@@ -226,7 +227,9 @@ class AccountListVMTest {
 
     @Test
     fun accountListIncludesOwnedPqAndLockedNotesWithoutMakingThemSpendable() = runTest {
-        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(pqBalance = Zatoshi(57))
+        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(
+            pqBalance = TPQBalance(Zatoshi(55), Zatoshi(2))
+        )
         val locked = pq.copy(orchardBalance = pq.orchardBalance!!.copy(locked = Zatoshi(10)))
         val vm = vm(listOf(locked))
         collect(vm)
@@ -234,6 +237,17 @@ class AccountListVMTest {
         assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
         assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
         assertEquals(Zatoshi(0), locked.totalTransparentBalance)
+        assertEquals(false, locked.canSpend(Zatoshi(1)))
+        val onlyLocked = locked.copy(pqBalance = null)
+        assertEquals(false, onlyLocked.isAllShielded)
+        assertEquals(Zatoshi(10), onlyLocked.loadedBalances?.locked)
+        assertEquals(Zatoshi(0), onlyLocked.paymentBalance)
+        val enabled = locked.copy(supportsPq = true)
+        assertEquals(Zatoshi(55), enabled.paymentBalance)
+        assertEquals(true, enabled.canSpend(Zatoshi(55)))
+        assertEquals(false, enabled.canSpend(Zatoshi(56)))
+        assertEquals(false, enabled.isShieldingAvailable)
+        assertEquals(false, enabled.isAllShielded)
     }
 
     @Test

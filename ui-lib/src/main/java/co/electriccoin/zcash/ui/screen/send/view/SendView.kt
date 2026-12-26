@@ -299,7 +299,7 @@ private fun SendForm(
             isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
             exchangeRateState = exchangeRateState,
             setAmountState = setAmountState,
-            spendableShieldedBalance = selectedAccount.spendableShieldedBalance
+            spendableShieldedBalance = selectedAccount.paymentBalance
         )
 
         Spacer(Modifier.size(ZcashTheme.dimens.spacingDefault))
