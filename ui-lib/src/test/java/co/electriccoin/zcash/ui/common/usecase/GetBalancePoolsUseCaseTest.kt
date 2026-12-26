@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountBalance
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.TPQBalance
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -52,6 +53,7 @@ class GetBalancePoolsUseCaseTest {
     private fun balancesFor(
         uuid: AccountUuid,
         available: Long,
+        tpq: TPQBalance = TPQBalance.ZERO,
     ): Map<AccountUuid, AccountBalance> =
         mapOf(
             uuid to
@@ -60,6 +62,7 @@ class GetBalancePoolsUseCaseTest {
                     orchard = zeroBalance().copy(available = Zatoshi(available)),
                     ironwood = zeroBalance(),
                     unshielded = Zatoshi(0),
+                    tpq = tpq,
                 )
         )
 
@@ -68,7 +71,9 @@ class GetBalancePoolsUseCaseTest {
         runTest {
             val selectedAccount = MutableStateFlow<WalletAccount?>(account(accountAUuid))
             val walletBalances =
-                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(balancesFor(accountAUuid, available = 500_000L))
+                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(
+                    balancesFor(accountAUuid, 500_000L, TPQBalance(Zatoshi(300L), Zatoshi(20L)))
+                )
             val synchronizer = mockk<Synchronizer> { every { this@mockk.walletBalances } returns walletBalances }
             val synchronizerProvider =
                 mockk<SynchronizerProvider> { every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer) }
@@ -92,6 +97,13 @@ class GetBalancePoolsUseCaseTest {
 
             assertEquals(Zatoshi(500_000L), emissions.last()?.orchard, "account A's balance should be visible")
 
+            val first = checkNotNull(emissions.last())
+            assertEquals(accountAUuid, first.owner)
+            assertEquals(Zatoshi(500_320L), first.total)
+            assertEquals(Zatoshi(500_000L), first.standardTotal)
+            assertEquals(Zatoshi(0), first.transparent)
+            assertEquals(Zatoshi(320L), first.pqTransparent)
+
             selectedAccount.value = account(accountBUuid)
             advanceUntilIdle()
 
@@ -100,6 +112,11 @@ class GetBalancePoolsUseCaseTest {
                 "switching to account B, missing from the balances map, must emit null, not account A's balance",
             )
 
+            walletBalances.value = balancesFor(accountBUuid, 100L)
+            advanceUntilIdle()
+            assertEquals(accountBUuid, emissions.last()?.owner)
+            assertEquals(Zatoshi(100L), emissions.last()?.total)
+            assertEquals(Zatoshi(0), emissions.last()?.pqTransparent)
             job.cancelAndJoin()
         }
 }

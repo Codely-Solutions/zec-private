@@ -8,10 +8,11 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 data class BalanceBreakdownState(
     val title: StringResource,
     val subtitle: StringResource,
-    val total: BalanceBreakdownItemState,
+    val total: BalanceBreakdownItemState?,
     val pools: List<BalanceBreakdownItemState>,
     val positive: ButtonState,
     override val onBack: () -> Unit,
+    val pqTransparent: BalanceBreakdownItemState? = null,
 ) : ModalBottomSheetState
 
 data class BalanceBreakdownItemState(

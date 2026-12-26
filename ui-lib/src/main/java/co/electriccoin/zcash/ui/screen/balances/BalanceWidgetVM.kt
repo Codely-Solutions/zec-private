@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 
 class BalanceWidgetVM(
@@ -31,14 +30,8 @@ class BalanceWidgetVM(
 ) : ViewModel() {
     val state: StateFlow<BalanceWidgetState> =
         combine(
-            accountDataSource.selectedAccount.filterNotNull(),
+            accountDataSource.selectedAccount,
             exchangeRateRepository.state,
-            // The headline total must include locked value (see WalletBalance.locked's kdoc and
-            // GetBalancePoolsUseCase) the same way the Balance Breakdown sheet's total does —
-            // account.totalBalance's raw sum deliberately excludes it. Everything else in this
-            // state (spendability, the expand-balance button) stays on the RAW account figures on
-            // purpose: that logic answers "what can the user actually spend right now", which
-            // locked value is not.
             getBalancePools.observe(),
         ) { account, exchangeRateUsd, pools ->
             createState(account, exchangeRateUsd, pools)
@@ -58,7 +51,9 @@ class BalanceWidgetVM(
         exchangeRate: ExchangeRateState,
         pools: BalancePools?,
     ) = BalanceWidgetState(
-        totalBalance = pools?.total ?: account?.totalBalance,
+        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.let {
+            if (args.isBalanceBreakdownEnabled) it.total else it.standardTotal
+        } ?: account?.totalBalance,
         exchangeRate = if (args.isExchangeRateButtonEnabled) exchangeRate else null,
         button =
             when {

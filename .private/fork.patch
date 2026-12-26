@@ -49822,6 +49822,63 @@ index 0c438dc66..f43b93364 100644
 @@ -24 +25 @@ class GetAutomaticEndpointUseCase(
 -        fastest
 +        fastest?.takeUnless { persisted != null && WalletRelay.isRelay(persisted) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
+index bfa432d85..56a0a72dc 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import cash.z.ecc.android.sdk.model.AccountUuid
+@@ -10,0 +12 @@ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -15,27 +17 @@ import kotlinx.coroutines.flow.map
+-/**
+- * Observes the balance of the selected account broken down per Zcash pool.
+- *
+- * Unlike [AccountDataSource] (which aggregates Orchard + Ironwood into a single unified balance),
+- * this reads the raw per-pool balances from the SDK so the UI can present each pool separately.
+- * Every field of [cash.z.ecc.android.sdk.model.AccountBalance] is non-null, so once the account's
+- * entry is found in the map there is nothing left to default to zero — a missing entry (map
+- * present but the account not in it yet) is the only "not loaded" case, and it emits null.
+- *
+- * Each pool's displayed total is `raw.total + raw.locked` — [cash.z.ecc.android.sdk.model.WalletBalance.locked]
+- * is real, owned value the wallet currently sees as committed to a transaction proposal or PCZT
+- * (e.g. a migration transfer's Orchard input notes from the moment it's proved), which
+- * [cash.z.ecc.android.sdk.model.WalletBalance.total] deliberately excludes (it keeps its
+- * established meaning for every other consumer in the app — see that field's kdoc in the SDK).
+- * Without adding [cash.z.ecc.android.sdk.model.WalletBalance.locked] back in here, that value
+- * would be invisible on this screen even though it is genuinely still the user's — confirmed live
+- * 2026-08-06 during an Orchard->Ironwood migration, where funds appeared to vanish from the
+- * Balance Breakdown sheet for as long as a transfer's notes stayed locked.
+- *
+- * This reads a real field straight from the wallet's own accounting (`Balance::locked_value()` in
+- * the SDK's Rust dependency) rather than reconstructing an approximation of it from live migration
+- * transfer states, which an earlier version of this use case did — see git history
+- * (`MigrationPoolCorrectionSource`, removed 2026-08-06) for the multi-round saga that motivated
+- * switching to this simpler, more direct source of truth: no migration-specific code needed here
+- * at all, no async correction call to race against the balance stream, no window where the two can
+- * disagree.
+- */
++/** Owned balances include locked shielded notes. Keep PQ transparent coins separate from shielding inputs. */
+@@ -49,0 +26,2 @@ class GetBalancePoolsUseCase(
++            .map { it?.sdkAccount?.accountUuid }
++            .distinctUntilChanged()
+@@ -57 +35 @@ class GetBalancePoolsUseCase(
+-                            balances?.get(account.sdkAccount.accountUuid)?.let { balance ->
++                            balances?.get(account)?.let { balance ->
+@@ -63 +41,2 @@ class GetBalancePoolsUseCase(
+-                                    total = orchard + sapling + transparent + ironwood,
++                                    owner = account,
++                                    pqTransparent = balance.tpq.total,
+@@ -76 +55,2 @@ data class BalancePools(
+-    val total: Zatoshi,
++    val owner: AccountUuid,
++    val pqTransparent: Zatoshi,
+@@ -81 +61,4 @@ data class BalancePools(
+-)
++) {
++    val standardTotal = orchard + sapling + transparent + ironwood
++    val total = standardTotal + pqTransparent
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetConfigurationUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetConfigurationUseCase.kt
 deleted file mode 100644
 index f5e51285b..000000000
@@ -55834,6 +55891,120 @@ index 56175c546..19e25c993 100644
 @@ -220 +223 @@ private fun WrapAppAccessAuth(
 -            onFail()
 +            LaunchedEffect(authenticationResult) { onFail() }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
+index b0370b7b4..abfefd637 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
+@@ -22 +21,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.filterNotNull
+@@ -34 +33 @@ class BalanceWidgetVM(
+-            accountDataSource.selectedAccount.filterNotNull(),
++            accountDataSource.selectedAccount,
+@@ -36,6 +34,0 @@ class BalanceWidgetVM(
+-            // The headline total must include locked value (see WalletBalance.locked's kdoc and
+-            // GetBalancePoolsUseCase) the same way the Balance Breakdown sheet's total does —
+-            // account.totalBalance's raw sum deliberately excludes it. Everything else in this
+-            // state (spendability, the expand-balance button) stays on the RAW account figures on
+-            // purpose: that logic answers "what can the user actually spend right now", which
+-            // locked value is not.
+@@ -61 +54,3 @@ class BalanceWidgetVM(
+-        totalBalance = pools?.total ?: account?.totalBalance,
++        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.let {
++            if (args.isBalanceBreakdownEnabled) it.total else it.standardTotal
++        } ?: account?.totalBalance,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
+index 38f2869f8..59fb23e32 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
+@@ -11 +11 @@ data class BalanceBreakdownState(
+-    val total: BalanceBreakdownItemState,
++    val total: BalanceBreakdownItemState?,
+@@ -14,0 +15 @@ data class BalanceBreakdownState(
++    val pqTransparent: BalanceBreakdownItemState? = null,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
+index d9d2b9f3d..1d7673ada 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
+@@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -23 +23,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.filterNotNull
+@@ -33 +33 @@ class BalanceBreakdownVM(
+-    val state: StateFlow<BalanceBreakdownState?> =
++    val state: StateFlow<BalanceBreakdownState> =
+@@ -35 +35 @@ class BalanceBreakdownVM(
+-            getBalancePools.observe().filterNotNull(),
++            getBalancePools.observe(),
+@@ -42 +42 @@ class BalanceBreakdownVM(
+-            initialValue = null
++            initialValue = createState(null, ExchangeRateState.OptedOut)
+@@ -45,2 +45 @@ class BalanceBreakdownVM(
+-    private fun createState(pools: BalancePools?, exchangeRate: ExchangeRateState): BalanceBreakdownState? {
+-        if (pools == null) return null
++    private fun createState(pools: BalancePools?, exchangeRate: ExchangeRateState): BalanceBreakdownState {
+@@ -49,8 +48,7 @@ class BalanceBreakdownVM(
+-            subtitle = stringRes(R.string.balance_breakdown_subtitle),
+-            total =
+-                BalanceBreakdownItemState(
+-                    title = stringRes(R.string.balance_breakdown_total),
+-                    amount = pools.total,
+-                    fiat = fiatOf(pools.total, exchangeRate)
+-                ),
+-            pools =
++            subtitle = if (pools == null) {
++                stringRes(co.electriccoin.zcash.ui.design.R.string.general_loading)
++            } else {
++                stringRes(R.string.balance_breakdown_subtitle)
++            },
++            total = pools?.let { poolItem(R.string.balance_breakdown_total, it.total, exchangeRate) },
++            pools = pools?.let {
+@@ -58,5 +56,9 @@ class BalanceBreakdownVM(
+-                    poolItem(R.string.balance_breakdown_pool_ironwood, pools.ironwood, exchangeRate),
+-                    poolItem(R.string.balance_breakdown_pool_orchard, pools.orchard, exchangeRate),
+-                    poolItem(R.string.balance_breakdown_pool_sapling, pools.sapling, exchangeRate),
+-                    poolItem(R.string.balance_breakdown_pool_transparent, pools.transparent, exchangeRate),
+-                ),
++                    poolItem(R.string.balance_breakdown_pool_ironwood, it.ironwood, exchangeRate),
++                    poolItem(R.string.balance_breakdown_pool_orchard, it.orchard, exchangeRate),
++                    poolItem(R.string.balance_breakdown_pool_sapling, it.sapling, exchangeRate),
++                    poolItem(R.string.balance_breakdown_pool_transparent, it.transparent, exchangeRate),
++                )
++            }.orEmpty(),
++            pqTransparent = pools?.pqTransparent?.takeIf { it.value > 0 }?.let {
++                poolItem(R.string.balance_breakdown_pool_pq, it, exchangeRate)
++            },
+@@ -83,2 +85 @@ class BalanceBreakdownVM(
+-        val data = exchangeRate as? ExchangeRateState.Data
+-        val conversion = data?.currencyConversion ?: return null
++        val conversion = exchangeRate.usableConversion() ?: return null
+@@ -93 +94 @@ class BalanceBreakdownVM(
+-            ticker = data.expectedCurrency.symbol,
++            ticker = conversion.fiatCurrency.symbol,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
+index bd88cb940..10c1bc2a9 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
+@@ -26,0 +27 @@ import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.R
+@@ -90 +91 @@ private fun BottomSheetContent(
+-            BalanceCard(state.total, modifier = Modifier.fillMaxWidth())
++            state.total?.let { BalanceCard(it, modifier = Modifier.fillMaxWidth()) }
+@@ -105,0 +107 @@ private fun BottomSheetContent(
++            PqBalance(state.pqTransparent)
+@@ -132,0 +135,13 @@ private fun BottomSheetContent(
++@Composable
++internal fun PqBalance(item: BalanceBreakdownItemState?) {
++    if (item == null || !LocalBalancesAvailable.current) return
++    Spacer(8.dp)
++    BalanceCard(item, modifier = Modifier.fillMaxWidth())
++    Spacer(8.dp)
++    Text(
++        text = stringRes(R.string.balance_breakdown_pq_notice).getValue(),
++        color = ZashiColors.Text.textSecondary,
++        style = ZashiTypography.textSm,
++    )
++}
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
 index ac3108ba9..054120c40 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
@@ -73443,6 +73614,20 @@ z<wkqQrqFbE)7Nt6#Mw{1WXp1s!|c5X@^ybW`f96$5}n@;E7n;x-*I;nUHV$!@$mp}
 ziMdbE@LS&>X8eNs*@qI`ZR3W<a-PAj*RzrK#yr7@^?>(=aSY6k!Ah^6!T%8h^0u-i
 q0Mlq@33!`%72ZRy06?)5&^B1TAWH!Oq@V&36(AtWT%OgJHyZ&>BRz-!
 
+diff --git a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
+index 396455193..4d2c2cad8 100644
+--- a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
++++ b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
+@@ -10,0 +11,2 @@
++    <string name="balance_breakdown_pool_pq">Transparente poscuántico</string>
++    <string name="balance_breakdown_pq_notice">Este saldo es público e incluye fondos pendientes. Se muestra por separado del saldo privado.</string>
+diff --git a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
+index 621960b4e..53033f6cf 100644
+--- a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
++++ b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
+@@ -10,0 +11,2 @@
++    <string name="balance_breakdown_pool_pq">Post-quantum transparent</string>
++    <string name="balance_breakdown_pq_notice">This balance is public and includes pending funds. It is separate from your shielded balance.</string>
 diff --git a/ui-lib/src/main/res/ui/common/drawable/ic_zashi_logo_sign_warn.xml b/ui-lib/src/main/res/ui/common/drawable/ic_zashi_logo_sign_warn.xml
 index 5725a6ae5..23aa98f43 100644
 --- a/ui-lib/src/main/res/ui/common/drawable/ic_zashi_logo_sign_warn.xml
@@ -86186,6 +86371,108 @@ index 000000000..5ee47abde
 +        verify(exactly = 2) { navigator.custom(any()) }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
+new file mode 100644
+index 000000000..9d2c58107
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
+@@ -0,0 +1,96 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import androidx.lifecycle.viewModelScope
++import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.FiatCurrency
++import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
++import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetArgs
++import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
++import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownVM
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++import kotlin.time.Clock
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class BalanceOwnershipTest {
++    @Test
++    fun changingAccountsClearsOldTotalsAndPaymentViewsExcludePq() = runTest {
++        val dispatcher = UnconfinedTestDispatcher(testScheduler)
++        Dispatchers.setMain(dispatcher)
++        try {
++            val owner = AccountUuid.new(ByteArray(16) { 1 })
++            val next = AccountUuid.new(ByteArray(16) { 2 })
++            fun account(id: AccountUuid) = mockk<WalletAccount> {
++                every { sdkAccount } returns mockk { every { accountUuid } returns id }
++                every { totalBalance } returns null
++            }
++            val selected = MutableStateFlow<WalletAccount?>(account(owner))
++            val accounts = mockk<AccountDataSource> {
++                every { selectedAccount } returns selected
++                every { allAccounts } returns MutableStateFlow(null)
++            }
++            val zero = Zatoshi(0)
++            val pooled = BalancePools(owner, Zatoshi(7), Zatoshi(10), zero, zero, zero)
++            val amounts = MutableStateFlow<BalancePools?>(pooled)
++            val pools = mockk<GetBalancePoolsUseCase> { every { observe() } returns amounts }
++            val stale = ExchangeRateState.Data(
++                isStale = true,
++                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
++                onRefresh = {}
++            )
++            val rates = mockk<ExchangeRateRepository> {
++                every { state } returns MutableStateFlow<ExchangeRateState>(stale)
++            }
++            fun widget(home: Boolean) = BalanceWidgetVM(
++                BalanceWidgetArgs(true, false, false, home), accounts, rates, pools, mockk()
++            )
++            val home = widget(true)
++            val pay = widget(false)
++            val sheet = BalanceBreakdownVM(pools, rates, mockk())
++            try {
++                backgroundScope.launch(dispatcher) { home.state.collect {} }
++                backgroundScope.launch(dispatcher) { pay.state.collect {} }
++                backgroundScope.launch(dispatcher) { sheet.state.collect {} }
++                assertEquals(Zatoshi(17), home.state.value.totalBalance)
++                assertEquals(Zatoshi(10), pay.state.value.totalBalance)
++                assertEquals(Zatoshi(7), sheet.state.value.pqTransparent?.amount)
++                assertNull(sheet.state.value.total?.fiat)
++                selected.value = account(next)
++                assertNull(home.state.value.totalBalance)
++                amounts.value = null
++                assertNull(sheet.state.value.total)
++                assertTrue(sheet.state.value.pools.isEmpty())
++                assertNull(sheet.state.value.pqTransparent)
++                amounts.value = pooled.copy(owner = next, pqTransparent = zero)
++                assertEquals(Zatoshi(10), home.state.value.totalBalance)
++                assertNull(sheet.state.value.pqTransparent)
++                selected.value = null
++                assertNull(home.state.value.totalBalance)
++            } finally {
++                home.viewModelScope.cancel()
++                pay.viewModelScope.cancel()
++                sheet.viewModelScope.cancel()
++            }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelProposalFlowUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelProposalFlowUseCaseTest.kt
 index 3cd0d3f1e..8743375c2 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelProposalFlowUseCaseTest.kt
@@ -87088,6 +87375,35 @@ index 4cdbad7f5..b4dd09407 100644
 +        assertEquals(default, useCase(fastest = null, persisted = relay))
 +    }
 +
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
+index a37fd384e..4cb6c3535 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
+@@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.TPQBalance
+@@ -54,0 +56 @@ class GetBalancePoolsUseCaseTest {
++        tpq: TPQBalance = TPQBalance.ZERO,
+@@ -62,0 +65 @@ class GetBalancePoolsUseCaseTest {
++                    tpq = tpq,
+@@ -71 +74,3 @@ class GetBalancePoolsUseCaseTest {
+-                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(balancesFor(accountAUuid, available = 500_000L))
++                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(
++                    balancesFor(accountAUuid, 500_000L, TPQBalance(Zatoshi(300L), Zatoshi(20L)))
++                )
+@@ -94,0 +100,7 @@ class GetBalancePoolsUseCaseTest {
++            val first = checkNotNull(emissions.last())
++            assertEquals(accountAUuid, first.owner)
++            assertEquals(Zatoshi(500_320L), first.total)
++            assertEquals(Zatoshi(500_000L), first.standardTotal)
++            assertEquals(Zatoshi(0), first.transparent)
++            assertEquals(Zatoshi(320L), first.pqTransparent)
++
+@@ -102,0 +115,5 @@ class GetBalancePoolsUseCaseTest {
++            walletBalances.value = balancesFor(accountBUuid, 100L)
++            advanceUntilIdle()
++            assertEquals(accountBUuid, emissions.last()?.owner)
++            assertEquals(Zatoshi(100L), emissions.last()?.total)
++            assertEquals(Zatoshi(0), emissions.last()?.pqTransparent)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
 index 000000000..a21e89296
@@ -92217,6 +92533,58 @@ index 354e7ee0b..fc13f4e63 100644
 +            navigationRouter.deliverWalletTestCommands()
 +            it.onVisit(WALLET_TEST_ENTRY_ID, visit)
 +        }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
+new file mode 100644
+index 000000000..535fd687d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
+@@ -0,0 +1,46 @@
++package co.electriccoin.zcash.ui.screen.balances.breakdown
++
++import androidx.compose.foundation.layout.Column
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp-port-xxhdpi")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class PqBalanceRenderTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun hidingBalancesAlsoHidesPoolPresenceAndWarning() {
++        val visible = mutableStateOf(true)
++        val item = BalanceBreakdownItemState(stringRes(R.string.balance_breakdown_pool_pq), Zatoshi(123), null)
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
++                    Column { PqBalance(item) }
++                }
++            }
++        }
++        compose.onNodeWithText("Post-quantum transparent").assertIsDisplayed()
++        compose.onNodeWithText("This balance is public", substring = true).assertIsDisplayed()
++        compose.runOnIdle { visible.value = false }
++        compose.onNodeWithText("Post-quantum transparent").assertDoesNotExist()
++        compose.onNodeWithText("This balance is public", substring = true).assertDoesNotExist()
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 index 32d01648d..84958033d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt

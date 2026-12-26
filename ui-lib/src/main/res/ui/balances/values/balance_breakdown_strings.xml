@@ -8,4 +8,6 @@
     <string name="balance_breakdown_pool_transparent">Transparent</string>
     <string name="balance_breakdown_pool_ironwood">Ironwood</string>
     <string name="balance_breakdown_got_it">Got it</string>
+    <string name="balance_breakdown_pool_pq">Post-quantum transparent</string>
+    <string name="balance_breakdown_pq_notice">This balance is public and includes pending funds. It is separate from your shielded balance.</string>
 </resources>
