@@ -61678,6 +61678,36 @@ index 5cf20b207..56009e881 100644
 +    override val isEphemeralAddressLocked: Boolean,
 +    // A pending URI amount may prefill after asset selection until the user edits either amount field.
 +    val hasEditedRequestAmount: Boolean = false
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
+index 1ea05937b..f39e6d280 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
+@@ -17 +16,0 @@ import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.offset
+@@ -29 +27,0 @@ import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Alignment.Companion.BottomEnd
+@@ -196,16 +194,5 @@ private fun ZecAmountText(state: PayState) {
+-        Box {
+-            Image(
+-                modifier = Modifier.size(24.dp),
+-                painter = painterResource(R.drawable.ic_zec_round_full),
+-                contentDescription = null
+-            )
+-            Image(
+-                modifier =
+-                    Modifier
+-                        .size(14.dp)
+-                        .align(BottomEnd)
+-                        .offset(4.dp, 3.dp),
+-                painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
+-                contentDescription = null,
+-            )
+-        }
++        Image(
++            modifier = Modifier.size(24.dp),
++            painter = painterResource(R.drawable.ic_zec_round_full),
++            contentDescription = null
++        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt
 index 330d59e33..2de22f527 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt

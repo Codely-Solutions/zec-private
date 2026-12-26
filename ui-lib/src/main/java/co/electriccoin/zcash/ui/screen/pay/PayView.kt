@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Alignment.Companion.BottomEnd
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
@@ -193,22 +191,11 @@ private fun ZecAmountText(state: PayState) {
     Row(
         verticalAlignment = CenterVertically
     ) {
-        Box {
-            Image(
-                modifier = Modifier.size(24.dp),
-                painter = painterResource(R.drawable.ic_zec_round_full),
-                contentDescription = null
-            )
-            Image(
-                modifier =
-                    Modifier
-                        .size(14.dp)
-                        .align(BottomEnd)
-                        .offset(4.dp, 3.dp),
-                painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-                contentDescription = null,
-            )
-        }
+        Image(
+            modifier = Modifier.size(24.dp),
+            painter = painterResource(R.drawable.ic_zec_round_full),
+            contentDescription = null
+        )
         Spacer(8.dp)
         Text(
             text = stringResource(cash.z.ecc.sdk.ext.R.string.zcash_token_zec),

@@ -2084,7 +2084,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayState.kt": "d6833fca7bb09510a41530d010c09f05f7a604eda003dc7cafa52c0873ea3c86",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayTag.kt": "430e543b3d0f5362d305b08e56f56a51fda8c6ed6ca4cf71e71a509d70acdd76",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt": "e299f4f3fee5a94a1ffced324cb8a39c035c8b0f23b453778e71b4aa9c8b776b",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt": "ff496ef9125726b16135d5027376a55bf18663841e0d20b7125796dde6f8f75e",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt": "84f98c1d55e3ddc0ab906c89162f5980751a9fc4a522cf10947b2db1cadd0967",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt": "13fe71f489c432e272c94d595d33a972bd29efde44bbc036d9d6144deb5b0d3e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoState.kt": "7864c5b2c10f1b2f2aa36ba90035a768034271946d7f8e5995c9fbf6a1ac690d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoView.kt": "cd221673ae6fade3fb986ce86b4db06b0987b3b1ae8035634384d9fcf410501c",
