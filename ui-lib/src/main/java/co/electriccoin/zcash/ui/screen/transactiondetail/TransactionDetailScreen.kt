@@ -19,17 +19,7 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs, entry: NavBackStackEntry) {
     val vm: TransactionDetailVM = koinViewModel { parametersOf(transactionDetailArgs) }
-    val visit = rememberScreenVisit(entry)
-    val access = koinInject<AppAccessSession>()
-    val wallet = koinInject<WalletWriteAccess>()
-    DisposableEffect(vm, visit, entry) {
-        vm.captureDetailVisit = {
-            val grant = access.capture()
-            val token = wallet.token()
-            entry.id to { visit?.isCurrent() == true && grant?.invoke() == true && wallet.permits(token) }
-        }
-        onDispose { vm.captureDetailVisit = null }
-    }
+    BindHistoryVisit(vm, entry) { vm.captureDetailVisit = it }
     val mainTopAppBarVM = koinActivityViewModel<ZashiTopAppBarVM>()
     val mainAppBarState by mainTopAppBarVM.state.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
@@ -41,3 +31,21 @@ fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs, entry:
 data class TransactionDetailArgs(
     val transactionId: String
 )
+
+internal typealias HistoryVisit = () -> Pair<String, () -> Boolean>
+
+@Composable
+internal fun BindHistoryVisit(owner: Any, entry: NavBackStackEntry, bind: (HistoryVisit?) -> Unit) {
+    val visit = rememberScreenVisit(entry)
+    val access = koinInject<AppAccessSession>()
+    val wallet = koinInject<WalletWriteAccess>()
+    val grant by access.grant.collectAsStateWithLifecycle()
+    DisposableEffect(owner, visit, entry, grant) {
+        val authorized = grant
+        val token = wallet.token()
+        bind {
+            entry.id to { visit?.isCurrent() == true && access.permits(authorized) && wallet.permits(token) }
+        }
+        onDispose { bind(null) }
+    }
+}

@@ -204,6 +204,7 @@ class TransactionDetailVM(
     @Suppress("CyclomaticComplexMethod")
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
         fun onCopyToClipboard(text: String) {
+            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
             if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
                 copyToClipboard(text)
             }
@@ -506,7 +507,7 @@ class TransactionDetailVM(
         }
     }
 
-    internal var captureDetailVisit: (() -> Pair<String, () -> Boolean>)? = null
+    internal var captureDetailVisit: HistoryVisit? = null
 
     private fun onSendAgainClick(transaction: DetailedTransactionData) {
         val (entry, current) = captureDetailVisit?.invoke() ?: return

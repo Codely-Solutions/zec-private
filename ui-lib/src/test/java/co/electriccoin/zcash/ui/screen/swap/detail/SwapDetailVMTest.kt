@@ -85,21 +85,21 @@ class SwapDetailVMTest {
     }
 
     @Test
-    fun depositActionRequiresMatchingIncomingMetadataAndRetiresDuringReload() = runTest {
+    fun onlyMatchingIncomingHistoryShowsAReadOnlyDepositReference() = runTest {
         val incoming = saved(SwapStatus.PENDING)
         val harness = harness(SwapQuoteStatusData())
         assertNull(harness.state().depositTo)
         harness.emit(SwapQuoteStatusData(savedMetadata = incoming.copy(depositAddress = "other")))
         runCurrent()
         assertNull(harness.state().depositTo)
-        harness.emit(SwapQuoteStatusData(savedMetadata = incoming))
-        runCurrent()
-        val copy = assertNotNull(harness.state().depositTo?.onClick)
-        copy()
-        harness.emit(SwapQuoteStatusData())
-        runCurrent()
-        copy()
-        verify(exactly = 1) { harness.clipboard(DEPOSIT) }
+        for (status in listOf(SwapStatus.PENDING, SwapStatus.EXPIRED, SwapStatus.SUCCESS, SwapStatus.REFUNDED)) {
+            harness.emit(SwapQuoteStatusData(savedMetadata = saved(status)))
+            runCurrent()
+            val historical = assertNotNull(harness.state().depositTo)
+            assertNull(historical.onClick)
+            assertNull(historical.trailingIcon)
+        }
+        verify(exactly = 0) { harness.clipboard(DEPOSIT) }
     }
 
     @Test
@@ -167,6 +167,8 @@ class SwapDetailVMTest {
         assertEquals(previous.recipient.message, harness.state().recipient.message)
         assertNotNull(previous.recipient.onClick).invoke()
         verify(exactly = 0) { harness.clipboard(any()) }
+        assertNotNull(harness.state().recipient.onClick).invoke()
+        harness.vm.captureDetailVisit = { "detail" to { false } }
         assertNotNull(harness.state().recipient.onClick).invoke()
         verify(exactly = 1) { harness.clipboard("test-zec-recipient") }
         assertEquals(SwapStatus.SUCCESS, harness.state().status.status)
@@ -319,6 +321,7 @@ class SwapDetailVMTest {
             source, SwapDetailArgs(DEPOSIT), router, clipboard,
             CommonTransactionDetailMapper(), SwapSupportMapper()
         )
+        vm.captureDetailVisit = { "detail" to { true } }
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
     }

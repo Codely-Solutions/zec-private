@@ -94,5 +94,8 @@ class SwapDetailAmountRenderTest {
         }
         compose.onNodeWithText("Status").assertIsDisplayed()
         compose.onNodeWithText("Sent to").assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
+        compose.onNodeWithText("Recipient").assertDoesNotExist()
     }
 }

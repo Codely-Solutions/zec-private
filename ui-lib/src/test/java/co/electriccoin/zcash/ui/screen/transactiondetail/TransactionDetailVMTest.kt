@@ -453,6 +453,7 @@ class TransactionDetailVMTest {
             mapper = CommonTransactionDetailMapper(),
             getSwapMessage = SwapSupportMapper()
         )
+        vm.captureDetailVisit = { "details" to { true } }
         store.put("detail", vm)
         return vm
     }

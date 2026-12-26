@@ -1482,6 +1482,7 @@
     <string name="accountName_duplicate">An account with this name already exists</string>
     <string name="editAccount_save">Save changes</string>
 
+    <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
     <string name="private_swap_saved_update">Last saved update</string>
     <string name="private_swap_saved_output">Saved output</string>

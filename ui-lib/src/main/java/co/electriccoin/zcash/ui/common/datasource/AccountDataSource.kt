@@ -561,6 +561,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    pqBalance = snapshot.balance?.tpq?.total,
                     isSelected = snapshot.isSelected,
                     deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
                     zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
@@ -575,6 +576,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    pqBalance = snapshot.balance?.tpq?.total,
                     isSelected = snapshot.isSelected,
                 )
             }
@@ -589,6 +591,7 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    pqBalance = snapshot.balance?.tpq?.total,
                     isSelected = snapshot.isSelected,
                     name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
                     customName = customName,
@@ -606,6 +609,7 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    pqBalance = snapshot.balance?.tpq?.total,
                     isSelected = snapshot.isSelected,
                 )
             }

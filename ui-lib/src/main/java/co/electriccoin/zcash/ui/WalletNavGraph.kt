@@ -399,7 +399,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<PayInfoArgs> { PayInfoScreen() }
         composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
         composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
-        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
+        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it) }
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }
         dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
         dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it) }

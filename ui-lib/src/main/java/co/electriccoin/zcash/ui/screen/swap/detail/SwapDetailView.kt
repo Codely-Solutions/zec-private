@@ -313,9 +313,8 @@ private fun Preview() =
                         ),
                     depositTo =
                         TransactionDetailInfoRowState(
-                            title = stringRes("Deposit to"),
+                            title = stringRes(R.string.private_past_deposit),
                             message = stringRes("depositTo").withStyle(),
-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
                         ),
                     recipient =
                         TransactionDetailInfoRowState(

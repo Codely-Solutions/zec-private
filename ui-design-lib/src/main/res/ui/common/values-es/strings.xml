@@ -850,6 +850,7 @@
     <string name="swap_refund_warning_checkbox">No volver a mostrar este mensaje</string>
     <string name="swap_refund_warning_continue">Continuar</string>
     <string name="swapToZec_swapDetails">Detalles del swap</string>
+    <string name="private_past_deposit">Depósito · No reutilizar</string>
     <string name="swapToZec_depositTo">Depositar en</string>
     <string name="swapStatus_swapExpired">Swap expirado</string>
     <string name="swapStatus_swapping">Haciendo swap</string>

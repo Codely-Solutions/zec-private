@@ -93,7 +93,7 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                                 )
                         )
                     }
-                    if (state.status != SwapStatus.REFUNDED) {
+                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(
                             modifier = Modifier.fillMaxWidth(),

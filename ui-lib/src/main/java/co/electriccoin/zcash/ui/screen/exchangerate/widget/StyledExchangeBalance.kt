@@ -33,6 +33,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.ZashiTooltipBox
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.LottieProgress
 import co.electriccoin.zcash.ui.design.component.ShimmerableText
@@ -65,7 +66,7 @@ fun StyledExchangeBalance(
 ) {
     when (state) {
         is ExchangeRateState.Data -> {
-            if ((state.isStale && !state.isLoading) || (!state.isLoading && state.currencyConversion == null)) {
+            if (!state.isLoading && state.usableConversion() == null) {
                 ExchangeRateUnavailableButton(
                     textColor = textColor,
                     style = style,
@@ -151,17 +152,18 @@ internal fun createExchangeRateText(
     zatoshi: Zatoshi,
     isHideBalances: Boolean
 ): String {
+    val rate = state.usableConversion()
     val currencySymbol = state.expectedCurrency.symbol
     val text =
         if (isHideBalances) {
             "${currencySymbol}${hiddenBalancePlaceholder.getValue()}"
-        } else if (state.currencyConversion != null) {
+        } else if (rate != null) {
             stringResByDynamicCurrencyNumber(
                 amount =
                     zatoshi
                         .convertZatoshiToZec()
                         .multiply(
-                            BigDecimal(state.currencyConversion.priceOfZec),
+                            BigDecimal(rate.priceOfZec),
                             MathContext.DECIMAL128
                         ),
                 ticker = currencySymbol,

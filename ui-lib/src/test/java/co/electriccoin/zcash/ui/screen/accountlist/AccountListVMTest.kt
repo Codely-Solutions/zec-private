@@ -225,6 +225,18 @@ class AccountListVMTest {
         }
 
     @Test
+    fun accountListIncludesOwnedPqAndLockedNotesWithoutMakingThemSpendable() = runTest {
+        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(pqBalance = Zatoshi(57))
+        val locked = pq.copy(orchardBalance = pq.orchardBalance!!.copy(locked = Zatoshi(10)))
+        val vm = vm(listOf(locked))
+        collect(vm)
+        val row = assertNotNull(vm.state.value.sections).flatMap { it.items }.single()
+        assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
+        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
+        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
+    }
+
+    @Test
     fun aViewOnlyRowAppendsTheViewOnlyLabelToItsBalance() =
         runTest {
             val vm = vm(listOf(zodl(id = 1, isSelected = true), viewOnly(id = 2, isSelected = false, Zatoshi(5))))

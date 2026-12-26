@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextStyle
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -29,7 +30,7 @@ fun StyledExchangeLabel(
 ) {
     when (state) {
         is ExchangeRateState.Data -> {
-            if (!state.isStale && state.currencyConversion != null) {
+            if (state.usableConversion() != null) {
                 Text(
                     modifier = modifier,
                     text = createExchangeRateText(state, hiddenBalancePlaceholder, zatoshi, isHideBalances),

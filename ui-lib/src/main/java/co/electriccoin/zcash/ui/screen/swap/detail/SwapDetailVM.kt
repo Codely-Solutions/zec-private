@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -82,10 +83,8 @@ class SwapDetailVM(
                             it.depositAddress == args.depositAddress
                     }?.let { saved ->
                         TransactionDetailInfoRowState(
-                            title = stringRes(R.string.swapToZec_depositTo),
+                            title = stringRes(R.string.private_past_deposit),
                             message = stringResByAddress(saved.depositAddress),
-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = copyAction(saved.depositAddress) { it.depositTo }
                         )
                     },
                     recipient = createRecipientState(swapData),
@@ -172,7 +171,7 @@ class SwapDetailVM(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-            onClick = destinationAddress?.let { address -> copyAction(address) { it.recipient } }
+            onClick = destinationAddress?.let { address -> copyRecipient(address) }
         )
     }
 
@@ -273,13 +272,13 @@ class SwapDetailVM(
 
     private fun onBack() = navigationRouter.back()
 
-    private fun copyAction(
-        address: String,
-        row: (SwapDetailState) -> TransactionDetailInfoRowState?
-    ): () -> Unit = object : () -> Unit {
+    internal var captureDetailVisit: HistoryVisit? = null
+
+    private fun copyRecipient(address: String): () -> Unit = object : () -> Unit {
         override fun invoke() {
             val current = state.value ?: return
-            if (viewModelScope.isActive && row(current)?.onClick === this) copyToClipboard(address)
+            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
+            if (viewModelScope.isActive && current.recipient.onClick === this) copyToClipboard(address)
         }
     }
 }

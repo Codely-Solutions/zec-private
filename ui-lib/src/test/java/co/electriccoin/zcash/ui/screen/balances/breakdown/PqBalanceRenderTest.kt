@@ -7,6 +7,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.screen.exchangerate.widget.createExchangeRateText
+import kotlin.time.Clock
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -42,5 +49,29 @@ class PqBalanceRenderTest {
         compose.runOnIdle { visible.value = false }
         compose.onNodeWithText("Post-quantum transparent").assertDoesNotExist()
         compose.onNodeWithText("This balance is public", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun fiatDisplayRejectsStaleAndMismatchedRatesWhileRefreshing() {
+        val usd = ExchangeRateState.Data(
+            isLoading = true,
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 123.0, FiatCurrency.USD),
+            onRefresh = {}
+        )
+        val eur = usd.copy(expectedCurrency = FiatCurrency("EUR"))
+        val labels = mutableListOf<String>()
+        compose.setContent {
+            val values = listOf(usd, usd.copy(isStale = true), eur)
+            val formatted = values.map { createExchangeRateText(it, stringRes("hidden"), Zatoshi(100_000_000), false) }
+            androidx.compose.runtime.SideEffect {
+                labels.clear()
+                labels.addAll(formatted)
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(labels.first().contains("123"))
+            assertEquals(usd.expectedCurrency.symbol, labels[1])
+            assertEquals(eur.expectedCurrency.symbol, labels[2])
+        }
     }
 }

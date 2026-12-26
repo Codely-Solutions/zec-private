@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.ownedTotal
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -140,7 +141,7 @@ class AccountListVM(
                 },
             icon = icon,
             name = account.name,
-            balance = account.totalBalance,
+            balance = account.ownedTotal(),
             isSelected = account.isSelected,
             onClick = onAccountClicks.getOrPut(uuid) { { owner?.let { selectAccount(uuid, it) } } },
             onOptionsClick = if (account is ZodlAccount) null else {

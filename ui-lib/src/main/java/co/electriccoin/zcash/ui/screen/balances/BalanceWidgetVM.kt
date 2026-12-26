@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.ownedTotal
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.BalancePools
 import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
@@ -53,7 +54,7 @@ class BalanceWidgetVM(
     ) = BalanceWidgetState(
         totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.let {
             if (args.isBalanceBreakdownEnabled) it.total else it.standardTotal
-        } ?: account?.totalBalance,
+        } ?: if (args.isBalanceBreakdownEnabled) account?.ownedTotal() else account?.totalBalance,
         exchangeRate = if (args.isExchangeRateButtonEnabled) exchangeRate else null,
         button =
             when {

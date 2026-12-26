@@ -47,6 +47,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
      */
     val ironwoodBalance: WalletBalance?
     val transparentBalance: Zatoshi?
+    val pqBalance: Zatoshi?
     val isSelected: Boolean
 
     val name: StringResource
@@ -212,6 +213,7 @@ data class ZodlAccount(
     override val ironwoodBalance: WalletBalance?,
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
+    override val pqBalance: Zatoshi? = null,
 ) : SaplingBalanceAccount {
     override val name: StringResource
         get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_zashi)
@@ -246,6 +248,7 @@ data class KeystoneAccount(
     override val ironwoodBalance: WalletBalance?,
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
+    override val pqBalance: Zatoshi? = null,
 ) : HWWalletAccount {
     override val icon: Int
         get() = R.drawable.ic_item_keystone
@@ -314,6 +317,7 @@ data class LedgerAccount(
     override val isSelected: Boolean,
     val deviceIdentity: String?,
     val zip32AccountIndex: Zip32AccountIndex?,
+    override val pqBalance: Zatoshi? = null,
 ) : HWWalletAccount {
     /**
      * Whether the binding needed to sign with this account is stored. False means the account
@@ -404,6 +408,7 @@ data class ViewOnlyAccount(
     override val name: StringResource,
     val customName: String?,
     @param:DrawableRes override val icon: Int,
+    override val pqBalance: Zatoshi? = null,
 ) : SaplingBalanceAccount {
     override val isSpendable: Boolean = false
 
@@ -463,3 +468,10 @@ internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none {
  * and does not count.
  */
 fun List<WalletAccount>?.canConnectHardwareWallet(): Boolean = canConnectKeystone() || canConnectLedger()
+
+/** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
+internal fun WalletAccount.ownedTotal(): Zatoshi? =
+    totalBalance?.let {
+        it + (pqBalance ?: Zatoshi(0)) + (orchardBalance?.locked ?: Zatoshi(0)) +
+            (ironwoodBalance?.locked ?: Zatoshi(0)) + (saplingBalance?.locked ?: Zatoshi(0))
+    }

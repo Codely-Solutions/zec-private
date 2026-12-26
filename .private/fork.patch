@@ -36419,7 +36419,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..86ecb902a 100644
+index 7b9af8bf7..f483e122f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -36723,93 +36723,95 @@ index 7b9af8bf7..86ecb902a 100644
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
 +    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en ZEC Private</string>
-@@ -884 +872 @@
+@@ -864,0 +853 @@
++    <string name="private_past_deposit">Depósito · No reutilizar</string>
+@@ -884 +873 @@
 -    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="Zodl" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
 +    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
-@@ -894,2 +882,2 @@
+@@ -894,2 +883,2 @@
 -    <string name="texKeystone_step1_title">Envía primero a Zodl</string>
 -    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de Zodl</string>
 +    <string name="texKeystone_step1_title">Envía primero a ZEC Private</string>
 +    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de ZEC Private</string>
-@@ -897,2 +885,2 @@
+@@ -897,2 +886,2 @@
 -    <string name="texKeystone_step2_title">Envía desde Zodl a la dirección TEX</string>
 -    <string name="texKeystone_step2_desc">Una vez recibido en Zodl, envía los tokens a tu dirección TEX de destino final</string>
 +    <string name="texKeystone_step2_title">Envía desde ZEC Private a la dirección TEX</string>
 +    <string name="texKeystone_step2_desc">Una vez recibido en ZEC Private, envía los tokens a tu dirección TEX de destino final</string>
-@@ -913,0 +902,2 @@
+@@ -913,0 +903,2 @@
 +    <string name="taxExport_missingFee">No se pudo exportar el historial. Falta la comisión de un pago y no se puede calcular el importe enviado.</string>
 +    <string name="transaction_detail_fee_unavailable">No disponible</string>
-@@ -948 +938 @@
+@@ -948 +939 @@
 -    <string name="swapAndPay_refundInfo">Tu depósito fue detectado pero el swap no pudo completarse. Tus fondos han sido devueltos, descontando las comisiones de transacción. Si aún no los recibiste, contacta al equipo de soporte de Zodl.</string>
 +    <string name="swapAndPay_refundInfo">Se detectó tu depósito, pero el swap no pudo completarse. El proveedor indica un reembolso, menos las comisiones. Si no llegó, conserva los detalles y consulta su estado con el proveedor.</string>
-@@ -951 +941 @@
+@@ -951 +942 @@
 -    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos y no recibiste tu swap, contacta a soporte para que podamos resolverlo.</string>
 +    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos, conserva los detalles y revisa su estado o reembolso con el proveedor antes de enviar de nuevo.</string>
-@@ -953 +943 @@
+@@ -953 +944 @@
 -    <string name="swapAndPay_expiredMsg">Este swap venció tras su ventana de validez de 24 horas. Si no enviaste fondos, no es necesario hacer nada. Si enviaste fondos, contacta a soporte para que podamos ayudarte.</string>
 +    <string name="swapAndPay_expiredMsg">Este swap caducó. Si no enviaste fondos, no debes hacer nada. Si enviaste, conserva los detalles y revisa su estado o reembolso con el proveedor.</string>
-@@ -957 +947,2 @@
+@@ -957 +948,2 @@
 -    <string name="reportSwap_msg">Al tocar el botón de abajo, se enviarán detalles de este swap (como la dirección de depósito y el activo destino) al equipo de soporte de Zodl para que puedan ayudarte a resolver tu problema. La información de la transacción se incluye automáticamente.</string>
 +    <string name="private_swap_report_failed">No se pudo abrir el menú para compartir. Comprueba que este swap pertenece a la cuenta actual e inténtalo de nuevo. No se envió ningún informe.</string>
 +    <string name="reportSwap_msg">Exporta detalles de este swap, como la dirección de depósito y el activo destino. Elige el destinatario y revisa el contenido antes de compartirlo. No se envía ningún informe automáticamente.</string>
-@@ -962 +953 @@
+@@ -962 +954 @@
 -    <string name="swap_mismatch_msg_2">Te agradeceríamos que nos lo reportaras para que podamos investigarlo con el proveedor de swap.</string>
 +    <string name="swap_mismatch_msg_2">Puedes exportar detalles de diagnóstico para investigar el problema. Revísalos antes de elegir un destinatario.</string>
-@@ -965,2 +956,2 @@
+@@ -965,2 +957,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: discrepancia en la API</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detectó el siguiente error en la respuesta de la API del proveedor de swap. Proporcionar estos detalles nos permite plantearlo con ellos para investigarlo. No compartiremos tus datos personales con el proveedor de swap. Puedes enviarlo tal cual o incluir una nota para nosotros. Gracias de antemano.\n\nProveedor de swap: %1$s\nTipo de swap: %2$s\nTipo de discrepancia: %3$s\nID de cotización: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: discrepancia en la API</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rechazó una respuesta del proveedor que no coincidía con la solicitud. Revisa estos detalles antes de compartirlos.\n\nProveedor: %1$s\nTipo de swap: %2$s\nDiscrepancia: %3$s\nID de cotización: %4$s</string>
-@@ -1051 +1042 @@
+@@ -1051 +1043 @@
 -    <string name="update_title_available">Zodl aquí.</string>
 +    <string name="update_title_available">ZEC Private aquí.</string>
-@@ -1054 +1045 @@
+@@ -1054 +1046 @@
 -        Hay una actualización requerida para Zodl que realiza importantes mejoras en el rendimiento y/o la seguridad.
 +        Hay una actualización requerida para ZEC Private que realiza importantes mejoras en el rendimiento y/o la seguridad.
-@@ -1057 +1048 @@
+@@ -1057 +1049 @@
 -        Hay una nueva versión de Zodl que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
 +        Hay una nueva versión de ZEC Private que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
-@@ -1069 +1060 @@
+@@ -1069 +1061 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
-@@ -1084 +1075 @@
+@@ -1084 +1076 @@
 -    <string name="migration_notification_transferComplete">Transferencia %1$d de %2$d completada</string>
 +    <string name="migration_notification_transferSent">Transferencias enviadas (%1$d de %2$d)</string>
-@@ -1091 +1082 @@
+@@ -1091 +1083 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
-@@ -1093,2 +1084,2 @@
+@@ -1093,2 +1085,2 @@
 -    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre Zodl para revisar los detalles.</string>
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
-@@ -1096 +1087 @@
+@@ -1096 +1088 @@
 -    <string name="migration_notification_completeText">Todos tus fondos han sido migrados a Ironwood.</string>
 +    <string name="migration_notification_completeText">Las transferencias programadas a Ironwood finalizaron. Consulta el saldo restante en Orchard.</string>
-@@ -1101,2 +1092,2 @@
+@@ -1101,2 +1093,2 @@
 -    <string name="restartMigration_body">Si tu migración parece atascada, puedes reiniciarla de forma segura. Esto crea un nuevo plan para tus fondos restantes. Las transferencias completadas no se ven afectadas.</string>
 -    <string name="restartMigration_summaryMigratedLabel">Migrado</string>
 +    <string name="restartMigration_body">Cancela el plan actual y revisa un nuevo plan para tus fondos disponibles en Orchard. Las transferencias enviadas aún pueden estar pendientes de confirmación.</string>
 +    <string name="restartMigration_summaryMigratedLabel">Enviadas</string>
-@@ -1104 +1095 @@
+@@ -1104 +1096 @@
 -    <string name="restartMigration_summaryRemainingLabel">Saldo restante</string>
 +    <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
-@@ -1106 +1097,3 @@
+@@ -1106 +1098,3 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
 +    <string name="restartMigration_cancelled">Plan cancelado. Ya puedes revisar un nuevo plan de migración.</string>
 +    <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
-@@ -1109 +1102 @@
+@@ -1109 +1103 @@
 -    <string name="restartMigration_confirmMessage">Se creará un nuevo plan para tu saldo restante de %1$s. Las %2$d transferencias ya completadas se mantienen como están y no se repetirán.</string>
 +    <string name="restartMigration_confirmMessage">¿Cancelar este plan? Después podrás revisar un nuevo plan para los %1$s disponibles. Las transferencias ya enviadas (%2$d) no se pueden anular.</string>
-@@ -1132 +1125,5 @@
+@@ -1132 +1126,5 @@
 -    <string name="migrationPrivacy_bodyImmediate">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular tu saldo con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
 +    <string name="migrationReview_planUnavailable">Esta cartera ya tiene un plan de migración. Revisa su progreso y la configuración de Tor. Para cancelarlo, usa Reiniciar migración en Configuración avanzada.</string>
 +    <string name="migrationReview_reviewAgain">Esta revisión ya no es válida. Vuelve atrás y revisa la migración de nuevo.</string>
 +    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para usar Tor, elige la migración inmediata y mantén Tor activado para la transferencia.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Usa Tor para enviar esta transferencia y reintentar el envío si es necesario. Si Tor no está disponible, la billetera no hará un envío directo. Las demás conexiones de tu billetera no cambiarán.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">Esta transferencia usará la conexión habitual de tu billetera. Sin Tor, el servidor o intermediario puede ver tu dirección IP.</string>
-@@ -1143,7 +1140 @@
+@@ -1143,7 +1141 @@
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
@@ -36818,54 +36820,54 @@ index 7b9af8bf7..86ecb902a 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
 +    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
-@@ -1160,3 +1151,3 @@
+@@ -1160,3 +1152,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 +    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1165,2 +1156,2 @@
+@@ -1165,2 +1157,2 @@
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
-@@ -1168,4 +1158,0 @@
+@@ -1168,4 +1159,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1163 @@
+@@ -1176 +1164 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1166 @@
+@@ -1179 +1167 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1173 @@
+@@ -1186 +1174 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1182 @@
+@@ -1195,3 +1183 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1200 @@
+@@ -1215 +1201 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1224 +1208,0 @@
+@@ -1224 +1209,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1241 +1225 @@
+@@ -1241 +1226 @@
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d). La migración continuará.</string>
-@@ -1247,2 +1231,2 @@
+@@ -1247,2 +1232,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1240 @@
+@@ -1256 +1241 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1246,28 @@
+@@ -1262 +1247,28 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -36895,30 +36897,30 @@ index 7b9af8bf7..86ecb902a 100644
 +    <string name="migrationReview_resume">Reanudar migración</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1288 @@
+@@ -1277 +1289 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1290 @@
+@@ -1279 +1291 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1294,2 @@
+@@ -1283,2 +1295,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1298,0 +1310,4 @@
+@@ -1298,0 +1311,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Una transferencia ha caducado</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1320,0 @@
+@@ -1306 +1321,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1326,2 @@
+@@ -1312,2 +1327,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1352,7 @@
+@@ -1337,0 +1353,7 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -36966,7 +36968,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..9e96844f7 100644
+index f41234151..8199e149a 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -37665,7 +37667,8 @@ index f41234151..9e96844f7 100644
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A transfer expired</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1485,12 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1485,13 @@ Your vote can no longer be submitted.</string>
++    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>
@@ -39929,7 +39932,7 @@ index 000000000..bf22f4a5b
 +
 +private val PAYMENT_NAVIGATION_BUDGET = 2.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..c0add6f37 100644
+index 4b540bea1..df523ee6e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -40068,10 +40071,12 @@ index 4b540bea1..c0add6f37 100644
 +        composable<UpdateABContactByIdentityArgs> {
 +            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it)
 +        }
-@@ -379 +400,2 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -379,2 +400,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen() }
+-        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
 +        composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
 +        composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
++        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it) }
 @@ -382,3 +404,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute()) }
 -        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
@@ -40164,7 +40169,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..afc4dd87c 100644
+index 4d388e80f..2b8c1d586 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -40286,13 +40291,21 @@ index 4d388e80f..afc4dd87c 100644
 @@ -483 +560 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -497 +574 @@ class AccountDataSourceImpl(
+@@ -486,0 +564 @@ class AccountDataSourceImpl(
++                    pqBalance = snapshot.balance?.tpq?.total,
+@@ -497 +575 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -526 +603 @@ class AccountDataSourceImpl(
+@@ -500,0 +579 @@ class AccountDataSourceImpl(
++                    pqBalance = snapshot.balance?.tpq?.total,
+@@ -514,0 +594 @@ class AccountDataSourceImpl(
++                    pqBalance = snapshot.balance?.tpq?.total,
+@@ -526 +606 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -567,8 +644,2 @@ class AccountDataSourceImpl(
+@@ -531,0 +612 @@ class AccountDataSourceImpl(
++                    pqBalance = snapshot.balance?.tpq?.total,
+@@ -567,8 +648,2 @@ class AccountDataSourceImpl(
 -            val addressRequest =
 -                if (isOrchardOnlyAccount(sdkAccount)) {
 -                    UnifiedAddressRequest.Orchard
@@ -40303,7 +40316,7 @@ index 4d388e80f..afc4dd87c 100644
 -            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, addressRequest)
 +            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
 +            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-@@ -582,16 +653,11 @@ class AccountDataSourceImpl(
+@@ -582,16 +657,11 @@ class AccountDataSourceImpl(
 -            send(rotateAddress())
 -
 -            launch {
@@ -40331,7 +40344,7 @@ index 4d388e80f..afc4dd87c 100644
 +                        return@collect
 +                    }
 +                    val address =
-@@ -599,4 +665,6 @@ class AccountDataSourceImpl(
+@@ -599,4 +669,6 @@ class AccountDataSourceImpl(
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
@@ -40342,22 +40355,22 @@ index 4d388e80f..afc4dd87c 100644
 +                        } catch (e: Exception) {
 +                            it.responseChannel.close(e)
 +                            throw e
-@@ -603,0 +672,6 @@ class AccountDataSourceImpl(
+@@ -603,0 +676,6 @@ class AccountDataSourceImpl(
 +                    send(address)
 +                    try {
 +                        it.responseChannel.send(address)
 +                        it.responseChannel.close()
 +                    } catch (_: ClosedSendChannelException) {
 +                        // ignore
-@@ -605,3 +679 @@ class AccountDataSourceImpl(
+@@ -605,3 +683 @@ class AccountDataSourceImpl(
 -            }
 -
 -            awaitClose()
 +                }
-@@ -626 +698 @@ class AccountDataSourceImpl(
+@@ -626 +702 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +700,12 @@ class AccountDataSourceImpl(
+@@ -628 +704,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -40371,14 +40384,14 @@ index 4d388e80f..afc4dd87c 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -649 +732,2 @@ private data class AddressRequest(
+@@ -649 +736,2 @@ private data class AddressRequest(
 -    val responseChannel: Channel<String>
 +    val responseChannel: Channel<String>,
 +    val owner: PaymentDraftOwner?,
-@@ -659 +743 @@ private data class AccountSnapshot(
+@@ -659 +747 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -665,0 +750,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +754,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -40394,7 +40407,7 @@ index 4d388e80f..afc4dd87c 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -720,0 +820,3 @@ class AccountDeletionException(
+@@ -720,0 +824,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -42856,7 +42869,7 @@ index dc70b9506..148174338 100644
 -                isRunningUnderTestService = FirebaseTestLabUtil.isFirebaseTestLab(context.applicationContext),
 +                isRunningUnderTestService = testLabFixturesEnabled(context),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
-index 01a2a6fa5..f8d45e6a7 100644
+index 01a2a6fa5..74d9aa377 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -42866,14 +42879,32 @@ index 01a2a6fa5..f8d45e6a7 100644
 -    val transparentAddress: String
 +    /** Absent when an imported viewing key has no transparent receiver. */
 +    val transparentAddress: String?
-@@ -98 +100,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -46,0 +50 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
++    val pqBalance: Zatoshi?
+@@ -98 +101,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -    @Suppress("MagicNumber")
-@@ -100 +102 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -100 +103 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -        get() = totalTransparentBalance?.let { it > Zatoshi(100000L) }
 +        get() = totalTransparentBalance?.let { it > Zatoshi(SHIELDING_THRESHOLD_ZATOSHI) }
-@@ -396 +398 @@ data class ViewOnlyAccount(
+@@ -212,0 +216 @@ data class ZodlAccount(
++    override val pqBalance: Zatoshi? = null,
+@@ -246,0 +251 @@ data class KeystoneAccount(
++    override val pqBalance: Zatoshi? = null,
+@@ -314,0 +320 @@ data class LedgerAccount(
++    override val pqBalance: Zatoshi? = null,
+@@ -396 +402 @@ data class ViewOnlyAccount(
 -    override val transparentAddress: String,
 +    override val transparentAddress: String?,
+@@ -404,0 +411 @@ data class ViewOnlyAccount(
++    override val pqBalance: Zatoshi? = null,
+@@ -463,0 +471,7 @@ fun List<WalletAccount>?.canConnectHardwareWallet(): Boolean = canConnectKeyston
++
++/** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
++internal fun WalletAccount.ownedTotal(): Zatoshi? =
++    totalBalance?.let {
++        it + (pqBalance ?: Zatoshi(0)) + (orchardBalance?.locked ?: Zatoshi(0)) +
++            (ironwoodBalance?.locked ?: Zatoshi(0)) + (saplingBalance?.locked ?: Zatoshi(0))
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/ZecSwapComposition.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/ZecSwapComposition.kt
 new file mode 100644
 index 000000000..d21d293af
@@ -55158,7 +55189,7 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..e79f0e08d 100644
+index cf6e70098..cbe3d68c7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -55167,30 +55198,32 @@ index cf6e70098..e79f0e08d 100644
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.ScreenVisit
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -14,0 +19 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -11,0 +16 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.ownedTotal
+@@ -14,0 +20 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -19,0 +25,3 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
+@@ -19,0 +26,3 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 +import co.electriccoin.zcash.ui.deliverFromVisit
 +import co.electriccoin.zcash.ui.design.component.AlertDialogState
 +import co.electriccoin.zcash.ui.design.component.ButtonState
-@@ -21 +29,2 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
+@@ -21 +30,2 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 -import co.electriccoin.zcash.ui.screen.ExternalUrl
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -23,0 +33,3 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+@@ -23,0 +34,3 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24,0 +37 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -24,0 +38 @@ import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.collectLatest
-@@ -25,0 +39 @@ import kotlinx.coroutines.flow.combine
+@@ -25,0 +40 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.job
-@@ -26,0 +41 @@ import kotlinx.coroutines.launch
+@@ -26,0 +42 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
-@@ -34,0 +50,2 @@ class AccountListVM(
+@@ -34,0 +51,2 @@ class AccountListVM(
 +    appAccess: AppAccessSession,
 +    walletAccess: WalletWriteAccess,
-@@ -43,0 +61,19 @@ class AccountListVM(
+@@ -43,0 +62,19 @@ class AccountListVM(
 +    private var renderedOwner: WalletsActionOwner? = null
 +    private val visits = MutableStateFlow<WalletsVisit?>(null)
 +    private val owners = walletActionOwners(visits, appAccess, walletAccess)
@@ -55210,7 +55243,7 @@ index cf6e70098..e79f0e08d 100644
 +    internal fun onVisit(entryId: String, visit: ScreenVisit?) {
 +        visits.value = visit?.let { WalletsVisit(entryId, it) }
 +    }
-@@ -46,2 +82,13 @@ class AccountListVM(
+@@ -46,2 +83,13 @@ class AccountListVM(
 -        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
 -            .stateIn(viewModel = this, initialValue = createState(null, emptyMap()))
 +        combine(accounts, observeAccountIcon.observeAll(), owners, ::createState)
@@ -55226,18 +55259,18 @@ index cf6e70098..e79f0e08d 100644
 +                null
 +            }
 +        }.stateIn(this)
-@@ -51,0 +99 @@ class AccountListVM(
+@@ -51,0 +100 @@ class AccountListVM(
 +        owner: WalletsActionOwner?,
-@@ -52,0 +101,5 @@ class AccountListVM(
+@@ -52,0 +102,5 @@ class AccountListVM(
 +        if (renderedOwner != owner) {
 +            onAccountClicks.clear()
 +            onOptionsClicks.clear()
 +            renderedOwner = owner
 +        }
-@@ -55 +108 @@ class AccountListVM(
+@@ -55 +109 @@ class AccountListVM(
 -            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it)) },
 +            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it), owner) },
-@@ -61,3 +114,4 @@ class AccountListVM(
+@@ -61,3 +115,4 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
 -            onAddAccountClick = ::onAddAccountClick,
 -            onBack = ::onBack,
@@ -55245,14 +55278,17 @@ index cf6e70098..e79f0e08d 100644
 +                owner?.let { routeFrom(it) { NavigationCommand.Forward(listOf(viewOnlyNavigator.addAccountRoute())) } }
 +            },
 +            onBack = { owner?.let { routeFrom(it) { NavigationCommand.Back } } },
-@@ -76,2 +130,4 @@ class AccountListVM(
+@@ -76,2 +131,4 @@ class AccountListVM(
 -    ) =
 -        AccountListEntry(
 +        owner: WalletsActionOwner?,
 +    ): AccountListEntry {
 +        val uuid = account.sdkAccount.accountUuid
 +        return AccountListEntry(
-@@ -89,22 +145,4 @@ class AccountListVM(
+@@ -87 +144 @@ class AccountListVM(
+-            balance = account.totalBalance,
++            balance = account.ownedTotal(),
+@@ -89,22 +146,4 @@ class AccountListVM(
 -            onClick =
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
@@ -55279,9 +55315,9 @@ index cf6e70098..e79f0e08d 100644
 +            onOptionsClick = if (account is ZodlAccount) null else {
 +                onOptionsClicks.getOrPut(uuid) { { owner?.let { openOptions(uuid, it) } } }
 +            },
-@@ -111,0 +150 @@ class AccountListVM(
+@@ -111,0 +151 @@ class AccountListVM(
 +    }
-@@ -117,8 +156,61 @@ class AccountListVM(
+@@ -117,8 +157,61 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -55351,11 +55387,11 @@ index cf6e70098..e79f0e08d 100644
 +                is ViewOnlyAccount -> EditAccountArgs(accountKeyId = uuid.toStorageKeyId())
 +                is KeystoneAccount, is LedgerAccount -> WalletOptionsArgs(accountKeyId = uuid.toStorageKeyId())
 +                is ZodlAccount, null -> return@routeFrom null
-@@ -125,0 +218 @@ class AccountListVM(
+@@ -125,0 +219 @@ class AccountListVM(
 +            NavigationCommand.Forward(listOf(route))
-@@ -126,0 +220 @@ class AccountListVM(
+@@ -126,0 +221 @@ class AccountListVM(
 +    }
-@@ -128,2 +222,7 @@ class AccountListVM(
+@@ -128,2 +223,7 @@ class AccountListVM(
 -    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
 -        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun routeFrom(owner: WalletsActionOwner, command: () -> NavigationCommand?) {
@@ -55365,12 +55401,12 @@ index cf6e70098..e79f0e08d 100644
 +        selectionFailure.value = null
 +        navigationRouter.navigateFromVisit(owner.entryId, owner::permits, command)
 +    }
-@@ -131,3 +230 @@ class AccountListVM(
+@@ -131,3 +231 @@ class AccountListVM(
 -    /** Opens Edit Account, which changes a view-only account's colour and name. */
 -    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
 -        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun findAccount(uuid: AccountUuid) = accounts.value?.firstOrNull { it.sdkAccount.accountUuid == uuid }
-@@ -135,5 +232,3 @@ class AccountListVM(
+@@ -135,5 +233,3 @@ class AccountListVM(
 -    /**
 -     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
 -     * returns to the wallet list.
@@ -55379,14 +55415,14 @@ index cf6e70098..e79f0e08d 100644
 +    private class SelectionFailure(val uuid: AccountUuid, val owner: WalletsActionOwner)
 +    private class SavedSelection(val uuid: AccountUuid, val owner: WalletsActionOwner, val revision: Long)
 +}
-@@ -141,5 +236 @@ class AccountListVM(
+@@ -141,5 +237 @@ class AccountListVM(
 -    /**
 -     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
 -     * unconnected and always offer importing a viewing key.
 -     */
 -    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
 +internal data class WalletsVisit(val entryId: String, val visit: ScreenVisit)
-@@ -147 +238,8 @@ class AccountListVM(
+@@ -147 +239,8 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
 +internal data class WalletsActionOwner(
 +    private val visit: WalletsVisit,
@@ -55396,7 +55432,7 @@ index cf6e70098..e79f0e08d 100644
 +    val generation: Long,
 +) {
 +    val entryId get() = visit.entryId
-@@ -149,3 +247,13 @@ class AccountListVM(
+@@ -149,3 +248,13 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 -    }
@@ -56007,26 +56043,28 @@ index 56175c546..19e25c993 100644
 -            onFail()
 +            LaunchedEffect(authenticationResult) { onFail() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-index b0370b7b4..abfefd637 100644
+index b0370b7b4..164730e5f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-@@ -22 +21,0 @@ import kotlinx.coroutines.flow.combine
+@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.ownedTotal
+@@ -22 +22,0 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.filterNotNull
-@@ -34 +33 @@ class BalanceWidgetVM(
+@@ -34 +34 @@ class BalanceWidgetVM(
 -            accountDataSource.selectedAccount.filterNotNull(),
 +            accountDataSource.selectedAccount,
-@@ -36,6 +34,0 @@ class BalanceWidgetVM(
+@@ -36,6 +35,0 @@ class BalanceWidgetVM(
 -            // The headline total must include locked value (see WalletBalance.locked's kdoc and
 -            // GetBalancePoolsUseCase) the same way the Balance Breakdown sheet's total does —
 -            // account.totalBalance's raw sum deliberately excludes it. Everything else in this
 -            // state (spendability, the expand-balance button) stays on the RAW account figures on
 -            // purpose: that logic answers "what can the user actually spend right now", which
 -            // locked value is not.
-@@ -61 +54,3 @@ class BalanceWidgetVM(
+@@ -61 +55,3 @@ class BalanceWidgetVM(
 -        totalBalance = pools?.total ?: account?.totalBalance,
 +        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.let {
 +            if (args.isBalanceBreakdownEnabled) it.total else it.standardTotal
-+        } ?: account?.totalBalance,
++        } ?: if (args.isBalanceBreakdownEnabled) account?.ownedTotal() else account?.totalBalance,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
 index 38f2869f8..59fb23e32 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
@@ -59668,7 +59706,7 @@ index 1ff687453..60eb0c737 100644
 +                contentDescription = null,
 +                colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeBalance.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeBalance.kt
-index dca6d245c..f91cfeaa8 100644
+index dca6d245c..6536955dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeBalance.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeBalance.kt
 @@ -5 +4,0 @@ package co.electriccoin.zcash.ui.screen.exchangerate.widget
@@ -59691,32 +59729,37 @@ index dca6d245c..f91cfeaa8 100644
 @@ -22 +21 @@ import androidx.compose.runtime.rememberCoroutineScope
 -import androidx.compose.ui.Alignment.Companion.CenterVertically
 +import androidx.compose.ui.Alignment
-@@ -48 +46,0 @@ import co.electriccoin.zcash.ui.design.util.getValue
+@@ -36,0 +36 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -48 +47,0 @@ import co.electriccoin.zcash.ui.design.util.getValue
 -import co.electriccoin.zcash.ui.design.util.orDark
-@@ -83 +81,2 @@ fun StyledExchangeBalance(
+@@ -70 +69 @@ fun StyledExchangeBalance(
+-            if ((state.isStale && !state.isLoading) || (!state.isLoading && state.currencyConversion == null)) {
++            if (!state.isLoading && state.usableConversion() == null) {
+@@ -83 +82,2 @@ fun StyledExchangeBalance(
 -                    isHideBalance = LocalBalancesAvailable.current.not()
 +                    isHideBalance = LocalBalancesAvailable.current.not(),
 +                    modifier = modifier
-@@ -109,3 +108 @@ private fun ExchangeAvailableRateLabelInternal(
+@@ -109,3 +109 @@ private fun ExchangeAvailableRateLabelInternal(
 -    val isEnabled = !state.isLoading && state.isRefreshEnabled && zatoshi != null
 -
 -    ExchangeRateButton(
 +    Row(
-@@ -113,3 +110 @@ private fun ExchangeAvailableRateLabelInternal(
+@@ -113,3 +111 @@ private fun ExchangeAvailableRateLabelInternal(
 -        onClick = state.onRefresh,
 -        isEnabled = isEnabled,
 -        textColor = textColor,
 +        verticalAlignment = Alignment.CenterVertically,
-@@ -128,2 +123 @@ private fun ExchangeAvailableRateLabelInternal(
+@@ -128,2 +124 @@ private fun ExchangeAvailableRateLabelInternal(
 -        Spacer(modifier = Modifier.width(12.dp))
 -
 +        val refreshTargetSize = 48.dp
-@@ -131 +125,3 @@ private fun ExchangeAvailableRateLabelInternal(
+@@ -131 +126,3 @@ private fun ExchangeAvailableRateLabelInternal(
 -            LottieProgress(modifier = Modifier.align(CenterVertically))
 +            Box(modifier = Modifier.size(refreshTargetSize), contentAlignment = Alignment.Center) {
 +                LottieProgress()
 +            }
-@@ -133,16 +129,14 @@ private fun ExchangeAvailableRateLabelInternal(
+@@ -133,16 +130,14 @@ private fun ExchangeAvailableRateLabelInternal(
 -            Image(
 -                modifier =
 -                    Modifier
@@ -59747,21 +59790,29 @@ index dca6d245c..f91cfeaa8 100644
 +                        ColorFilter.tint(if (state.isRefreshEnabled) textColor else ZashiColors.Text.textDisabled)
 +                )
 +            }
-@@ -203 +197 @@ private fun ExchangeRateUnavailableButton(
+@@ -159,0 +155 @@ internal fun createExchangeRateText(
++    val rate = state.usableConversion()
+@@ -164 +160 @@ internal fun createExchangeRateText(
+-        } else if (state.currencyConversion != null) {
++        } else if (rate != null) {
+@@ -170 +166 @@ internal fun createExchangeRateText(
+-                            BigDecimal(state.currencyConversion.priceOfZec),
++                            BigDecimal(rate.priceOfZec),
+@@ -203 +199 @@ private fun ExchangeRateUnavailableButton(
 -        ExchangeRateButton(
 +        TextButton(
-@@ -210,3 +204,2 @@ private fun ExchangeRateUnavailableButton(
+@@ -210,3 +206,2 @@ private fun ExchangeRateUnavailableButton(
 -            isEnabled = true,
 -            enableBorder = false,
 -            textColor = textColor,
 +            colors = ButtonDefaults.textButtonColors(contentColor = textColor),
 +            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-@@ -224,3 +217 @@ private fun ExchangeRateUnavailableButton(
+@@ -224,3 +219 @@ private fun ExchangeRateUnavailableButton(
 -                modifier =
 -                    Modifier
 -                        .align(CenterVertically),
 +                modifier = Modifier.align(Alignment.CenterVertically),
-@@ -235,46 +225,0 @@ private fun ExchangeRateUnavailableButton(
+@@ -235,46 +227,0 @@ private fun ExchangeRateUnavailableButton(
 -@Suppress("LongParameterList")
 -@Composable
 -private fun ExchangeRateButton(
@@ -59808,6 +59859,15 @@ index dca6d245c..f91cfeaa8 100644
 -    )
 -}
 -
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeLabel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeLabel.kt
+index e8ead1e9b..1880cb8c8 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeLabel.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/StyledExchangeLabel.kt
+@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.common.wallet.usableConversion
+@@ -32 +33 @@ fun StyledExchangeLabel(
+-            if (!state.isStale && state.currencyConversion != null) {
++            if (state.usableConversion() != null) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 index e35c24d17..aff2789ec 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
@@ -68126,6 +68186,18 @@ index 1ff62de27..493275b4b 100644
 +            val network = args.network
 +            navigateToScanAddress.openContact {
 +                AddSwapABContactArgs(address = it.rawInput ?: it.address, network = network)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
+index 2e9fcdef9..8adafca0b 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
+@@ -3,0 +4,2 @@ import androidx.activity.compose.BackHandler
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.screen.transactiondetail.BindHistoryVisit
+@@ -14 +16 @@ import org.koin.core.parameter.parametersOf
+-fun SwapDetailScreen(args: SwapDetailArgs) {
++fun SwapDetailScreen(args: SwapDetailArgs, entry: NavBackStackEntry) {
+@@ -15,0 +18 @@ fun SwapDetailScreen(args: SwapDetailArgs) {
++    BindHistoryVisit(vm, entry) { vm.captureDetailVisit = it }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 index 22fac8c3b..d463146eb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
@@ -68139,25 +68211,26 @@ index 22fac8c3b..d463146eb 100644
 +    val donationBasisZec: String? = null,
 +    val showLiveDetails: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..39c759cd9 100644
+index a874453ef..d2eeade74 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.detail
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.swap.detail
 +import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
-@@ -16 +16,0 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
++import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
+@@ -16 +17,0 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 -import co.electriccoin.zcash.ui.common.model.isZCashAsset
-@@ -20,0 +21 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -20,0 +22 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
-@@ -22,0 +24 @@ import co.electriccoin.zcash.ui.design.util.loadingImageRes
+@@ -22,0 +25 @@ import co.electriccoin.zcash.ui.design.util.loadingImageRes
 +import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -34 +36 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -34 +37 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 -import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode.SWAP_INTO_ZEC
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
-@@ -35,0 +38 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -35,0 +39 @@ import kotlinx.coroutines.flow.SharingStarted
 +import kotlinx.coroutines.isActive
-@@ -53,0 +57 @@ class SwapDetailVM(
+@@ -53,0 +58 @@ class SwapDetailVM(
 +                val hasDetails = swapData.status != null || swapData.savedMetadata != null
-@@ -65,3 +69,10 @@ class SwapDetailVM(
+@@ -65,3 +70,10 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapAndPay_status),
 -                            status = swapData.status?.status,
 -                            mode = SWAP_INTO_ZEC
@@ -68171,25 +68244,26 @@ index a874453ef..39c759cd9 100644
 +                            status = swapData.status?.status ?: swapData.savedMetadata?.status,
 +                            mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
 +                            pendingLabel = swapData.fundingNotSentLabel(),
-@@ -69 +80,4 @@ class SwapDetailVM(
+@@ -69 +81,4 @@ class SwapDetailVM(
 -                    depositTo =
 +                    depositTo = swapData.savedMetadata?.takeIf {
 +                        it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
 +                            it.depositAddress == args.depositAddress
 +                    }?.let { saved ->
-@@ -72 +86 @@ class SwapDetailVM(
+@@ -71,5 +86,4 @@ class SwapDetailVM(
+-                            title = stringRes(R.string.swapToZec_depositTo),
 -                            message = stringResByAddress(args.depositAddress),
-+                            message = stringResByAddress(saved.depositAddress),
-@@ -74,2 +88,3 @@ class SwapDetailVM(
+-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -                            onClick = ::onCopyDepositAddressClick
 -                        ),
-+                            onClick = copyAction(saved.depositAddress) { it.depositTo }
++                            title = stringRes(R.string.private_past_deposit),
++                            message = stringResByAddress(saved.depositAddress),
 +                        )
 +                    },
-@@ -77 +92 @@ class SwapDetailVM(
+@@ -77 +91 @@ class SwapDetailVM(
 -                    totalFees = createTotalFeesState(swapData),
 +                    totalFees = createQuotedOutputState(swapData),
-@@ -81 +96,7 @@ class SwapDetailVM(
+@@ -81 +95,7 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.transactionHistory_timestamp),
 +                            title = stringRes(
 +                                if (swapData.status == null && hasDetails) {
@@ -68198,11 +68272,11 @@ index a874453ef..39c759cd9 100644
 +                                    R.string.transactionHistory_timestamp
 +                                }
 +                            ),
-@@ -83,2 +104 @@ class SwapDetailVM(
+@@ -83,2 +103 @@ class SwapDetailVM(
 -                                swapData.status
 -                                    ?.timestamp
 +                                (swapData.status?.timestamp ?: swapData.savedMetadata?.lastUpdated)
-@@ -94,4 +114,8 @@ class SwapDetailVM(
+@@ -94,4 +113,8 @@ class SwapDetailVM(
 -                    errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error),
 -                    infoFooter =
 -                        stringRes(R.string.deposits_info)
@@ -68215,7 +68289,7 @@ index a874453ef..39c759cd9 100644
 +                        swapData.status?.status == PENDING -> stringRes(R.string.deposits_info)
 +                        else -> null
 +                    },
-@@ -99,0 +124,22 @@ class SwapDetailVM(
+@@ -99,0 +123,22 @@ class SwapDetailVM(
 +                    showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
 +                    explorerLinks = swapData.status?.let { status ->
 +                        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
@@ -68238,13 +68312,13 @@ index a874453ef..39c759cd9 100644
 +                    donationBasisZec = swapData.status?.takeIf {
 +                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
-@@ -111 +157 @@ class SwapDetailVM(
+@@ -111 +156 @@ class SwapDetailVM(
 -    private fun createTotalFeesState(swapData: SwapData): TransactionDetailInfoRowState =
 +    private fun createQuotedOutputState(swapData: SwapData): TransactionDetailInfoRowState =
-@@ -113 +159 @@ class SwapDetailVM(
+@@ -113 +158 @@ class SwapDetailVM(
 -            title = stringRes(R.string.swapAndPay_totalFees),
 +            title = stringRes(R.string.private_quoted_output),
-@@ -115,13 +161,5 @@ class SwapDetailVM(
+@@ -115,13 +160,5 @@ class SwapDetailVM(
 -                if (swapData.status != null) {
 -                    val text =
 -                        stringResByCurrencyNumber(
@@ -68263,13 +68337,13 @@ index a874453ef..39c759cd9 100644
 +                        amount = it.quotedAmountOut,
 +                        ticker = it.destinationAsset.tokenTicker
 +                    )
-@@ -132,4 +170 @@ class SwapDetailVM(
+@@ -132,4 +169 @@ class SwapDetailVM(
 -        val destinationAddress =
 -            swapData.status
 -                ?.destinationAddress
 -                ?.address
 +        val destinationAddress = swapData.data.recipientAddress
-@@ -139,7 +174,2 @@ class SwapDetailVM(
+@@ -139,7 +173,2 @@ class SwapDetailVM(
 -            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -            onClick =
 -                if (destinationAddress != null) {
@@ -68278,8 +68352,8 @@ index a874453ef..39c759cd9 100644
 -                    null
 -                }
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-+            onClick = destinationAddress?.let { address -> copyAction(address) { it.recipient } }
-@@ -168,0 +199,7 @@ class SwapDetailVM(
++            onClick = destinationAddress?.let { address -> copyRecipient(address) }
+@@ -168,0 +198,7 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
@@ -68287,10 +68361,10 @@ index a874453ef..39c759cd9 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -179 +216 @@ class SwapDetailVM(
+@@ -179 +215 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,11 +230 @@ class SwapDetailVM(
+@@ -193,11 +229 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -68303,12 +68377,12 @@ index a874453ef..39c759cd9 100644
 -                    null -> null
 -                },
 +            title = createHeaderTitle(swapData),
-@@ -205,2 +232,2 @@ class SwapDetailVM(
+@@ -205,2 +231,2 @@ class SwapDetailVM(
 -                swapData.status
 -                    ?.amountOutFormatted
 +                (swapData.status?.amountOutFormatted
 +                    ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
-@@ -212,3 +239,8 @@ class SwapDetailVM(
+@@ -212,3 +238,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -68320,7 +68394,7 @@ index a874453ef..39c759cd9 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +250,24 @@ class SwapDetailVM(
+@@ -217,0 +249,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -68345,15 +68419,15 @@ index a874453ef..39c759cd9 100644
 +            null -> null
 +        }
 +
-@@ -220 +276,15 @@ class SwapDetailVM(
+@@ -220 +275,15 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
-+    private fun copyAction(
-+        address: String,
-+        row: (SwapDetailState) -> TransactionDetailInfoRowState?
-+    ): () -> Unit = object : () -> Unit {
++    internal var captureDetailVisit: HistoryVisit? = null
++
++    private fun copyRecipient(address: String): () -> Unit = object : () -> Unit {
 +        override fun invoke() {
 +            val current = state.value ?: return
-+            if (viewModelScope.isActive && row(current)?.onClick === this) copyToClipboard(address)
++            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
++            if (viewModelScope.isActive && current.recipient.onClick === this) copyToClipboard(address)
 +        }
 +    }
 +}
@@ -68362,7 +68436,7 @@ index a874453ef..39c759cd9 100644
 +
 +private fun SwapData.fundingNotSentLabel() =
 +    if (savedMetadata?.fundingNotSubmitted == true) stringRes(R.string.private_swap_funding_not_sent) else null
-@@ -222 +292,8 @@ class SwapDetailVM(
+@@ -222 +291,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -68373,7 +68447,7 @@ index a874453ef..39c759cd9 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..baad48658 100644
+index 48d3039d5..c77b0f7a4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -71,0 +72 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
@@ -68422,6 +68496,11 @@ index 48d3039d5..baad48658 100644
 +                        Spacer(8.dp)
 +                        TransactionExplorerLinks(state.explorerLinks)
 +                    }
+@@ -299 +316 @@ private fun Preview() =
+-                            title = stringRes("Deposit to"),
++                            title = stringRes(R.string.private_past_deposit),
+@@ -301 +317,0 @@ private fun Preview() =
+-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
 index c243821bf..f393382a2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
@@ -70403,7 +70482,7 @@ index c9e6612fa..9ec87bffc 100644
 +                                }
 +                            )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailScreen.kt
-index 1cb13ac3e..c4bea655e 100644
+index 1cb13ac3e..3ef7bc372 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailScreen.kt
 @@ -4,0 +5,6 @@ import androidx.compose.runtime.Composable
@@ -70416,18 +70495,27 @@ index 1cb13ac3e..c4bea655e 100644
 @@ -14 +20 @@ import org.koin.core.parameter.parametersOf
 -fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs) {
 +fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs, entry: NavBackStackEntry) {
-@@ -15,0 +22,11 @@ fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs) {
+@@ -15,0 +22 @@ fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs) {
++    BindHistoryVisit(vm, entry) { vm.captureDetailVisit = it }
+@@ -26,0 +34,18 @@ data class TransactionDetailArgs(
++
++internal typealias HistoryVisit = () -> Pair<String, () -> Boolean>
++
++@Composable
++internal fun BindHistoryVisit(owner: Any, entry: NavBackStackEntry, bind: (HistoryVisit?) -> Unit) {
 +    val visit = rememberScreenVisit(entry)
 +    val access = koinInject<AppAccessSession>()
 +    val wallet = koinInject<WalletWriteAccess>()
-+    DisposableEffect(vm, visit, entry) {
-+        vm.captureDetailVisit = {
-+            val grant = access.capture()
-+            val token = wallet.token()
-+            entry.id to { visit?.isCurrent() == true && grant?.invoke() == true && wallet.permits(token) }
++    val grant by access.grant.collectAsStateWithLifecycle()
++    DisposableEffect(owner, visit, entry, grant) {
++        val authorized = grant
++        val token = wallet.token()
++        bind {
++            entry.id to { visit?.isCurrent() == true && access.permits(authorized) && wallet.permits(token) }
 +        }
-+        onDispose { vm.captureDetailVisit = null }
++        onDispose { bind(null) }
 +    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt
 index a7daa6d5b..fa86faf35 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt
@@ -70435,7 +70523,7 @@ index a7daa6d5b..fa86faf35 100644
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..c12f8f244 100644
+index 00fe60557..92d8796c7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -70547,16 +70635,17 @@ index 00fe60557..c12f8f244 100644
 +            testnet = testnet,
 +            router = navigationRouter
 +        )
-@@ -168 +206,7 @@ class TransactionDetailVM(
+@@ -168 +206,8 @@ class TransactionDetailVM(
 -        log("createTransactionInfoState ${transaction.transaction}")
 +        fun onCopyToClipboard(text: String) {
++            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
 +            if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
 +                copyToClipboard(text)
 +            }
 +        }
 +
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
-@@ -173,4 +217,11 @@ class TransactionDetailVM(
+@@ -173,4 +218,11 @@ class TransactionDetailVM(
 -                        val recipient =
 -                            transaction.swap.status
 -                                ?.destinationAddress
@@ -70572,10 +70661,10 @@ index 00fe60557..c12f8f244 100644
 +                        } else {
 +                            live ?: saved?.recordedStatus?.takeIf { it == SUCCESS || it == REFUNDED }
 +                        }
-@@ -178 +229 @@ class TransactionDetailVM(
+@@ -178 +230 @@ class TransactionDetailVM(
 -                            status = transaction.swap.status?.status,
 +                            status = outcome,
-@@ -186,8 +237,2 @@ class TransactionDetailVM(
+@@ -186,8 +238,2 @@ class TransactionDetailVM(
 -                            depositAddress =
 -                                stringResByAddress(
 -                                    value = transaction.recipient?.address.orEmpty()
@@ -70586,19 +70675,19 @@ index 00fe60557..c12f8f244 100644
 -                                    ?.let { stringRes(it) },
 +                            depositAddress = address?.let { stringResByAddress(it) },
 +                            totalFees = createFeeStringRes(transaction),
-@@ -201,2 +246 @@ class TransactionDetailVM(
+@@ -201,2 +247 @@ class TransactionDetailVM(
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
 +                                transaction.swap.refund
-@@ -205,2 +248,0 @@ class TransactionDetailVM(
+@@ -205,2 +249,0 @@ class TransactionDetailVM(
 -                                    }?.takeIf {
 -                                        transaction.swap.status.status == REFUNDED
-@@ -211,3 +253 @@ class TransactionDetailVM(
+@@ -211,3 +254 @@ class TransactionDetailVM(
 -                            onDepositAddressClick = {
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
 +                            onDepositAddressClick = address?.let { { onCopyToClipboard(it) } },
-@@ -226,2 +266,19 @@ class TransactionDetailVM(
+@@ -226,2 +267,19 @@ class TransactionDetailVM(
 -                            isPending = isPending(transaction),
 -                            completedTimestamp = createTimestampStringRes(transaction),
 +                            isPending = pendingFunding,
@@ -70620,18 +70709,18 @@ index 00fe60557..c12f8f244 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
-@@ -255,4 +312 @@ class TransactionDetailVM(
+@@ -255,4 +313 @@ class TransactionDetailVM(
 -                            address =
 -                                stringResByAddress(
 -                                    value = transaction.recipient?.address.orEmpty()
 -                                ),
 +                            address = address?.let { stringResByAddress(it) },
-@@ -267,3 +321 @@ class TransactionDetailVM(
+@@ -267,3 +322 @@ class TransactionDetailVM(
 -                            onTransactionAddressClick = {
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
 +                            onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
-@@ -348,7 +400,2 @@ class TransactionDetailVM(
+@@ -348,7 +401,2 @@ class TransactionDetailVM(
 -    private fun createFeeStringRes(data: DetailedTransactionData): StringResource {
 -        val feePaid =
 -            data.transaction.fee.takeIf { data.transaction !is ReceiveTransaction }
@@ -70641,25 +70730,25 @@ index 00fe60557..c12f8f244 100644
 -    }
 +    private fun createFeeStringRes(data: DetailedTransactionData): StringResource =
 +        data.transaction.fee?.let { stringRes(it) } ?: stringRes(R.string.transaction_detail_fee_unavailable)
-@@ -357 +404 @@ class TransactionDetailVM(
+@@ -357 +405 @@ class TransactionDetailVM(
 -        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
 +        mapper.createLocalTransactionTiming(data.transaction)
-@@ -358,0 +406 @@ class TransactionDetailVM(
+@@ -358,0 +407 @@ class TransactionDetailVM(
 +    // Ordinary rows use this flag to label the missing timestamp as a status.
-@@ -361,6 +408,0 @@ class TransactionDetailVM(
+@@ -361,6 +409,0 @@ class TransactionDetailVM(
 -    private fun onCopyToClipboard(text: String) {
 -        copyToClipboard(
 -            value = text
 -        )
 -    }
 -
-@@ -392 +434 @@ class TransactionDetailVM(
+@@ -392 +435 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction && !data.recipient?.address.isNullOrBlank()) {
-@@ -403 +445 @@ class TransactionDetailVM(
+@@ -403 +446 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.canSendAgain) {
-@@ -420,2 +462,10 @@ class TransactionDetailVM(
+@@ -420,2 +463,10 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -70672,7 +70761,7 @@ index 00fe60557..c12f8f244 100644
 +                owner.token,
 +            )
 +            return ButtonState(
-@@ -428 +478,8 @@ class TransactionDetailVM(
+@@ -428 +479,8 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    val current = this.transaction.value
@@ -70682,19 +70771,19 @@ index 00fe60557..c12f8f244 100644
 +                        navigationRouter.forward(route)
 +                    }
 +                }
-@@ -429,0 +487 @@ class TransactionDetailVM(
+@@ -429,0 +488 @@ class TransactionDetailVM(
 +        }
-@@ -444,2 +502,4 @@ class TransactionDetailVM(
+@@ -444,2 +503,4 @@ class TransactionDetailVM(
 -        transaction.recipient?.let {
 -            navigationRouter.forward(AddZashiABContactArgs(it.address))
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() } ?: return
 +        val (entry, current) = captureDetailVisit?.invoke() ?: return
 +        navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
 +            NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))
-@@ -449,2 +509,10 @@ class TransactionDetailVM(
+@@ -449,2 +510,10 @@ class TransactionDetailVM(
 -    private fun onSendAgainClick(transaction: DetailedTransactionData) =
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
-+    internal var captureDetailVisit: (() -> Pair<String, () -> Boolean>)? = null
++    internal var captureDetailVisit: HistoryVisit? = null
 +
 +    private fun onSendAgainClick(transaction: DetailedTransactionData) {
 +        val (entry, current) = captureDetailVisit?.invoke() ?: return
@@ -70704,11 +70793,11 @@ index 00fe60557..c12f8f244 100644
 +            }
 +        }
 +    }
-@@ -459 +527,2 @@ class TransactionDetailVM(
+@@ -459 +528,2 @@ class TransactionDetailVM(
 -                when (val transaction = data.transaction) {
 +                data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
 +                ?: when (val transaction = data.transaction) {
-@@ -520,12 +589,7 @@ class TransactionDetailVM(
+@@ -520,12 +590,7 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -70728,25 +70817,25 @@ index 00fe60557..c12f8f244 100644
 +                                    when (swapStatus) {
 +                                        PROCESSING,
 +                                        PENDING -> stringRes(R.string.swapStatus_swapping)
-@@ -533 +597 @@ class TransactionDetailVM(
+@@ -533 +598 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +599 @@ class TransactionDetailVM(
+@@ -535 +600 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
-@@ -537 +601 @@ class TransactionDetailVM(
+@@ -537 +602 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-@@ -539 +603 @@ class TransactionDetailVM(
+@@ -539 +604 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +605 @@ class TransactionDetailVM(
+@@ -541,2 +606 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +607 @@ class TransactionDetailVM(
+@@ -543,0 +608 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +609,4 @@ class TransactionDetailVM(
+@@ -545,4 +610,4 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
@@ -70755,39 +70844,39 @@ index 00fe60557..c12f8f244 100644
 +                                    when (swapStatus) {
 +                                        PROCESSING,
 +                                        PENDING -> stringRes(R.string.swapStatus_paying)
-@@ -550 +614 @@ class TransactionDetailVM(
+@@ -550 +615 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -552 +616 @@ class TransactionDetailVM(
+@@ -552 +617 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
-@@ -554 +618 @@ class TransactionDetailVM(
+@@ -554 +619 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-@@ -556 +620 @@ class TransactionDetailVM(
+@@ -556 +621 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -558,2 +622 @@ class TransactionDetailVM(
+@@ -558,2 +623 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -560,0 +624 @@ class TransactionDetailVM(
+@@ -560,0 +625 @@ class TransactionDetailVM(
 +                                }
-@@ -562,3 +626,2 @@ class TransactionDetailVM(
+@@ -562,3 +627,2 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
 -                                    }
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
-@@ -626 +689 @@ class TransactionDetailVM(
+@@ -626 +690 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 +    private fun onBookmarkClick(owner: TransactionNoteOwner) =
-@@ -628 +691,3 @@ class TransactionDetailVM(
+@@ -628 +692,3 @@ class TransactionDetailVM(
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
 +            if (transaction.value?.metadata?.noteOwner == owner) {
 +                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
 +            }
-@@ -630,0 +696,2 @@ class TransactionDetailVM(
+@@ -630,0 +697,2 @@ class TransactionDetailVM(
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
@@ -70901,7 +70990,7 @@ index 13b042bd7..442251b7c 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..3f7769ef1 100644
+index ad8bc8549..7e71e20f7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -66,11 +66,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
@@ -70935,6 +71024,9 @@ index ad8bc8549..3f7769ef1 100644
 @@ -90 +92 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                    message = state.refundedAmount?.withStyle(),
 +                                    message = state.refundedAmount.withStyle(),
+@@ -94 +96 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+-                    if (state.status != SwapStatus.REFUNDED) {
++                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
 @@ -123 +125 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                title = stringRes(R.string.swapAndPay_totalFees),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
@@ -92773,7 +92865,7 @@ index ab0e2ee1d..000000000
 -    }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..89f26a921 100644
+index 708658383..0672d795b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -92787,22 +92879,35 @@ index 708658383..89f26a921 100644
 +import io.mockk.coEvery
 @@ -46,0 +50 @@ import kotlinx.coroutines.test.setMain
 +import java.io.IOException
-@@ -260 +264 @@ class AccountListVMTest {
+@@ -222,0 +227,12 @@ class AccountListVMTest {
++    @Test
++    fun accountListIncludesOwnedPqAndLockedNotesWithoutMakingThemSpendable() = runTest {
++        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(pqBalance = Zatoshi(57))
++        val locked = pq.copy(orchardBalance = pq.orchardBalance!!.copy(locked = Zatoshi(10)))
++        val vm = vm(listOf(locked))
++        collect(vm)
++        val row = assertNotNull(vm.state.value.sections).flatMap { it.items }.single()
++        assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
++        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
++        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
++    }
++
+@@ -260 +276 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(ledger, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(ledger, any(), any()) }
-@@ -321 +325 @@ class AccountListVMTest {
+@@ -321 +337 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(updated, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(updated, any(), any()) }
-@@ -358 +362 @@ class AccountListVMTest {
+@@ -358 +374 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
-@@ -373 +377 @@ class AccountListVMTest {
+@@ -373 +389 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
-@@ -402 +406 @@ class AccountListVMTest {
+@@ -402 +418 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
-@@ -425,45 +429 @@ class AccountListVMTest {
+@@ -425,45 +441 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 -        }
 -
@@ -92849,17 +92954,17 @@ index 708658383..89f26a921 100644
 -            }
 -            verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
-@@ -500 +459,0 @@ class AccountListVMTest {
+@@ -500 +471,0 @@ class AccountListVMTest {
 -            assertNull(state.keystonePromo)
-@@ -509 +468,2 @@ class AccountListVMTest {
+@@ -509 +480,2 @@ class AccountListVMTest {
 -            val viewOnlyNavigator = mockk<ViewOnlyNavigator>(relaxed = true)
 +            val addAccount = Any()
 +            val viewOnlyNavigator = mockk<ViewOnlyNavigator> { every { addAccountRoute() } returns addAccount }
-@@ -524,2 +484 @@ class AccountListVMTest {
+@@ -524,2 +496 @@ class AccountListVMTest {
 -            verify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount() }
 -            verify(exactly = 0) { navigationRouter.forward(any()) }
 +            verify(exactly = 1) { navigationRouter.forward(addAccount) }
-@@ -594,0 +554,59 @@ class AccountListVMTest {
+@@ -594,0 +566,59 @@ class AccountListVMTest {
 +    @Test
 +    fun selectionRetryRebindsToTheResumedVisit() = runTest {
 +        val ledger = ledger(id = 2, isSelected = false)
@@ -92919,15 +93024,15 @@ index 708658383..89f26a921 100644
 +        verify(exactly = 1) { navigation.forward(WalletOptionsArgs(ledger.sdkAccount.accountUuid.toStorageKeyId())) }
 +    }
 +
-@@ -600 +618,3 @@ class AccountListVMTest {
+@@ -600 +630,3 @@ class AccountListVMTest {
 -    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator)
 +        visit: ScreenVisit = ScreenVisit(),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator, visit, access)
-@@ -606,0 +627,2 @@ class AccountListVMTest {
+@@ -606,0 +639,2 @@ class AccountListVMTest {
 +        visit: ScreenVisit = ScreenVisit(),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
-@@ -624 +646,6 @@ class AccountListVMTest {
+@@ -624 +658,6 @@ class AccountListVMTest {
 -    )
 +        appAccess = access,
 +        walletAccess = WalletWriteAccess(),
@@ -93015,10 +93120,10 @@ index 354e7ee0b..fc13f4e63 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
 new file mode 100644
-index 000000000..535fd687d
+index 000000000..e9eda2e8c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,77 @@
 +package co.electriccoin.zcash.ui.screen.balances.breakdown
 +
 +import androidx.compose.foundation.layout.Column
@@ -93028,6 +93133,13 @@ index 000000000..535fd687d
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import cash.z.ecc.android.sdk.model.Zatoshi
++import cash.z.ecc.android.sdk.model.FiatCurrency
++import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
++import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.screen.exchangerate.widget.createExchangeRateText
++import kotlin.time.Clock
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -93063,6 +93175,30 @@ index 000000000..535fd687d
 +        compose.runOnIdle { visible.value = false }
 +        compose.onNodeWithText("Post-quantum transparent").assertDoesNotExist()
 +        compose.onNodeWithText("This balance is public", substring = true).assertDoesNotExist()
++    }
++
++    @Test
++    fun fiatDisplayRejectsStaleAndMismatchedRatesWhileRefreshing() {
++        val usd = ExchangeRateState.Data(
++            isLoading = true,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 123.0, FiatCurrency.USD),
++            onRefresh = {}
++        )
++        val eur = usd.copy(expectedCurrency = FiatCurrency("EUR"))
++        val labels = mutableListOf<String>()
++        compose.setContent {
++            val values = listOf(usd, usd.copy(isStale = true), eur)
++            val formatted = values.map { createExchangeRateText(it, stringRes("hidden"), Zatoshi(100_000_000), false) }
++            androidx.compose.runtime.SideEffect {
++                labels.clear()
++                labels.addAll(formatted)
++            }
++        }
++        compose.runOnIdle {
++            assertTrue(labels.first().contains("123"))
++            assertEquals(usd.expectedCurrency.symbol, labels[1])
++            assertEquals(eur.expectedCurrency.symbol, labels[2])
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
@@ -100480,10 +100616,10 @@ index 000000000..84988ea29
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..05fb885db
+index 000000000..831eacd85
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,394 @@
+@@ -0,0 +1,397 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -100571,21 +100707,21 @@ index 000000000..05fb885db
 +    }
 +
 +    @Test
-+    fun depositActionRequiresMatchingIncomingMetadataAndRetiresDuringReload() = runTest {
++    fun onlyMatchingIncomingHistoryShowsAReadOnlyDepositReference() = runTest {
 +        val incoming = saved(SwapStatus.PENDING)
 +        val harness = harness(SwapQuoteStatusData())
 +        assertNull(harness.state().depositTo)
 +        harness.emit(SwapQuoteStatusData(savedMetadata = incoming.copy(depositAddress = "other")))
 +        runCurrent()
 +        assertNull(harness.state().depositTo)
-+        harness.emit(SwapQuoteStatusData(savedMetadata = incoming))
-+        runCurrent()
-+        val copy = assertNotNull(harness.state().depositTo?.onClick)
-+        copy()
-+        harness.emit(SwapQuoteStatusData())
-+        runCurrent()
-+        copy()
-+        verify(exactly = 1) { harness.clipboard(DEPOSIT) }
++        for (status in listOf(SwapStatus.PENDING, SwapStatus.EXPIRED, SwapStatus.SUCCESS, SwapStatus.REFUNDED)) {
++            harness.emit(SwapQuoteStatusData(savedMetadata = saved(status)))
++            runCurrent()
++            val historical = assertNotNull(harness.state().depositTo)
++            assertNull(historical.onClick)
++            assertNull(historical.trailingIcon)
++        }
++        verify(exactly = 0) { harness.clipboard(DEPOSIT) }
 +    }
 +
 +    @Test
@@ -100653,6 +100789,8 @@ index 000000000..05fb885db
 +        assertEquals(previous.recipient.message, harness.state().recipient.message)
 +        assertNotNull(previous.recipient.onClick).invoke()
 +        verify(exactly = 0) { harness.clipboard(any()) }
++        assertNotNull(harness.state().recipient.onClick).invoke()
++        harness.vm.captureDetailVisit = { "detail" to { false } }
 +        assertNotNull(harness.state().recipient.onClick).invoke()
 +        verify(exactly = 1) { harness.clipboard("test-zec-recipient") }
 +        assertEquals(SwapStatus.SUCCESS, harness.state().status.status)
@@ -100805,6 +100943,7 @@ index 000000000..05fb885db
 +            source, SwapDetailArgs(DEPOSIT), router, clipboard,
 +            CommonTransactionDetailMapper(), SwapSupportMapper()
 +        )
++        vm.captureDetailVisit = { "detail" to { true } }
 +        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 +        return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
 +    }
@@ -102539,10 +102678,10 @@ index 000000000..1f942a2fd
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
 new file mode 100644
-index 000000000..f8553dbb4
+index 000000000..e4f65f639
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,101 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -102639,6 +102778,9 @@ index 000000000..f8553dbb4
 +        }
 +        compose.onNodeWithText("Status").assertIsDisplayed()
 +        compose.onNodeWithText("Sent to").assertDoesNotExist()
++        compose.onNodeWithText("More").performClick()
++        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
++        compose.onNodeWithText("Recipient").assertDoesNotExist()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
@@ -102779,10 +102921,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..0aae4192c
+index 000000000..4519acdfc
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,460 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -103238,6 +103380,7 @@ index 000000000..0aae4192c
 +            mapper = CommonTransactionDetailMapper(),
 +            getSwapMessage = SwapSupportMapper()
 +        )
++        vm.captureDetailVisit = { "details" to { true } }
 +        store.put("detail", vm)
 +        return vm
 +    }
