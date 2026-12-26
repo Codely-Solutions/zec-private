@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import java.time.Instant
 
 class GetFilteredActivitiesUseCase(
@@ -43,7 +44,7 @@ class GetFilteredActivitiesUseCase(
             } else {
                 combine(
                     transactionRepository.observeTransactionsByMemo(query),
-                    addressBookRepository.contacts
+                    addressBookRepository.contacts.onStart { emit(null) }
                 ) { ids, contacts ->
                     val names = contacts?.asReversed()?.associate { it.address to it.name }
                     ActivitySearch(query, ids.orEmpty().toSet(), names)
@@ -51,23 +52,20 @@ class GetFilteredActivitiesUseCase(
             }
         }
 
-    private val result = combine(
-        getActivities.observe(), transactionFilterRepository.filters, search
-    ) { activities, filters, criteria ->
-        if (activities.isNullOrEmpty()) return@combine activities
-        val loadingContacts = criteria != null && criteria.names == null
-        if (loadingContacts && activities.any { (it as? ActivityData.ByTransaction)?.transaction?.recipient != null }) {
-            return@combine null
-        }
-        val restored = if (TransactionFilter.UNREAD in filters) {
-            restoreTimestampDataSource.getOrCreate()
-        } else {
-            null
-        }
-        activities.filter { row ->
-            matchesFilters(row, filters, restored) && (criteria == null || matchesSearch(row, criteria))
-        }
+    private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { rows, filters ->
+        if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine rows
+        val restored = if (TransactionFilter.UNREAD in filters) restoreTimestampDataSource.getOrCreate() else null
+        rows.filter { matchesFilters(it, filters, restored) }
+    }
+
+    private val result = combine(filtered, search) { rows, criteria ->
+        if (rows.isNullOrEmpty() || criteria == null) return@combine rows
+        val matches = rows.filter { matchesSearch(it, criteria) }
+        // Delayed contact names can add results. Never hide a known match while waiting for them.
+        if (matches.isEmpty() && criteria.names == null && rows.any { it.hasRecipient() }) null else matches
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    private fun ActivityData.hasRecipient() = this is ActivityData.ByTransaction && transaction.recipient != null
 
     fun observe(): Flow<List<ActivityData>?> = result
 

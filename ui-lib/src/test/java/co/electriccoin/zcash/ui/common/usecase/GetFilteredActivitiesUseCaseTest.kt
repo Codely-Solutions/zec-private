@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImp
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -57,11 +58,41 @@ class GetFilteredActivitiesUseCaseTest {
         }
 
     @Test
+    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
+        val row = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { recipient } returns "recipient"
+            },
+            TransactionMetadata(true, false, "note", null)
+        )
+        val filters = TransactionFilterRepositoryImpl()
+        val id = row.transaction.id
+        val repo = mockk<TransactionRepository> {
+            every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
+            every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
+        }
+        val useCase = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(row)) },
+            filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
+            RuntimeEnvironment.getApplication()
+        )
+        for (text in listOf("recipient", "memo", "note")) {
+            filters.applyFulltext(text)
+            assertEquals(listOf(row), useCase.observe().first())
+        }
+        filters.apply(listOf(TransactionFilter.RECEIVED))
+        assertEquals(emptyList<ActivityData>(), useCase.observe().first())
+    }
+
+    @Test
     fun largeHistoryUsesOneRestoreReadAndOnlySearchesContactsOnDemand() = runTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
                 every { timestamp } returns Instant.EPOCH
                 every { memoCount } returns 1
+                every { amount } returns Zatoshi(1000)
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { recipient } returns "recipient"
             },
