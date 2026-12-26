@@ -364,6 +364,20 @@ class ProposalDataSourceTest {
     private fun Throwable.causeChain(): Sequence<Throwable> = generateSequence(this) { it.cause }
 
     @Test
+    fun transparentOnlyUnifiedAddressCannotCarryAMemo() = runBlocking {
+        val sdk = mockk<Synchronizer>()
+        val source = dataSource(sdk)
+        coEvery { sdk.canReceiveMemo(RECIPIENT) } returns false
+        val proposal = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
+        coEvery { sdk.proposeTransfer(any(), any(), any(), any()) } returns proposal
+        assertFailsWith<TransactionProposalNotCreatedException> {
+            source.createProposal(account, send().copy(memo = Memo("private")))
+        }
+        assertTrue(source.createProposal(account, send()).destination is WalletAddress.Unified)
+        coVerify(exactly = 1) { sdk.proposeTransfer(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun pqOnlyPaymentsUseCheckedDestinationAndRejectUnsupportedInputs() = runBlocking {
         val sdk = mockk<Synchronizer>()
         val source = dataSource(sdk)
@@ -411,6 +425,7 @@ class ProposalDataSourceTest {
     private fun dataSource(synchronizer: Synchronizer): ProposalDataSource {
         coEvery { synchronizer.validateAddress(RECIPIENT) } returns AddressType.Unified
         coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
+        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
         return ProposalDataSourceImpl(
             synchronizerProvider = mockk { coEvery { getSynchronizer() } returns synchronizer },
             lightWalletEndpointProvider = mockk(),

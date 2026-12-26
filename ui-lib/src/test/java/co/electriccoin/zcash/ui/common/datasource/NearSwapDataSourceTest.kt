@@ -450,7 +450,7 @@ class NearSwapDataSourceTest {
         val nativeZec = (zec as NearSwapAsset).copy(assetId = "nep141:zec.omft.near")
         val synchronizer = mockk<Synchronizer>()
         coEvery { synchronizer.validateAddress("synthetic-zec-recipient") } returns AddressType.Unified
-        coEvery { synchronizer.isTPQAddress("synthetic-zec-recipient") } returns true
+        coEvery { synchronizer.canReceiveMemo("synthetic-zec-recipient") } returns false
         coEvery { synchronizerProvider.getSynchronizer() } returns synchronizer
         for (catalog in listOf(listOf(btc, omni, nativeZec), listOf(nativeZec, omni, btc))) {
             for (selected in listOf(btc, omni)) {

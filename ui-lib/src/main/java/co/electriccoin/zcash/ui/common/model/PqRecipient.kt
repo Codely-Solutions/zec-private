@@ -28,6 +28,7 @@ internal suspend fun Synchronizer.paymentRecipient(
             require(!hasMemo && pqRecipientError(account, amount) == null)
             WalletAddress.TPQ.new(address)
         } else {
+            require(!hasMemo || canReceiveMemo(address))
             WalletAddress.Unified.new(address)
         }
         AddressType.Shielded -> WalletAddress.Sapling.new(address)

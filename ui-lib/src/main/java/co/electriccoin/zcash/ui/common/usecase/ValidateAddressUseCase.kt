@@ -12,7 +12,12 @@ class ValidateAddressUseCase(
         try {
             val sdk = synchronizerProvider.getSynchronizer()
             val type = sdk.validateAddress(address)
-            RecipientAddressState(address, type, type == AddressType.Unified && sdk.isTPQAddress(address))
+            val unified = type == AddressType.Unified
+            val pqOnly = unified && sdk.isTPQAddress(address)
+            RecipientAddressState(
+                address, type, isPqOnly = pqOnly,
+                lacksShieldedReceiver = unified && (pqOnly || !sdk.canReceiveMemo(address))
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

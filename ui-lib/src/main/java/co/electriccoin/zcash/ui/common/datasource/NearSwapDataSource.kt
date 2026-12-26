@@ -240,7 +240,7 @@ class NearSwapDataSource(
     private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress {
         val sdk = synchronizerProvider.getSynchronizer()
         return when (sdk.validateAddress(address)) {
-            AddressType.Unified -> if (sdk.isTPQAddress(address)) {
+            AddressType.Unified -> if (!sdk.canReceiveMemo(address)) {
                 ZcashTransparentSwapAddress(address)
             } else {
                 ZcashShieldedSwapAddress(address)

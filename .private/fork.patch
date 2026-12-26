@@ -41043,7 +41043,7 @@ index c38424cc6..72fb411d6 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..873af6f25 100644
+index a5bcffdcd..63b8bbfec 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -16 +16 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
@@ -41106,7 +41106,7 @@ index a5bcffdcd..873af6f25 100644
 +    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress {
 +        val sdk = synchronizerProvider.getSynchronizer()
 +        return when (sdk.validateAddress(address)) {
-+            AddressType.Unified -> if (sdk.isTPQAddress(address)) {
++            AddressType.Unified -> if (!sdk.canReceiveMemo(address)) {
 +                ZcashTransparentSwapAddress(address)
 +            } else {
 +                ZcashShieldedSwapAddress(address)
@@ -42206,10 +42206,10 @@ index 80c950113..0bebfd636 100644
 +        execution == generation && current.error != null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/PqRecipient.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/PqRecipient.kt
 new file mode 100644
-index 000000000..33c5e1d21
+index 000000000..353fe4aea
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/PqRecipient.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +package co.electriccoin.zcash.ui.common.model
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -42240,6 +42240,7 @@ index 000000000..33c5e1d21
 +            require(!hasMemo && pqRecipientError(account, amount) == null)
 +            WalletAddress.TPQ.new(address)
 +        } else {
++            require(!hasMemo || canReceiveMemo(address))
 +            WalletAddress.Unified.new(address)
 +        }
 +        AddressType.Shielded -> WalletAddress.Sapling.new(address)
@@ -54703,7 +54704,7 @@ index 3b8538391..f83c2c914 100644
 +    private companion object {
 +        val RETRY_DELAY = 15.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
-index d0704adab..9cfbf5f10 100644
+index d0704adab..b77ff0e5d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -54711,13 +54712,18 @@ index d0704adab..9cfbf5f10 100644
 @@ -3,0 +5,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import kotlinx.coroutines.CancellationException
-@@ -8 +11,10 @@ class ValidateAddressUseCase(
+@@ -8 +11,15 @@ class ValidateAddressUseCase(
 -    suspend operator fun invoke(address: String) = synchronizerProvider.getSynchronizer().validateAddress(address)
 +    suspend operator fun invoke(address: String): RecipientAddressState =
 +        try {
 +            val sdk = synchronizerProvider.getSynchronizer()
 +            val type = sdk.validateAddress(address)
-+            RecipientAddressState(address, type, type == AddressType.Unified && sdk.isTPQAddress(address))
++            val unified = type == AddressType.Unified
++            val pqOnly = unified && sdk.isTPQAddress(address)
++            RecipientAddressState(
++                address, type, isPqOnly = pqOnly,
++                lacksShieldedReceiver = unified && (pqOnly || !sdk.canReceiveMemo(address))
++            )
 +        } catch (cancelled: CancellationException) {
 +            throw cancelled
 +        } catch (_: Exception) {
@@ -67298,17 +67304,18 @@ index f0b0278a4..5ab3d0040 100644
 +
 +internal val MemoState.needsReplacement get() = this is MemoState.TooLong && text.isEmpty()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
-index 35a4fc25e..8951ee109 100644
+index 35a4fc25e..6d75d3c44 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.send.model
 -import androidx.compose.runtime.saveable.mapSaver
 +import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -8 +8,2 @@ data class RecipientAddressState(
+@@ -8 +8,3 @@ data class RecipientAddressState(
 -    val type: AddressType?
 +    val type: AddressType?,
 +    val isPqOnly: Boolean = false,
-@@ -10,60 +11,2 @@ data class RecipientAddressState(
++    val lacksShieldedReceiver: Boolean = false,
+@@ -10,60 +12,2 @@ data class RecipientAddressState(
 -    companion object {
 -        private const val KEY_ADDRESS = "address" // $NON-NLS
 -        private const val KEY_TYPE = "type" // $NON-NLS
@@ -67370,8 +67377,8 @@ index 35a4fc25e..8951ee109 100644
 -                    )
 -                }
 +    // The Send form saves only the address and revalidates it on restore.
-+    val paymentType get() = if (isPqOnly) AddressType.Transparent else type
-@@ -71,20 +14,4 @@ data class RecipientAddressState(
++    val paymentType get() = if (isPqOnly || lacksShieldedReceiver) AddressType.Transparent else type
+@@ -71,20 +15,4 @@ data class RecipientAddressState(
 -        private fun RecipientAddressState.toSaverMap(): HashMap<String, Any> {
 -            val saverMap = HashMap<String, Any>()
 -
@@ -67396,13 +67403,13 @@ index 35a4fc25e..8951ee109 100644
 +        fun new(address: String, type: AddressType? = null) = RecipientAddressState(address, type)
 +    }
 +}
-@@ -92,3 +19,2 @@ data class RecipientAddressState(
+@@ -92,3 +20,2 @@ data class RecipientAddressState(
 -                        AddressType.Shielded -> {
 -                            TYPE_SHIELDED
 -                        }
 +internal val AddressType?.isPublicRecipient: Boolean
 +    get() = this == AddressType.Transparent || this == AddressType.Tex
-@@ -96,7 +22,5 @@ data class RecipientAddressState(
+@@ -96,7 +23,5 @@ data class RecipientAddressState(
 -                        AddressType.Tex -> {
 -                            TYPE_TEX
 -                        }
@@ -67415,7 +67422,7 @@ index 35a4fc25e..8951ee109 100644
 +        this !is AddressType.Valid || amount == null -> null
 +        isPublicRecipient -> if (amount.value > 0L) "" else null
 +        else -> (memo as? MemoState.Correct)?.text
-@@ -104 +27,0 @@ data class RecipientAddressState(
+@@ -104 +28,0 @@ data class RecipientAddressState(
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt
 index 3272c4e68..d2d6148d2 100644
@@ -80425,7 +80432,7 @@ index da0613aca..d1521bb2d 100644
 -        affiliateAddress = "affiliate"
 +        slippage = BigDecimal("2")
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceTest.kt
-index c0be20563..813a5221c 100644
+index c0be20563..b24120e77 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -80592,7 +80599,7 @@ index c0be20563..813a5221c 100644
 +        val nativeZec = (zec as NearSwapAsset).copy(assetId = "nep141:zec.omft.near")
 +        val synchronizer = mockk<Synchronizer>()
 +        coEvery { synchronizer.validateAddress("synthetic-zec-recipient") } returns AddressType.Unified
-+        coEvery { synchronizer.isTPQAddress("synthetic-zec-recipient") } returns true
++        coEvery { synchronizer.canReceiveMemo("synthetic-zec-recipient") } returns false
 +        coEvery { synchronizerProvider.getSynchronizer() } returns synchronizer
 +        for (catalog in listOf(listOf(btc, omni, nativeZec), listOf(nativeZec, omni, btc))) {
 +            for (selected in listOf(btc, omni)) {
@@ -80919,7 +80926,7 @@ index 000000000..57595f579
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..efd8d3d5d 100644
+index 4c13e2085..7512b8d8c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -81163,9 +81170,23 @@ index 4c13e2085..efd8d3d5d 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +366,49 @@ class ProposalDataSourceTest {
+@@ -134,2 +366,64 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
++    @Test
++    fun transparentOnlyUnifiedAddressCannotCarryAMemo() = runBlocking {
++        val sdk = mockk<Synchronizer>()
++        val source = dataSource(sdk)
++        coEvery { sdk.canReceiveMemo(RECIPIENT) } returns false
++        val proposal = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
++        coEvery { sdk.proposeTransfer(any(), any(), any(), any()) } returns proposal
++        assertFailsWith<TransactionProposalNotCreatedException> {
++            source.createProposal(account, send().copy(memo = Memo("private")))
++        }
++        assertTrue(source.createProposal(account, send()).destination is WalletAddress.Unified)
++        coVerify(exactly = 1) { sdk.proposeTransfer(any(), any(), any(), any()) }
++    }
++
 +    @Test
 +    fun pqOnlyPaymentsUseCheckedDestinationAndRejectUnsupportedInputs() = runBlocking {
 +        val sdk = mockk<Synchronizer>()
@@ -81214,10 +81235,11 @@ index 4c13e2085..efd8d3d5d 100644
 +    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource {
 +        coEvery { synchronizer.validateAddress(RECIPIENT) } returns AddressType.Unified
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
++        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
 +        return ProposalDataSourceImpl(
-@@ -140,0 +420 @@ class ProposalDataSourceTest {
+@@ -140,0 +435 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +431 @@ class ProposalDataSourceTest {
+@@ -150,0 +446 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
@@ -93130,10 +93152,10 @@ index 0c153d3b3..c64989e1d 100644
 +        },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt
 new file mode 100644
-index 000000000..c98b4faad
+index 000000000..9da02c2fd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,87 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -93151,6 +93173,21 @@ index 000000000..c98b4faad
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class Zip321PaymentCountTest {
++    @Test
++    fun unifiedPaymentPrivacyFollowsTheReceivers() = runBlocking {
++        val sdk = mockk<Synchronizer>()
++        val validate = ValidateAddressUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
++        coEvery { sdk.validateAddress(any()) } returns AddressType.Unified
++        coEvery { sdk.isTPQAddress(any()) } returns false
++        coEvery { sdk.canReceiveMemo("transparent-only") } returns false
++        coEvery { sdk.canReceiveMemo("mixed") } returns true
++        val public = validate("transparent-only")
++        kotlin.test.assertEquals(AddressType.Unified, public.type)
++        kotlin.test.assertFalse(public.isPqOnly)
++        kotlin.test.assertEquals(AddressType.Transparent, public.paymentType)
++        kotlin.test.assertEquals(AddressType.Unified, validate("mixed").paymentType)
++    }
++
 +    @Test
 +    fun multiplePaymentsAreInvalidForEveryScanFlow() =
 +        runBlocking {

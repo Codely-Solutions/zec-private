@@ -7,9 +7,10 @@ data class RecipientAddressState(
     val address: String,
     val type: AddressType?,
     val isPqOnly: Boolean = false,
+    val lacksShieldedReceiver: Boolean = false,
 ) {
     // The Send form saves only the address and revalidates it on restore.
-    val paymentType get() = if (isPqOnly) AddressType.Transparent else type
+    val paymentType get() = if (isPqOnly || lacksShieldedReceiver) AddressType.Transparent else type
 
     companion object {
         fun new(address: String, type: AddressType? = null) = RecipientAddressState(address, type)

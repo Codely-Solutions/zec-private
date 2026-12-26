@@ -16,6 +16,21 @@ import kotlin.test.assertIs
 @Config(sdk = [34])
 class Zip321PaymentCountTest {
     @Test
+    fun unifiedPaymentPrivacyFollowsTheReceivers() = runBlocking {
+        val sdk = mockk<Synchronizer>()
+        val validate = ValidateAddressUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
+        coEvery { sdk.validateAddress(any()) } returns AddressType.Unified
+        coEvery { sdk.isTPQAddress(any()) } returns false
+        coEvery { sdk.canReceiveMemo("transparent-only") } returns false
+        coEvery { sdk.canReceiveMemo("mixed") } returns true
+        val public = validate("transparent-only")
+        kotlin.test.assertEquals(AddressType.Unified, public.type)
+        kotlin.test.assertFalse(public.isPqOnly)
+        kotlin.test.assertEquals(AddressType.Transparent, public.paymentType)
+        kotlin.test.assertEquals(AddressType.Unified, validate("mixed").paymentType)
+    }
+
+    @Test
     fun multiplePaymentsAreInvalidForEveryScanFlow() =
         runBlocking {
             assertIs<Zip321ParseUriValidation.Invalid>(
