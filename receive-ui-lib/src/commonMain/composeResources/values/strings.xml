@@ -1,4 +1,5 @@
 <resources>
-    <string name="receive_warning">For privacy, always use shielded address.</string>
+    <string name="receive_warning">For more privacy, use a shielded address.</string>
+    <string name="receive_public_notice">Anyone can see this address and the amounts it receives.</string>
     <string name="receive_qr">QR Code</string>
 </resources>

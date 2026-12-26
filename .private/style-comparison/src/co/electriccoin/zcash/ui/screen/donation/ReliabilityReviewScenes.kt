@@ -104,14 +104,21 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "reliability-receive-unified-only" -> ReceiveView(ReceiveState(
-            items = listOf(ReceiveAddressState(
+        "reliability-receive-unified-only", "reliability-receive-transparent" -> ReceiveView(ReceiveState(
+            items = listOfNotNull(ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),
                 title = stringRes(R.string.accounts_zashi_shieldedAddress),
                 subtitle = styledStringResource("synthetic-shielded-address"),
-                isExpanded = true, colorMode = ReceiveAddressState.ColorMode.ZASHI,
+                isExpanded = screen.endsWith("only"), colorMode = ReceiveAddressState.ColorMode.ZASHI,
                 infoIconButton = IconButtonState(R.drawable.ic_receive_zashi_shielded_info) {},
                 onClick = {}, isShielded = true, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
+            ), if (screen.endsWith("only")) null else ReceiveAddressState(
+                icon = imageRes(R.drawable.ic_zec_round_full),
+                title = stringRes(R.string.accounts_zashi_transparentAddress),
+                subtitle = styledStringResource("synthetic-transparent-address"),
+                isExpanded = true, colorMode = ReceiveAddressState.ColorMode.DEFAULT,
+                infoIconButton = IconButtonState(R.drawable.ic_receive_zcash_info) {},
+                onClick = {}, isShielded = false, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
             )),
             isLoading = false, onBack = {}
         ), appBarState = co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new())
