@@ -3,17 +3,14 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
-import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.mapper.activityAmount
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
-import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 import co.electriccoin.zcash.ui.design.util.getString
-import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -99,43 +96,14 @@ class GetFilteredActivitiesUseCase(
             is ActivityData.ByTransaction -> {
                 val address = row.transaction.recipient
                 row.transaction.id in search.memos ||
+                    (search.possibleId && row.transaction.id.txIdString().startsWith(text, true)) ||
                     address?.contains(text, true) == true ||
                     address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true
             }
         }
-        return matches || hasAmountWithFulltext(row, text)
+        return matches || row.activityAmount().getString(context).contains(text, true)
     }
-
-    private fun hasAmountWithFulltext(activity: ActivityData, fulltextFilter: String): Boolean =
-        when (activity) {
-            is ActivityData.BySwap -> {
-                val text =
-                    (stringResByNumber(activity.swap.amountOutFormatted) + stringRes(" ZEC"))
-                        .getString(context)
-                text.contains(fulltextFilter, ignoreCase = true)
-            }
-
-            is ActivityData.ByTransaction -> {
-                val text =
-                    if (activity.transaction is SendTransaction &&
-                        (
-                            activity.metadata.swapMetadata == null ||
-                                activity.metadata.swapMetadata
-                                    .destination !is ZecSimpleSwapAsset
-                        )
-                    ) {
-                        (
-                            stringRes("- ") +
-                                stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC")
-                        ).getString(context)
-                    } else {
-                        (stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC"))
-                            .getString(context)
-                    }
-                text.contains(fulltextFilter, ignoreCase = true)
-            }
-        }
 }
 
 private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
@@ -144,6 +112,9 @@ private data class ActivitySearch(
     val query: String,
     val memos: Set<TransactionId>,
     val names: Map<String, String>?,
-)
+) {
+    val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+}
 
+private const val MIN_ID_PREFIX = 8
 const val MIN_TEXT_FILTER_LENGTH = 3

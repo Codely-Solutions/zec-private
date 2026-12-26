@@ -5,6 +5,10 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImp
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -38,12 +42,22 @@ class GetFilteredActivitiesUseCaseTest {
     private val activity =
         ActivityData.BySwap(
             mockk<TransactionSwapMetadata> {
+                every { destination } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "BTC" }
                 every { lastUpdated } returns Instant.EPOCH
                 every { depositAddress } returns "synthetic-deposit"
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
                 every { totalFeesUsd } returns BigDecimal.ZERO
             }
         )
+
+    @Test
+    fun searchUsesTheDisplayedAsset() = runTest {
+        assertEquals(listOf(activity), filteredActivities("1.23456789 btc"))
+        assertTrue(filteredActivities("ZEC").isEmpty())
+        every { activity.swap.destination } returns mockk<ZecSimpleSwapAsset>()
+        assertEquals(listOf(activity), filteredActivities(CURRENCY_TICKER))
+        assertTrue(filteredActivities("btc").isEmpty())
+    }
 
     @Test
     fun incomingSwapMatchesReceivedAmount() =
@@ -62,7 +76,7 @@ class GetFilteredActivitiesUseCaseTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
                 every { timestamp } returns Instant.EPOCH
-                every { id } returns TransactionId.new(ByteArray(32))
+                every { id } returns TransactionId.new(ByteArray(32) { it.toByte() })
                 every { recipient } returns "recipient"
             },
             TransactionMetadata(true, false, "note", null)
@@ -78,7 +92,7 @@ class GetFilteredActivitiesUseCaseTest {
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
             RuntimeEnvironment.getApplication()
         )
-        for (text in listOf("recipient", "memo", "note")) {
+        for (text in listOf("recipient", "memo", "note", id.txIdString().uppercase(), id.txIdString().take(8))) {
             filters.applyFulltext(text)
             assertEquals(listOf(row), useCase.observe().first())
         }
@@ -93,6 +107,7 @@ class GetFilteredActivitiesUseCaseTest {
                 every { timestamp } returns Instant.EPOCH
                 every { memoCount } returns 1
                 every { amount } returns Zatoshi(1000)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { recipient } returns "recipient"
             },
