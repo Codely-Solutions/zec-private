@@ -25,6 +25,14 @@ class Zip321PaymentCountTest {
         }
 
     @Test
+    fun generatedRequestPreservesTheExactPayment() = runBlocking {
+        val uri = Zip321BuildUriUseCase()(RECIPIENT, java.math.BigDecimal("0.00000057"), "")
+        val payment = assertIs<Zip321ParseUriValidation.Valid>(validator()(uri)).payment.payments.single()
+        kotlin.test.assertEquals(RECIPIENT, payment.recipientAddress.value)
+        kotlin.test.assertEquals("0.00000057", payment.nonNegativeAmount?.toZecValueString())
+    }
+
+    @Test
     fun onePaymentRemainsValid() =
         runBlocking {
             assertIs<Zip321ParseUriValidation.Valid>(validator()("zcash:$RECIPIENT?amount=0.001"))

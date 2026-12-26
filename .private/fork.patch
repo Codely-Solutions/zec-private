@@ -54859,6 +54859,39 @@ index bd3f4dc9a..81a400748 100644
 +            reminders.observe(),
 +        ) { isBackedUp, reminder ->
 +            Triple(isBackedUp, reminder.count, reminder.timestamp)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321BuildUriUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321BuildUriUseCase.kt
+index 903bc8ea8..e77b39ba4 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321BuildUriUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321BuildUriUseCase.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.spackle.Twig
+@@ -20,10 +18,0 @@ class Zip321BuildUriUseCase {
+-    ) = buildUri(
+-        address = address,
+-        amount = amount,
+-        memo = memo,
+-    )
+-
+-    private fun buildUri(
+-        address: String,
+-        amount: BigDecimal,
+-        memo: String,
+@@ -54,11 +43,4 @@ class Zip321BuildUriUseCase {
+-        val paymentRequest = PaymentRequest(payments = listOf(payment))
+-
+-        val zip321Uri =
+-            ZIP321.uriString(
+-                paymentRequest,
+-                ZIP321.FormattingOptions.UseEmptyParamIndex(omitAddressLabel = true)
+-            )
+-
+-        Twig.debug { "Request Zip321 uri: $zip321Uri" }
+-
+-        return zip321Uri
++        return ZIP321.uriString(
++            PaymentRequest(payments = listOf(payment)),
++            ZIP321.FormattingOptions.UseEmptyParamIndex(omitAddressLabel = true)
++        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
 index 3e12c9c99..867044638 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
@@ -93008,10 +93041,10 @@ index 0c153d3b3..c64989e1d 100644
 +        },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt
 new file mode 100644
-index 000000000..75b1a6427
+index 000000000..9c67bca88
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,53 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -93037,6 +93070,14 @@ index 000000000..75b1a6427
 +            )
 +            Unit
 +        }
++
++    @Test
++    fun generatedRequestPreservesTheExactPayment() = runBlocking {
++        val uri = Zip321BuildUriUseCase()(RECIPIENT, java.math.BigDecimal("0.00000057"), "")
++        val payment = assertIs<Zip321ParseUriValidation.Valid>(validator()(uri)).payment.payments.single()
++        kotlin.test.assertEquals(RECIPIENT, payment.recipientAddress.value)
++        kotlin.test.assertEquals("0.00000057", payment.nonNegativeAmount?.toZecValueString())
++    }
 +
 +    @Test
 +    fun onePaymentRemainsValid() =
