@@ -11,12 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneOffset
 import java.time.ZoneId
 
 class GetActivitiesUseCase(
@@ -37,26 +33,14 @@ class GetActivitiesUseCase(
                     swap.destination is ZecSimpleSwapAsset ||
                         swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
                 }
-                transactions
-                    .sortedWith(
-                        compareByDescending<ActivityData.ByTransaction> { it.timestamp }
-                            .thenByDescending { it.transaction.id.txIdString() }
-                    ) + standalone.map { ActivityData.BySwap(it) }
-            }
-        }.map {
-            val endOfDay =
-                LocalDateTime
-                    .of(LocalDate.now(), LocalTime.MAX)
-                    .toInstant(ZoneOffset.UTC)
-
-            it?.sortedByDescending { activity ->
-                when (activity) {
-                    is ActivityData.ByTransaction -> activity.transaction.timestamp ?: endOfDay
-                    is ActivityData.BySwap -> activity.swap.lastUpdated
-                }
+                (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
+
+// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
+private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
+    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 
 sealed interface ActivityData {
     val timestamp: Instant?

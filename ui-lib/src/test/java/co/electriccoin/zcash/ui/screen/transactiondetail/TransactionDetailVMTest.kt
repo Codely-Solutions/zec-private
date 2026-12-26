@@ -186,6 +186,7 @@ class TransactionDetailVMTest {
     @Test
     fun saveResolvedAddressRequiresTheSameTransactionAtDelivery() = runTest(dispatcher) {
         val initial = data(sent).copy(recipient = WalletAddress.Unified.new("fixture-deposit"))
+        assertNull(state(initial.copy(contactLoaded = false)).primaryButton)
         val source = MutableStateFlow<DetailedTransactionData?>(initial)
         val vm = viewModel(initial, source)
         val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()

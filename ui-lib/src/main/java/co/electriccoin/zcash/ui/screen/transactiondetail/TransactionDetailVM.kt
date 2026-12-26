@@ -434,7 +434,7 @@ class TransactionDetailVM(
                 )
             }
 
-            data.swap != null || data.metadata.swapMetadata != null -> {
+            data.swap != null || data.metadata.swapMetadata != null || !data.contactLoaded -> {
                 null
             }
 

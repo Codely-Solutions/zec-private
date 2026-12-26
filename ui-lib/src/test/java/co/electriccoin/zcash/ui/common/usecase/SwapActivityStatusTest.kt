@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -61,6 +62,33 @@ class SwapActivityStatusTest {
     )
 
     @Test
+    fun receiptIsAvailableWhileContactsLoadAndFollowsLateChanges() = runTest {
+        val book = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val transactions = mockk<TransactionRepository> {
+            every { observeTransaction(id.txIdString()) } returns flowOf(confirmed)
+            coEvery { getMemos(confirmed) } returns emptyList()
+            coEvery { resolveWalletAddress(deposit) } returns null
+        }
+        val metadata = mockk<MetadataRepository> {
+            every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
+        }
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns book }
+        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk())
+            .observe(id.txIdString()).filterNotNull().distinctUntilChangedBy { it.contactLoaded to it.contact }
+            .produceIn(backgroundScope)
+        val receipt = details.receive()
+        assertEquals(confirmed, receipt.transaction)
+        assertEquals(false, receipt.contactLoaded)
+        val match = mockk<EnhancedABContact> { every { address } returns deposit }
+        book.value = listOf(match)
+        assertEquals(match, details.receive().contact)
+        book.value = emptyList()
+        val updated = details.receive()
+        assertEquals(true, updated.contactLoaded)
+        assertEquals(null, updated.contact)
+    }
+
+    @Test
     fun accountSwitchClearsOldDetailsBeforeNewMetadataArrives() = runTest {
         val first = confirmed.copy(accountUuid = AccountUuid.new(ByteArray(16) { 1 }))
         val other = confirmed.copy(accountUuid = AccountUuid.new(ByteArray(16) { 2 }))
@@ -75,7 +103,7 @@ class SwapActivityStatusTest {
             every { observeTransactionMetadata(other) } returns emptyFlow()
         }
         val contacts = mockk<AddressBookRepository> {
-            every { observeContactByAddress(deposit) } returns flowOf(null)
+            every { this@mockk.contacts } returns flowOf(emptyList())
         }
         val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk())
             .observe(id.txIdString()).distinctUntilChangedBy { it?.transaction }.produceIn(backgroundScope)
@@ -121,7 +149,7 @@ class SwapActivityStatusTest {
             coEvery { resolveWalletAddress(deposit) } returns null
         }
         val contacts = mockk<AddressBookRepository> {
-            every { observeContactByAddress(deposit) } returns flowOf(null)
+            every { this@mockk.contacts } returns flowOf(emptyList())
         }
         val swaps = mockk<SwapRepository> {
             coEvery { checkSwapStatus(storedSwap) } returns remote

@@ -70,7 +70,13 @@ class GetTransactionDetailByIdUseCase(
                 emit(transactionRepository.getMemos(current))
             }
             val metadataFlow = metadataRepository.observeTransactionMetadata(current).distinctUntilChanged()
-            val contactFlow = address?.let { addressBookRepository.observeContactByAddress(it) } ?: flowOf(null)
+            val contactFlow = if (address == null) {
+                flowOf(ContactLookup(null))
+            } else {
+                addressBookRepository.contacts.map { contacts ->
+                    contacts?.let { ContactLookup(it.firstOrNull { entry -> entry.address == address }) }
+                }.onStart { emit(null) }.distinctUntilChanged()
+            }
 
             val swapFlow =
                 requestSwipeReloadPipeline
@@ -99,7 +105,8 @@ class GetTransactionDetailByIdUseCase(
                 DetailedTransactionData(
                     transaction = transaction,
                     memos = memos,
-                    contact = contact,
+                    contact = contact?.match,
+                    contactLoaded = contact != null,
                     metadata = metadata,
                     swap = swap?.withCurrentSettlement(metadata.swapMetadata),
                     recipient = recipient,
@@ -115,6 +122,8 @@ class GetTransactionDetailByIdUseCase(
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
 
+private data class ContactLookup(val match: EnhancedABContact?)
+
 data class DetailedTransactionData(
     val transaction: Transaction,
     val memos: List<String>?,
@@ -122,7 +131,8 @@ data class DetailedTransactionData(
     val metadata: TransactionMetadata,
     val swap: SwapQuoteStatusData?,
     val reloadHandle: ReloadHandle,
-    val recipient: WalletAddress?
+    val recipient: WalletAddress?,
+    val contactLoaded: Boolean = true,
 ) {
     val canSendAgain: Boolean
         get() {

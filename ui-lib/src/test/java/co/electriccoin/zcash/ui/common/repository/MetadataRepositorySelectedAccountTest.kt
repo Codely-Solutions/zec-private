@@ -99,6 +99,27 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun pendingPaymentsLeadHistoryEvenWhenBlockTimesPassUtcMidnight() = runTest {
+        fun row(index: Int, time: Instant?) = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32) { index.toByte() })
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+            every { timestamp } returns time
+        }
+        val mined = row(1, Instant.parse("2100-01-02T01:00:00Z"))
+        val earlier = row(2, Instant.parse("2100-01-01T23:00:00Z"))
+        val pending = row(3, null)
+        val other = row(4, null)
+        val rows = MutableStateFlow<List<Transaction>?>(listOf(earlier, pending, mined, other))
+        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
+        val history = GetActivitiesUseCase(transactions, repository).observe().first { it != null }
+        assertEquals(
+            listOf(other, pending, mined, earlier),
+            history?.map { (it as ActivityData.ByTransaction).transaction }
+        )
+    }
+
+    @Test
     fun historyClearsWhileThePreviousAccountsTransactionsAreReplayed() = runTest {
         val id = TransactionId.new(ByteArray(32))
         fun row(owner: AccountUuid, address: String) = mockk<SendTransaction.Success> {
