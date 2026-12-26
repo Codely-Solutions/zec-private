@@ -18,14 +18,21 @@ class PackagingTests(unittest.TestCase):
                     'verify-maintenance-integrator': 'verify'}
         revisions = set()
         self.assertTrue(all((workflows / f'{name}.yml').exists() for name in expected))
-        for path in workflows.glob('*.yml'):
+        main = "github.ref == 'refs/heads/main'"
+        conditions = {
+            'verify-maintenance-integrator': "github.repository == 'Codely-Solutions/zec-private' && " + main,
+            'preserve-hosted-fixture': main,
+            'build-release': "${{ always() && !cancelled() && " + main +
+                             " && needs.verify_publication.result == 'success' }}",
+        }
+        for path in (*workflows.glob('*.yml'), *workflows.glob('*.yaml')):
             text = path.read_text()
             marker = 'uses: actions/create-github-app-token@'
-            self.assertEqual(text.count(marker), int(path.stem in expected), path.name)
-            if path.stem not in expected:
+            self.assertEqual(text.count(marker), int(path.suffix == '.yml' and path.stem in expected), path.name)
+            if path.suffix != '.yml' or path.stem not in expected:
                 continue
             job = re.split(r'^  [\w-]+:', text.split(f'\n  {expected[path.stem]}:\n', 1)[1], flags=re.M)[0]
-            self.assertIn("github.ref == 'refs/heads/main'", job)
+            self.assertEqual([conditions[path.stem]], re.findall(r'^    if: (.+)$', job, re.M))
             self.assertIn('environment: maintenance-integration', job)
             self.assertNotIn('id-token:', text)
             step = job.split(marker, 1)[1].split('\n      - ', 1)[0]
