@@ -3,9 +3,9 @@ package co.electriccoin.zcash.ui.screen.exportvk.detail
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
@@ -14,14 +14,13 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+import co.electriccoin.zcash.ui.common.usecase.VK_QR_FILENAME_PREFIX
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.SegmentedControlItem
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,42 +28,54 @@ import kotlinx.coroutines.launch
 @Suppress("TooManyFunctions")
 internal class VKDetailVM(
     private val args: VKDetailArgs,
-    getVK: GetVKUseCase,
+    private val getVK: GetVKUseCase,
+    private val access: AppAccessSession,
     private val shareQR: ShareQRUseCase,
     private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
     private val biometricRepository: BiometricRepository,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    private val key = MutableStateFlow<String?>(null)
+    private class Selection(val material: String?)
 
-    private val reveal = MutableStateFlow<Any?>(null)
+    private val key = MutableStateFlow<Selection?>(null)
+
+    private class Approval(val valid: () -> Boolean)
+
+    private val reveal = MutableStateFlow<Approval?>(null)
     private var prompt: Any? = null
+    private var authenticating = false
 
     private val tab = MutableStateFlow(Tab.QR)
 
     val state =
         combine(key, reveal, tab) { key, grant, tab ->
-            key?.let { createState(it, grant, tab) }
+            key?.let { createState(it.material, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.Eagerly,
             initialValue = null
         )
 
     init {
         viewModelScope.launch {
-            val loaded = getVK.observe(args.type).first()
-            if (loaded == null) {
-                navigationRouter.back()
-            } else {
-                key.update { loaded }
+            var initial = true
+            getVK.observe(args.type).collect { loaded ->
+                hide()
+                if (initial && loaded == null) navigationRouter.back()
+                if (!initial || loaded != null) key.value = Selection(loaded)
+                initial = false
+            }
+        }
+        viewModelScope.launch {
+            access.grantChanges().collect {
+                if (reveal.value?.valid() == false) hide()
             }
         }
     }
 
     private fun createState(
-        key: String,
-        grant: Any?,
+        key: String?,
+        grant: Approval?,
         tab: Tab
     ): VKDetailState =
         VKDetailState(
@@ -78,10 +89,10 @@ internal class VKDetailVM(
                         onClick = { onTabClick(item) }
                     )
                 },
-            content = createContent(key, grant != null, tab),
+            content = createContent(key.orEmpty(), grant != null, tab),
             disclaimer = stringRes(disclaimerRes(tab)),
             secondaryButton = createShareButton(grant),
-            primaryButton = createRevealButton(grant != null),
+            primaryButton = createRevealButton(grant != null, key != null),
             onBack = ::onBack
         )
 
@@ -110,7 +121,7 @@ internal class VKDetailVM(
             }
         }
 
-    private fun createShareButton(grant: Any?) =
+    private fun createShareButton(grant: Approval?) =
         ButtonState(
             text = stringRes(R.string.exportViewingKey_share),
             icon = R.drawable.ic_share,
@@ -118,7 +129,7 @@ internal class VKDetailVM(
             onClick = { if (grant != null) onShareClick(grant) }
         )
 
-    private fun createRevealButton(isRevealed: Boolean) =
+    private fun createRevealButton(isRevealed: Boolean, available: Boolean) =
         ButtonState(
             text =
                 if (isRevealed) {
@@ -128,6 +139,7 @@ internal class VKDetailVM(
                 },
             icon = if (isRevealed) R.drawable.ic_seed_hide else R.drawable.ic_seed_show,
             hapticFeedbackType = if (isRevealed) HapticFeedbackType.Confirm else null,
+            isEnabled = available,
             onClick = ::onRevealClick
         )
 
@@ -150,6 +162,15 @@ internal class VKDetailVM(
 
     private fun onTabClick(selected: Tab) = tab.update { selected }
 
+    private suspend fun confirmOwner(): Approval? {
+        val unlocked = access.capture()
+        val expected = key.value?.material
+        if (unlocked == null || expected == null) return null
+        return getVK.confirm(args.type, expected)?.let { owner ->
+            Approval { unlocked() && owner.canOperate() && key.value?.material == expected }
+        }
+    }
+
     private fun onRevealClick() =
         viewModelScope.launch {
             if (reveal.value == null) {
@@ -157,6 +178,9 @@ internal class VKDetailVM(
                 val request = Any()
                 prompt = request
                 try {
+                    val approval = confirmOwner() ?: return@launch
+                    if (prompt !== request || !approval.valid()) return@launch
+                    authenticating = true
                     biometricRepository.requestBiometrics(
                         BiometricRequest(
                             message =
@@ -166,13 +190,16 @@ internal class VKDetailVM(
                                 )
                         )
                     )
-                    if (prompt === request) reveal.value = request
+                    if (prompt === request && approval.valid()) reveal.value = approval
                 } catch (_: BiometricsFailureException) {
                     if (prompt === request) hide()
                 } catch (_: BiometricsCancelledException) {
                     if (prompt === request) hide()
                 } finally {
-                    if (prompt === request) prompt = null
+                    if (prompt === request) {
+                        authenticating = false
+                        prompt = null
+                    }
                 }
             } else {
                 hide()
@@ -181,25 +208,27 @@ internal class VKDetailVM(
 
     // BiometricActivity pauses this screen while the original prompt is still pending.
     fun onPause() {
+        if (!authenticating) prompt = null
         reveal.value = null
     }
 
     fun hide() {
+        authenticating = false
         prompt = null
         reveal.value = null
     }
 
-    private fun onShareClick(grant: Any) =
+    private fun onShareClick(grant: Approval) =
         viewModelScope.launch {
-            val key = key.value ?: return@launch
-            if (reveal.value !== grant) return@launch
+            val key = key.value?.material ?: return@launch
+            if (reveal.value !== grant || !grant.valid()) return@launch
             shareQR(
                 qrData = key,
                 shareText = stringRes(key),
                 sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                 filenamePrefix = VK_QR_FILENAME_PREFIX,
                 centerIcon = null,
-                isAllowed = { reveal.value === grant },
+                isAllowed = { reveal.value === grant && grant.valid() },
             )
         }
 
@@ -248,5 +277,3 @@ internal class VKDetailVM(
 private val HIDDEN_KEY_PLACEHOLDER = "*".repeat(HIDDEN_KEY_PLACEHOLDER_LENGTH)
 
 private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
-
-private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"

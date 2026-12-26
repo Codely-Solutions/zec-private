@@ -9,6 +9,8 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -26,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -357,6 +359,64 @@ class VKDetailVMTest {
             assertEquals(1, router.backCount)
         }
 
+    @Test
+    fun switchingAccountsDuringAuthenticationRequiresFreshApproval() =
+        runTest(dispatcher) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val biometrics = mockk<BiometricRepository>()
+            coEvery { biometrics.requestBiometrics(any()) } coAnswers { gate.await() }
+            val keys = MutableStateFlow<String?>(KEY)
+            val vm = startedVm(keys = keys, biometricRepository = biometrics)
+            reveal(vm)
+            keys.value = "replacement"
+            advanceUntilIdle()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            reveal(vm)
+            assertEquals("replacement", requireNotNull(vm.state.value).content.data)
+            keys.value = KEY
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+        }
+
+    @Test
+    fun relockAndPendingAccountWritesRevokeTheShareBeforeCollectorsRun() =
+        runTest(dispatcher) {
+            val permission = io.mockk.slot<() -> Boolean>()
+            val share = mockk<ShareQRUseCase>()
+            coEvery { share(any(), any(), any(), any(), any(), capture(permission)) } returns true
+            val access = AppAccessSession().apply { unlock() }
+            var current = true
+            val owner = ConfirmedAccountSelection { current }
+            val vm = startedVm(shareQR = share, access = access, owner = owner)
+            reveal(vm)
+            requireNotNull(vm.state.value).secondaryButton.onClick()
+            advanceUntilIdle()
+            assertTrue(permission.captured())
+            access.lock()
+            access.unlock()
+            assertFalse(permission.captured())
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            reveal(vm)
+            requireNotNull(vm.state.value).secondaryButton.onClick()
+            advanceUntilIdle()
+            assertTrue(permission.captured())
+            current = false
+            assertFalse(permission.captured())
+        }
+
+    @Test
+    fun unconfirmedAccountCannotStartBiometrics() =
+        runTest(dispatcher) {
+            val biometric = biometrics(true)
+            val vm = startedVm(owner = null, biometricRepository = biometric)
+            reveal(vm)
+            coVerify(exactly = 0) { biometric.requestBiometrics(any()) }
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+        }
+
     private fun TestScope.reveal(vm: VKDetailVM) {
         requireNotNull(vm.state.value).primaryButton.onClick()
         advanceUntilIdle()
@@ -379,6 +439,9 @@ class VKDetailVMTest {
     private fun TestScope.startedVm(
         type: VKType = VKType.INCOMING,
         key: String? = KEY,
+        keys: MutableStateFlow<String?> = MutableStateFlow(key),
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
+        owner: ConfirmedAccountSelection? = ConfirmedAccountSelection { true },
         biometricRepository: BiometricRepository = biometrics(succeeds = true),
         shareQR: ShareQRUseCase = mockk(relaxed = true),
         deleteSharedQRImages: DeleteSharedQRImagesUseCase = mockk(relaxed = true),
@@ -386,12 +449,14 @@ class VKDetailVMTest {
     ): VKDetailVM {
         val getVK =
             mockk<GetVKUseCase> {
-                every { observe(type) } returns flowOf(key)
+                every { observe(type) } returns keys
+                coEvery { confirm(type, any()) } returns owner
             }
         val vm =
             VKDetailVM(
                 args = VKDetailArgs(type),
                 getVK = getVK,
+                access = access,
                 shareQR = shareQR,
                 deleteSharedQRImages = deleteSharedQRImages,
                 biometricRepository = biometricRepository,

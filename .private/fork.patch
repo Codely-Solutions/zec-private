@@ -51989,6 +51989,39 @@ index 9910f1635..000000000
 -    val transaction: Transaction,
 -    val metadata: TransactionMetadata
 -)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
+index 9fc5047bd..6241413dd 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+@@ -4,0 +7 @@ import co.electriccoin.zcash.ui.common.model.viewingKey
++import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+@@ -5,0 +9,3 @@ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.dropWhile
++import kotlinx.coroutines.flow.filterNotNull
+@@ -9 +15 @@ class GetVKUseCase(
+-    private val observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase
++    private val accounts: AccountDataSource
+@@ -12 +18,12 @@ class GetVKUseCase(
+-        observeSelectedWalletAccount.require().map { account -> account.sdkAccount.viewingKey(type) }
++        accounts.selectedAccount
++            .dropWhile { it == null }
++            .map { it?.sdkAccount?.viewingKey(type) }
++            .distinctUntilChanged()
++
++    internal suspend fun confirm(type: VKType, key: String): ConfirmedAccountSelection? {
++        val revision = accounts.selectionRevision
++        val owner = accounts.allAccounts.value?.singleOrNull { it.isSelected }
++        if (owner == null || owner.sdkAccount.viewingKey(type) != key) return null
++        return runCatchingRecoverable { accounts.confirmSelection(owner) }
++            .getOrNull()?.takeIf { revision == accounts.selectionRevision }
++    }
+@@ -15 +32 @@ class GetVKUseCase(
+-        observeSelectedWalletAccount.require().map { account ->
++        accounts.selectedAccount.filterNotNull().map { account ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/HandleExternalLinkUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/HandleExternalLinkUseCase.kt
 index d668814fa..b599ecf85 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/HandleExternalLinkUseCase.kt
@@ -61992,83 +62025,156 @@ index 2905ae45f..6e0b25f06 100644
 +        onDispose { vm.hide() }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-index 50cce4a54..279c0c4c6 100644
+index 50cce4a54..f746ec112 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-@@ -40 +40,2 @@ internal class VKDetailVM(
+@@ -6 +5,0 @@ import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -8,0 +8 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -16,0 +17 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
++import co.electriccoin.zcash.ui.common.usecase.VK_QR_FILENAME_PREFIX
+@@ -22 +22,0 @@ import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.WhileSubscribed
+@@ -24 +23,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.first
+@@ -32 +31,2 @@ internal class VKDetailVM(
+-    getVK: GetVKUseCase,
++    private val getVK: GetVKUseCase,
++    private val access: AppAccessSession,
+@@ -38 +38 @@ internal class VKDetailVM(
+-    private val key = MutableStateFlow<String?>(null)
++    private class Selection(val material: String?)
+@@ -40 +40,7 @@ internal class VKDetailVM(
 -    private val isRevealed = MutableStateFlow(false)
-+    private val reveal = MutableStateFlow<Any?>(null)
++    private val key = MutableStateFlow<Selection?>(null)
++
++    private class Approval(val valid: () -> Boolean)
++
++    private val reveal = MutableStateFlow<Approval?>(null)
 +    private var prompt: Any? = null
-@@ -45,2 +46,2 @@ internal class VKDetailVM(
++    private var authenticating = false
+@@ -45,2 +51,2 @@ internal class VKDetailVM(
 -        combine(key, isRevealed, tab) { key, isRevealed, tab ->
 -            key?.let { createState(it, isRevealed, tab) }
 +        combine(key, reveal, tab) { key, grant, tab ->
-+            key?.let { createState(it, grant, tab) }
-@@ -66 +67 @@ internal class VKDetailVM(
++            key?.let { createState(it.material, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
+@@ -49 +55 @@ internal class VKDetailVM(
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
++            started = SharingStarted.Eagerly,
+@@ -55,5 +61,11 @@ internal class VKDetailVM(
+-            val loaded = getVK.observe(args.type).first()
+-            if (loaded == null) {
+-                navigationRouter.back()
+-            } else {
+-                key.update { loaded }
++            var initial = true
++            getVK.observe(args.type).collect { loaded ->
++                hide()
++                if (initial && loaded == null) navigationRouter.back()
++                if (!initial || loaded != null) key.value = Selection(loaded)
++                initial = false
++            }
++        }
++        viewModelScope.launch {
++            access.grantChanges().collect {
++                if (reveal.value?.valid() == false) hide()
+@@ -65,2 +77,2 @@ internal class VKDetailVM(
+-        key: String,
 -        isRevealed: Boolean,
-+        grant: Any?,
-@@ -80 +81 @@ internal class VKDetailVM(
++        key: String?,
++        grant: Approval?,
+@@ -80 +92 @@ internal class VKDetailVM(
 -            content = createContent(key, isRevealed, tab),
-+            content = createContent(key, grant != null, tab),
-@@ -82,2 +83,2 @@ internal class VKDetailVM(
++            content = createContent(key.orEmpty(), grant != null, tab),
+@@ -82,2 +94,2 @@ internal class VKDetailVM(
 -            secondaryButton = createShareButton(isRevealed),
 -            primaryButton = createRevealButton(isRevealed),
 +            secondaryButton = createShareButton(grant),
-+            primaryButton = createRevealButton(grant != null),
-@@ -112 +113 @@ internal class VKDetailVM(
++            primaryButton = createRevealButton(grant != null, key != null),
+@@ -112 +124 @@ internal class VKDetailVM(
 -    private fun createShareButton(isRevealed: Boolean) =
-+    private fun createShareButton(grant: Any?) =
-@@ -116,2 +117,2 @@ internal class VKDetailVM(
++    private fun createShareButton(grant: Approval?) =
+@@ -116,2 +128,2 @@ internal class VKDetailVM(
 -            isEnabled = isRevealed,
 -            onClick = ::onShareClick
 +            isEnabled = grant != null,
 +            onClick = { if (grant != null) onShareClick(grant) }
-@@ -154 +155,4 @@ internal class VKDetailVM(
+@@ -120 +132 @@ internal class VKDetailVM(
+-    private fun createRevealButton(isRevealed: Boolean) =
++    private fun createRevealButton(isRevealed: Boolean, available: Boolean) =
+@@ -129,0 +142 @@ internal class VKDetailVM(
++            isEnabled = available,
+@@ -151,0 +165,9 @@ internal class VKDetailVM(
++    private suspend fun confirmOwner(): Approval? {
++        val unlocked = access.capture()
++        val expected = key.value?.material
++        if (unlocked == null || expected == null) return null
++        return getVK.confirm(args.type, expected)?.let { owner ->
++            Approval { unlocked() && owner.canOperate() && key.value?.material == expected }
++        }
++    }
++
+@@ -154 +176,4 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) {
 +            if (reveal.value == null) {
 +                if (prompt != null) return@launch
 +                val request = Any()
 +                prompt = request
-@@ -165 +169 @@ internal class VKDetailVM(
+@@ -155,0 +181,3 @@ internal class VKDetailVM(
++                    val approval = confirmOwner() ?: return@launch
++                    if (prompt !== request || !approval.valid()) return@launch
++                    authenticating = true
+@@ -165 +193 @@ internal class VKDetailVM(
 -                    isRevealed.update { true }
-+                    if (prompt === request) reveal.value = request
-@@ -167 +171 @@ internal class VKDetailVM(
++                    if (prompt === request && approval.valid()) reveal.value = approval
+@@ -167 +195 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
 +                    if (prompt === request) hide()
-@@ -169 +173,3 @@ internal class VKDetailVM(
+@@ -169 +197,6 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
 +                    if (prompt === request) hide()
 +                } finally {
-+                    if (prompt === request) prompt = null
-@@ -172 +178 @@ internal class VKDetailVM(
++                    if (prompt === request) {
++                        authenticating = false
++                        prompt = null
++                    }
+@@ -172 +205 @@ internal class VKDetailVM(
 -                isRevealed.update { false }
 +                hide()
-@@ -176 +182,11 @@ internal class VKDetailVM(
+@@ -176 +209,13 @@ internal class VKDetailVM(
 -    private fun onShareClick() =
 +    // BiometricActivity pauses this screen while the original prompt is still pending.
 +    fun onPause() {
++        if (!authenticating) prompt = null
 +        reveal.value = null
 +    }
 +
 +    fun hide() {
++        authenticating = false
 +        prompt = null
 +        reveal.value = null
 +    }
 +
-+    private fun onShareClick(grant: Any) =
-@@ -179 +195 @@ internal class VKDetailVM(
++    private fun onShareClick(grant: Approval) =
+@@ -178,2 +223,2 @@ internal class VKDetailVM(
+-            val key = key.value ?: return@launch
 -            if (!isRevealed.value) return@launch
-+            if (reveal.value !== grant) return@launch
-@@ -185,0 +202 @@ internal class VKDetailVM(
-+                isAllowed = { reveal.value === grant },
-@@ -189,0 +207 @@ internal class VKDetailVM(
++            val key = key.value?.material ?: return@launch
++            if (reveal.value !== grant || !grant.valid()) return@launch
+@@ -185,0 +231 @@ internal class VKDetailVM(
++                isAllowed = { reveal.value === grant && grant.valid() },
+@@ -189,0 +236 @@ internal class VKDetailVM(
 +        hide()
-@@ -194 +212,4 @@ internal class VKDetailVM(
+@@ -194 +241,4 @@ internal class VKDetailVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        hide()
 +        navigationRouter.back()
 +    }
+@@ -230,2 +279,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
+-
+-private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt
 deleted file mode 100644
 index fb2115fbe..000000000
@@ -91931,6 +92037,13 @@ index 40bfe60a6..7418239e0 100644
 +    }
 @@ -113,0 +319 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
+index f03b598db..7e250f958 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
+@@ -104 +104 @@ class GetVKUseCaseTest {
+-        return GetVKUseCase(ObserveSelectedWalletAccountUseCase(accountDataSource))
++        return GetVKUseCase(accountDataSource)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
 index b1db33a76..ae09b3e0f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
@@ -99181,17 +99294,23 @@ index 000000000..c3336dd43
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-index 32b7d3625..d6b0e8ef5 100644
+index 32b7d3625..935186687 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-@@ -223 +223 @@ class VKDetailVMTest {
+@@ -11,0 +12,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -29 +31 @@ import kotlinx.coroutines.flow.emptyFlow
+-import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -223 +225 @@ class VKDetailVMTest {
 -            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
-@@ -242 +242,2 @@ class VKDetailVMTest {
+@@ -242 +244,2 @@ class VKDetailVMTest {
 -                    centerIcon = null
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -246,0 +248,39 @@ class VKDetailVMTest {
+@@ -246,0 +250,39 @@ class VKDetailVMTest {
 +    @Test
 +    fun biometricActivityCanPauseTheScreenButLaterPauseHidesTheRevealedKey() =
 +        runTest(dispatcher) {
@@ -99231,10 +99350,79 @@ index 32b7d3625..d6b0e8ef5 100644
 +            coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
 +        }
 +
-@@ -264 +304,2 @@ class VKDetailVMTest {
+@@ -264 +306,2 @@ class VKDetailVMTest {
 -                    centerIcon = null
 +                    centerIcon = null,
 +                    isAllowed = any()
+@@ -318,0 +362,58 @@ class VKDetailVMTest {
++    @Test
++    fun switchingAccountsDuringAuthenticationRequiresFreshApproval() =
++        runTest(dispatcher) {
++            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
++            val biometrics = mockk<BiometricRepository>()
++            coEvery { biometrics.requestBiometrics(any()) } coAnswers { gate.await() }
++            val keys = MutableStateFlow<String?>(KEY)
++            val vm = startedVm(keys = keys, biometricRepository = biometrics)
++            reveal(vm)
++            keys.value = "replacement"
++            advanceUntilIdle()
++            gate.complete(Unit)
++            advanceUntilIdle()
++            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
++            reveal(vm)
++            assertEquals("replacement", requireNotNull(vm.state.value).content.data)
++            keys.value = KEY
++            advanceUntilIdle()
++            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
++        }
++
++    @Test
++    fun relockAndPendingAccountWritesRevokeTheShareBeforeCollectorsRun() =
++        runTest(dispatcher) {
++            val permission = io.mockk.slot<() -> Boolean>()
++            val share = mockk<ShareQRUseCase>()
++            coEvery { share(any(), any(), any(), any(), any(), capture(permission)) } returns true
++            val access = AppAccessSession().apply { unlock() }
++            var current = true
++            val owner = ConfirmedAccountSelection { current }
++            val vm = startedVm(shareQR = share, access = access, owner = owner)
++            reveal(vm)
++            requireNotNull(vm.state.value).secondaryButton.onClick()
++            advanceUntilIdle()
++            assertTrue(permission.captured())
++            access.lock()
++            access.unlock()
++            assertFalse(permission.captured())
++            advanceUntilIdle()
++            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
++            reveal(vm)
++            requireNotNull(vm.state.value).secondaryButton.onClick()
++            advanceUntilIdle()
++            assertTrue(permission.captured())
++            current = false
++            assertFalse(permission.captured())
++        }
++
++    @Test
++    fun unconfirmedAccountCannotStartBiometrics() =
++        runTest(dispatcher) {
++            val biometric = biometrics(true)
++            val vm = startedVm(owner = null, biometricRepository = biometric)
++            reveal(vm)
++            coVerify(exactly = 0) { biometric.requestBiometrics(any()) }
++            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
++        }
++
+@@ -340,0 +442,3 @@ class VKDetailVMTest {
++        keys: MutableStateFlow<String?> = MutableStateFlow(key),
++        access: AppAccessSession = AppAccessSession().apply { unlock() },
++        owner: ConfirmedAccountSelection? = ConfirmedAccountSelection { true },
+@@ -348 +452,2 @@ class VKDetailVMTest {
+-                every { observe(type) } returns flowOf(key)
++                every { observe(type) } returns keys
++                coEvery { confirm(type, any()) } returns owner
+@@ -353,0 +459 @@ class VKDetailVMTest {
++                access = access,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeSeedMismatchNoticeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeSeedMismatchNoticeTest.kt
 new file mode 100644
 index 000000000..7a287e9a2
