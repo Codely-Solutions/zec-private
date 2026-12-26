@@ -1,0 +1,55 @@
+package co.electriccoin.zcash.ui.screen.reviewtransaction
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.ButtonStyle
+import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
+import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
+import co.electriccoin.zcash.ui.design.util.stringRes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** One decision per payment attempt. A delayed tap can only answer its original prompt. */
+internal class PublicInputWarning {
+    private val pending = MutableStateFlow<ZashiConfirmationState?>(null)
+    val state = pending.asStateFlow()
+
+    suspend fun confirm(visit: ScreenVisit): Boolean {
+        if (!visit.isCurrent()) return false
+        val answer = CompletableDeferred<Boolean>()
+        val cancel: () -> Unit = { answer.complete(false) }
+        val prompt = ZashiConfirmationState(
+            icon = R.drawable.ic_reset_zashi_warning,
+            title = stringRes(R.string.private_public_input_title),
+            message = stringRes(R.string.private_public_input_message),
+            primaryAction = ButtonState(
+                text = stringRes(R.string.send_orchardWarning_continue),
+                style = ButtonStyle.DESTRUCTIVE1,
+                onClick = { answer.complete(true) },
+            ),
+            secondaryAction = ButtonState(text = stringRes(R.string.send_orchardWarning_cancel), onClick = cancel),
+            onBack = cancel,
+        )
+        if (!pending.compareAndSet(null, prompt)) return false
+        return try {
+            answer.await() && visit.isCurrent()
+        } finally {
+            pending.compareAndSet(prompt, null)
+        }
+    }
+}
+
+@Composable
+internal fun PublicInputPrompt(warning: PublicInputWarning, visit: ScreenVisit?) {
+    val prompt by warning.state.collectAsStateWithLifecycle()
+    DisposableEffect(warning, visit) {
+        onDispose { warning.state.value?.onBack?.invoke() }
+    }
+    ZashiConfirmationBottomSheet(prompt.takeIf { visit?.isCurrent() == true })
+}

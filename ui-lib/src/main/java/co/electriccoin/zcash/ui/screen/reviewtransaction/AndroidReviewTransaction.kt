@@ -18,4 +18,5 @@ fun AndroidReviewTransaction(args: ReviewTransactionArgs, entry: NavBackStackEnt
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler(enabled = state != null) { state?.onBack?.invoke() }
     state?.let { ReviewTransactionView(it) }
+    PublicInputPrompt(vm.publicInputs, visit)
 }

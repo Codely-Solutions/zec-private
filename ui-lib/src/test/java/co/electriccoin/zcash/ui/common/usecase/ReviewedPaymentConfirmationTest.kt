@@ -1,6 +1,11 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.TransactionPool
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputWarning
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
@@ -85,9 +90,49 @@ class ReviewedPaymentConfirmationTest {
         coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
     }
 
-    private class Fixture {
+    @Test
+    fun publicInputConsentIsSingleUseAndRechecksOwnership() = runTest {
+        val fixture = Fixture(publicAmount = 100L)
+        val warning = PublicInputWarning()
+        suspend fun attempt() = fixture.approve { warning.confirm(fixture.visit) }
+        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
+        val first = checkNotNull(warning.state.value)
+        first.onBack()
+        cancelled.await()
+        assertNull(warning.state.value)
+        val changed = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
+        val current = checkNotNull(warning.state.value)
+        first.primaryAction.onClick()
+        assertTrue(!changed.isCompleted)
+        fixture.sameOwner = false
+        current.primaryAction.onClick()
+        changed.await()
+        coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
+        fixture.sameOwner = true
+        val accepted = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
+        checkNotNull(warning.state.value).primaryAction.onClick()
+        accepted.await()
+        coVerify(exactly = 1) { fixture.biometrics.requestBiometrics(any()) }
+        assertIs<NavigationCommand.Replace>(fixture.deliver())
+    }
+
+    @Test
+    fun publicInputApprovalCannotSurviveLeavingReview() = runTest {
+        val fixture = Fixture(publicAmount = 1L)
+        fixture.approve {
+            fixture.visit.end()
+            true
+        }
+        coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
+    }
+
+    private class Fixture(publicAmount: Long = 0L) {
         val account = EditAccountFixtures.zodl()
-        val proposal = mockk<SendTransactionProposal>()
+        val proposal = mockk<SendTransactionProposal> {
+            every { this@mockk.proposal } returns mockk {
+                every { amountDrawnFrom(TransactionPool.TRANSPARENT) } returns Zatoshi(publicAmount)
+            }
+        }
         var sameOwner = true
         val visit = ScreenVisit()
         val biometrics = mockk<BiometricRepository>(relaxed = true)
@@ -135,7 +180,8 @@ class ReviewedPaymentConfirmationTest {
 
         fun attachPrefill(job: Job) = expected.attachPrefill(job)
 
-        suspend fun approve() = useCase.submitReviewed(expected, "review", visit)
+        suspend fun approve(confirm: suspend () -> Boolean = { error("Unexpected public input") }) =
+            useCase.submitReviewed(expected, "review", visit, confirm)
 
         fun deliver(): NavigationCommand? =
             (navigation.captured(entry) as? NavigationCommand.FromEntry)?.resolve?.invoke(entry)

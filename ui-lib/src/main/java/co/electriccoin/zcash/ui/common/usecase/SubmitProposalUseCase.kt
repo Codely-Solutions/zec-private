@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
 import cash.z.ecc.android.sdk.model.Proposal
+import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -119,7 +120,12 @@ class SubmitProposalUseCase(
         }
     }
 
-    internal suspend fun submitReviewed(expected: ReviewedPayment, entryId: String, visit: ScreenVisit) {
+    internal suspend fun submitReviewed(
+        expected: ReviewedPayment,
+        entryId: String,
+        visit: ScreenVisit,
+        confirmPublicInputs: suspend () -> Boolean,
+    ) {
         val permitted = {
             reviews?.permits(expected) == true &&
                 preparation?.isPublished(expected.owner.account, expected.proposal) == true
@@ -129,6 +135,11 @@ class SubmitProposalUseCase(
         }
         if (!visit.isCurrent() || !canApprove() || !submissionMutex.tryLock()) return
         try {
+            // For software payments the SDK counts PQ coins under TRANSPARENT. Shielding and
+            // migration proposals use different input rules and never enter this review.
+            val spendsPublicFunds = expected.owner.account is ZodlAccount &&
+                expected.proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value > 0L
+            if (spendsPublicFunds && (!confirmPublicInputs() || !visit.isCurrent() || !canApprove())) return
             authenticate()
             navigationRouter.navigateFromVisit(entryId, canApprove) {
                 approveReviewedPayment(expected, permitted)

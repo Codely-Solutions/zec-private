@@ -53980,38 +53980,39 @@ index d950f7042..2d958e342 100644
 +    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-index 43f1b5a78..9000aea42 100644
+index 43f1b5a78..2b26d731a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-@@ -4,0 +5,5 @@ import androidx.annotation.VisibleForTesting
+@@ -4,0 +5,6 @@ import androidx.annotation.VisibleForTesting
 +import cash.z.ecc.android.sdk.model.Proposal
++import cash.z.ecc.android.sdk.model.TransactionPool
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +11,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +12,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.ScreenVisit
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.deliverFromVisit
 +import co.electriccoin.zcash.ui.common.repository.MigrationSweepRepository
-@@ -15,0 +25 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+@@ -15,0 +26 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -27,0 +38 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -27,0 +39 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
-@@ -33,0 +45 @@ import kotlinx.coroutines.launch
+@@ -33,0 +46 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.sync.Mutex
-@@ -47,0 +60,4 @@ class SubmitProposalUseCase(
+@@ -47,0 +61,4 @@ class SubmitProposalUseCase(
 +    private val reviews: ReviewedPaymentStore? = null,
 +    private val preparation: PreparePaymentReviewUseCase? = null,
 +    private val reviewedPayments: QueueReviewedPaymentUseCase? = null,
 +    private val appAccess: AppAccessSession? = null,
-@@ -48,0 +65,3 @@ class SubmitProposalUseCase(
+@@ -48,0 +66,3 @@ class SubmitProposalUseCase(
 +    private val submissionMutex = Mutex()
 +    private var submittedReviewId: String? = null
 +    private var lastApprovedSwapReference: String? = null
-@@ -58,0 +78 @@ class SubmitProposalUseCase(
+@@ -58,0 +79 @@ class SubmitProposalUseCase(
 +        if (!submissionMutex.tryLock()) return
-@@ -60,10 +80 @@ class SubmitProposalUseCase(
+@@ -60,10 +81 @@ class SubmitProposalUseCase(
 -            biometricRepository.requestBiometrics(
 -                request =
 -                    BiometricRequest(
@@ -54023,7 +54024,7 @@ index 43f1b5a78..9000aea42 100644
 -                    )
 -            )
 +            authenticate()
-@@ -79,14 +90,2 @@ class SubmitProposalUseCase(
+@@ -79,14 +91,2 @@ class SubmitProposalUseCase(
 -            val proposal =
 -                when (account) {
 -                    is KeystoneAccount -> keystoneProposalRepository.getTransactionProposal()
@@ -54040,7 +54041,7 @@ index 43f1b5a78..9000aea42 100644
 -            }
 +            val proposal = loadProposal(account)
 +            if (proposal is SwapTransactionProposal) prepareSwapTracking(proposal)
-@@ -115,0 +115,156 @@ class SubmitProposalUseCase(
+@@ -115,0 +116,166 @@ class SubmitProposalUseCase(
 +        } catch (e: IllegalStateException) {
 +            navigateToError(ErrorArgs.General(e))
 +        } finally {
@@ -54048,7 +54049,12 @@ index 43f1b5a78..9000aea42 100644
 +        }
 +    }
 +
-+    internal suspend fun submitReviewed(expected: ReviewedPayment, entryId: String, visit: ScreenVisit) {
++    internal suspend fun submitReviewed(
++        expected: ReviewedPayment,
++        entryId: String,
++        visit: ScreenVisit,
++        confirmPublicInputs: suspend () -> Boolean,
++    ) {
 +        val permitted = {
 +            reviews?.permits(expected) == true &&
 +                preparation?.isPublished(expected.owner.account, expected.proposal) == true
@@ -54058,6 +54064,11 @@ index 43f1b5a78..9000aea42 100644
 +        }
 +        if (!visit.isCurrent() || !canApprove() || !submissionMutex.tryLock()) return
 +        try {
++            // For software payments the SDK counts PQ coins under TRANSPARENT. Shielding and
++            // migration proposals use different input rules and never enter this review.
++            val spendsPublicFunds = expected.owner.account is ZodlAccount &&
++                expected.proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value > 0L
++            if (spendsPublicFunds && (!confirmPublicInputs() || !visit.isCurrent() || !canApprove())) return
 +            authenticate()
 +            navigationRouter.navigateFromVisit(entryId, canApprove) {
 +                approveReviewedPayment(expected, permitted)
@@ -54197,7 +54208,7 @@ index 43f1b5a78..9000aea42 100644
 +        val reference = proposal.destination.address
 +        check(reference != lastApprovedSwapReference && metadataRepository.getSwapMetadata(reference) == null) {
 +            "This swap is already tracked. Check its status before funding."
-@@ -116,0 +272,7 @@ class SubmitProposalUseCase(
+@@ -116,0 +283,7 @@ class SubmitProposalUseCase(
 +        processSwapTransaction.persistBeforeFunding(proposal)
 +        lastApprovedSwapReference = reference
 +        val selectedSwapAsset = proposal.quote.destinationAsset
@@ -64023,7 +64034,7 @@ index d54443e9d..5c641e87b 100644
 +                }
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt
-index 227797764..d68cce7f9 100644
+index 227797764..a6a61da26 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt
 @@ -4,0 +5,4 @@ import androidx.compose.runtime.Composable
@@ -64041,6 +64052,69 @@ index 227797764..d68cce7f9 100644
 @@ -13 +19 @@ fun AndroidReviewTransaction() {
 -    BackHandler { state?.onBack?.invoke() }
 +    BackHandler(enabled = state != null) { state?.onBack?.invoke() }
+@@ -14,0 +21 @@ fun AndroidReviewTransaction() {
++    PublicInputPrompt(vm.publicInputs, visit)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
+new file mode 100644
+index 000000000..ce7564177
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
+@@ -0,0 +1,55 @@
++package co.electriccoin.zcash.ui.screen.reviewtransaction
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.ButtonStyle
++import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
++import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
++import co.electriccoin.zcash.ui.design.util.stringRes
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++
++/** One decision per payment attempt. A delayed tap can only answer its original prompt. */
++internal class PublicInputWarning {
++    private val pending = MutableStateFlow<ZashiConfirmationState?>(null)
++    val state = pending.asStateFlow()
++
++    suspend fun confirm(visit: ScreenVisit): Boolean {
++        if (!visit.isCurrent()) return false
++        val answer = CompletableDeferred<Boolean>()
++        val cancel: () -> Unit = { answer.complete(false) }
++        val prompt = ZashiConfirmationState(
++            icon = R.drawable.ic_reset_zashi_warning,
++            title = stringRes(R.string.private_public_input_title),
++            message = stringRes(R.string.private_public_input_message),
++            primaryAction = ButtonState(
++                text = stringRes(R.string.send_orchardWarning_continue),
++                style = ButtonStyle.DESTRUCTIVE1,
++                onClick = { answer.complete(true) },
++            ),
++            secondaryAction = ButtonState(text = stringRes(R.string.send_orchardWarning_cancel), onClick = cancel),
++            onBack = cancel,
++        )
++        if (!pending.compareAndSet(null, prompt)) return false
++        return try {
++            answer.await() && visit.isCurrent()
++        } finally {
++            pending.compareAndSet(prompt, null)
++        }
++    }
++}
++
++@Composable
++internal fun PublicInputPrompt(warning: PublicInputWarning, visit: ScreenVisit?) {
++    val prompt by warning.state.collectAsStateWithLifecycle()
++    DisposableEffect(warning, visit) {
++        onDispose { warning.state.value?.onBack?.invoke() }
++    }
++    ZashiConfirmationBottomSheet(prompt.takeIf { visit?.isCurrent() == true })
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt
 index 479babd2e..b898e84bc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt
@@ -64049,7 +64123,7 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..59842d9de 100644
+index 7f73faf20..9e697946b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -64087,7 +64161,8 @@ index 7f73faf20..59842d9de 100644
 +    private val preparation: PreparePaymentReviewUseCase,
 +    private val args: ReviewTransactionArgs,
 +    private val entryId: String,
-@@ -62,0 +69,10 @@ class ReviewTransactionVM(
+@@ -62,0 +69,11 @@ class ReviewTransactionVM(
++    internal val publicInputs = PublicInputWarning()
 +    private val visit = MutableStateFlow<ScreenVisit?>(null)
 +
 +    internal fun onVisit(current: ScreenVisit?) {
@@ -64098,7 +64173,7 @@ index 7f73faf20..59842d9de 100644
 +        expected?.takeIf { it.id == args.reviewId && it.proposal === published && reviews.permits(it) }
 +    }
 +
-@@ -67,8 +83,7 @@ class ReviewTransactionVM(
+@@ -67,8 +84,7 @@ class ReviewTransactionVM(
 -    private val exchangeRate =
 -        flow {
 -            emit(getExchangeRate())
@@ -64114,7 +64189,7 @@ index 7f73faf20..59842d9de 100644
 +            state
 +        }
 +    }
-@@ -78 +93,9 @@ class ReviewTransactionVM(
+@@ -78 +94,9 @@ class ReviewTransactionVM(
 -    private val baseState =
 +    private val baseState = reviewed.flatMapLatest { expected ->
 +        if (expected == null) return@flatMapLatest flowOf(null)
@@ -64125,14 +64200,14 @@ index 7f73faf20..59842d9de 100644
 +        } else {
 +            proposal.destination.address
 +        }
-@@ -80,4 +103,2 @@ class ReviewTransactionVM(
+@@ -80,4 +104,2 @@ class ReviewTransactionVM(
 -            combine(observeSelectedWalletAccount.require(), observeAccountIcon.observeAll()) { wallet, colors ->
 -                wallet to observeAccountIcon.iconOf(colors, wallet)
 -            },
 -            observeProposal.filterSend(),
 +            observeAccountIcon.observeAll(),
 +            observeContactByAddress(recipient),
-@@ -86,36 +107,7 @@ class ReviewTransactionVM(
+@@ -86,36 +108,7 @@ class ReviewTransactionVM(
 -            getWalletAccounts.observe()
 -        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
 -            Quintuple(wallet, zecSend, isReceiverExpanded, exchangeRate, accounts)
@@ -64176,9 +64251,9 @@ index 7f73faf20..59842d9de 100644
 +                is Zip321TransactionProposal -> createZip321State(proposal, contact, account, icon, expanded, rate)
 +                else -> createState(account, icon, proposal, contact, rate, accounts)
 +            } to expected
-@@ -122,0 +115 @@ class ReviewTransactionVM(
+@@ -122,0 +116 @@ class ReviewTransactionVM(
 +    }
-@@ -125,2 +118,11 @@ class ReviewTransactionVM(
+@@ -125,2 +119,11 @@ class ReviewTransactionVM(
 -        combine(baseState, orchardWarningSheet) { base, sheet ->
 -            base.copy(orchardWarningSheet = sheet)
 +        combine(baseState, orchardWarningSheet, visit) { base, sheet, displayedVisit ->
@@ -64192,35 +64267,35 @@ index 7f73faf20..59842d9de 100644
 +                    orchardWarningSheet = sheet?.copy(onBack = { onBack(displayedVisit, expected) }),
 +                )
 +            }
-@@ -140 +142,2 @@ class ReviewTransactionVM(
+@@ -140 +143,2 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend().first { it.proposal.usesOrchardInputs() }
 +            val expected = reviewed.filterNotNull().first()
 +            if (!expected.proposal.proposal.usesOrchardInputs()) return@launch
-@@ -145 +148 @@ class ReviewTransactionVM(
+@@ -145 +149 @@ class ReviewTransactionVM(
 -                    onCancel = ::onOrchardWarningCancel,
 +                    onCancel = { onBack(visit.value, expected) },
-@@ -168 +171 @@ class ReviewTransactionVM(
+@@ -168 +172 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_amountSummary),
 +                    title = stringRes(R.string.private_total_zec_to_spend),
-@@ -187 +190 @@ class ReviewTransactionVM(
+@@ -187 +191 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -215 +218 @@ class ReviewTransactionVM(
+@@ -215 +219 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = {}
-@@ -217 +220 @@ class ReviewTransactionVM(
+@@ -217 +221 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = {},
-@@ -274 +277 @@ class ReviewTransactionVM(
+@@ -274 +278 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -289 +292 @@ class ReviewTransactionVM(
+@@ -289 +293 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = {}
-@@ -291 +294 @@ class ReviewTransactionVM(
+@@ -291 +295 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = {},
-@@ -296,6 +299,10 @@ class ReviewTransactionVM(
+@@ -296,6 +300,10 @@ class ReviewTransactionVM(
 -    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
 -
 -    // "Continue anyway": dismiss the sheet and stay on the review screen; the user still has to tap
@@ -64237,21 +64312,23 @@ index 7f73faf20..59842d9de 100644
 +            orchardWarningSheet.value = null
 +            NavigationCommand.Back
 +        }
-@@ -304,3 +311 @@ class ReviewTransactionVM(
+@@ -304,3 +312 @@ class ReviewTransactionVM(
 -    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
 -    // Send, reusing the screen's existing cancel-proposal-flow action.
 -    private fun onOrchardWarningCancel() {
 +    private fun onOrchardWarningContinue() {
-@@ -308 +312,0 @@ class ReviewTransactionVM(
+@@ -308 +313,0 @@ class ReviewTransactionVM(
 -        onBack()
-@@ -311,3 +315,3 @@ class ReviewTransactionVM(
+@@ -311,3 +316,5 @@ class ReviewTransactionVM(
 -    private fun onConfirmClick() {
 -        if (onConfirmClickJob?.isActive == true) return
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
 +    private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
 +        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
-+        onConfirmClickJob = viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, displayedVisit) }
-@@ -360,0 +365,15 @@ internal fun orchardWarningSheetState(
++        onConfirmClickJob = viewModelScope.launch {
++            submitProposal.submitReviewed(expected, entryId, displayedVisit) { publicInputs.confirm(displayedVisit) }
++        }
+@@ -360,0 +368,15 @@ internal fun orchardWarningSheetState(
 +
 +internal fun unavailableReview(
 +    @androidx.annotation.StringRes reason: Int = R.string.private_review_unavailable_title,
@@ -68796,22 +68873,23 @@ index 000000000..d89066e86
 +        .multiply(BigDecimal("100"))
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteScreen.kt
-index d9d650c3d..cd5bc5f51 100644
+index d9d650c3d..2f2990ab0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteScreen.kt
-@@ -5,0 +6,4 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -5,0 +6,5 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.navigation.NavBackStackEntry
 +import androidx.compose.runtime.SideEffect
 +import co.electriccoin.zcash.ui.rememberScreenVisit
++import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputPrompt
 +import org.koin.core.parameter.parametersOf
-@@ -10,2 +14,4 @@ import org.koin.androidx.compose.koinViewModel
+@@ -10,2 +15,4 @@ import org.koin.androidx.compose.koinViewModel
 -fun SwapQuoteScreen() {
 -    val vm = koinViewModel<SwapQuoteVM>()
 +fun SwapQuoteScreen(entry: NavBackStackEntry) {
 +    val vm = koinViewModel<SwapQuoteVM> { parametersOf(entry.id) }
 +    val visit = rememberScreenVisit(entry)
 +    SideEffect { vm.onVisit(visit) }
-@@ -13 +19,9 @@ fun SwapQuoteScreen() {
+@@ -13 +20,10 @@ fun SwapQuoteScreen() {
 -    SwapQuoteView(state)
 +    val displayed = state
 +    SwapQuoteView(
@@ -68822,6 +68900,7 @@ index d9d650c3d..cd5bc5f51 100644
 +            displayed
 +        }
 +    )
++    PublicInputPrompt(vm.publicInputs, visit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteState.kt
 index 2ceac399f..cd65a938b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteState.kt
@@ -68851,25 +68930,26 @@ index 2ceac399f..cd65a938b 100644
 +    val showInline: Boolean = true,
 +    val detailItem: SwapQuoteInfoItem? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
-index 9f37c1d93..84ff6ccaa 100644
+index 9f37c1d93..f7e6e8301 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
-@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputWarning
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
-@@ -12,0 +16 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 +import co.electriccoin.zcash.ui.common.model.SwapMode
-@@ -15,0 +20 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+@@ -15,0 +21 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
-@@ -17,0 +23,5 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -17,0 +24,5 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotal
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalUsd
 +import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
-@@ -30,2 +40,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -30,2 +41,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 -import co.electriccoin.zcash.ui.screen.swap.orconfirmation.ORSwapConfirmationArgs
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
@@ -68879,23 +68959,23 @@ index 9f37c1d93..84ff6ccaa 100644
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.collectLatest
 +import kotlinx.coroutines.flow.flow
-@@ -36,3 +51 @@ import kotlinx.coroutines.flow.combine
+@@ -36,3 +52 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.launchIn
 -import kotlinx.coroutines.flow.onEach
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -40,0 +54 @@ import kotlinx.coroutines.launch
+@@ -40,0 +55 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -43 +56,0 @@ import kotlin.time.Clock
+@@ -43 +57,0 @@ import kotlin.time.Clock
 -import kotlin.time.Duration.Companion.minutes
-@@ -48 +61 @@ internal class SwapQuoteVM(
+@@ -48 +62 @@ internal class SwapQuoteVM(
 -    applicationStateProvider: ApplicationStateProvider,
 +    @Suppress("UNUSED_PARAMETER") applicationStateProvider: ApplicationStateProvider,
-@@ -54,0 +68,3 @@ internal class SwapQuoteVM(
+@@ -54,0 +69,3 @@ internal class SwapQuoteVM(
 +    private val independentPrices: IndependentPriceProvider,
 +    private val reviews: ReviewedPaymentStore? = null,
 +    private val entryId: String = "",
-@@ -55,0 +72,23 @@ internal class SwapQuoteVM(
+@@ -55,0 +73,24 @@ internal class SwapQuoteVM(
 +    private companion object {
 +        const val PRICE_CLOCK_INTERVAL_MILLIS = 1_000L
 +        const val PRICE_REVIEW_BUDGET_MILLIS = 8_000L
@@ -68903,6 +68983,7 @@ index 9f37c1d93..84ff6ccaa 100644
 +
 +    private class Dismissal(val quote: SwapQuoteData?)
 +    private var closing: Dismissal? = null
++    internal val publicInputs = PublicInputWarning()
 +    private var visit: ScreenVisit? = null
 +
 +    internal fun onVisit(current: ScreenVisit?) {
@@ -68919,17 +69000,17 @@ index 9f37c1d93..84ff6ccaa 100644
 +
 +    private val unavailableReview = unavailableSwapReview { closeQuote { navigationRouter.back() } }
 +
-@@ -58 +97 @@ internal class SwapQuoteVM(
+@@ -58 +99 @@ internal class SwapQuoteVM(
 -            swapRepository.quote.filterNotNull(),
 +            swapRepository.quote,
-@@ -61 +100,3 @@ internal class SwapQuoteVM(
+@@ -61 +102,3 @@ internal class SwapQuoteVM(
 -        ) { quote, proposal, account ->
 +            priceCheck,
 +            clock,
 +        ) { quote, proposal, account, check, now ->
-@@ -62,0 +104 @@ internal class SwapQuoteVM(
+@@ -62,0 +106 @@ internal class SwapQuoteVM(
 +                null -> unavailableReview
-@@ -64,2 +106,15 @@ internal class SwapQuoteVM(
+@@ -64,2 +108,15 @@ internal class SwapQuoteVM(
 -                is SwapQuoteData.Error -> createErrorState(quote)
 -                is SwapQuoteData.Success -> createState(proposal, quote, account)
 +                is SwapQuoteData.Error -> createErrorState(quote.mode, quote.exception)
@@ -68947,10 +69028,10 @@ index 9f37c1d93..84ff6ccaa 100644
 +                        createState(funding, quote, bound?.owner?.account ?: account, check, now)
 +                    }
 +                }
-@@ -70 +125 @@ internal class SwapQuoteVM(
+@@ -70 +127 @@ internal class SwapQuoteVM(
 -            initialValue = null
 +            initialValue = unavailableReview.takeIf { swapRepository.quote.value == null }
-@@ -74,7 +129,23 @@ internal class SwapQuoteVM(
+@@ -74,7 +131,23 @@ internal class SwapQuoteVM(
 -        applicationStateProvider
 -            .observeOnForeground()
 -            .onEach {
@@ -68981,7 +69062,7 @@ index 9f37c1d93..84ff6ccaa 100644
 +                        }
 +                        priceCheck.value = BoundPriceCheck(quote, fee, checked)
 +                    }
-@@ -82 +153,12 @@ internal class SwapQuoteVM(
+@@ -82 +155,12 @@ internal class SwapQuoteVM(
 -            }.launchIn(viewModelScope)
 +        }
 +    }
@@ -68995,10 +69076,10 @@ index 9f37c1d93..84ff6ccaa 100644
 +                cancelSwapQuote.cancelDisplayedFrom(entryId, current, quote, draft)
 +            }
 +        }
-@@ -86 +168 @@ internal class SwapQuoteVM(
+@@ -86 +170 @@ internal class SwapQuoteVM(
 -        proposal: TransactionProposal?,
 +        proposal: SwapTransactionProposal?,
-@@ -88,7 +170,31 @@ internal class SwapQuoteVM(
+@@ -88,7 +172,31 @@ internal class SwapQuoteVM(
 -        account: WalletAccount
 -    ): SwapQuoteState.Success =
 -        swapQuoteSuccessMapper.createState(
@@ -69013,12 +69094,12 @@ index 9f37c1d93..84ff6ccaa 100644
 +        val fee = quote.quote.getTotalFeesZatoshi(proposal?.proposal)
 +            .convertZatoshiToZec()
 +        val assessment = check.current(quote.quote, fee, nowMillis)
-+        fun reviewedAction(action: () -> Unit) {
++        fun stillReviewed(): Boolean {
 +            val now = Clock.System.now()
-+            if (closing?.quote === quote || swapRepository.quote.value !== quote || now >= quote.quote.deadline) return
++            if (closing?.quote === quote || swapRepository.quote.value !== quote) return false
++            if (now >= quote.quote.deadline) return false
 +            val current = priceCheck.value.current(quote.quote, fee, now.toEpochMilliseconds())
-+            if (current != assessment || current == IndependentPriceCheck.Checking) return
-+            action()
++            return current == assessment && current != IndependentPriceCheck.Checking
 +        }
 +        return swapQuoteSuccessMapper.createState(
 +            state = SwapQuoteInternalState(proposal, quote.quote, account),
@@ -69028,8 +69109,8 @@ index 9f37c1d93..84ff6ccaa 100644
 +                    closeQuote { cancelSwapQuote.cancelDisplayedFrom(entryId, opened::isCurrent, quote, proposal) }
 +                }
 +            },
-+            onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick(proposal, quote) } },
-+            onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap(quote) } },
++            onSubmitQuoteClick = { if (stillReviewed()) onSubmitQuoteClick(proposal, quote, ::stillReviewed) },
++            onNavigateToOnRampSwap = { if (stillReviewed()) onNavigateToOnRampSwap(quote) },
 +            priceCheck = assessment,
 +            expired = { !quote.canFund() },
 +            onExpiredBack = {
@@ -69037,28 +69118,28 @@ index 9f37c1d93..84ff6ccaa 100644
 +                    cancelSwapQuote.cancelExpiredFrom(entryId, active::isCurrent, quote, proposal)
 +                }
 +            },
-@@ -95,0 +202 @@ internal class SwapQuoteVM(
+@@ -95,0 +204 @@ internal class SwapQuoteVM(
 +    }
-@@ -97 +204,5 @@ internal class SwapQuoteVM(
+@@ -97 +206,5 @@ internal class SwapQuoteVM(
 -    private fun onNavigateToOnRampSwap() = navigationRouter.forward(ORSwapConfirmationArgs)
 +    private fun onNavigateToOnRampSwap(expected: SwapQuoteData.Success) {
 +        if (swapRepository.quote.value === expected && expected.canFund() && expected.incoming?.permits() == true) {
 +            navigationRouter.forward(BoundDepositArgs(expected.publicationId))
 +        }
 +    }
-@@ -99 +210,4 @@ internal class SwapQuoteVM(
+@@ -99 +212,4 @@ internal class SwapQuoteVM(
 -    private fun createErrorState(quote: SwapQuoteData.Error): SwapQuoteState.Error {
 +    private fun createErrorState(
 +        mode: SwapMode,
 +        exception: Exception,
 +    ): SwapQuoteState.Error {
-@@ -101 +215 @@ internal class SwapQuoteVM(
+@@ -101 +217 @@ internal class SwapQuoteVM(
 -            when (quote.exception) {
 +            when (exception) {
-@@ -106 +220 @@ internal class SwapQuoteVM(
+@@ -106 +222 @@ internal class SwapQuoteVM(
 -                is QuoteLowAmountException if quote.exception.amountFormatted != null -> {
 +                is QuoteLowAmountException if exception.amountFormatted != null -> {
-@@ -109,3 +223,4 @@ internal class SwapQuoteVM(
+@@ -109,3 +225,4 @@ internal class SwapQuoteVM(
 -                        stringResByDynamicCurrencyNumber(
 -                            amount = quote.exception.amountFormatted,
 -                            ticker = quote.exception.asset.tokenTicker
@@ -69066,33 +69147,33 @@ index 9f37c1d93..84ff6ccaa 100644
 +                            amount = exception.amountFormatted,
 +                            ticker = exception.asset.tokenTicker,
 +                            minDecimals = 0,
-@@ -120 +235 @@ internal class SwapQuoteVM(
+@@ -120 +237 @@ internal class SwapQuoteVM(
 -                is ResponseWithNearErrorException if !quote.exception.error.message
 +                is ResponseWithNearErrorException if !exception.error.message
-@@ -122 +237 @@ internal class SwapQuoteVM(
+@@ -122 +239 @@ internal class SwapQuoteVM(
 -                    stringRes(quote.exception.error.message)
 +                    stringRes(exception.error.message)
-@@ -126 +241 @@ internal class SwapQuoteVM(
+@@ -126 +243 @@ internal class SwapQuoteVM(
 -                    when (quote.mode) {
 +                    when (mode) {
-@@ -140 +255 @@ internal class SwapQuoteVM(
+@@ -140 +257 @@ internal class SwapQuoteVM(
 -                        when (quote.mode) {
 +                        when (mode) {
-@@ -149 +264 @@ internal class SwapQuoteVM(
+@@ -149 +266 @@ internal class SwapQuoteVM(
 -                        when (quote.mode) {
 +                        when (mode) {
-@@ -153 +268 @@ internal class SwapQuoteVM(
+@@ -153 +270 @@ internal class SwapQuoteVM(
 -                    onClick = ::onEditPaymentClick
 +                    onClick = ::onBack
-@@ -155 +270 @@ internal class SwapQuoteVM(
+@@ -155 +272 @@ internal class SwapQuoteVM(
 -            onBack = ::onBackDuringError
 +            onBack = ::onBack
-@@ -159 +274 @@ internal class SwapQuoteVM(
+@@ -159,3 +276 @@ internal class SwapQuoteVM(
 -    private fun onEditPaymentClick() = cancelSwapQuote()
-+    private fun onBack() = closeQuote { cancelSwapQuote() }
-@@ -161,3 +276,6 @@ internal class SwapQuoteVM(
--    private fun onBack() = cancelSwapQuote()
 -
+-    private fun onBack() = cancelSwapQuote()
++    private fun onBack() = closeQuote { cancelSwapQuote() }
+@@ -163 +278,6 @@ internal class SwapQuoteVM(
 -    private fun onBackDuringError() = cancelSwapQuote()
 +    private fun closeQuote(action: () -> Unit) {
 +        val displayed = swapRepository.quote.value
@@ -69100,17 +69181,25 @@ index 9f37c1d93..84ff6ccaa 100644
 +        closing = Dismissal(displayed)
 +        action()
 +    }
-@@ -165 +283,5 @@ internal class SwapQuoteVM(
+@@ -165 +285,13 @@ internal class SwapQuoteVM(
 -    private fun onSubmitQuoteClick() = viewModelScope.launch { submitProposal() }
-+    private fun onSubmitQuoteClick(proposal: SwapTransactionProposal?, quote: SwapQuoteData.Success) {
++    private fun onSubmitQuoteClick(
++        proposal: SwapTransactionProposal?,
++        quote: SwapQuoteData.Success,
++        stillReviewed: () -> Boolean,
++    ) {
 +        val active = visit ?: return
 +        val expected = proposal?.let { reviews?.findSwap(it, quote) } ?: return
-+        viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, active) }
++        viewModelScope.launch {
++            submitProposal.submitReviewed(expected, entryId, active) {
++                publicInputs.confirm(active) && stillReviewed()
++            }
++        }
 +    }
-@@ -167 +289 @@ internal class SwapQuoteVM(
+@@ -167 +299 @@ internal class SwapQuoteVM(
 -    private fun onCancelPaymentClick() = cancelSwap()
 +    private fun onCancelPaymentClick() = closeQuote { cancelSwap() }
-@@ -169,0 +292,15 @@ internal class SwapQuoteVM(
+@@ -169,0 +302,15 @@ internal class SwapQuoteVM(
 +private fun unavailableSwapReview(onBack: () -> Unit) = SwapQuoteState.Error(
 +    icon = imageRes(R.drawable.ic_swap_quote_error),
 +    title = stringRes(R.string.private_review_unavailable_title),
@@ -69126,9 +69215,9 @@ index 9f37c1d93..84ff6ccaa 100644
 +private fun TransactionProposal?.forQuoteMode(quote: SwapQuote): SwapTransactionProposal? =
 +    (this as? SwapTransactionProposal)?.takeIf { quote.mode != FLEX_INPUT && it.quote === quote }
 +
-@@ -177 +313,0 @@ internal data class SwapQuoteInternalState(
+@@ -177 +323,0 @@ internal data class SwapQuoteInternalState(
 -    val totalFees = quote.affiliateFee
-@@ -180,0 +317,16 @@ internal data class SwapQuoteInternalState(
+@@ -180,0 +327,16 @@ internal data class SwapQuoteInternalState(
 +
 +private data class BoundPriceCheck(
 +    val quote: SwapQuote,
@@ -77057,6 +77146,28 @@ index 813f56457..972dcc8f8 100644
 @@ -7 +6 @@
 -    <string translatable="false" name="accounts_zashi">Zodl</string>
 +    <string translatable="false" name="accounts_zashi">ZEC Private</string>
+diff --git a/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
+new file mode 100644
+index 000000000..2a305f7a5
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="private_public_input_title">¿Usar fondos públicos?</string>
++    <string name="private_public_input_message">Este pago usa fondos transparentes poscuánticos. Cualquiera puede ver las entradas públicas y sus importes. Combinarlas con fondos privados puede revelar vínculos entre pagos.</string>
++</resources>
+diff --git a/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
+new file mode 100644
+index 000000000..21741fc1e
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="private_public_input_title">Use public funds?</string>
++    <string name="private_public_input_message">This payment uses post-quantum transparent funds. Anyone can see the public inputs and their amounts. Combining them with shielded funds can reveal links between payments.</string>
++</resources>
 diff --git a/ui-lib/src/main/res/ui/swap/values/recipient_strings.xml b/ui-lib/src/main/res/ui/swap/values/recipient_strings.xml
 new file mode 100644
 index 000000000..18b16fe28
@@ -90032,13 +90143,18 @@ index c01988b65..0a719bf6a 100644
 +        refundAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt
 new file mode 100644
-index 000000000..c29d3a00c
+index 000000000..b31fee711
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,189 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.navigation.NavBackStackEntry
++import cash.z.ecc.android.sdk.model.TransactionPool
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputWarning
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.ScreenVisit
@@ -90123,9 +90239,49 @@ index 000000000..c29d3a00c
 +        coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
 +    }
 +
-+    private class Fixture {
++    @Test
++    fun publicInputConsentIsSingleUseAndRechecksOwnership() = runTest {
++        val fixture = Fixture(publicAmount = 100L)
++        val warning = PublicInputWarning()
++        suspend fun attempt() = fixture.approve { warning.confirm(fixture.visit) }
++        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
++        val first = checkNotNull(warning.state.value)
++        first.onBack()
++        cancelled.await()
++        assertNull(warning.state.value)
++        val changed = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
++        val current = checkNotNull(warning.state.value)
++        first.primaryAction.onClick()
++        assertTrue(!changed.isCompleted)
++        fixture.sameOwner = false
++        current.primaryAction.onClick()
++        changed.await()
++        coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
++        fixture.sameOwner = true
++        val accepted = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
++        checkNotNull(warning.state.value).primaryAction.onClick()
++        accepted.await()
++        coVerify(exactly = 1) { fixture.biometrics.requestBiometrics(any()) }
++        assertIs<NavigationCommand.Replace>(fixture.deliver())
++    }
++
++    @Test
++    fun publicInputApprovalCannotSurviveLeavingReview() = runTest {
++        val fixture = Fixture(publicAmount = 1L)
++        fixture.approve {
++            fixture.visit.end()
++            true
++        }
++        coVerify(exactly = 0) { fixture.biometrics.requestBiometrics(any()) }
++    }
++
++    private class Fixture(publicAmount: Long = 0L) {
 +        val account = EditAccountFixtures.zodl()
-+        val proposal = mockk<SendTransactionProposal>()
++        val proposal = mockk<SendTransactionProposal> {
++            every { this@mockk.proposal } returns mockk {
++                every { amountDrawnFrom(TransactionPool.TRANSPARENT) } returns Zatoshi(publicAmount)
++            }
++        }
 +        var sameOwner = true
 +        val visit = ScreenVisit()
 +        val biometrics = mockk<BiometricRepository>(relaxed = true)
@@ -90173,7 +90329,8 @@ index 000000000..c29d3a00c
 +
 +        fun attachPrefill(job: Job) = expected.attachPrefill(job)
 +
-+        suspend fun approve() = useCase.submitReviewed(expected, "review", visit)
++        suspend fun approve(confirm: suspend () -> Boolean = { error("Unexpected public input") }) =
++            useCase.submitReviewed(expected, "review", visit, confirm)
 +
 +        fun deliver(): NavigationCommand? =
 +            (navigation.captured(entry) as? NavigationCommand.FromEntry)?.resolve?.invoke(entry)
@@ -97209,6 +97366,56 @@ index 000000000..9d025beda
 +        toggle.assertIsOn().assertIsNotEnabled()
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
+new file mode 100644
+index 000000000..39ce382f8
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
+@@ -0,0 +1,44 @@
++package co.electriccoin.zcash.ui.screen.reviewtransaction
++
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp-port-xxhdpi")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class PublicInputWarningRenderTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun showPublicInputDisclosureAndAllowCancellation() {
++        val warning = PublicInputWarning()
++        val visit = ScreenVisit()
++        var approved: Boolean? = null
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                PublicInputPrompt(warning, visit)
++                LaunchedEffect(Unit) { approved = warning.confirm(visit) }
++            }
++        }
++        compose.onNodeWithText("Use public funds?").assertIsDisplayed()
++        compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Continue anyway").performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText("Cancel").performScrollTo().performClick()
++        compose.runOnIdle { assertEquals(false, approved) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 index 8ad312da8..b74eaf7df 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
@@ -101046,7 +101253,7 @@ index 38427672d..f0380a285 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-index 3027e6cda..28307a246 100644
+index 3027e6cda..c7ecd0179 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -101196,9 +101403,9 @@ index 3027e6cda..28307a246 100644
 +        assertTrue(poor.priceCheck?.isWarning == true)
 +        assertEquals("Swap anyway", poor.primaryButton.text.getString(RuntimeEnvironment.getApplication(), Locale.US))
 +        checking.primaryButton.onClick()
-+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
++        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
 +        poor.primaryButton.onClick()
-+        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any()) }
++        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any(), any()) }
 +    }
 +
 +    @Test
@@ -101235,9 +101442,9 @@ index 3027e6cda..28307a246 100644
 +
 +        assertEquals(null, delayed.resolve(entry))
 +        old.primaryButton.onClick()
-+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
++        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
 +        (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
-+        coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any()) }
++        coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any(), any()) }
 +        (vm.state.value as SwapQuoteState.Success).onBack()
 +        val back = pending.captured(entry) as NavigationCommand.FromEntry
 +        assertEquals(NavigationCommand.Back, back.resolve(entry))
@@ -101289,7 +101496,7 @@ index 3027e6cda..28307a246 100644
 +
 +        val unavailable = vm.state.value as SwapQuoteState.Error
 +        assertEquals(R.string.private_review_unavailable_title, unavailable.title.resourceId())
-+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
++        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
 +        unavailable.onBack()
 +        val back = pending.captured(entry) as NavigationCommand.FromEntry
 +        assertEquals(NavigationCommand.Back, back.resolve(entry))

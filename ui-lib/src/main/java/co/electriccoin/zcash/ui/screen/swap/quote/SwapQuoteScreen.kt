@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.runtime.SideEffect
 import co.electriccoin.zcash.ui.rememberScreenVisit
+import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputPrompt
 import org.koin.core.parameter.parametersOf
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
@@ -25,6 +26,7 @@ fun SwapQuoteScreen(entry: NavBackStackEntry) {
             displayed
         }
     )
+    PublicInputPrompt(vm.publicInputs, visit)
 }
 
 @Serializable

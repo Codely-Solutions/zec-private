@@ -66,6 +66,7 @@ class ReviewTransactionVM(
     private val args: ReviewTransactionArgs,
     private val entryId: String,
 ) : ViewModel() {
+    internal val publicInputs = PublicInputWarning()
     private val visit = MutableStateFlow<ScreenVisit?>(null)
 
     internal fun onVisit(current: ScreenVisit?) {
@@ -314,7 +315,9 @@ class ReviewTransactionVM(
 
     private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
         if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
-        onConfirmClickJob = viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, displayedVisit) }
+        onConfirmClickJob = viewModelScope.launch {
+            submitProposal.submitReviewed(expected, entryId, displayedVisit) { publicInputs.confirm(displayedVisit) }
+        }
     }
 
     private fun onAddContactClick(address: String) = navigationRouter.forward(AddZashiABContactArgs(address))

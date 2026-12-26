@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_public_input_title">¿Usar fondos públicos?</string>
+    <string name="private_public_input_message">Este pago usa fondos transparentes poscuánticos. Cualquiera puede ver las entradas públicas y sus importes. Combinarlas con fondos privados puede revelar vínculos entre pagos.</string>
+</resources>

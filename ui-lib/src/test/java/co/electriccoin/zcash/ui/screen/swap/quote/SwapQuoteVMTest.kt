@@ -229,9 +229,9 @@ class SwapQuoteVMTest {
         assertTrue(poor.priceCheck?.isWarning == true)
         assertEquals("Swap anyway", poor.primaryButton.text.getString(RuntimeEnvironment.getApplication(), Locale.US))
         checking.primaryButton.onClick()
-        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
         poor.primaryButton.onClick()
-        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any()) }
+        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any(), any()) }
     }
 
     @Test
@@ -268,9 +268,9 @@ class SwapQuoteVMTest {
 
         assertEquals(null, delayed.resolve(entry))
         old.primaryButton.onClick()
-        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
         (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
-        coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any()) }
+        coVerify(exactly = 1) { submit.submitReviewed(refEq(current), "review", any(), any()) }
         (vm.state.value as SwapQuoteState.Success).onBack()
         val back = pending.captured(entry) as NavigationCommand.FromEntry
         assertEquals(NavigationCommand.Back, back.resolve(entry))
@@ -322,7 +322,7 @@ class SwapQuoteVMTest {
 
         val unavailable = vm.state.value as SwapQuoteState.Error
         assertEquals(R.string.private_review_unavailable_title, unavailable.title.resourceId())
-        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any()) }
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
         unavailable.onBack()
         val back = pending.captured(entry) as NavigationCommand.FromEntry
         assertEquals(NavigationCommand.Back, back.resolve(entry))
