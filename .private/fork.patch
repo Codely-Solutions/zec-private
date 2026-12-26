@@ -53980,7 +53980,7 @@ index d950f7042..2d958e342 100644
 +    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-index 43f1b5a78..2b26d731a 100644
+index 43f1b5a78..817f8048a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 @@ -4,0 +5,6 @@ import androidx.annotation.VisibleForTesting
@@ -54041,14 +54041,12 @@ index 43f1b5a78..2b26d731a 100644
 -            }
 +            val proposal = loadProposal(account)
 +            if (proposal is SwapTransactionProposal) prepareSwapTracking(proposal)
-@@ -115,0 +116,166 @@ class SubmitProposalUseCase(
+@@ -115,0 +116,4 @@ class SubmitProposalUseCase(
 +        } catch (e: IllegalStateException) {
 +            navigateToError(ErrorArgs.General(e))
 +        } finally {
 +            submissionMutex.unlock()
-+        }
-+    }
-+
+@@ -118,0 +123,166 @@ class SubmitProposalUseCase(
 +    internal suspend fun submitReviewed(
 +        expected: ReviewedPayment,
 +        entryId: String,
@@ -54064,11 +54062,8 @@ index 43f1b5a78..2b26d731a 100644
 +        }
 +        if (!visit.isCurrent() || !canApprove() || !submissionMutex.tryLock()) return
 +        try {
-+            // For software payments the SDK counts PQ coins under TRANSPARENT. Shielding and
-+            // migration proposals use different input rules and never enter this review.
-+            val spendsPublicFunds = expected.owner.account is ZodlAccount &&
-+                expected.proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value > 0L
-+            if (spendsPublicFunds && (!confirmPublicInputs() || !visit.isCurrent() || !canApprove())) return
++            val accepted = expected.acceptsInputs(confirmPublicInputs)
++            if (!accepted || !visit.isCurrent() || !canApprove()) return
 +            authenticate()
 +            navigationRouter.navigateFromVisit(entryId, canApprove) {
 +                approveReviewedPayment(expected, permitted)
@@ -54208,7 +54203,7 @@ index 43f1b5a78..2b26d731a 100644
 +        val reference = proposal.destination.address
 +        check(reference != lastApprovedSwapReference && metadataRepository.getSwapMetadata(reference) == null) {
 +            "This swap is already tracked. Check its status before funding."
-@@ -116,0 +283,7 @@ class SubmitProposalUseCase(
++        }
 +        processSwapTransaction.persistBeforeFunding(proposal)
 +        lastApprovedSwapReference = reference
 +        val selectedSwapAsset = proposal.quote.destinationAsset
@@ -54216,6 +54211,15 @@ index 43f1b5a78..2b26d731a 100644
 +            tokenTicker = selectedSwapAsset.tokenTicker,
 +            chainTicker = selectedSwapAsset.chainTicker
 +        )
++    }
++
+@@ -133,0 +304,6 @@ class SubmitProposalUseCase(
++
++// Software proposals report PQ coins under TRANSPARENT. Shielding and migration use separate flows.
++private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend () -> Boolean): Boolean {
++    if (owner.account !is ZodlAccount) return true
++    return proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value == 0L || confirm()
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
 index 4003797c4..f237a3001 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
@@ -64056,10 +64060,10 @@ index 227797764..a6a61da26 100644
 +    PublicInputPrompt(vm.publicInputs, visit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
 new file mode 100644
-index 000000000..ce7564177
+index 000000000..32139b5e3
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,54 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.Composable
@@ -64083,7 +64087,6 @@ index 000000000..ce7564177
 +    val state = pending.asStateFlow()
 +
 +    suspend fun confirm(visit: ScreenVisit): Boolean {
-+        if (!visit.isCurrent()) return false
 +        val answer = CompletableDeferred<Boolean>()
 +        val cancel: () -> Unit = { answer.complete(false) }
 +        val prompt = ZashiConfirmationState(
@@ -64098,7 +64101,7 @@ index 000000000..ce7564177
 +            secondaryAction = ButtonState(text = stringRes(R.string.send_orchardWarning_cancel), onClick = cancel),
 +            onBack = cancel,
 +        )
-+        if (!pending.compareAndSet(null, prompt)) return false
++        if (!visit.isCurrent() || !pending.compareAndSet(null, prompt)) return false
 +        return try {
 +            answer.await() && visit.isCurrent()
 +        } finally {
@@ -68930,7 +68933,7 @@ index 2ceac399f..cd65a938b 100644
 +    val showInline: Boolean = true,
 +    val detailItem: SwapQuoteInfoItem? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
-index 9f37c1d93..f7e6e8301 100644
+index 9f37c1d93..f4f101072 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -69096,8 +69099,8 @@ index 9f37c1d93..f7e6e8301 100644
 +        val assessment = check.current(quote.quote, fee, nowMillis)
 +        fun stillReviewed(): Boolean {
 +            val now = Clock.System.now()
-+            if (closing?.quote === quote || swapRepository.quote.value !== quote) return false
-+            if (now >= quote.quote.deadline) return false
++            val changed = closing?.quote === quote || swapRepository.quote.value !== quote
++            if (changed || now >= quote.quote.deadline) return false
 +            val current = priceCheck.value.current(quote.quote, fee, now.toEpochMilliseconds())
 +            return current == assessment && current != IndependentPriceCheck.Checking
 +        }

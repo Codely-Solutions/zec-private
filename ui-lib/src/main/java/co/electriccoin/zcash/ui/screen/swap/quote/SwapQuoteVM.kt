@@ -178,8 +178,8 @@ internal class SwapQuoteVM(
         val assessment = check.current(quote.quote, fee, nowMillis)
         fun stillReviewed(): Boolean {
             val now = Clock.System.now()
-            if (closing?.quote === quote || swapRepository.quote.value !== quote) return false
-            if (now >= quote.quote.deadline) return false
+            val changed = closing?.quote === quote || swapRepository.quote.value !== quote
+            if (changed || now >= quote.quote.deadline) return false
             val current = priceCheck.value.current(quote.quote, fee, now.toEpochMilliseconds())
             return current == assessment && current != IndependentPriceCheck.Checking
         }

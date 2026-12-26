@@ -135,11 +135,8 @@ class SubmitProposalUseCase(
         }
         if (!visit.isCurrent() || !canApprove() || !submissionMutex.tryLock()) return
         try {
-            // For software payments the SDK counts PQ coins under TRANSPARENT. Shielding and
-            // migration proposals use different input rules and never enter this review.
-            val spendsPublicFunds = expected.owner.account is ZodlAccount &&
-                expected.proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value > 0L
-            if (spendsPublicFunds && (!confirmPublicInputs() || !visit.isCurrent() || !canApprove())) return
+            val accepted = expected.acceptsInputs(confirmPublicInputs)
+            if (!accepted || !visit.isCurrent() || !canApprove()) return
             authenticate()
             navigationRouter.navigateFromVisit(entryId, canApprove) {
                 approveReviewedPayment(expected, permitted)
@@ -303,4 +300,10 @@ class SubmitProposalUseCase(
             }
         }
     }
+}
+
+// Software proposals report PQ coins under TRANSPARENT. Shielding and migration use separate flows.
+private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend () -> Boolean): Boolean {
+    if (owner.account !is ZodlAccount) return true
+    return proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value == 0L || confirm()
 }

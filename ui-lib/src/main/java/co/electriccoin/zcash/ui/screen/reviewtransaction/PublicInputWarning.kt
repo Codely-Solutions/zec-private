@@ -21,7 +21,6 @@ internal class PublicInputWarning {
     val state = pending.asStateFlow()
 
     suspend fun confirm(visit: ScreenVisit): Boolean {
-        if (!visit.isCurrent()) return false
         val answer = CompletableDeferred<Boolean>()
         val cancel: () -> Unit = { answer.complete(false) }
         val prompt = ZashiConfirmationState(
@@ -36,7 +35,7 @@ internal class PublicInputWarning {
             secondaryAction = ButtonState(text = stringRes(R.string.send_orchardWarning_cancel), onClick = cancel),
             onBack = cancel,
         )
-        if (!pending.compareAndSet(null, prompt)) return false
+        if (!visit.isCurrent() || !pending.compareAndSet(null, prompt)) return false
         return try {
             answer.await() && visit.isCurrent()
         } finally {
