@@ -207,6 +207,17 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun savedSwapWithoutProviderDataStillProtectsTheDeposit() = runTest(dispatcher) {
+        val payment = data(sent, swapMetadata(SwapStatus.PENDING)).copy(
+            recipient = WalletAddress.Unified.new("fixture-deposit")
+        )
+        val detail = state(payment)
+        assertNotNull(assertIs<SendSwapState>(detail.info).depositAddress)
+        assertNull(detail.primaryButton)
+        assertFalse(payment.canSendAgain)
+    }
+
+    @Test
     fun completedSwapDoesNotWaitForAnUnavailableFee() = runTest(dispatcher) {
         val destination = SwapCatalogTestFixture.externalAssets.first()
         val zec = SwapCatalogTestFixture.nativeZec
@@ -245,7 +256,6 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendSwapState>(state.info)
         assertNull(info.depositAddress)
-        assertNull(info.onDepositAddressClick)
         assertNull(info.status)
         assertNull(info.message)
         assertEquals(stringRes(Zatoshi(10_000)), info.totalFees)

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +16,7 @@ import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.withStyle
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,17 +73,33 @@ class SwapDetailAmountRenderTest {
 
     @Test
     fun missingSwapDepositStillShowsPaymentStatus() {
+        swap(null)
+        compose.onNodeWithText("Deposit · Do not reuse").assertDoesNotExist()
+        compose.onNodeWithText("Status").assertIsDisplayed()
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
+        compose.onNodeWithText("Recipient").assertDoesNotExist()
+    }
+
+    @Test
+    fun historicalDepositCannotBeCopied() {
+        swap("old deposit")
+        compose.onNodeWithText("Deposit · Do not reuse").assertIsDisplayed()
+        compose.onNodeWithText("old deposit").assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    private fun swap(deposit: String?) {
         val state = SendSwapState(
             status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
             message = null,
             quoteHeader = SwapQuoteHeaderState(from = null, to = null),
-            depositAddress = null,
+            depositAddress = deposit?.let { stringRes(it).withStyle() },
             totalFees = null,
             recipientAddress = null,
             transactionId = stringRes("synthetic ID"),
             refundedAmount = null,
             onTransactionIdClick = {},
-            onDepositAddressClick = null,
             onRecipientAddressClick = null,
             maxSlippage = null,
             note = null,
@@ -92,10 +110,5 @@ class SwapDetailAmountRenderTest {
         compose.setContent {
             ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendSwap(state) }
         }
-        compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Sent to").assertDoesNotExist()
-        compose.onNodeWithText("More").performClick()
-        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
-        compose.onNodeWithText("Recipient").assertDoesNotExist()
     }
 }

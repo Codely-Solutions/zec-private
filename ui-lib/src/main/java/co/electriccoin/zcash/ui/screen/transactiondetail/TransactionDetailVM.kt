@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -213,11 +214,14 @@ class TransactionDetailVM(
         val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
         return when (transaction.transaction) {
             is SendTransaction -> {
+                val swap = transaction.swap ?: transaction.metadata.swapMetadata?.let {
+                    SwapQuoteStatusData(isLoading = false)
+                }
                 when {
-                    transaction.swap != null -> {
-                        val recipient = transaction.swap.recipientAddress
+                    swap != null -> {
+                        val recipient = swap.recipientAddress
                         val saved = transaction.metadata.swapMetadata
-                        val live = transaction.swap.status?.status
+                        val live = swap.status?.status
                         val funding = transaction.transaction
                         val pendingFunding = funding is SendTransaction.Pending &&
                             isPending(transaction) && saved?.fundingNotSubmitted != true
@@ -228,12 +232,12 @@ class TransactionDetailVM(
                         }
                         SendSwapState(
                             status = outcome,
-                            message = getSwapMessage.getMessage(transaction.swap.status),
+                            message = getSwapMessage.getMessage(swap.status),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(
-                                    swap = transaction.swap.status,
-                                    originAsset = transaction.swap.originAsset,
-                                    destinationAsset = transaction.swap.destinationAsset
+                                    swap = swap.status,
+                                    originAsset = swap.originAsset,
+                                    destinationAsset = swap.destinationAsset
                                 ),
                             depositAddress = address?.let { stringResByAddress(it) },
                             totalFees = createFeeStringRes(transaction),
@@ -244,14 +248,13 @@ class TransactionDetailVM(
                                     abbreviated = true
                                 ),
                             refundedAmount =
-                                transaction.swap.refund
+                                swap.refund
                                     ?.let {
                                         stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER)
                                     },
                             onTransactionIdClick = {
                                 onCopyToClipboard(transaction.transaction.id.txIdString())
                             },
-                            onDepositAddressClick = address?.let { { onCopyToClipboard(it) } },
                             onRecipientAddressClick =
                                 if (recipient == null) {
                                     null
@@ -259,11 +262,11 @@ class TransactionDetailVM(
                                     { onCopyToClipboard(recipient) }
                                 },
                             maxSlippage =
-                                transaction.swap.status?.maxSlippage?.let {
+                                swap.status?.maxSlippage?.let {
                                     stringResByNumber(it, 0) + stringRes("%")
                                 },
                             note = transaction.metadata.note?.let { stringRes(it) },
-                            isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
+                            isSlippageRealized = swap.status?.isSlippageRealized == true,
                             isPending = pendingFunding,
                             completedTimestamp = mapper.createTransactionDetailTimestamp(
                                 transaction.transaction.timestamp,
@@ -276,10 +279,10 @@ class TransactionDetailVM(
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
-                                    .subtract(transaction.swap.refund ?: java.math.BigDecimal.ZERO)
+                                    .subtract(swap.refund ?: java.math.BigDecimal.ZERO)
                                     .takeIf {
                                         transaction.transaction.timestamp != null && it.signum() > 0 &&
-                                            transaction.swap.status?.status ==
+                                            swap.status?.status ==
                                             co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
                                     }?.toPlainString()
                             },
@@ -427,7 +430,7 @@ class TransactionDetailVM(
                 )
             }
 
-            data.swap != null -> {
+            data.swap != null || data.metadata.swapMetadata != null -> {
                 null
             }
 
