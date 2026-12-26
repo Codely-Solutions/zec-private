@@ -55,7 +55,6 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailM
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState
 import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
-import co.electriccoin.zcash.ui.util.loggableNot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +62,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,7 +78,6 @@ class TransactionDetailVM(
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
 ) : ViewModel() {
-    val log = loggableNot("TransactionDetailVM")
     private val transaction =
         getTransactionDetailById
             .observe(transactionDetailArgs.transactionId)
@@ -202,7 +201,13 @@ class TransactionDetailVM(
 
     @Suppress("CyclomaticComplexMethod")
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
-        log("createTransactionInfoState ${transaction.transaction}")
+        fun onCopyToClipboard(text: String) {
+            if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
+                copyToClipboard(text)
+            }
+        }
+
+        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
         return when (transaction.transaction) {
             is SendTransaction -> {
                 when {
@@ -227,10 +232,7 @@ class TransactionDetailVM(
                                     originAsset = transaction.swap.originAsset,
                                     destinationAsset = transaction.swap.destinationAsset
                                 ),
-                            depositAddress =
-                                stringResByAddress(
-                                    value = transaction.recipient?.address.orEmpty()
-                                ),
+                            depositAddress = address?.let { stringResByAddress(it) },
                             totalFees = createFeeStringRes(transaction),
                             recipientAddress = recipient?.let { stringResByAddress(it) },
                             transactionId =
@@ -246,9 +248,7 @@ class TransactionDetailVM(
                             onTransactionIdClick = {
                                 onCopyToClipboard(transaction.transaction.id.txIdString())
                             },
-                            onDepositAddressClick = {
-                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
-                            },
+                            onDepositAddressClick = address?.let { { onCopyToClipboard(it) } },
                             onRecipientAddressClick =
                                 if (recipient == null) {
                                     null
@@ -307,10 +307,7 @@ class TransactionDetailVM(
                     else -> {
                         SendShieldedState(
                             contact = transaction.contact?.let { stringRes(it.name) },
-                            address =
-                                stringResByAddress(
-                                    value = transaction.recipient?.address.orEmpty()
-                                ),
+                            address = address?.let { stringResByAddress(it) },
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),
@@ -319,9 +316,7 @@ class TransactionDetailVM(
                             onTransactionIdClick = {
                                 onCopyToClipboard(transaction.transaction.id.txIdString())
                             },
-                            onTransactionAddressClick = {
-                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
-                            },
+                            onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
                             memo =
@@ -408,12 +403,6 @@ class TransactionDetailVM(
 
     // Ordinary rows use this flag to label the missing timestamp as a status.
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
-
-    private fun onCopyToClipboard(text: String) {
-        copyToClipboard(
-            value = text
-        )
-    }
 
     private fun createErrorFooter(data: DetailedTransactionData): ErrorFooter? =
         mapper.createTransactionDetailErrorFooter(data.swap?.error)

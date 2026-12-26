@@ -98,13 +98,17 @@ class TransactionDetailVMTest {
 
     @Test
     fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
-        val initial = data(sent)
+        val initial = data(sent).copy(memos = listOf("synthetic"))
         val source = MutableStateFlow<DetailedTransactionData?>(initial)
         val vm = viewModel(initial, source)
         backgroundScope.launch { vm.state.collect {} }
-        withTimeout(10_000) { vm.state.first { it.info != null } }
+        val original = withTimeout(10_000) { vm.state.first { it.info != null } }
+        val retained = assertIs<SendShieldedState>(original.info)
         source.value = null
         val cleared = withTimeout(10_000) { vm.state.first { it.info == null } }
+        retained.onTransactionIdClick()
+        assertNotNull(retained.memo.memos).single().onClick()
+        verify(exactly = 0) { clipboard(any()) }
         assertEquals(null, cleared.bookmarkButton)
         assertEquals(null, cleared.primaryButton)
     }
@@ -115,6 +119,8 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(R.string.transaction_sent), state.header.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendShieldedState>(state.info)
+        assertNull(info.address)
+        assertNull(info.onTransactionAddressClick)
         assertFalse(info.isPending)
         assertEquals(stringRes(Zatoshi(10_000)), info.fee)
         assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId)
@@ -210,6 +216,8 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(R.string.swapStatus_swapping), state.header.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendSwapState>(state.info)
+        assertNull(info.depositAddress)
+        assertNull(info.onDepositAddressClick)
         assertNull(info.status)
         assertNull(info.message)
         assertEquals(stringRes(Zatoshi(10_000)), info.totalFees)

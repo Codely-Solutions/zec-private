@@ -3,6 +3,10 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShielded
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwap
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
@@ -45,5 +49,50 @@ class SwapDetailAmountRenderTest {
 
         compose.onNodeWithText("0.5").assertIsDisplayed()
         compose.onNodeWithText("$0.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun missingRecipientStillAllowsTransactionDetails() {
+        val state = SendShieldStateFixture.new(contact = null).copy(
+            address = null,
+            onTransactionAddressClick = null,
+            note = stringRes("Stored note"),
+            transactionId = stringRes("synthetic ID"),
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendShielded(state) }
+        }
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+        compose.onNodeWithText("Stored note").assertIsDisplayed()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+    }
+
+    @Test
+    fun missingSwapDepositStillShowsPaymentStatus() {
+        val state = SendSwapState(
+            status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
+            message = null,
+            quoteHeader = SwapQuoteHeaderState(from = null, to = null),
+            depositAddress = null,
+            totalFees = null,
+            recipientAddress = null,
+            transactionId = stringRes("synthetic ID"),
+            refundedAmount = null,
+            onTransactionIdClick = {},
+            onDepositAddressClick = null,
+            onRecipientAddressClick = null,
+            maxSlippage = null,
+            note = null,
+            isSlippageRealized = false,
+            isPending = true,
+            completedTimestamp = stringRes("Pending"),
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendSwap(state) }
+        }
+        compose.onNodeWithText("Status").assertIsDisplayed()
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
     }
 }

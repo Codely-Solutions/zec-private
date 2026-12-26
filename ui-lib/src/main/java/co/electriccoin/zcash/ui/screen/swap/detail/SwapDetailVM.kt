@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -34,6 +35,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
@@ -75,12 +77,17 @@ class SwapDetailVM(
                             mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
                             pendingLabel = swapData.fundingNotSentLabel(),
                         ),
-                    depositTo = TransactionDetailInfoRowState(
+                    depositTo = swapData.savedMetadata?.takeIf {
+                        it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
+                            it.depositAddress == args.depositAddress
+                    }?.let { saved ->
+                        TransactionDetailInfoRowState(
                             title = stringRes(R.string.swapToZec_depositTo),
-                            message = stringResByAddress(args.depositAddress),
+                            message = stringResByAddress(saved.depositAddress),
                             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = ::onCopyDepositAddressClick
-                        ).takeUnless { swapData.isOutgoingAttempt() },
+                            onClick = copyAction(saved.depositAddress) { it.depositTo }
+                        )
+                    },
                     recipient = createRecipientState(swapData),
                     totalFees = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
@@ -165,12 +172,7 @@ class SwapDetailVM(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-            onClick =
-                if (destinationAddress != null) {
-                    { onCopyRecipientAddressClick(destinationAddress) }
-                } else {
-                    null
-                }
+            onClick = destinationAddress?.let { address -> copyAction(address) { it.recipient } }
         )
     }
 
@@ -271,9 +273,15 @@ class SwapDetailVM(
 
     private fun onBack() = navigationRouter.back()
 
-    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
-
-    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
+    private fun copyAction(
+        address: String,
+        row: (SwapDetailState) -> TransactionDetailInfoRowState?
+    ): () -> Unit = object : () -> Unit {
+        override fun invoke() {
+            val current = state.value ?: return
+            if (viewModelScope.isActive && row(current)?.onClick === this) copyToClipboard(address)
+        }
+    }
 }
 
 private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation == true

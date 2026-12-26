@@ -63,17 +63,19 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                         status = state.status
                     )
             )
-            ZashiHorizontalDivider(thickness = 2.dp)
-            TransactionDetailInfoRow(
-                modifier = Modifier.fillMaxWidth(),
-                state =
-                    TransactionDetailInfoRowState(
-                        title = stringRes(R.string.transactionHistory_sentTo),
-                        message = state.depositAddress,
-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                        onClick = state.onDepositAddressClick
-                    ),
-            )
+            if (state.depositAddress != null) {
+                ZashiHorizontalDivider(thickness = 2.dp)
+                TransactionDetailInfoRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    state =
+                        TransactionDetailInfoRowState(
+                            title = stringRes(R.string.transactionHistory_sentTo),
+                            message = state.depositAddress,
+                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+                            onClick = state.onDepositAddressClick
+                        ),
+                )
+            }
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top),
