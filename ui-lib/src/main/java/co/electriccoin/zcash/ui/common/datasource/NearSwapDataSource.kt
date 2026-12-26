@@ -237,9 +237,14 @@ class NearSwapDataSource(
         return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
     }
 
-    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress =
-        when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
-            AddressType.Unified,
+    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress {
+        val sdk = synchronizerProvider.getSynchronizer()
+        return when (sdk.validateAddress(address)) {
+            AddressType.Unified -> if (sdk.isTPQAddress(address)) {
+                ZcashTransparentSwapAddress(address)
+            } else {
+                ZcashShieldedSwapAddress(address)
+            }
             AddressType.Shielded -> ZcashShieldedSwapAddress(address)
 
             AddressType.Tex,
@@ -247,6 +252,7 @@ class NearSwapDataSource(
 
             is AddressType.Invalid -> throw IllegalArgumentException("Zcash address is invalid")
         }
+    }
 }
 
 

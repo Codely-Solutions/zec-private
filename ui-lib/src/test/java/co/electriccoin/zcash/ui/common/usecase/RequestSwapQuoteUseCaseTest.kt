@@ -121,6 +121,16 @@ class RequestSwapQuoteUseCaseTest {
         }
 
     @Test
+    fun publicOnlyUnifiedDepositStopsBeforeHardwarePreparation() = runBlocking {
+        val request = useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone())
+        coEvery { synchronizer.isTPQAddress(any()) } returns true
+        request.exactInput()
+        coVerify { synchronizer.isTPQAddress(any()) }
+        coVerify(exactly = 0) { keystoneProposalRepository.preparePayment(any(), any()) }
+        verify { swapRepository.clearIfCurrent(any()) }
+    }
+
+    @Test
     fun exactInputKeystonePreparesOwnedPaymentAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone()).exactInput()
@@ -781,6 +791,7 @@ class RequestSwapQuoteUseCaseTest {
 
         val shieldedAddress = "deposit"
         coEvery { synchronizer.validateAddress(any()) } returns AddressType.Unified
+        coEvery { synchronizer.isTPQAddress(any()) } returns false
         val synchronizerProvider = mockk<SynchronizerProvider> {
             coEvery { getSynchronizer() } returns this@RequestSwapQuoteUseCaseTest.synchronizer
         }

@@ -449,7 +449,8 @@ class NearSwapDataSourceTest {
         val omni = btc.copy(assetId = "1cs_v1:btc:native:coin", tokenTicker = "BTC(OMNI)")
         val nativeZec = (zec as NearSwapAsset).copy(assetId = "nep141:zec.omft.near")
         val synchronizer = mockk<Synchronizer>()
-        coEvery { synchronizer.validateAddress("synthetic-zec-recipient") } returns AddressType.Shielded
+        coEvery { synchronizer.validateAddress("synthetic-zec-recipient") } returns AddressType.Unified
+        coEvery { synchronizer.isTPQAddress("synthetic-zec-recipient") } returns true
         coEvery { synchronizerProvider.getSynchronizer() } returns synchronizer
         for (catalog in listOf(listOf(btc, omni, nativeZec), listOf(nativeZec, omni, btc))) {
             for (selected in listOf(btc, omni)) {
@@ -478,6 +479,10 @@ class NearSwapDataSourceTest {
                             }
                         """.trimIndent())
                     val result = dataSource.checkSwapStatus("synthetic-deposit", catalog)
+                    assertEquals(
+                        co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress("synthetic-zec-recipient"),
+                        result.destinationAddress
+                    )
                     assertEquals(selected, result.originAsset)
                     assertEquals(nativeZec, result.destinationAsset)
                     assertEquals(SwapMode.FLEX_INPUT, result.mode)
