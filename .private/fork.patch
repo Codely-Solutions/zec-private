@@ -16097,17 +16097,39 @@ index 373ecf3ca..8d67f0267 100644
 +        val route = if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
 +        return route.takeIf { completed }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
-index e73b23b21..9ad5c6da2 100644
+index e73b23b21..a50804823 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
-@@ -46,2 +45,0 @@ internal class RemoveViewOnlyAccountUseCase(
+@@ -13,11 +13,2 @@ import kotlinx.coroutines.withContext
+- * Removes a view-only account from this device, shaped like DisconnectUseCase for a hardware wallet:
+- * the user authenticates first, any migration work scheduled for the account is cancelled, the SDK
+- * account is deleted (which also forgets its name), and when it was the selected account the Zodl
+- * account is selected so the app never points at an account that is gone. The address book and the
+- * account's metadata files stay, only Reset Zodl deletes metadata, and the synchronizer is not
+- * restarted, as for a disconnect.
+- *
+- * Only a view-only account is ever removed here: the id is resolved again right before deleting,
+- * and an id that names nothing, or names the Zodl account or a hardware wallet, removes nothing.
+- * Whether the account was selected is read again after the authentication, since the account
+- * resolved before it can be a stale snapshot.
++ * Authenticate before removing a view-only account and cancelling its migration work.
++ * The data source handles selection at deletion time. Keep the address book and metadata.
+@@ -46,13 +37,2 @@ internal class RemoveViewOnlyAccountUseCase(
 -            migrationAppHooks.cancelMigrationWork(accountKeyId)
 -
-@@ -55 +53,3 @@ internal class RemoveViewOnlyAccountUseCase(
+-            val wasSelected =
+-                accountDataSource
+-                    .getAllAccounts()
+-                    .firstOrNull { it.sdkAccount.accountUuid == account.sdkAccount.accountUuid }
+-                    ?.isSelected
+-                    ?: account.isSelected
+-
 -            accountDataSource.deleteAccount(account)
+-
+-            if (wasSelected) {
+-                accountDataSource.selectAccount(accountDataSource.getZashiAccount())
 +            migrationAppHooks.removeAccount(accountKeyId) {
 +                accountDataSource.deleteAccount(account)
-+            }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
 index 4aa55bb58..0565d27fb 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
@@ -16591,20 +16613,97 @@ index e528212fd..663397810 100644
 -        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday(null) }
 +        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday("missing", null) }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
-index d2223e148..f8c275e19 100644
+index d2223e148..02a57bab6 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
-@@ -36 +36,3 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -20,6 +19,0 @@ import kotlin.test.assertTrue
+-/**
+- * Removing a view-only account authenticates first, cancels its migration work, deletes it and, when
+- * it was selected after the authentication, selects the Zodl account. A failed or dismissed
+- * authentication removes nothing, and an id that names the Zodl account or nothing at all removes
+- * nothing without asking. The account's metadata is never touched: the use case has no access to it.
+- */
+@@ -29,4 +23 @@ class RemoveViewOnlyAccountUseCaseTest {
+-    private val accountDataSource =
+-        mockk<AccountDataSource>(relaxed = true) {
+-            coEvery { getZashiAccount() } returns zodl
+-        }
++    private val accountDataSource = mockk<AccountDataSource>(relaxed = true)
+@@ -36 +27,3 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    private val migrationAppHooks = mockk<MigrationAppHooks>(relaxed = true)
 +    private val migrationAppHooks = mockk<MigrationAppHooks>(relaxed = true) {
 +        coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
 +    }
-@@ -48 +50 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -39 +32 @@ class RemoveViewOnlyAccountUseCaseTest {
+-    fun aSelectedAccountIsRemovedAfterAuthenticationAndTheZodlAccountIsSelected() =
++    fun removalAfterAuthenticationLeavesSelectionToTheDataSource() =
+@@ -48 +41 @@ class RemoveViewOnlyAccountUseCaseTest {
 -                migrationAppHooks.cancelMigrationWork(ViewOnlyAccountFixtures.viewOnlyKeyId)
 +                migrationAppHooks.removeAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any())
-@@ -108 +110 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -50,31 +42,0 @@ class RemoveViewOnlyAccountUseCaseTest {
+-                accountDataSource.selectAccount(zodl)
+-            }
+-        }
+-
+-    @Test
+-    fun anAccountThatWasNotSelectedLeavesTheSelectionAlone() =
+-        runTest {
+-            val viewOnly = ViewOnlyAccountFixtures.viewOnly(isSelected = false)
+-
+-            useCase(listOf(ViewOnlyAccountFixtures.zodl(isSelected = true), viewOnly))(
+-                ViewOnlyAccountFixtures.viewOnlyKeyId
+-            )
+-
+-            coVerify(exactly = 1) { accountDataSource.deleteAccount(viewOnly) }
+-            coVerify(exactly = 0) { accountDataSource.selectAccount(any<WalletAccount>()) }
+-        }
+-
+-    @Test
+-    fun anAccountSelectedWhileAuthenticatingIsReplacedByTheZodlAccount() =
+-        runTest {
+-            val snapshot = ViewOnlyAccountFixtures.viewOnly(isSelected = false)
+-
+-            useCase(
+-                accounts = listOf(ViewOnlyAccountFixtures.zodl(isSelected = true), snapshot),
+-                current = listOf(zodl, ViewOnlyAccountFixtures.viewOnly(isSelected = true)),
+-            )(ViewOnlyAccountFixtures.viewOnlyKeyId)
+-
+-            coVerifyOrder {
+-                accountDataSource.getAllAccounts()
+-                accountDataSource.deleteAccount(snapshot)
+-                accountDataSource.selectAccount(zodl)
+@@ -82,13 +43,0 @@ class RemoveViewOnlyAccountUseCaseTest {
+-        }
+-
+-    @Test
+-    fun anAccountDeselectedWhileAuthenticatingLeavesTheSelectionAlone() =
+-        runTest {
+-            val snapshot = ViewOnlyAccountFixtures.viewOnly(isSelected = true)
+-
+-            useCase(
+-                accounts = listOf(zodl, snapshot),
+-                current = listOf(ViewOnlyAccountFixtures.zodl(isSelected = true), ViewOnlyAccountFixtures.viewOnly()),
+-            )(ViewOnlyAccountFixtures.viewOnlyKeyId)
+-
+-            coVerify(exactly = 1) { accountDataSource.deleteAccount(snapshot) }
+@@ -108 +57 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { migrationAppHooks.cancelMigrationWork(any()) }
 +            coVerify(exactly = 0) { migrationAppHooks.removeAccount(any(), any()) }
+@@ -143,10 +92,2 @@ class RemoveViewOnlyAccountUseCaseTest {
+-    /**
+-     * [accounts] is what the account is resolved from before the authentication, [current] what
+-     * the data source holds after it.
+-     */
+-    private fun useCase(
+-        accounts: List<WalletAccount>,
+-        current: List<WalletAccount> = accounts,
+-    ): RemoveViewOnlyAccountUseCase {
+-        coEvery { accountDataSource.getAllAccounts() } returns current
+-        return RemoveViewOnlyAccountUseCase(
++    private fun useCase(accounts: List<WalletAccount>) =
++        RemoveViewOnlyAccountUseCase(
+@@ -159 +99,0 @@ class RemoveViewOnlyAccountUseCaseTest {
+-    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 index 9ab95b999..6a5b4eeeb 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
@@ -40425,7 +40524,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..b9e388538 100644
+index 4d388e80f..393a3ac2b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -40537,7 +40636,12 @@ index 4d388e80f..b9e388538 100644
 +            throw FreshShieldedAddressUnavailableException()
 +        } else {
 +            getSelectedAccount().unifiedAddress
-@@ -430 +502,8 @@ class AccountDataSourceImpl(
+@@ -415,3 +487 @@ class AccountDataSourceImpl(
+-                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
+-                    selectedAccountUUIDProvider.clearUUID()
+-                }
++                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
+@@ -430 +500,8 @@ class AccountDataSourceImpl(
 -        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
 +        val version = coroutineContext[AccountEdit]?.version ?: walletWriteAccess.token()
 +        account.checkAccountEdit()
@@ -40547,26 +40651,26 @@ index 4d388e80f..b9e388538 100644
 +            engine.renameAccount(account.sdkAccount.accountUuid, name)
 +        } ?: throw CancellationException("Wallet replaced before account edit")
 +        Unit
-@@ -483 +562 @@ class AccountDataSourceImpl(
+@@ -483 +560 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -486,0 +566 @@ class AccountDataSourceImpl(
+@@ -486,0 +564 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -497 +577 @@ class AccountDataSourceImpl(
+@@ -497 +575 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -500,0 +581 @@ class AccountDataSourceImpl(
+@@ -500,0 +579 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -514,0 +596 @@ class AccountDataSourceImpl(
+@@ -514,0 +594 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -526 +608 @@ class AccountDataSourceImpl(
+@@ -526 +606 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -527,0 +610 @@ class AccountDataSourceImpl(
+@@ -527,0 +608 @@ class AccountDataSourceImpl(
 +                    supportsPq = snapshot.supportsPq,
-@@ -531,0 +615 @@ class AccountDataSourceImpl(
+@@ -531,0 +613 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -567,8 +651,2 @@ class AccountDataSourceImpl(
+@@ -567,8 +649,2 @@ class AccountDataSourceImpl(
 -            val addressRequest =
 -                if (isOrchardOnlyAccount(sdkAccount)) {
 -                    UnifiedAddressRequest.Orchard
@@ -40577,7 +40681,7 @@ index 4d388e80f..b9e388538 100644
 -            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, addressRequest)
 +            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
 +            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-@@ -582,16 +660,11 @@ class AccountDataSourceImpl(
+@@ -582,16 +658,11 @@ class AccountDataSourceImpl(
 -            send(rotateAddress())
 -
 -            launch {
@@ -40605,7 +40709,7 @@ index 4d388e80f..b9e388538 100644
 +                        return@collect
 +                    }
 +                    val address =
-@@ -599,4 +672,6 @@ class AccountDataSourceImpl(
+@@ -599,4 +670,6 @@ class AccountDataSourceImpl(
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
@@ -40616,22 +40720,22 @@ index 4d388e80f..b9e388538 100644
 +                        } catch (e: Exception) {
 +                            it.responseChannel.close(e)
 +                            throw e
-@@ -603,0 +679,6 @@ class AccountDataSourceImpl(
+@@ -603,0 +677,6 @@ class AccountDataSourceImpl(
 +                    send(address)
 +                    try {
 +                        it.responseChannel.send(address)
 +                        it.responseChannel.close()
 +                    } catch (_: ClosedSendChannelException) {
 +                        // ignore
-@@ -605,3 +686 @@ class AccountDataSourceImpl(
+@@ -605,3 +684 @@ class AccountDataSourceImpl(
 -            }
 -
 -            awaitClose()
 +                }
-@@ -626 +705 @@ class AccountDataSourceImpl(
+@@ -626 +703 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +707,12 @@ class AccountDataSourceImpl(
+@@ -628 +705,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -40645,16 +40749,16 @@ index 4d388e80f..b9e388538 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -649 +739,2 @@ private data class AddressRequest(
+@@ -649 +737,2 @@ private data class AddressRequest(
 -    val responseChannel: Channel<String>
 +    val responseChannel: Channel<String>,
 +    val owner: PaymentDraftOwner?,
-@@ -657,0 +749 @@ private data class AccountSnapshot(
+@@ -657,0 +747 @@ private data class AccountSnapshot(
 +    val supportsPq: Boolean,
-@@ -659 +751 @@ private data class AccountSnapshot(
+@@ -659 +749 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -665,0 +758,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +756,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -40670,7 +40774,7 @@ index 4d388e80f..b9e388538 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -720,0 +828,3 @@ class AccountDeletionException(
+@@ -720,0 +826,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -45635,7 +45739,7 @@ index 70f6f06e3..47028b00f 100644
 +    IllegalStateException("Restart to finish wallet Reset", cause)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt
-index cb28fbc1d..88fff626a 100644
+index cb28fbc1d..eab749c66 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt
 @@ -8,0 +9 @@ import kotlinx.coroutines.flow.Flow
@@ -45648,9 +45752,11 @@ index cb28fbc1d..88fff626a 100644
 +    val revision: Long get() = 0
 +
 +    val selectionWritePending: Boolean get() = false
-@@ -20,0 +28,2 @@ interface SelectedAccountUUIDProvider {
+@@ -21 +28,3 @@ interface SelectedAccountUUIDProvider {
+-    suspend fun clearUUID()
 +    suspend fun setUUIDIfAllowed(uuid: AccountUuid, canCommit: () -> Boolean): Long? = null
 +
++    suspend fun clearIfSelected(deleted: AccountUuid)
 @@ -27,0 +37,4 @@ class SelectedAccountUUIDProviderImpl(
 +    private val changes = MutableStateFlow(0L)
 +    private val selectionWrites = Mutex()
@@ -45680,18 +45786,19 @@ index cb28fbc1d..88fff626a 100644
 +            revision.takeIf { committed }
 +        }
 +
-+    override suspend fun clearUUID() = writeSelection(null)
-@@ -40,2 +71,7 @@ class SelectedAccountUUIDProviderImpl(
++    override suspend fun clearIfSelected(deleted: AccountUuid) = writeSelection(null, expected = deleted)
+@@ -40,2 +71,8 @@ class SelectedAccountUUIDProviderImpl(
 -    override suspend fun clearUUID() {
 -        default.putValue(encryptedPreferenceProvider(), null)
-+    private suspend fun writeSelection(uuid: AccountUuid?): Unit = selectionWrites.withLock {
++    private suspend fun writeSelection(uuid: AccountUuid?, expected: AccountUuid? = null) = selectionWrites.withLock {
++        if (expected != null && getUUID() != expected) return@withLock
 +        changes.update { it + 1 }
 +        try {
 +            default.putValue(encryptedPreferenceProvider(), uuid)
 +        } finally {
 +            changes.update { it + 1 }
 +        }
-@@ -55,0 +92,3 @@ private class SelectedAccountUUIDPreferenceDefault : PreferenceDefault<AccountUu
+@@ -55,0 +93,3 @@ private class SelectedAccountUUIDPreferenceDefault : PreferenceDefault<AccountUu
 +    suspend fun putValueIfAllowed(preferences: PreferenceProvider, uuid: AccountUuid, canCommit: () -> Boolean) =
 +        preferences.putStringWithRollbackIfAllowed(key, uuid.value.encode(), canCommit)
 +
@@ -50127,18 +50234,41 @@ index 7407f5c7f..4240a73c9 100644
 +        currentCoroutineContext().ensureActive()
 +        if (!isDeleted && isStillDisplayed()) showError()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt
-index 9f6c40008..e520eb8c7 100644
+index 9f6c40008..661af8b50 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt
-@@ -37,2 +36,0 @@ class DisconnectUseCase(
+@@ -23,6 +23,2 @@ class DisconnectUseCase(
+-     * A disconnected hardware account must take its scheduled migration work with it — otherwise
+-     * the lanes zombie-retry for an account that no longer exists. Deleting the account also drops
+-     * a Ledger account's stored binding. When the disconnected account was the selected one the
+-     * software wallet is selected afterwards, so the app is never left pointing at an account that
+-     * is gone; disconnecting an account that is not selected leaves the selection alone. Whether it
+-     * was selected is read again right before deleting, since [hwAccount] can be a stale snapshot.
++     * Coordinate deletion with migration cleanup. The data source clears the Ledger binding and
++     * applies the software fallback only if the deleted account is still selected.
+@@ -30 +25,0 @@ class DisconnectUseCase(
+-    @Suppress("TooGenericExceptionCaught")
+@@ -37,11 +32,3 @@ class DisconnectUseCase(
 -            migrationAppHooks.cancelMigrationWork(hwAccount.sdkAccount.accountUuid.toStorageKeyId())
 -
-@@ -46,2 +44,3 @@ class DisconnectUseCase(
+-            val wasSelected =
+-                accountDataSource
+-                    .getAllAccounts()
+-                    .firstOrNull { it.sdkAccount.accountUuid == hwAccount.sdkAccount.accountUuid }
+-                    ?.isSelected
+-                    ?: hwAccount.isSelected
+-
 -            logger("deleteAccount $hwAccount")
 -            accountDataSource.deleteAccount(hwAccount)
 +            migrationAppHooks.removeAccount(hwAccount.sdkAccount.accountUuid.toStorageKeyId()) {
 +                accountDataSource.deleteAccount(hwAccount)
 +            }
+@@ -50,5 +36,0 @@ class DisconnectUseCase(
+-
+-            if (wasSelected) {
+-                val zashiAccount = accountDataSource.getZashiAccount()
+-                accountDataSource.selectAccount(zashiAccount)
+-            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt
 index 565cd3bea..718b13bb9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt
@@ -81237,6 +81367,83 @@ index 5c72d78d5..262ab7acb 100644
 +        }
 +    }
 +
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
+index c57c43f26..057d7b6dc 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
+@@ -60 +60 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+-                selection.clearUUID()
++                selection.clearIfSelected(accountUuid)
+@@ -80,20 +80 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+-            coVerify(exactly = 0) { selection.clearUUID() }
+-        }
+-
+-    @Test
+-    fun aStaleSelectedSnapshotDoesNotClearTheSelectionOfAnotherAccount() =
+-        runBlocking {
+-            val otherUuid = AccountUuid.new(ByteArray(16) { (it + 7).toByte() })
+-            val selection = selectionProvider(selected = otherUuid)
+-            val synchronizer =
+-                mockk<Synchronizer>(relaxed = true) {
+-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
+-                    every { walletBalances } returns MutableStateFlow(null)
+-                    coEvery { deleteAccount(accountUuid) } returns true
+-                }
+-
+-            dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
+-                .deleteAccount(viewOnlyAccount().copy(isSelected = true))
+-
+-            coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
+-            coVerify(exactly = 0) { selection.clearUUID() }
++            coVerify(exactly = 0) { selection.clearIfSelected(accountUuid) }
+@@ -108,2 +89 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+-                    coEvery { getUUID() } returns accountUuid
+-                    coEvery { clearUUID() } throws IllegalStateException("preferences unavailable")
++                    coEvery { clearIfSelected(accountUuid) } throws IllegalStateException("preferences unavailable")
+@@ -124,42 +104 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+-            coVerify(exactly = 1) { selection.clearUUID() }
+-        }
+-
+-    @Test
+-    fun aFailedSelectionReadAfterASuccessfulDeletionIsNotReported() =
+-        runBlocking {
+-            val selection =
+-                mockk<SelectedAccountUUIDProvider>(relaxed = true) {
+-                    every { uuid } returns MutableStateFlow(accountUuid)
+-                    coEvery { getUUID() } throws IllegalStateException("preferences unavailable")
+-                }
+-            val synchronizer =
+-                mockk<Synchronizer>(relaxed = true) {
+-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
+-                    every { walletBalances } returns MutableStateFlow(null)
+-                    coEvery { deleteAccount(accountUuid) } returns true
+-                }
+-
+-            dataSource(
+-                synchronizer = synchronizer,
+-                ledgerAccountBindingProvider = relaxedBindingProvider(),
+-                selectedAccountUUIDProvider = selection,
+-            ).deleteAccount(viewOnlyAccount())
+-
+-            coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
+-        }
+-
+-    @Test
+-    fun deletingAnUnselectedAccountKeepsTheSelection() =
+-        runBlocking {
+-            val selection = selectionProvider(selected = null)
+-            val synchronizer =
+-                mockk<Synchronizer>(relaxed = true) {
+-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
+-                    every { walletBalances } returns MutableStateFlow(null)
+-                    coEvery { deleteAccount(accountUuid) } returns true
+-                }
+-
+-            dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
+-                .deleteAccount(viewOnlyAccount())
+-
+-            coVerify(exactly = 0) { selection.clearUUID() }
++            coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt
 new file mode 100644
 index 000000000..c7ee4c7c9
@@ -85914,10 +86121,10 @@ index 000000000..6bff904ee
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProviderTest.kt
 new file mode 100644
-index 000000000..ab8055b6b
+index 000000000..cae1a8d5b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProviderTest.kt
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,118 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -85982,7 +86189,51 @@ index 000000000..ab8055b6b
 +        assertFalse(provider.selectionWritePending)
 +    }
 +
++    @Test
++    fun deletingAnOldSelectionPreservesTheNewSelectionAndItsRevision() = runTest {
++        val other = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
++        provider.setUUID(other)
++        val revision = provider.revision
++        provider.clearIfSelected(account)
++        assertEquals(other, provider.getUUID())
++        assertEquals(revision, provider.revision)
++
++        provider.clearIfSelected(other)
++        assertNull(provider.getUUID())
++        assertEquals(revision + 2, provider.revision)
++    }
++
++    @Test
++    fun switchingDuringDeletionCannotBeOverwrittenByCleanup() = runTest {
++        val other = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
++        provider.setUUID(account)
++        val read = CompletableDeferred<Unit>()
++        val resume = CompletableDeferred<Unit>()
++        preferences.onRead = {
++            read.complete(Unit)
++            resume.await()
++        }
++        val cleanup = async { provider.clearIfSelected(account) }
++        read.await()
++        val switch = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { provider.setUUID(other) }
++        assertFalse(switch.isCompleted)
++        resume.complete(Unit)
++        cleanup.await()
++        switch.await()
++        assertEquals(other, provider.getUUID())
++        assertFalse(provider.selectionWritePending)
++    }
++
 +    private class GuardedPreference : PreferenceProvider by mockk<PreferenceProvider>() {
++        private var stored: String? = null
++        var onRead: suspend () -> Unit = {}
++
++        override suspend fun getString(key: PreferenceKey) = stored.also { onRead() }
++
++        override suspend fun putString(key: PreferenceKey, value: String?) {
++            stored = value
++        }
++
 +        lateinit var onWrite: suspend (() -> Boolean) -> Boolean
 +
 +        override suspend fun putStringWithRollbackIfAllowed(
@@ -97204,12 +97455,57 @@ index 000000000..dfe7d1e8d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
-index dcd6df2ab..029f827ed 100644
+index dcd6df2ab..126a728da 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
-@@ -337 +338,3 @@ class DisconnectVMTest {
+@@ -283 +284 @@ class DisconnectVMTest {
+-    fun theDisconnectUseCaseDeletesTheSelectedAccountAndSelectsTheSoftwareWallet() =
++    fun disconnectLeavesSelectionToTheDataSourceEvenForASelectedSnapshot() =
+@@ -286,23 +287 @@ class DisconnectVMTest {
+-            val zodl = zodl()
+-            val accountDataSource =
+-                mockk<AccountDataSource>(relaxed = true) {
+-                    coEvery { getAllAccounts() } returns listOf(zodl, account)
+-                    coEvery { getZashiAccount() } returns zodl
+-                }
+-
+-            disconnectUseCase(accountDataSource)(account)
+-
+-            coVerify(exactly = 1) { accountDataSource.deleteAccount(account) }
+-            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
+-        }
+-
+-    @Test
+-    fun disconnectingAnUnselectedAccountLeavesTheSelectionAlone() =
+-        runTest {
+-            val account = ledger(isSelected = false).copy(sdkAccount = Account.new(otherUuid))
+-            val zodl = zodl(isSelected = true)
+-            val accountDataSource =
+-                mockk<AccountDataSource>(relaxed = true) {
+-                    coEvery { getAllAccounts() } returns listOf(zodl, account)
+-                    coEvery { getZashiAccount() } returns zodl
+-                }
++            val accountDataSource = mockk<AccountDataSource>(relaxed = true)
+@@ -317,16 +295,0 @@ class DisconnectVMTest {
+-    @Test
+-    fun theSelectionIsReadAgainRatherThanTakenFromTheStaleAccount() =
+-        runTest {
+-            val stale = ledger(isSelected = false).copy(sdkAccount = Account.new(otherUuid))
+-            val zodl = zodl()
+-            val accountDataSource =
+-                mockk<AccountDataSource>(relaxed = true) {
+-                    coEvery { getAllAccounts() } returns listOf(zodl, stale.copy(isSelected = true))
+-                    coEvery { getZashiAccount() } returns zodl
+-                }
+-
+-            disconnectUseCase(accountDataSource)(stale)
+-
+-            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
+-        }
+-
+@@ -337 +300,3 @@ class DisconnectVMTest {
 -            migrationAppHooks = mockk(relaxed = true),
 +            migrationAppHooks = mockk<MigrationAppHooks> {
 +                coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }

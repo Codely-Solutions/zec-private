@@ -10,17 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Removes a view-only account from this device, shaped like DisconnectUseCase for a hardware wallet:
- * the user authenticates first, any migration work scheduled for the account is cancelled, the SDK
- * account is deleted (which also forgets its name), and when it was the selected account the Zodl
- * account is selected so the app never points at an account that is gone. The address book and the
- * account's metadata files stay, only Reset Zodl deletes metadata, and the synchronizer is not
- * restarted, as for a disconnect.
- *
- * Only a view-only account is ever removed here: the id is resolved again right before deleting,
- * and an id that names nothing, or names the Zodl account or a hardware wallet, removes nothing.
- * Whether the account was selected is read again after the authentication, since the account
- * resolved before it can be a stale snapshot.
+ * Authenticate before removing a view-only account and cancelling its migration work.
+ * The data source handles selection at deletion time. Keep the address book and metadata.
  */
 internal class RemoveViewOnlyAccountUseCase(
     private val getViewOnlyAccount: GetViewOnlyAccountUseCase,
@@ -43,19 +34,8 @@ internal class RemoveViewOnlyAccountUseCase(
                 BiometricRequest(message = stringRes(R.string.view_only_remove_biometric_message))
             )
 
-            val wasSelected =
-                accountDataSource
-                    .getAllAccounts()
-                    .firstOrNull { it.sdkAccount.accountUuid == account.sdkAccount.accountUuid }
-                    ?.isSelected
-                    ?: account.isSelected
-
             migrationAppHooks.removeAccount(accountKeyId) {
                 accountDataSource.deleteAccount(account)
-            }
-
-            if (wasSelected) {
-                accountDataSource.selectAccount(accountDataSource.getZashiAccount())
             }
             true
         }

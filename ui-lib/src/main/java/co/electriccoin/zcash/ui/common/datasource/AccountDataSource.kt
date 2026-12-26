@@ -484,9 +484,7 @@ class AccountDataSourceImpl(
                 throw AccountDeletionException("Failed to delete account: ${e.message}", e)
             }
             bestEffort("failed to clear the selection of a deleted account") {
-                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
-                    selectedAccountUUIDProvider.clearUUID()
-                }
+                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
             }
             if (account is LedgerAccount) {
                 bestEffort("failed to clear the Ledger binding of a deleted account") {

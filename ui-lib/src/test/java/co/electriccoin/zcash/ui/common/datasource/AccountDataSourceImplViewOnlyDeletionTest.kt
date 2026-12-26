@@ -57,7 +57,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 
             coVerifyOrder {
                 synchronizer.deleteAccount(accountUuid)
-                selection.clearUUID()
+                selection.clearIfSelected(accountUuid)
             }
         }
 
@@ -77,26 +77,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                     .deleteAccount(viewOnlyAccount().copy(isSelected = true))
             }
 
-            coVerify(exactly = 0) { selection.clearUUID() }
-        }
-
-    @Test
-    fun aStaleSelectedSnapshotDoesNotClearTheSelectionOfAnotherAccount() =
-        runBlocking {
-            val otherUuid = AccountUuid.new(ByteArray(16) { (it + 7).toByte() })
-            val selection = selectionProvider(selected = otherUuid)
-            val synchronizer =
-                mockk<Synchronizer>(relaxed = true) {
-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
-                    every { walletBalances } returns MutableStateFlow(null)
-                    coEvery { deleteAccount(accountUuid) } returns true
-                }
-
-            dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                .deleteAccount(viewOnlyAccount().copy(isSelected = true))
-
-            coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
-            coVerify(exactly = 0) { selection.clearUUID() }
+            coVerify(exactly = 0) { selection.clearIfSelected(accountUuid) }
         }
 
     @Test
@@ -105,8 +86,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
             val selection =
                 mockk<SelectedAccountUUIDProvider>(relaxed = true) {
                     every { uuid } returns MutableStateFlow(accountUuid)
-                    coEvery { getUUID() } returns accountUuid
-                    coEvery { clearUUID() } throws IllegalStateException("preferences unavailable")
+                    coEvery { clearIfSelected(accountUuid) } throws IllegalStateException("preferences unavailable")
                 }
             val synchronizer =
                 mockk<Synchronizer>(relaxed = true) {
@@ -121,48 +101,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 selectedAccountUUIDProvider = selection,
             ).deleteAccount(viewOnlyAccount().copy(isSelected = true))
 
-            coVerify(exactly = 1) { selection.clearUUID() }
-        }
-
-    @Test
-    fun aFailedSelectionReadAfterASuccessfulDeletionIsNotReported() =
-        runBlocking {
-            val selection =
-                mockk<SelectedAccountUUIDProvider>(relaxed = true) {
-                    every { uuid } returns MutableStateFlow(accountUuid)
-                    coEvery { getUUID() } throws IllegalStateException("preferences unavailable")
-                }
-            val synchronizer =
-                mockk<Synchronizer>(relaxed = true) {
-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
-                    every { walletBalances } returns MutableStateFlow(null)
-                    coEvery { deleteAccount(accountUuid) } returns true
-                }
-
-            dataSource(
-                synchronizer = synchronizer,
-                ledgerAccountBindingProvider = relaxedBindingProvider(),
-                selectedAccountUUIDProvider = selection,
-            ).deleteAccount(viewOnlyAccount())
-
-            coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
-        }
-
-    @Test
-    fun deletingAnUnselectedAccountKeepsTheSelection() =
-        runBlocking {
-            val selection = selectionProvider(selected = null)
-            val synchronizer =
-                mockk<Synchronizer>(relaxed = true) {
-                    every { accountsFlow } returns MutableStateFlow(listOf(account))
-                    every { walletBalances } returns MutableStateFlow(null)
-                    coEvery { deleteAccount(accountUuid) } returns true
-                }
-
-            dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                .deleteAccount(viewOnlyAccount())
-
-            coVerify(exactly = 0) { selection.clearUUID() }
+            coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
         }
 
     @Test

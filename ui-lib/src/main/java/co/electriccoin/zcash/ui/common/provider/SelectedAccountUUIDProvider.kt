@@ -27,7 +27,7 @@ interface SelectedAccountUUIDProvider {
 
     suspend fun setUUIDIfAllowed(uuid: AccountUuid, canCommit: () -> Boolean): Long? = null
 
-    suspend fun clearUUID()
+    suspend fun clearIfSelected(deleted: AccountUuid)
 }
 
 class SelectedAccountUUIDProviderImpl(
@@ -66,9 +66,10 @@ class SelectedAccountUUIDProviderImpl(
             revision.takeIf { committed }
         }
 
-    override suspend fun clearUUID() = writeSelection(null)
+    override suspend fun clearIfSelected(deleted: AccountUuid) = writeSelection(null, expected = deleted)
 
-    private suspend fun writeSelection(uuid: AccountUuid?): Unit = selectionWrites.withLock {
+    private suspend fun writeSelection(uuid: AccountUuid?, expected: AccountUuid? = null) = selectionWrites.withLock {
+        if (expected != null && getUUID() != expected) return@withLock
         changes.update { it + 1 }
         try {
             default.putValue(encryptedPreferenceProvider(), uuid)

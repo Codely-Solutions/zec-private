@@ -20,36 +20,19 @@ class DisconnectUseCase(
     private val logger = loggableNot("DisconnectUseCase")
 
     /**
-     * A disconnected hardware account must take its scheduled migration work with it — otherwise
-     * the lanes zombie-retry for an account that no longer exists. Deleting the account also drops
-     * a Ledger account's stored binding. When the disconnected account was the selected one the
-     * software wallet is selected afterwards, so the app is never left pointing at an account that
-     * is gone; disconnecting an account that is not selected leaves the selection alone. Whether it
-     * was selected is read again right before deleting, since [hwAccount] can be a stale snapshot.
+     * Coordinate deletion with migration cleanup. The data source clears the Ledger binding and
+     * applies the software fallback only if the deleted account is still selected.
      */
-    @Suppress("TooGenericExceptionCaught")
     suspend operator fun invoke(hwAccount: HWWalletAccount) =
         withContext(Dispatchers.IO) {
             biometricRepository.requestBiometrics(
                 BiometricRequest(message = stringRes(R.string.disconnect_hardware_wallet_biometric_message))
             )
 
-            val wasSelected =
-                accountDataSource
-                    .getAllAccounts()
-                    .firstOrNull { it.sdkAccount.accountUuid == hwAccount.sdkAccount.accountUuid }
-                    ?.isSelected
-                    ?: hwAccount.isSelected
-
             migrationAppHooks.removeAccount(hwAccount.sdkAccount.accountUuid.toStorageKeyId()) {
                 accountDataSource.deleteAccount(hwAccount)
             }
 
             logger("deleteAccount success")
-
-            if (wasSelected) {
-                val zashiAccount = accountDataSource.getZashiAccount()
-                accountDataSource.selectAccount(zashiAccount)
-            }
         }
 }
