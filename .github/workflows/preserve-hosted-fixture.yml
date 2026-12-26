@@ -150,7 +150,7 @@ jobs:
             exit 0
           fi
           test "$(git diff --name-only)" = '.private/hosted-fixture.json'
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         if: steps.record.outputs.updated == 'true'
         id: integrator
         with:

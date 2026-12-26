@@ -12,6 +12,36 @@ from signing_wiring import environment_wiring
 
 
 class PackagingTests(unittest.TestCase):
+    def test_only_protected_integrators_use_the_verified_app_identity(self):
+        workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
+        expected = {'build-release': 'record_integration', 'preserve-hosted-fixture': 'record',
+                    'verify-maintenance-integrator': 'verify'}
+        revisions = set()
+        self.assertTrue(all((workflows / f'{name}.yml').exists() for name in expected))
+        for path in workflows.glob('*.yml'):
+            text = path.read_text()
+            marker = 'uses: actions/create-github-app-token@'
+            self.assertEqual(text.count(marker), int(path.stem in expected), path.name)
+            if path.stem not in expected:
+                continue
+            job = re.split(r'^  [\w-]+:', text.split(f'\n  {expected[path.stem]}:\n', 1)[1], flags=re.M)[0]
+            self.assertIn("github.ref == 'refs/heads/main'", job)
+            self.assertIn('environment: maintenance-integration', job)
+            self.assertNotIn('id-token:', text)
+            step = job.split(marker, 1)[1].split('\n      - ', 1)[0]
+            revision = step.split()[0]
+            self.assertRegex(revision, r'^[0-9a-f]{40}$')
+            revisions.add(revision)
+            self.assertEqual(step.split('        with:\n', 1)[1].strip().splitlines(), [
+                'client-id: Iv23lik3K6p93iDL148Q',
+                '          private-key: ${{ secrets.MAINTENANCE_APP_PRIVATE_KEY }}',
+                '          owner: Codely-Solutions',
+                '          repositories: zec-private',
+                '          permission-contents: write',
+            ])
+        self.assertEqual(len(revisions), 1)
+
+
     def test_release_failures_include_all_gates(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/build-release.yml').read_text()
         jobs = workflow.split('\njobs:\n', 1)[1]
