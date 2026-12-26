@@ -363,13 +363,54 @@ class ProposalDataSourceTest {
      */
     private fun Throwable.causeChain(): Sequence<Throwable> = generateSequence(this) { it.cause }
 
-    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
-        ProposalDataSourceImpl(
+    @Test
+    fun pqOnlyPaymentsUseCheckedDestinationAndRejectUnsupportedInputs() = runBlocking {
+        val sdk = mockk<Synchronizer>()
+        val source = dataSource(sdk)
+        coEvery { sdk.isTPQAddress(RECIPIENT) } returns true
+        val proposal = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
+        coEvery { sdk.proposeTransfer(any(), any(), any(), any()) } returns proposal
+        val minimum = send().copy(amount = Zatoshi(57L))
+        assertTrue(source.createProposal(account, minimum).destination is WalletAddress.TPQ)
+        assertFailsWith<TransactionProposalNotCreatedException> {
+            source.createProposal(account, minimum.copy(amount = Zatoshi(56L)))
+        }
+        assertFailsWith<TransactionProposalNotCreatedException> {
+            source.createProposal(account, minimum.copy(memo = Memo("private")))
+        }
+        val ledger = mockk<co.electriccoin.zcash.ui.common.model.LedgerAccount> {
+            every { isSpendable } returns true
+        }
+        assertFailsWith<TransactionProposalNotCreatedException> { source.createProposal(ledger, minimum) }
+        coVerify(exactly = 1) { sdk.proposeTransfer(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun uriReceiverUsesTheSamePqRulesBeforeProposal() = runBlocking {
+        val sdk = mockk<Synchronizer>()
+        val source = dataSource(sdk)
+        coEvery { sdk.validateAddress(ZIP321_RECIPIENT) } returns AddressType.Unified
+        coEvery { sdk.isTPQAddress(ZIP321_RECIPIENT) } returns true
+        val uri = "zcash:$ZIP321_RECIPIENT?amount=0.00000057"
+        coEvery { sdk.proposeFulfillingPaymentUri(any(), uri) } returns
+            poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
+        assertTrue(source.createZip321Proposal(account, uri).destination is WalletAddress.TPQ)
+        assertFailsWith<TransactionProposalNotCreatedException> {
+            source.createZip321Proposal(account, uri.dropLast(1) + "6")
+        }
+        coVerify(exactly = 1) { sdk.proposeFulfillingPaymentUri(any(), any()) }
+    }
+
+    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource {
+        coEvery { synchronizer.validateAddress(RECIPIENT) } returns AddressType.Unified
+        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
+        return ProposalDataSourceImpl(
             synchronizerProvider = mockk { coEvery { getSynchronizer() } returns synchronizer },
             lightWalletEndpointProvider = mockk(),
             isServerSelectionAutomaticProvider = mockk(),
             persistableWalletProvider = mockk()
         )
+    }
 
     private suspend fun send(): ZecSend =
         ZecSend(

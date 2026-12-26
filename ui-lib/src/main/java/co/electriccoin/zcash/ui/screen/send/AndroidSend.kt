@@ -150,7 +150,7 @@ internal fun WrapSend(
                 AmountState.newFromZec(
                     value = zecSend?.amount?.toZecString(NUMBER_FORMAT_LOCALE) ?: "",
                     fiatValue = "",
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
+                    isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
                     exchangeRateState = exchangeRateState,
                 )
             )
@@ -158,7 +158,7 @@ internal fun WrapSend(
     // New amount state based on the recipient address type (e.g. shielded supports zero funds sending and
     // transparent not)
     LaunchedEffect(recipientAddressState, exchangeRateState) {
-        val publicRecipient = recipientAddressState.type.isPublicRecipient
+        val publicRecipient = recipientAddressState.paymentType.isPublicRecipient
         setAmountState(amountState.refreshSend(context, publicRecipient, exchangeRateState))
     }
 

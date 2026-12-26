@@ -84,7 +84,7 @@ class SendRecipientActionTest {
         val vm = SendViewModel(
             mockk(relaxed = true), mockk(relaxed = true), mockk(), mockk(relaxed = true), mockk(),
             mockk {
-                coEvery { this@mockk.invoke("scan") } coAnswers { validation.await() }
+                coEvery { this@mockk.invoke("scan") } coAnswers { RecipientAddressState("scan", validation.await()) }
                 coEvery { this@mockk.invoke("left") } coAnswers { awaitCancellation() }
             },
             SavedStateHandle(),
@@ -136,8 +136,9 @@ class SendRecipientActionTest {
             navigateToSelectRecipient = navigate,
             validateAddress = mockk {
                 coEvery { this@mockk.invoke(any()) } coAnswers { awaitCancellation() }
-                coEvery { this@mockk.invoke("full") } coAnswers { full.await() }
-                coEvery { this@mockk.invoke("scan") } coAnswers { scan.await() }
+                coEvery { this@mockk.invoke("original") } returns RecipientAddressState("original", AddressType.Unified)
+                coEvery { this@mockk.invoke("full") } coAnswers { RecipientAddressState("full", full.await()) }
+                coEvery { this@mockk.invoke("scan") } coAnswers { RecipientAddressState("scan", scan.await()) }
             }
         )
         val vm = create(saved)

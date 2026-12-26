@@ -1,6 +1,18 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import cash.z.ecc.android.sdk.type.AddressType
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.screen.send.model.AmountField
+import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.view.SendButton
+import io.mockk.every
+import io.mockk.mockk
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -44,6 +56,30 @@ class SendAddressBookAvailabilityTest {
 
     @Test
     fun rearCameraAllowsScanAsWellAsManualEntry() = checkContactActions(true)
+
+    @Test
+    fun pqRecipientShowsMinimumAndPublicPaymentNotice() {
+        var value by mutableStateOf(56L)
+        val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }
+        compose.setContent {
+            ZcashTheme {
+                Column {
+                    SendButton(
+                        AmountState.Valid(stringRes("0.000000$value"), stringRes(""), AmountField.ZEC, Zatoshi(value)),
+                        MemoState.new(""),
+                        { error("unexpected click") },
+                        RecipientAddressState("recipient", AddressType.Unified, isPqOnly = true),
+                        wallet
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Send at least", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsNotEnabled()
+        compose.runOnIdle { value = 57L }
+        compose.onNodeWithText("payment amount public", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsEnabled()
+    }
 
     private fun checkContactActions(rearCamera: Boolean) {
         val features = shadowOf(RuntimeEnvironment.getApplication().packageManager)

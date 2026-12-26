@@ -2,4 +2,8 @@
 <resources>
     <string name="private_public_input_title">Use public funds?</string>
     <string name="private_public_input_message">This payment uses post-quantum transparent funds. Anyone can see the public inputs and their amounts. Combining them with shielded funds can reveal links between payments.</string>
+    <string name="private_pq_title">Public payment</string>
+    <string name="private_pq_public">This post-quantum address makes the payment amount public. It cannot receive a memo.</string>
+    <string name="private_pq_hardware">Hardware wallets cannot pay this post-quantum address. Ask for a shielded address.</string>
+    <string name="private_pq_minimum">Send at least 0.00000057 ZEC to this post-quantum address.</string>
 </resources>

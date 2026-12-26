@@ -96,12 +96,12 @@ class SendViewModel(
     ): AddressType? {
         val form = formRevision
         val expected = revision
-        val type = validateAddress(address)
+        val checked = validateAddress(address)
         currentCoroutineContext().ensureActive()
         val draftEdited = wholeDraft && form !== formRevision
         if (revision !== expected || draftEdited || !permits()) return null
-        onRecipientAddressChanged(RecipientAddressState.new(address, type))
-        return type
+        onRecipientAddressChanged(checked)
+        return checked.paymentType
     }
 
     private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
@@ -173,17 +173,7 @@ class SendViewModel(
     internal fun initializeRecipient(sendArguments: Send) {
         if (savedStateHandle.contains(RECIPIENT)) return
         if (sendArguments.recipientAddress != null && sendArguments.recipientAddressType != null) {
-            onRecipientAddressChanged(
-                RecipientAddressState.new(
-                    sendArguments.recipientAddress,
-                    when (sendArguments.recipientAddressType) {
-                        cash.z.ecc.sdk.model.AddressType.UNIFIED -> AddressType.Unified
-                        cash.z.ecc.sdk.model.AddressType.TRANSPARENT -> AddressType.Transparent
-                        cash.z.ecc.sdk.model.AddressType.SAPLING -> AddressType.Shielded
-                        cash.z.ecc.sdk.model.AddressType.TEX -> AddressType.Tex
-                    }
-                )
-            )
+            editRecipient(sendArguments.recipientAddress)
         }
     }
 
@@ -191,9 +181,9 @@ class SendViewModel(
         onRecipientAddressChanged(RecipientAddressState.new(address))
         if (address.isEmpty()) return
         validation = viewModelScope.launch {
-            val type = validateAddress(address)
+            val checked = validateAddress(address)
             ensureActive()
-            recipient.value = RecipientAddressState.new(address, type)
+            recipient.value = checked
         }
     }
 

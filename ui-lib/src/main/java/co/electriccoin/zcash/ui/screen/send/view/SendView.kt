@@ -61,6 +61,7 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppbar
+import co.electriccoin.zcash.ui.common.model.pqRecipientError
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.common.wallet.usableConversion
@@ -284,7 +285,8 @@ private fun SendForm(
         val isMemoFieldAvailable =
             recipientAddressState.address.isEmpty() ||
                 recipientAddressState.type is AddressType.Invalid ||
-                (recipientAddressState.type is AddressType.Valid && !recipientAddressState.type.isPublicRecipient)
+                (recipientAddressState.type is AddressType.Valid &&
+                    !recipientAddressState.paymentType.isPublicRecipient)
 
         SendFormAmountTextField(
             amountState = amountState,
@@ -294,7 +296,7 @@ private fun SendForm(
                 } else {
                     ImeAction.Next
                 },
-            isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
+            isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
             exchangeRateState = exchangeRateState,
             setAmountState = setAmountState,
             spendableShieldedBalance = selectedAccount.spendableShieldedBalance
@@ -325,6 +327,15 @@ private fun SendForm(
     }
 }
 
+private suspend fun RecipientAddressState.destination(): WalletAddress? =
+    when (type) {
+        AddressType.Shielded -> WalletAddress.Sapling.new(address)
+        AddressType.Tex -> WalletAddress.Tex.new(address)
+        AddressType.Transparent -> WalletAddress.Transparent.new(address)
+        AddressType.Unified -> if (isPqOnly) WalletAddress.TPQ.new(address) else WalletAddress.Unified.new(address)
+        is AddressType.Invalid, null -> null
+    }
+
 @Suppress("CyclomaticComplexMethod")
 @Composable
 fun SendButton(
@@ -337,15 +348,25 @@ fun SendButton(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    val amount = (amountState as? AmountState.Valid)?.zatoshi
+    val pqError = if (recipientAddressState.isPqOnly) pqRecipientError(selectedAccount, amount) else null
+    if (recipientAddressState.isPqOnly) {
+        Text(
+            text = stringResource(pqError ?: R.string.private_pq_public),
+            style = ZashiTypography.textSm,
+            color = ZashiColors.Text.textPrimary,
+        )
+        Spacer(Modifier.height(8.dp))
+    }
     val reviewMemo =
-        recipientAddressState.type.memoForReview((amountState as? AmountState.Valid)?.zatoshi, memoState)
+        recipientAddressState.paymentType.memoForReview(amount, memoState)
     val sendButtonEnabled =
         recipientAddressState.type is AddressType.Valid &&
             recipientAddressState.address.isNotEmpty() &&
             amountState is AmountState.Valid &&
             amountState.value.getValue().isNotBlank() &&
             selectedAccount.canSpend(amountState.zatoshi) == true &&
-            reviewMemo != null
+            pqError == null && reviewMemo != null
 
     ZashiButton(
         onClick = {
@@ -361,36 +382,8 @@ fun SendButton(
 
                 when (zecSendValidation) {
                     is ZecSendExt.ZecSendValidation.Valid -> {
-                        onCreateZecSend(
-                            zecSendValidation.zecSend.copy(
-                                destination =
-                                    when (recipientAddressState.type) {
-                                        is AddressType.Invalid -> {
-                                            WalletAddress.Unified.new(recipientAddressState.address)
-                                        }
-
-                                        AddressType.Shielded -> {
-                                            WalletAddress.Unified.new(recipientAddressState.address)
-                                        }
-
-                                        AddressType.Tex -> {
-                                            WalletAddress.Tex.new(recipientAddressState.address)
-                                        }
-
-                                        AddressType.Transparent -> {
-                                            WalletAddress.Transparent.new(recipientAddressState.address)
-                                        }
-
-                                        AddressType.Unified -> {
-                                            WalletAddress.Unified.new(recipientAddressState.address)
-                                        }
-
-                                        null -> {
-                                            WalletAddress.Unified.new(recipientAddressState.address)
-                                        }
-                                    }
-                            )
-                        )
+                        val destination = recipientAddressState.destination() ?: return@launch
+                        onCreateZecSend(zecSendValidation.zecSend.copy(destination = destination))
                     }
 
                     is ZecSendExt.ZecSendValidation.Invalid -> {

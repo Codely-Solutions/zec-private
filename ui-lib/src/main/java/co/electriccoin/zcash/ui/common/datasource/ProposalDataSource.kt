@@ -15,7 +15,6 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.model.proposeSend
-import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 import cash.z.ecc.sdk.model.WalletRelay
@@ -25,6 +24,7 @@ import co.electriccoin.zcash.ui.common.model.NetworkDimension
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.paymentRecipient
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
@@ -142,8 +142,11 @@ class ProposalDataSourceImpl(
         withContext(Dispatchers.IO) {
             account.requireSpendable()
             getOrThrow { synchronizer ->
+                val checked = synchronizer.paymentRecipient(
+                    send.destination.address, account, send.amount, send.memo.value.isNotEmpty()
+                )
                 RegularTransactionProposal(
-                    destination = send.destination,
+                    destination = checked,
                     amount = send.amount,
                     memo = send.memo,
                     proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
@@ -191,18 +194,14 @@ class ProposalDataSourceImpl(
                     throw TransactionProposalNotCreatedException(IllegalArgumentException("Null amount"))
                 }
 
-                val destination =
-                    synchronizer
-                        .validateAddress(payment.recipientAddress.value)
-                        .toWalletAddress(payment.recipientAddress.value)
+                val amount = payment.nonNegativeAmount?.toZecValueString()?.toBigDecimal().convertZecToZatoshi()
+                val destination = synchronizer.paymentRecipient(
+                    payment.recipientAddress.value, account, amount, payment.memo != null
+                )
 
                 Zip321TransactionProposal(
                     destination = destination,
-                    amount =
-                        payment.nonNegativeAmount
-                            ?.toZecValueString()
-                            ?.toBigDecimal()
-                            .convertZecToZatoshi(),
+                    amount = amount,
                     memo = Memo(payment.memo?.data?.decodeToString() ?: ""),
                     proposal = synchronizer
                         .proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
@@ -471,15 +470,6 @@ class ProposalDataSourceImpl(
             throw e
         } catch (e: Exception) {
             throw TransactionProposalNotCreatedException(e)
-        }
-
-    private suspend fun AddressType.toWalletAddress(value: String) =
-        when (this) {
-            AddressType.Unified -> WalletAddress.Unified.new(value)
-            AddressType.Shielded -> WalletAddress.Sapling.new(value)
-            AddressType.Transparent -> WalletAddress.Transparent.new(value)
-            AddressType.Tex -> WalletAddress.Tex.new(value)
-            is AddressType.Invalid -> error("Invalid address type")
         }
 }
 

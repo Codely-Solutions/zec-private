@@ -204,6 +204,7 @@ class ReviewTransactionVM(
                     message = stringRes(R.string.send_info_memo),
                     icon = R.drawable.ic_confirmation_message_info,
                 ).takeIf { transactionProposal.destination is WalletAddress.Transparent },
+                pqNotice(transactionProposal.destination),
                 orchardPrivacyWarningState(transactionProposal.proposal.usesOrchardInputs()),
             ),
         primaryButton =
@@ -278,6 +279,7 @@ class ReviewTransactionVM(
                     title = stringRes(R.string.private_wallet_transaction_fee),
                     amount = transactionProposal.proposal.totalFeeRequired()
                 ),
+                pqNotice(transactionProposal.destination),
                 orchardPrivacyWarningState(transactionProposal.proposal.usesOrchardInputs()),
             ),
         primaryButton =
@@ -380,3 +382,13 @@ internal fun unavailableReview(
     primaryButton = ButtonState(text = stringRes(R.string.general_back), onClick = onBack),
     onBack = onBack,
 )
+
+internal fun pqNotice(destination: WalletAddress): MessageState? =
+    if (destination is WalletAddress.TPQ) {
+        MessageState(
+            title = stringRes(R.string.private_pq_title),
+            message = stringRes(R.string.private_pq_public),
+        )
+    } else {
+        null
+    }
