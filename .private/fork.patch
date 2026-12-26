@@ -68332,6 +68332,78 @@ index 000000000..147792f27
 +
 +@Serializable
 +data class BoundKeystoneScanArgs(val approvalId: String)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
+index 41b0b5832..ff9dc0847 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
+@@ -5,0 +6,2 @@ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.rememberUpdatedState
+@@ -7 +9 @@ import androidx.compose.ui.platform.LocalContext
+-import co.electriccoin.zcash.spackle.Twig
++import androidx.lifecycle.compose.LocalLifecycleOwner
+@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.BuildConfig
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.repeatOnLifecycle
+@@ -12,16 +16 @@ import java.io.File
+-/**
+- * Test-only replacement for the camera in [co.electriccoin.zcash.ui.screen.scankeystone.view.ScanKeystoneView],
+- * used by the Keystone simulator E2E harness (see KEYSTONE_E2E_CI_PLAN.md in the workspace root) to feed real
+- * captured Keystone QR frames into the app without a physical/simulated camera.
+- *
+- * Disabled unless BOTH hold:
+- * - this is a debug build ([BuildConfig.DEBUG]), and
+- * - the inbox file returned by [inboxFile] exists in the app's private files dir at the moment the scan screen
+- *   composes. A CI harness creates it via `adb exec-out run-as <package> sh -c 'cat > files/...'` before driving
+- *   the app to this screen; a normal user's device will never have it.
+- *
+- * When enabled, this polls the inbox file and calls [onScan] once per new line, mirroring the shape of a real
+- * camera delivering one frame per analysis cycle -- the receiving side (the same onScan lambda
+- * [co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystoneSignInRequestViewModel.onScanned] would
+- * get from a camera) never knows the difference, so the real UR-decoding/navigation logic runs unmodified.
+- */
++/** A debug harness appends synthetic frames to a private file before and during a simulator scan. */
+@@ -39,11 +28,9 @@ object E2eKeystoneQrFrameSource {
+-        LaunchedEffect(Unit) {
+-            Twig.debug { "E2E Keystone scan: fake camera active, polling ${inboxFile(context)}" }
+-            var linesDelivered = 0
+-            while (true) {
+-                val lines =
+-                    runCatching {
+-                        inboxFile(context).takeIf { it.exists() }?.readLines().orEmpty()
+-                    }.getOrDefault(emptyList())
+-
+-                if (lines.size > linesDelivered) {
+-                    for (index in linesDelivered until lines.size) {
++        val lifecycle = LocalLifecycleOwner.current.lifecycle
++        val deliver by rememberUpdatedState(onScan)
++        LaunchedEffect(context, lifecycle) {
++            var delivered = 0
++            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
++                while (true) {
++                    delay(POLL_INTERVAL_MS)
++                    val lines = readFrames(context)
++                    for (index in delivered until lines.size) {
+@@ -51,4 +38,2 @@ object E2eKeystoneQrFrameSource {
+-                        if (frame.isNotEmpty()) {
+-                            Twig.debug { "E2E Keystone scan: delivering frame $index" }
+-                            onScan(frame)
+-                        }
++                        if (frame.isNotEmpty()) deliver(frame)
++                        delivered = index + 1
+@@ -56 +40,0 @@ object E2eKeystoneQrFrameSource {
+-                    linesDelivered = lines.size
+@@ -58,2 +41,0 @@ object E2eKeystoneQrFrameSource {
+-
+-                delay(POLL_INTERVAL_MS)
+@@ -62,0 +45,7 @@ object E2eKeystoneQrFrameSource {
++
++    private fun readFrames(context: Context): List<String> =
++        try {
++            inboxFile(context).readLines()
++        } catch (_: java.io.IOException) {
++            emptyList()
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFrames.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFrames.kt
 new file mode 100644
 index 000000000..df0a10020
@@ -80902,6 +80974,89 @@ index 000000000..dc1c7cc2b
 +            assertEquals(origin.id, nav.currentBackStackEntry?.id)
 +        } finally {
 +            Dispatchers.resetMain()
++        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/KeystoneSimulatorTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/KeystoneSimulatorTest.kt
+new file mode 100644
+index 000000000..c7aabf0cd
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/KeystoneSimulatorTest.kt
+@@ -0,0 +1,77 @@
++package co.electriccoin.zcash.ui
++
++import android.content.Context
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleOwner
++import androidx.lifecycle.LifecycleRegistry
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import co.electriccoin.zcash.ui.screen.scankeystone.e2e.E2eKeystoneQrFrameSource
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class KeystoneSimulatorTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun resumedScanUsesTheLatestCallbackAndDeliversEachLineOnce() {
++        val owner = object : LifecycleOwner {
++            override val lifecycle = LifecycleRegistry(this)
++        }
++        val context: Context = RuntimeEnvironment.getApplication()
++        val file = E2eKeystoneQrFrameSource.inboxFile(context)
++        val received = mutableListOf<String>()
++        val label = mutableStateOf("before")
++        check(!file.exists())
++        try {
++            file.writeText("one\n")
++            owner.lifecycle.currentState = Lifecycle.State.STARTED
++            compose.setContent {
++                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
++                    assertEquals(file, E2eKeystoneQrFrameSource.inboxFile(LocalContext.current))
++                    assertEquals(owner, LocalLifecycleOwner.current)
++                    androidx.compose.material3.Text(label.value)
++                    val current = label.value
++                    E2eKeystoneQrFrameSource.Compose { received.add("$current-$it") }
++                }
++            }
++            compose.mainClock.advanceTimeBy(500)
++            compose.runOnIdle {
++                assertEquals(emptyList(), received)
++                label.value = "first"
++                owner.lifecycle.currentState = Lifecycle.State.RESUMED
++            }
++            compose.waitForIdle()
++            compose.mainClock.advanceTimeBy(600)
++            compose.onNodeWithText("first").assertExists()
++            compose.runOnIdle {
++                assertEquals(listOf("first-one"), received)
++                owner.lifecycle.currentState = Lifecycle.State.STARTED
++                file.appendText("two\n")
++            }
++            compose.mainClock.advanceTimeBy(500)
++            compose.runOnIdle {
++                assertEquals(listOf("first-one"), received)
++                label.value = "second"
++                owner.lifecycle.currentState = Lifecycle.State.RESUMED
++            }
++            compose.waitForIdle()
++            compose.mainClock.advanceTimeBy(600)
++            assertEquals(listOf("first-one", "second-two"), received)
++        } finally {
++            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
++            file.delete()
 +        }
 +    }
 +}
