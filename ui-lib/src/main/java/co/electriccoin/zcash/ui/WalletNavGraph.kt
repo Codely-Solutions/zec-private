@@ -278,7 +278,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
         composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen() }
         composable(NavigationTargets.CRASH_REPORTING_OPT_IN) { AndroidCrashReportingOptIn() }
-        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
+        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest(it) }
         composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it) }
         composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it) }
         composable<BoundKeystoneSignArgs> {

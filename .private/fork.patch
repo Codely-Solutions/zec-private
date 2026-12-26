@@ -3664,7 +3664,7 @@ index 457a98c1b..4d494800e 100644
 +            repository.createExactInputSwapProposal(send, draft.quote)
 +        }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
-index bed02742e..315f405a9 100644
+index bed02742e..56e2fe110 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 @@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
@@ -3672,12 +3672,19 @@ index bed02742e..315f405a9 100644
 +import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 @@ -21,0 +24 @@ import kotlinx.coroutines.test.runTest
 +import java.io.IOException
-@@ -45 +48 @@ class CreateLedgerAccountUseCaseTest {
+@@ -45,2 +48,2 @@ class CreateLedgerAccountUseCaseTest {
 -            verify(exactly = 1) { ledgerPairingRepository.clear() }
+-            verify(exactly = 1) { navigationRouter.forward(LedgerConnectedArgs) }
 +            verify(exactly = 1) { ledgerPairingRepository.clearIfCurrent(any()) }
-@@ -94 +97 @@ class CreateLedgerAccountUseCaseTest {
++            verify(exactly = 1) { navigationRouter.replaceAll(LedgerConnectedArgs) }
+@@ -60 +63 @@ class CreateLedgerAccountUseCaseTest {
+-            verify(exactly = 1) { navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.LEDGER)) }
++            verify(exactly = 1) { navigationRouter.replaceAll(KeepOpenArgs(KeepOpenFlow.LEDGER)) }
+@@ -94,2 +97,2 @@ class CreateLedgerAccountUseCaseTest {
 -            verify(exactly = 0) { ledgerPairingRepository.clear() }
+-            verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
 +            verify(exactly = 0) { ledgerPairingRepository.clearIfCurrent(any()) }
++            verify(exactly = 0) { navigationRouter.replaceAll(*anyVararg()) }
 @@ -97,0 +101,36 @@ class CreateLedgerAccountUseCaseTest {
 +    @Test
 +    fun aNewPairingSurvivesThePreviousImport() = runTest {
@@ -3695,7 +3702,7 @@ index bed02742e..315f405a9 100644
 +
 +        assertTrue(repository.get() === replacement)
 +        coVerify(exactly = 0) { data.selectAccount(any<Account>()) }
-+        verify(exactly = 0) { router.forward(*anyVararg()) }
++        verify(exactly = 0) { router.replaceAll(*anyVararg()) }
 +    }
 +
 +    @Test
@@ -40482,7 +40489,7 @@ index 000000000..bf22f4a5b
 +
 +private val PAYMENT_NAVIGATION_BUDGET = 2.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..df523ee6e 100644
+index 4b540bea1..89d1b91cf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -40521,13 +40528,15 @@ index 4b540bea1..df523ee6e 100644
 +        composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
 +            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it)
 +        }
-@@ -277,6 +282,12 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -276,7 +281,13 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
 -        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest() }
 -        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen() }
 -        composable<AccountListArgs> { AccountListScreen() }
 -        dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute()) }
 -        composable<EditAccountArgs> { EditAccountScreen(it.toRoute()) }
 -        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute()) }
++        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest(it) }
 +        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it) }
 +        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it) }
 +        composable<BoundKeystoneSignArgs> {
@@ -50142,7 +50151,7 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..3bada8523 100644
+index a2a749ea9..db45cbc67 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.InitializeException
@@ -50208,7 +50217,7 @@ index a2a749ea9..3bada8523 100644
 +        synchronizer.resetSynchronizer()
 +    }
 +    currentCoroutineContext().ensureActive()
-+    if (selected) router.forward(success) else router.replaceAll(AccountListArgs)
++    router.replaceAll(if (selected) success else AccountListArgs)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
 index 27977ac75..712802fcd 100644
@@ -53210,10 +53219,11 @@ index 35702138a..cec5ed2bc 100644
 +            navigationRouter.back()
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-index 6600cf554..21b640bf7 100644
+index 6600cf554..20a5d6f84 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-@@ -18,0 +19,21 @@ class ParseKeystonePCZTUseCase(
+@@ -19 +19,27 @@ class ParseKeystonePCZTUseCase(
+-    override suspend fun onSuccess(ur: UR) {
 +    internal fun isCurrent(approvalId: String): Boolean =
 +        keystoneProposalRepository.hardwarePayments.find(approvalId) != null
 +
@@ -53235,29 +53245,57 @@ index 6600cf554..21b640bf7 100644
 +        }
 +    }
 +
-@@ -36,0 +58,7 @@ abstract class BaseKeystoneScanner(
-+    ): ParseKeystoneQrResult = scan(result, scanSessionId, ::onSuccess)
-+
-+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
-+    protected suspend fun scan(
++    suspend operator fun invoke(
 +        result: String,
++        scanSessionId: String? = null
++    ): ParseKeystoneQrResult = scan(result, scanSessionId, accept = ::onSuccess)
++
++    private suspend fun onSuccess(ur: UR) {
+@@ -25 +51 @@ class ParseKeystonePCZTUseCase(
+-abstract class BaseKeystoneScanner(
++open class BaseKeystoneScanner protected constructor(
+@@ -34 +60 @@ abstract class BaseKeystoneScanner(
+-    suspend operator fun invoke(
++    protected suspend fun scan(
+@@ -36 +62,3 @@ abstract class BaseKeystoneScanner(
+-        scanSessionId: String? = null
 +        scanSessionId: String?,
++        permits: () -> Boolean = { true },
 +        accept: suspend (UR) -> Unit,
-@@ -52 +80 @@ abstract class BaseKeystoneScanner(
+@@ -38,0 +67 @@ abstract class BaseKeystoneScanner(
++            if (!permits()) return@withSemaphore ParseKeystoneQrResult(0, false)
+@@ -52 +81 @@ abstract class BaseKeystoneScanner(
 -                            onSuccess(ur)
 +                            accept(ur)
+@@ -83,2 +111,0 @@ abstract class BaseKeystoneScanner(
+-    abstract suspend fun onSuccess(ur: UR)
+-
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
-index 69ad472f1..cfbf7d50f 100644
+index 69ad472f1..c0c46b4bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
-@@ -12,0 +13 @@ class ParseKeystoneSignInRequestUseCase(
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -3,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.deliverFromVisit
+@@ -12,0 +15 @@ class ParseKeystoneSignInRequestUseCase(
 +    private val pending: PendingKeystoneAccounts,
-@@ -15,2 +16,2 @@ class ParseKeystoneSignInRequestUseCase(
+@@ -14,3 +17,11 @@ class ParseKeystoneSignInRequestUseCase(
+-    override suspend fun onSuccess(ur: UR) {
 -        parseOrThrow(ur)
 -        navigationRouter.replace(SelectKeystoneAccount(ur.toString()))
++    internal suspend fun scanEnrollment(
++        result: String,
++        entryId: String,
++        sessionId: String,
++        permits: () -> Boolean,
++    ) = scan(result, sessionId, permits) { ur ->
 +        val accounts = parseOrThrow(ur)
-+        navigationRouter.replace(SelectKeystoneAccount(pending.begin(accounts)))
-@@ -24 +25 @@ class ParseKeystoneSignInRequestUseCase(
++        // Publish only when the originating scanner can actually be replaced.
++        check(navigationRouter.deliverFromVisit(entryId, permits) {
++            NavigationCommand.Replace(listOf(SelectKeystoneAccount(pending.begin(accounts))))
++        }) { "Keystone enrollment visit expired" }
+@@ -24 +35 @@ class ParseKeystoneSignInRequestUseCase(
 -                keystoneSDKProvider.parseZcashAccounts(ur)
 +                keystoneSDKProvider.parseZcashAccounts(ur).also { require(it.accounts.isNotEmpty()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneUrToZashiAccountsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneUrToZashiAccountsUseCase.kt
@@ -68251,6 +68289,22 @@ index 4eda11997..4b5f86d20 100644
 @@ -49 +57 @@ internal fun WrapScanKeystonePCZTRequest() {
 -                viewModel.onScanned(it)
 +                viewModel.onScanned(it, visit)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
+index 747c776ff..cd751268c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
+@@ -10,0 +11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.navigation.NavBackStackEntry
+@@ -15,0 +17 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
++import co.electriccoin.zcash.ui.rememberScreenVisit
+@@ -24 +26,3 @@ import org.koin.compose.koinInject
+-internal fun WrapScanKeystoneSignInRequest() {
++internal fun WrapScanKeystoneSignInRequest(entry: NavBackStackEntry) {
++    val visit = rememberScreenVisit(entry)
++    val session = remember(visit) { java.util.UUID.randomUUID().toString() }
+@@ -49 +53 @@ internal fun WrapScanKeystoneSignInRequest() {
+-                viewModel.onScanned(it)
++                if (visit != null) viewModel.onScanned(it, entry.id, session, visit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/BoundKeystoneScanArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/BoundKeystoneScanArgs.kt
 new file mode 100644
 index 000000000..147792f27
@@ -68576,6 +68630,40 @@ index 02557c26e..e9a36c83c 100644
 @@ -48 +61 @@ internal class ScanKeystonePCZTViewModel(
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystoneSignInRequestViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystoneSignInRequestViewModel.kt
+index 378712bb1..5c5ebb189 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystoneSignInRequestViewModel.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystoneSignInRequestViewModel.kt
+@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.ScreenVisit
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -10,0 +13 @@ import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
++import kotlinx.coroutines.CancellationException
+@@ -16 +19,2 @@ internal class ScanKeystoneSignInRequestViewModel(
+-    private val parseKeystoneSignInRequest: ParseKeystoneSignInRequestUseCase
++    private val parser: ParseKeystoneSignInRequestUseCase,
++    private val access: AppAccessSession,
+@@ -28 +32,4 @@ internal class ScanKeystoneSignInRequestViewModel(
+-    fun onScanned(result: String) =
++    @Suppress("TooGenericExceptionCaught")
++    fun onScanned(result: String, entryId: String, session: String, visit: ScreenVisit) {
++        val grant = access.capture() ?: return
++        val permits = { visit.isCurrent() && grant() }
+@@ -31,2 +38,4 @@ internal class ScanKeystoneSignInRequestViewModel(
+-                val scanResult = parseKeystoneSignInRequest(result)
+-                state.update { it.copy(progress = scanResult.progress) }
++                val scan = parser.scanEnrollment(result, entryId, session, permits)
++                if (permits()) state.update { it.copy(progress = scan.progress) }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
+@@ -34 +43 @@ internal class ScanKeystoneSignInRequestViewModel(
+-                validationState.update { ScanValidationState.INVALID }
++                if (permits()) validationState.value = ScanValidationState.INVALID
+@@ -36 +45 @@ internal class ScanKeystoneSignInRequestViewModel(
+-                // do nothing
++                if (permits()) state.update { it.copy(progress = null) }
+@@ -38,0 +48 @@ internal class ScanKeystoneSignInRequestViewModel(
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt
 index 84f357f50..e26c78e9c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt
@@ -92472,13 +92560,15 @@ index c8c624762..000000000
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt
 new file mode 100644
-index 000000000..789a98544
+index 000000000..ce5380f5c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,148 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.lifecycle.viewModelScope
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 +import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
@@ -92490,7 +92580,6 @@ index 000000000..789a98544
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
-+import io.mockk.slot
 +import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
@@ -92509,6 +92598,7 @@ index 000000000..789a98544
 +import kotlin.test.assertFailsWith
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
++import kotlin.test.assertTrue
 +import kotlin.test.assertSame
 +
 +class PendingKeystoneAccountsTest {
@@ -92547,17 +92637,15 @@ index 000000000..789a98544
 +
 +    @Test
 +    fun navigationContainsOnlyTheScanReference() = runTest {
-+        val qr = UR.fromBytes("zcash-accounts", "fixture".encodeToByteArray())
-+        every { sdk.parseZcashAccounts(qr) } returns parsed
-+        scanner.onSuccess(qr)
++        prepareFrame()
++        val routes = routeRecorder()
++        assertTrue(scanner.scanEnrollment("frame", "scanner", "visit") { true }.isFinished)
 +
-+        val route = slot<SelectKeystoneAccount>()
-+        verify { router.replace(capture(route)) }
-+        val id = route.captured.scanId
++        val id = routes.single().scanId
 +        assertEquals(id, UUID.fromString(id).toString())
 +        assertSame(parsed, pending.get(id))
 +        val enrollment: HWWalletEnrollment = HWWalletEnrollment.Keystone(id)
-+        assertFalse(Json.encodeToString(route.captured).contains(qr.toString()))
++        assertFalse(Json.encodeToString(routes.single()).contains(qr.toString()))
 +        assertFalse(Json.encodeToString(enrollment).contains(qr.toString()))
 +        assertNull(PendingKeystoneAccounts().get(id))
 +    }
@@ -92576,9 +92664,52 @@ index 000000000..789a98544
 +    @Test
 +    fun emptyScansStayOnTheScanner() = runTest {
 +        every { parsed.accounts } returns emptyList()
-+        every { sdk.parseZcashAccounts(any()) } returns parsed
-+        assertFailsWith<InvalidKeystoneSignInQRException> { scanner.onSuccess(mockk()) }
-+        verify(exactly = 0) { router.replace(*anyVararg()) }
++        prepareFrame()
++        assertFailsWith<InvalidKeystoneSignInQRException> {
++            scanner.scanEnrollment("frame", "scanner", "visit") { true }
++        }
++        verify(exactly = 0) { router.custom(any()) }
++    }
++
++    @Test
++    fun lockBeforeDeliveryCannotRetainKeysOrPreventTheNextScan() = runTest {
++        prepareFrame()
++        val previous = pending.begin(parsed)
++        var unlocked = true
++        val routes = routeRecorder { unlocked = false }
++        assertFailsWith<IllegalStateException> {
++            scanner.scanEnrollment("frame", "scanner", "visit") { unlocked }
++        }
++        assertTrue(routes.isEmpty())
++        assertSame(parsed, pending.get(previous))
++        verify { sdk.resetQRDecoder() }
++        val retry = routeRecorder()
++        assertTrue(scanner.scanEnrollment("frame", "scanner", "visit") { true }.isFinished)
++        assertSame(parsed, pending.get(retry.single().scanId))
++    }
++
++    private val qr = UR.fromBytes("zcash-accounts", "fixture".encodeToByteArray())
++
++    private fun prepareFrame() {
++        every { sdk.decodeQR("frame") } returns mockk {
++            every { ur } returns qr
++            every { progress } returns 100
++        }
++        every { sdk.parseZcashAccounts(qr) } returns parsed
++        every { sdk.resetQRDecoder() } returns Unit
++    }
++
++    private fun routeRecorder(beforeDelivery: () -> Unit = {}): List<SelectKeystoneAccount> {
++        val entry = mockk<NavBackStackEntry> { every { this@mockk.id } returns "scanner" }
++        val routes = mutableListOf<SelectKeystoneAccount>()
++        every { router.custom(any()) } answers {
++            val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
++            val command = build(entry) as NavigationCommand.FromEntry
++            beforeDelivery()
++            val delivered = command.resolve(entry) as? NavigationCommand.Replace
++            if (delivered != null) routes.add(delivered.routes.single() as SelectKeystoneAccount)
++        }
++        return routes
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt

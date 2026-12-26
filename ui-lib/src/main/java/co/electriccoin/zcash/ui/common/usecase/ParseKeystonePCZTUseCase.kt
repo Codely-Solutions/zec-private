@@ -37,13 +37,18 @@ class ParseKeystonePCZTUseCase(
         }
     }
 
-    override suspend fun onSuccess(ur: UR) {
+    suspend operator fun invoke(
+        result: String,
+        scanSessionId: String? = null
+    ): ParseKeystoneQrResult = scan(result, scanSessionId, accept = ::onSuccess)
+
+    private suspend fun onSuccess(ur: UR) {
         keystoneProposalRepository.parsePCZT(ur)
         submitKSProposal()
     }
 }
 
-abstract class BaseKeystoneScanner(
+open class BaseKeystoneScanner protected constructor(
     protected val keystoneSDKProvider: KeystoneSDKProvider,
 ) {
     private val mutex = Mutex()
@@ -52,18 +57,14 @@ abstract class BaseKeystoneScanner(
     private var latestResult: ParseKeystoneQrResult? = null
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    suspend operator fun invoke(
-        result: String,
-        scanSessionId: String? = null
-    ): ParseKeystoneQrResult = scan(result, scanSessionId, ::onSuccess)
-
-    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     protected suspend fun scan(
         result: String,
         scanSessionId: String?,
+        permits: () -> Boolean = { true },
         accept: suspend (UR) -> Unit,
     ): ParseKeystoneQrResult =
         withSemaphore {
+            if (!permits()) return@withSemaphore ParseKeystoneQrResult(0, false)
             resetDecoderForNewSession(scanSessionId)
             val latest = latestResult
             if (latest != null && latest.isFinished) {
@@ -107,8 +108,6 @@ abstract class BaseKeystoneScanner(
                 new
             }
         }
-
-    abstract suspend fun onSuccess(ur: UR)
 
     private fun resetDecoderForNewSession(scanSessionId: String?) {
         val requestedSessionId = scanSessionId ?: DEFAULT_SCAN_SESSION_ID

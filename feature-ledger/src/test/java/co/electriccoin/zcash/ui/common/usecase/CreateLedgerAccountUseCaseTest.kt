@@ -46,7 +46,7 @@ class CreateLedgerAccountUseCaseTest {
             coVerify(exactly = 1) { accountDataSource.importLedgerAccount(any(), null) }
             coVerify(exactly = 1) { accountDataSource.selectAccount(createdAccount) }
             verify(exactly = 1) { ledgerPairingRepository.clearIfCurrent(any()) }
-            verify(exactly = 1) { navigationRouter.forward(LedgerConnectedArgs) }
+            verify(exactly = 1) { navigationRouter.replaceAll(LedgerConnectedArgs) }
         }
 
     @Test
@@ -60,7 +60,7 @@ class CreateLedgerAccountUseCaseTest {
             useCase(birthday = birthday)
 
             coVerify(exactly = 1) { accountDataSource.importLedgerAccount(any(), birthday) }
-            verify(exactly = 1) { navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.LEDGER)) }
+            verify(exactly = 1) { navigationRouter.replaceAll(KeepOpenArgs(KeepOpenFlow.LEDGER)) }
         }
 
     @Test
@@ -95,7 +95,7 @@ class CreateLedgerAccountUseCaseTest {
 
             coVerify(exactly = 0) { accountDataSource.selectAccount(any<Account>()) }
             verify(exactly = 0) { ledgerPairingRepository.clearIfCurrent(any()) }
-            verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
+            verify(exactly = 0) { navigationRouter.replaceAll(*anyVararg()) }
         }
 
     @Test
@@ -114,7 +114,7 @@ class CreateLedgerAccountUseCaseTest {
 
         assertTrue(repository.get() === replacement)
         coVerify(exactly = 0) { data.selectAccount(any<Account>()) }
-        verify(exactly = 0) { router.forward(*anyVararg()) }
+        verify(exactly = 0) { router.replaceAll(*anyVararg()) }
     }
 
     @Test

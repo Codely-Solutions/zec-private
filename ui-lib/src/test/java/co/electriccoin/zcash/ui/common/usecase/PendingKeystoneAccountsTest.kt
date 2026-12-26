@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
@@ -12,7 +14,6 @@ import com.sparrowwallet.hummingbird.UR
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.assertSame
 
 class PendingKeystoneAccountsTest {
@@ -69,17 +71,15 @@ class PendingKeystoneAccountsTest {
 
     @Test
     fun navigationContainsOnlyTheScanReference() = runTest {
-        val qr = UR.fromBytes("zcash-accounts", "fixture".encodeToByteArray())
-        every { sdk.parseZcashAccounts(qr) } returns parsed
-        scanner.onSuccess(qr)
+        prepareFrame()
+        val routes = routeRecorder()
+        assertTrue(scanner.scanEnrollment("frame", "scanner", "visit") { true }.isFinished)
 
-        val route = slot<SelectKeystoneAccount>()
-        verify { router.replace(capture(route)) }
-        val id = route.captured.scanId
+        val id = routes.single().scanId
         assertEquals(id, UUID.fromString(id).toString())
         assertSame(parsed, pending.get(id))
         val enrollment: HWWalletEnrollment = HWWalletEnrollment.Keystone(id)
-        assertFalse(Json.encodeToString(route.captured).contains(qr.toString()))
+        assertFalse(Json.encodeToString(routes.single()).contains(qr.toString()))
         assertFalse(Json.encodeToString(enrollment).contains(qr.toString()))
         assertNull(PendingKeystoneAccounts().get(id))
     }
@@ -98,8 +98,51 @@ class PendingKeystoneAccountsTest {
     @Test
     fun emptyScansStayOnTheScanner() = runTest {
         every { parsed.accounts } returns emptyList()
-        every { sdk.parseZcashAccounts(any()) } returns parsed
-        assertFailsWith<InvalidKeystoneSignInQRException> { scanner.onSuccess(mockk()) }
-        verify(exactly = 0) { router.replace(*anyVararg()) }
+        prepareFrame()
+        assertFailsWith<InvalidKeystoneSignInQRException> {
+            scanner.scanEnrollment("frame", "scanner", "visit") { true }
+        }
+        verify(exactly = 0) { router.custom(any()) }
+    }
+
+    @Test
+    fun lockBeforeDeliveryCannotRetainKeysOrPreventTheNextScan() = runTest {
+        prepareFrame()
+        val previous = pending.begin(parsed)
+        var unlocked = true
+        val routes = routeRecorder { unlocked = false }
+        assertFailsWith<IllegalStateException> {
+            scanner.scanEnrollment("frame", "scanner", "visit") { unlocked }
+        }
+        assertTrue(routes.isEmpty())
+        assertSame(parsed, pending.get(previous))
+        verify { sdk.resetQRDecoder() }
+        val retry = routeRecorder()
+        assertTrue(scanner.scanEnrollment("frame", "scanner", "visit") { true }.isFinished)
+        assertSame(parsed, pending.get(retry.single().scanId))
+    }
+
+    private val qr = UR.fromBytes("zcash-accounts", "fixture".encodeToByteArray())
+
+    private fun prepareFrame() {
+        every { sdk.decodeQR("frame") } returns mockk {
+            every { ur } returns qr
+            every { progress } returns 100
+        }
+        every { sdk.parseZcashAccounts(qr) } returns parsed
+        every { sdk.resetQRDecoder() } returns Unit
+    }
+
+    private fun routeRecorder(beforeDelivery: () -> Unit = {}): List<SelectKeystoneAccount> {
+        val entry = mockk<NavBackStackEntry> { every { this@mockk.id } returns "scanner" }
+        val routes = mutableListOf<SelectKeystoneAccount>()
+        every { router.custom(any()) } answers {
+            val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            val command = build(entry) as NavigationCommand.FromEntry
+            beforeDelivery()
+            val delivered = command.resolve(entry) as? NavigationCommand.Replace
+            if (delivered != null) routes.add(delivered.routes.single() as SelectKeystoneAccount)
+        }
+        return routes
     }
 }

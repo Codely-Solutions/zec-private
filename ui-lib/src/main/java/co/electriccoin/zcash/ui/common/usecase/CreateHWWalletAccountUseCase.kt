@@ -97,5 +97,5 @@ suspend fun AccountDataSource.finishHardwareImport(
         synchronizer.resetSynchronizer()
     }
     currentCoroutineContext().ensureActive()
-    if (selected) router.forward(success) else router.replaceAll(AccountListArgs)
+    router.replaceAll(if (selected) success else AccountListArgs)
 }

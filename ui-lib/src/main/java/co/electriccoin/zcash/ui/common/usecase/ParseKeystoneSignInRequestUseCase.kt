@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.deliverFromVisit
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.SelectKeystoneAccount
 import com.sparrowwallet.hummingbird.UR
@@ -12,9 +14,17 @@ class ParseKeystoneSignInRequestUseCase(
     keystoneSDKProvider: KeystoneSDKProvider,
     private val pending: PendingKeystoneAccounts,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
-    override suspend fun onSuccess(ur: UR) {
+    internal suspend fun scanEnrollment(
+        result: String,
+        entryId: String,
+        sessionId: String,
+        permits: () -> Boolean,
+    ) = scan(result, sessionId, permits) { ur ->
         val accounts = parseOrThrow(ur)
-        navigationRouter.replace(SelectKeystoneAccount(pending.begin(accounts)))
+        // Publish only when the originating scanner can actually be replaced.
+        check(navigationRouter.deliverFromVisit(entryId, permits) {
+            NavigationCommand.Replace(listOf(SelectKeystoneAccount(pending.begin(accounts))))
+        }) { "Keystone enrollment visit expired" }
     }
 
     @Suppress("TooGenericExceptionCaught")
