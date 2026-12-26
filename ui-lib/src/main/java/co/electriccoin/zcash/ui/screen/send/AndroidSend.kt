@@ -51,6 +51,7 @@ import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import co.electriccoin.zcash.ui.screen.send.view.Send
 import kotlinx.coroutines.flow.collectLatest
 import org.koin.androidx.compose.koinViewModel
@@ -238,7 +239,7 @@ internal fun WrapSend(
                     )
                 }
             },
-            onReviewMax = if (canSweep && emptyAmount && memoState is MemoState.Correct) {
+            onReviewMax = if (canSweep && emptyAmount && recipientAddressState.maxMemo(memoState) != null) {
                 {
                     capturePaymentOrigin(selectedAccount)?.let { origin ->
                         viewModel.reviewShieldedMax(

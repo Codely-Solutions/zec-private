@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
@@ -118,7 +119,9 @@ class SendViewModelLedgerTest {
         val origin = PaymentReviewOrigin("send", mockk<ZodlAccount>()) { true }
         vm.onRecipientAddressChanged(recipient)
         val rendered = vm.formRevision
-        fun tap() = vm.reviewShieldedMax(recipient, MemoState.Correct("hidden", 6), origin, rendered, { mockk() }) {}
+        val oversized = MemoState.TooLong("x".repeat(513), 513)
+        assertEquals(null, RecipientAddressState.new("shielded", AddressType.Unified).maxMemo(oversized))
+        fun tap() = vm.reviewShieldedMax(recipient, oversized, origin, rendered, { mockk() }) {}
         tap()
         tap()
         runCurrent()

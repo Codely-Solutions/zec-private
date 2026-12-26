@@ -11,7 +11,7 @@ import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
-import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -252,8 +252,8 @@ internal fun SendViewModel.reviewShieldedMax(
     bound: () -> TransactionSizeBound,
     setSendStage: (SendStage) -> Unit,
 ) {
-    if (origin.account !is ZodlAccount || memo !is MemoState.Correct) return
-    val text = if (recipient.paymentType.isPublicRecipient) "" else memo.text
+    if (origin.account !is ZodlAccount) return
+    val text = recipient.maxMemo(memo) ?: return
     startReview(recipient, origin, renderedForm, setSendStage) { request ->
         open(PaymentDraft.ShieldedMax(recipient.address, text, bound()), request)
     }
