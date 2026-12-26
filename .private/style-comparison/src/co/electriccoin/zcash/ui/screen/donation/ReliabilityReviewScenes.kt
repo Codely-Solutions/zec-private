@@ -45,6 +45,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @Composable
 internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount): Boolean {
     when (screen) {
+        "gift-viewing" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+            co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.ready(
+                redeemable = Zatoshi(1000000),
+                ticker = stringRes("ZEC"),
+                message = "Happy birthday!",
+                walletName = stringRes("Savings"),
+                isViewOnly = true,
+                onRedeem = {},
+                onBack = {},
+            )
+        )
         "reliability-onboarding", "reliability-onboarding-pending", "reliability-onboarding-failed" -> Onboarding(
             onImportWallet = {},
             onCreateWallet = {},

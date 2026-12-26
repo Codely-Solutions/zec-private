@@ -119,6 +119,7 @@ class RedeemGiftVM(
                     ticker = stringRes(CURRENCY_TICKER),
                     message = session.summary?.message?.takeIf { it.isNotBlank() },
                     walletName = account?.name,
+                    isViewOnly = account?.isSpendable == false,
                     onRedeem = { actions.redeem(account) },
                     onBack = actions::back
                 )

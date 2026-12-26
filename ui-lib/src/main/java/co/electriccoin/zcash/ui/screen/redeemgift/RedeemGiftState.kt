@@ -113,6 +113,7 @@ sealed interface RedeemGiftState {
             ticker: StringResource,
             message: String?,
             walletName: StringResource?,
+            isViewOnly: Boolean,
             onRedeem: () -> Unit,
             onBack: () -> Unit,
         ) = Ready(
@@ -123,9 +124,11 @@ sealed interface RedeemGiftState {
             messageLabel = stringRes(R.string.redeemGift_ready_messageLabel),
             message = message?.let { stringRes(R.string.redeemGift_memo) + GIFT_CARD_MEMO_SEPARATOR + it },
             disclaimer =
-                walletName
-                    ?.let { stringRes(R.string.redeemGift_ready_disclaimer, it) }
-                    ?: stringRes(R.string.redeemGift_ready_disclaimer_noWallet),
+                when {
+                    walletName == null -> stringRes(R.string.redeemGift_ready_disclaimer_noWallet)
+                    isViewOnly -> stringRes(R.string.redeemGift_ready_viewOnly, walletName)
+                    else -> stringRes(R.string.redeemGift_ready_disclaimer, walletName)
+                },
             redeemButton =
                 ButtonState(
                     text = stringRes(R.string.redeemGift_redeem),
@@ -328,6 +331,7 @@ sealed interface RedeemGiftState {
                 ticker = stringRes(CURRENCY_TICKER),
                 message = message,
                 walletName = stringRes("ZEC Private"),
+                isViewOnly = false,
                 onRedeem = {},
                 onBack = {}
             )

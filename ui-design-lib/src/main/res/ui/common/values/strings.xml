@@ -567,6 +567,7 @@
     <string name="redeemGift_ready_title">You received a gift!</string>
     <string name="redeemGift_ready_messageLabel">Message from the sender</string>
     <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
+    <string name="redeemGift_ready_viewOnly">This gift goes to <xliff:g id="wallet" example="Savings">%1$s</xliff:g>, a view-only account. You can see the funds here but cannot spend them from this account. The amount shown is after fees.</string>
     <string name="redeemGift_ready_disclaimer_noWallet">The network fee is already deducted from the amount shown.</string>
     <!-- The memo on the redeem transaction; followed by " · " and the card's message when it has one -->
     <string name="redeemGift_memo">Gift Card</string>

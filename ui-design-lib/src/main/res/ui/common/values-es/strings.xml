@@ -535,6 +535,7 @@
     <string name="redeemGift_ready_title">¡Recibiste un regalo!</string>
     <string name="redeemGift_ready_messageLabel">Mensaje de quien la envía</string>
     <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
+    <string name="redeemGift_ready_viewOnly">Este regalo se enviará a <xliff:g id="wallet" example="Savings">%1$s</xliff:g>, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
     <string name="redeemGift_ready_disclaimer_noWallet">La comisión de red ya está descontada del monto mostrado.</string>
     <string name="redeemGift_memo">Tarjeta de regalo</string>
     <string name="redeemGift_redeem">Canjear</string>
