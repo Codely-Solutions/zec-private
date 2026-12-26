@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.repository.isPending
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -40,6 +41,7 @@ class GetActivitiesUseCase(
 
 // Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
 private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
+    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
     .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 
 sealed interface ActivityData {

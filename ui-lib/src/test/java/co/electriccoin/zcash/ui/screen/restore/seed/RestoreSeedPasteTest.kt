@@ -165,7 +165,7 @@ class RestoreSeedPasteTest {
         val moved = vm.state.first { it?.seed?.values?.first()?.innerState?.selection == TextSelection.End }!!
         assertTrue(moved.isPasteError)
         assertNull(moved.nextButton)
-        ready.nextButton!!.onClick()
+        ready.nextButton.onClick()
         advanceUntilIdle()
         verify(exactly = 1) { navigation.forward(any()) }
         rejected.pasteButton!!.onClick()

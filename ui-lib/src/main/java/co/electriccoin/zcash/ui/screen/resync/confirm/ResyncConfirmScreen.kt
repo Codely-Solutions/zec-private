@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.resync.confirm
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -11,7 +12,10 @@ import org.koin.androidx.compose.koinViewModel
 fun ResyncConfirmScreen() {
     val vm = koinViewModel<ResyncConfirmVM>()
     val state by vm.state.collectAsStateWithLifecycle()
-    LceRenderer(state) { ResyncConfirmView(it) }
+    LceRenderer(state) {
+        BackHandler { it.onBack() }
+        ResyncConfirmView(it)
+    }
 }
 
 @Serializable

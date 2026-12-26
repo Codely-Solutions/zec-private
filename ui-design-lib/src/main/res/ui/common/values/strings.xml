@@ -642,13 +642,13 @@
     <string name="torSettingsSheet_msg">If Tor is available in your region, we recommend enabling it for enhanced privacy during wallet restoration. This step is completely optional.</string>
     <string name="torSettingsSheet_desc">Routes your connection through the Tor network for enhanced anonymity and privacy protection.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
-    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). ZEC Private will scan and recover all transactions made after the following block number.</string>
+    <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
     <string name="resyncWallet_confirmTitle">Confirm Resync</string>
     <string name="confirm_resync_subtitle">Resync the current wallet without resetting the app. This can be used to
         troubleshoot issues that would normally require restoring your wallet like fixing your Keystone
         balance.\n\nUnless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
     <string name="resyncWallet_dateInfo">Unless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
-    <string name="confirm_resync_info">Your wallet will be resynced from %1$s (%2$s blocks). Use the button below if you wish to change it.</string>
+    <string name="confirm_resync_info">Resync will request %1$s (block %2$s). The wallet may use a different starting block.</string>
     <string name="resyncWallet_change">Change</string>
     <string name="resyncWallet_failedTitle">Resync Failed</string>
     <string name="resyncWallet_failedDescription">Resync of the wallet couldn’t be finalized. Please try again or report an issue.</string>

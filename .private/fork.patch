@@ -36629,7 +36629,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..a7e166d03 100644
+index 7b9af8bf7..8dc09c85d 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -36878,10 +36878,12 @@ index 7b9af8bf7..a7e166d03 100644
 -    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 -    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). Zodl escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
-+    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). ZEC Private escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
-@@ -622 +611 @@
++    <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
+@@ -622,2 +611,2 @@
 -    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, Zodl se resincronizará desde la fecha mostrada.</string>
+-    <string name="confirm_resync_info">Tu billetera se resincronizará desde %1$s (%2$s bloques). Usa el botón de abajo si deseas cambiarlo.</string>
 +    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, ZEC Private se resincronizará desde la fecha mostrada.</string>
++    <string name="confirm_resync_info">Se solicitará la resincronización desde %1$s (bloque %2$s). La billetera puede usar otro bloque inicial.</string>
 @@ -635 +624 @@
 -    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de Zodl y actívala.</string>
 +    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de ZEC Private y actívala.</string>
@@ -37196,7 +37198,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..e90f8eb6c 100644
+index f41234151..798c638be 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -37460,12 +37462,14 @@ index f41234151..e90f8eb6c 100644
 -    <string name="firstWalletTransactionSubtitleResync">Decide how far Zodl should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
 -    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). Zodl will scan and recover all transactions made after the following block number.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
-+    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). ZEC Private will scan and recover all transactions made after the following block number.</string>
-@@ -663,2 +649,2 @@
++    <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
+@@ -663,3 +649,3 @@
 -        balance.\n\nUnless you specify otherwise below, Zodl will resync from the date displayed.</string>
 -    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, Zodl will resync from the date displayed.</string>
+-    <string name="confirm_resync_info">Your wallet will be resynced from %1$s (%2$s blocks). Use the button below if you wish to change it.</string>
 +        balance.\n\nUnless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
 +    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
++    <string name="confirm_resync_info">Resync will request %1$s (block %2$s). The wallet may use a different starting block.</string>
 @@ -676 +662 @@
 -    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of Zodl and turn in on.</string>
 +    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of ZEC Private and turn in on.</string>
@@ -49540,6 +49544,13 @@ index 3b293edcc..f068db55e 100644
 +            if (owner.matches(clip)) clearRecoveryClipboard(clipboard)
 +        } catch (_: RuntimeException) {
 +            // Loss of foreground access must not fail an accepted paste.
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ConfirmResyncUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ConfirmResyncUseCase.kt
+index eb15f5bba..b7a9b82db 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ConfirmResyncUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ConfirmResyncUseCase.kt
+@@ -20 +20 @@ class ConfirmResyncUseCase(
+-        synchronizer.rewindToNearestHeight(blockHeight)
++        checkNotNull(synchronizer.rewindToNearestHeight(blockHeight)) { "Wallet rewind failed" }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt
 new file mode 100644
 index 000000000..713683319
@@ -50543,27 +50554,28 @@ index 7a62827d2..81974a692 100644
 +            it.contact.navigationIdentity == identity
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
-index 025c2a85b..1c6ef39c7 100644
+index 025c2a85b..7edeff4c1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
-@@ -9 +8,0 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+@@ -9 +9 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 -import co.electriccoin.zcash.ui.design.util.combineToFlow
-@@ -11 +9,0 @@ import kotlinx.coroutines.Dispatchers
++import co.electriccoin.zcash.ui.common.repository.isPending
+@@ -11 +10,0 @@ import kotlinx.coroutines.Dispatchers
 -import kotlinx.coroutines.ExperimentalCoroutinesApi
-@@ -14,2 +12 @@ import kotlinx.coroutines.flow.combine
+@@ -14,2 +13 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -17,2 +13,0 @@ import kotlinx.coroutines.flow.flowOn
+@@ -17,2 +14,0 @@ import kotlinx.coroutines.flow.flowOn
 -import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.mapLatest
-@@ -21,4 +16 @@ import java.time.LocalDate
+@@ -21,4 +17 @@ import java.time.LocalDate
 -import java.time.LocalDateTime
 -import java.time.LocalTime
 -import java.time.ZoneOffset
 -import kotlin.collections.filter
 +import java.time.ZoneId
-@@ -30,4 +22,3 @@ class GetActivitiesUseCase(
+@@ -30,4 +23,3 @@ class GetActivitiesUseCase(
 -    @OptIn(ExperimentalCoroutinesApi::class)
 -    fun observe() =
 -        combine(observeTransactions(), observeIntoZecSwaps()) { transactions, swaps ->
@@ -50571,7 +50583,7 @@ index 025c2a85b..1c6ef39c7 100644
 +    fun observe(): Flow<List<ActivityData>?> =
 +        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
 +            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
-@@ -36,16 +27,4 @@ class GetActivitiesUseCase(
+@@ -36,16 +28,4 @@ class GetActivitiesUseCase(
 -                transactions
 -                    .sortedWith(
 -                        compareByDescending<ActivityData.ByTransaction> { it.timestamp }
@@ -50592,13 +50604,13 @@ index 025c2a85b..1c6ef39c7 100644
 +                val swaps = snapshot.swaps
 +                val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
 +                    it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
-@@ -52,0 +32,5 @@ class GetActivitiesUseCase(
+@@ -52,0 +33,5 @@ class GetActivitiesUseCase(
 +                val standalone = swaps.filter { swap ->
 +                    swap.destination is ZecSimpleSwapAsset ||
 +                        swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
 +                }
 +                (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
-@@ -54,24 +38 @@ class GetActivitiesUseCase(
+@@ -54,24 +39 @@ class GetActivitiesUseCase(
 -        }.flowOn(Dispatchers.Default)
 -
 -    @OptIn(ExperimentalCoroutinesApi::class)
@@ -50624,12 +50636,13 @@ index 025c2a85b..1c6ef39c7 100644
 -                it?.map { metadata -> ActivityData.BySwap(swap = metadata) }
 -            }
 +        }.distinctUntilChanged().flowOn(Dispatchers.Default)
-@@ -79,0 +41,4 @@ class GetActivitiesUseCase(
+@@ -79,0 +42,5 @@ class GetActivitiesUseCase(
 +// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
 +private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
++    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
 +    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 +
-@@ -87,0 +53,6 @@ sealed interface ActivityData {
+@@ -87,0 +55,6 @@ sealed interface ActivityData {
 +
 +        fun isUnread(restored: Instant): Boolean {
 +            val zone = ZoneId.systemDefault()
@@ -65724,6 +65737,60 @@ index 6e4abc5c9..8f501b3a6 100644
 -        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
 -        onClick = { state.onClick() }
 +        shape = shape,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmScreen.kt
+index 0f1a95243..746596688 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmScreen.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.resync.confirm
++import androidx.activity.compose.BackHandler
+@@ -14 +15,4 @@ fun ResyncConfirmScreen() {
+-    LceRenderer(state) { ResyncConfirmView(it) }
++    LceRenderer(state) {
++        BackHandler { it.onBack() }
++        ResyncConfirmView(it)
++    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
+index 48d942fba..0e36be75c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.groupLce
++import co.electriccoin.zcash.ui.common.model.guardLoading
+@@ -26,2 +26,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.mapNotNull
+@@ -38 +37 @@ class ResyncConfirmVM(
+-    private val initLce = mutableLce<BlockHeight>()
++    private val initLce = mutableLce<Pair<BlockHeight, YearMonth>>()
+@@ -43 +42,2 @@ class ResyncConfirmVM(
+-            persistableWalletProvider.requirePersistableWallet().birthday ?: error("Wallet birthday is null")
++            val height = checkNotNull(persistableWalletProvider.requirePersistableWallet().birthday)
++            height to getResyncDataFromHeight(height)
+@@ -47,5 +46,0 @@ class ResyncConfirmVM(
+-    private val yearMonthFlow =
+-        initLce.state
+-            .mapNotNull { it.success }
+-            .map { getResyncDataFromHeight(it) }
+-
+@@ -53,6 +48,2 @@ class ResyncConfirmVM(
+-        combine(
+-            initLce.state,
+-            yearMonthFlow,
+-            confirmLce.state,
+-        ) { init, yearMonth, confirm ->
+-            val height = init.success ?: return@combine null
++        combine(initLce.state, confirmLce.state) { init, confirm ->
++            val (height, yearMonth) = init.success ?: return@combine null
+@@ -83,0 +75 @@ class ResyncConfirmVM(
++                    isEnabled = !isLoading,
+@@ -111 +103 @@ class ResyncConfirmVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
+@@ -113 +105 @@ class ResyncConfirmVM(
+-    private fun onChangeClick(height: BlockHeight) {
++    private fun onChangeClick(height: BlockHeight) = confirmLce.guardLoading {
+@@ -119 +111 @@ class ResyncConfirmVM(
+-    private fun onConfirmClick(height: BlockHeight) {
++    private fun onConfirmClick(height: BlockHeight) = confirmLce.guardLoading {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 index d54443e9d..5c641e87b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
@@ -87147,7 +87214,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..6bae40eaf 100644
+index 37317f918..cf9f7b652 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,4 @@ import androidx.compose.ui.graphics.Color
@@ -87182,7 +87249,7 @@ index 37317f918..6bae40eaf 100644
 -                    every { observe(secondKey) } returns secondMetadata
 +                    every { observe(firstKey, 0L) } returns firstMetadata
 +                    every { observe(secondKey, 0L) } returns secondMetadata
-@@ -81,0 +88,78 @@ class MetadataRepositorySelectedAccountTest {
+@@ -81,0 +88,80 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun transactionSnapshotDoesNotReadTheNewlySelectedAccountsSwap() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -87198,21 +87265,23 @@ index 37317f918..6bae40eaf 100644
 +
 +    @Test
 +    fun pendingPaymentsLeadHistoryEvenWhenBlockTimesPassUtcMidnight() = runTest {
-+        fun row(index: Int, time: Instant?) = mockk<SendTransaction.Success> {
-+            every { id } returns TransactionId.new(ByteArray(32) { index.toByte() })
-+            every { recipient } returns FIRST_SWAP
-+            every { accountUuid } returns FIRST_UUID
-+            every { timestamp } returns time
++        fun row(index: Int, time: Instant?, tx: SendTransaction): SendTransaction {
++            every { tx.id } returns TransactionId.new(ByteArray(32) { index.toByte() })
++            every { tx.recipient } returns FIRST_SWAP
++            every { tx.accountUuid } returns FIRST_UUID
++            every { tx.timestamp } returns time
++            return tx
 +        }
-+        val mined = row(1, Instant.parse("2100-01-02T01:00:00Z"))
-+        val earlier = row(2, Instant.parse("2100-01-01T23:00:00Z"))
-+        val pending = row(3, null)
-+        val other = row(4, null)
-+        val rows = MutableStateFlow<List<Transaction>?>(listOf(earlier, pending, mined, other))
++        val mined = row(1, Instant.parse("2100-01-02T01:00:00Z"), mockk<SendTransaction.Success>())
++        val earlier = row(2, Instant.parse("2100-01-01T23:00:00Z"), mockk<SendTransaction.Success>())
++        val pending = row(3, null, mockk<SendTransaction.Pending>())
++        val other = row(4, null, mockk<SendTransaction.Pending>())
++        val failed = (5..9).map { row(it, null, mockk<SendTransaction.Failed>()) }
++        val rows = MutableStateFlow<List<Transaction>?>(failed + listOf(earlier, pending, mined, other))
 +        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
 +        val history = GetActivitiesUseCase(transactions, repository).observe().first { it != null }
 +        assertEquals(
-+            listOf(other, pending, mined, earlier),
++            listOf(other, pending) + failed.reversed() + listOf(mined, earlier),
 +            history?.map { (it as ActivityData.ByTransaction).transaction }
 +        )
 +    }
@@ -87261,25 +87330,25 @@ index 37317f918..6bae40eaf 100644
 +        assertEquals(expected, snapshot.lookup(row))
 +    }
 +
-@@ -85,2 +169,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +171,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +176 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +178 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +182,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +184,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +188,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +190,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -107,0 +192,13 @@ class MetadataRepositorySelectedAccountTest {
+@@ -107,0 +194,13 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun statusPollingLosesAuthorityWhenSelectionChanges() = runTest {
 +        every { first.isSelected } answers { selection.value === first }
@@ -87293,19 +87362,19 @@ index 37317f918..6bae40eaf 100644
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
 +
-@@ -111,2 +208,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +210,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +216,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +218,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +220 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +222 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +224 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +226 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
@@ -100308,7 +100377,7 @@ index 8a8f44aa3..3d3195c5f 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..ba357e3af
+index 000000000..7d984d9ab
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 @@ -0,0 +1,229 @@
@@ -100479,7 +100548,7 @@ index 000000000..ba357e3af
 +        val moved = vm.state.first { it?.seed?.values?.first()?.innerState?.selection == TextSelection.End }!!
 +        assertTrue(moved.isPasteError)
 +        assertNull(moved.nextButton)
-+        ready.nextButton!!.onClick()
++        ready.nextButton.onClick()
 +        advanceUntilIdle()
 +        verify(exactly = 1) { navigation.forward(any()) }
 +        rejected.pasteButton!!.onClick()
@@ -100613,19 +100682,32 @@ index 000000000..9d025beda
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
 new file mode 100644
-index 000000000..59c851afc
+index 000000000..195b1c703
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,111 @@
 +package co.electriccoin.zcash.ui.screen.resync
 +
 +import androidx.lifecycle.viewModelScope
++import cash.z.ecc.android.sdk.Synchronizer
++import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.common.model.WalletRestoringState
++import co.electriccoin.zcash.ui.common.provider.IsKeepScreenOnDuringRestoreProvider
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
++import co.electriccoin.zcash.ui.common.usecase.GetResyncDataFromHeightUseCase
++import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
++import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
++import kotlin.test.assertFailsWith
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
 +import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 +import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
 +import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationVM
 +import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightVM
++import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
++import io.mockk.every
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.mockk
@@ -100633,7 +100715,8 @@ index 000000000..59c851afc
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.awaitCancellation
-+import kotlinx.coroutines.cancel
++import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.job
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
@@ -100647,34 +100730,138 @@ index 000000000..59c851afc
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class ResyncConfirmationTest {
 +    @Test
++    fun failedRewindLeavesStateAloneAndAValidNearestHeightAllowsRetry() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val engine = mockk<Synchronizer>()
++        val provider = mockk<SynchronizerProvider>(relaxed = true)
++        val state = mockk<WalletRestoringStateProvider>(relaxed = true)
++        val keep = mockk<IsKeepScreenOnDuringRestoreProvider>(relaxed = true)
++        val requested = BlockHeight.new(2500000L)
++        coEvery { provider.getSynchronizer() } returns engine
++        coEvery { engine.rewindToNearestHeight(requested) } returns null
++        val confirm = ConfirmResyncUseCase(provider, keep, state, router)
++        assertFailsWith<IllegalStateException> { confirm(requested) }
++        coVerify(exactly = 0) { state.store(any()) }
++        coVerify(exactly = 0) { keep.clear() }
++        verify(exactly = 0) { router.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC)) }
++        verify(exactly = 0) { provider.resetSynchronizer() }
++
++        coEvery { engine.rewindToNearestHeight(requested) } returns BlockHeight.new(2499999L)
++        confirm(requested)
++        coVerify { state.store(WalletRestoringState.RESYNCING) }
++        coVerify { keep.clear() }
++        verify { provider.resetSynchronizer() }
++        verify { router.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC)) }
++    }
++
++    @Test
 +    fun repeatedTapsAndBackCannotInterruptARewind() = runTest {
 +        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        val router = mockk<NavigationRouter>(relaxed = true)
-+        val rewind = mockk<ConfirmResyncUseCase> { coEvery { invoke(any()) } coAnswers { awaitCancellation() } }
++        val rewind = mockk<ConfirmResyncUseCase>()
++        coEvery { rewind(any()) } coAnswers { awaitCancellation() }
++        val date = mockk<GetResyncDataFromHeightUseCase>()
++        coEvery { date(any()) } returns YearMonth.of(2025, 1)
++        val wallet = mockk<PersistableWalletProvider>()
++        coEvery { wallet.requirePersistableWallet() } returns mockk {
++            every { birthday } returns BlockHeight.new(2500000L)
++        }
++        val stored = ResyncConfirmVM(wallet, router, rewind, date, mockk())
 +        val manual = ResyncHeightVM(router, rewind, mockk())
 +        val estimate = ResyncEstimationVM(
 +            ResyncEstimationArgs("fixture", 2500000L), router, mockk(),
-+            mockk { coEvery { invoke(any()) } returns YearMonth.of(2025, 1) }, rewind, mockk()
++            date, rewind, mockk()
 +        )
 +        try {
 +            val input = assertNotNull(manual.state.value.content).blockHeight
 +            input.onValueChange(NumberTextFieldInnerState.fromAmount(2500000.toBigDecimal()))
 +            val entered = assertNotNull(manual.state.first { it.content?.primaryButton?.isEnabled == true }.content)
 +            val estimated = assertNotNull(estimate.state.first { it.content != null }.content)
-+            for (action in listOf(entered.primaryButton, estimated.primaryButton)) {
++            val initial = assertNotNull(stored.state.first { it.content != null }.content)
++            for (action in listOf(entered.primaryButton, estimated.primaryButton, initial.confirm)) {
 +                action.onClick()
 +                runCurrent()
 +                action.onClick()
 +                runCurrent()
 +            }
++            initial.change.onClick()
++            initial.onBack()
 +            entered.onBack()
 +            estimated.onBack()
 +            verify(exactly = 0) { router.back() }
-+            coVerify(exactly = 2) { rewind(any()) }
++            verify(exactly = 0) { router.forward(any()) }
++            coVerify(exactly = 3) { rewind(any()) }
 +        } finally {
-+            manual.viewModelScope.cancel()
-+            estimate.viewModelScope.cancel()
++            listOf(stored, manual, estimate).forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
 +            Dispatchers.resetMain()
++        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt
+new file mode 100644
+index 000000000..55f4b8df0
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt
+@@ -0,0 +1,62 @@
++package co.electriccoin.zcash.ui.screen.resync
++
++import androidx.compose.runtime.collectAsState
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.lifecycle.viewModelScope
++import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
++import co.electriccoin.zcash.ui.common.usecase.GetResyncDataFromHeightUseCase
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
++import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmView
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.cancel
++import org.junit.Rule
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import java.time.YearMonth
++import kotlin.test.Test
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w392dp-h850dp")
++class ResyncScreenTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun storedBirthdayIsPresentedAsARequestAndCannotChangeDuringRewind() {
++        val height = BlockHeight.new(2500000L)
++        val wallet = mockk<PersistableWalletProvider>()
++        coEvery { wallet.requirePersistableWallet() } returns mockk { every { birthday } returns height }
++        val date = mockk<GetResyncDataFromHeightUseCase>()
++        coEvery { date(height) } returns YearMonth.of(2025, 1)
++        val rewind = mockk<ConfirmResyncUseCase>()
++        coEvery { rewind(height) } coAnswers { awaitCancellation() }
++        val vm = ResyncConfirmVM(wallet, mockk(), rewind, date, mockk())
++        val app = RuntimeEnvironment.getApplication()
++        try {
++            compose.setContent {
++                ZcashTheme { vm.state.collectAsState().value.content?.let { ResyncConfirmView(it) } }
++            }
++            compose.onNodeWithText("different starting block", substring = true).assertIsDisplayed()
++            compose.onNodeWithText(app.getString(co.electriccoin.zcash.ui.design.R.string.general_confirm))
++                .performClick()
++            compose.onNodeWithText(app.getString(R.string.resyncWallet_change)).assertIsNotEnabled()
++            coVerify(exactly = 1) { rewind(height) }
++        } finally {
++            vm.viewModelScope.cancel()
 +        }
 +    }
 +}

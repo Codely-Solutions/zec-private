@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
+import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -23,8 +24,6 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.resync.date.ResyncDateArgs
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
 import java.time.YearMonth
 import java.util.UUID
 
@@ -35,27 +34,19 @@ class ResyncConfirmVM(
     private val getResyncDataFromHeight: GetResyncDataFromHeightUseCase,
     private val errorStateMapper: ResyncErrorMapperUseCase,
 ) : ViewModel() {
-    private val initLce = mutableLce<BlockHeight>()
+    private val initLce = mutableLce<Pair<BlockHeight, YearMonth>>()
     private val confirmLce = mutableLce<Unit>()
 
     init {
         initLce.execute {
-            persistableWalletProvider.requirePersistableWallet().birthday ?: error("Wallet birthday is null")
+            val height = checkNotNull(persistableWalletProvider.requirePersistableWallet().birthday)
+            height to getResyncDataFromHeight(height)
         }
     }
 
-    private val yearMonthFlow =
-        initLce.state
-            .mapNotNull { it.success }
-            .map { getResyncDataFromHeight(it) }
-
     val state: StateFlow<LceState<ResyncConfirmState>> =
-        combine(
-            initLce.state,
-            yearMonthFlow,
-            confirmLce.state,
-        ) { init, yearMonth, confirm ->
-            val height = init.success ?: return@combine null
+        combine(initLce.state, confirmLce.state) { init, confirm ->
+            val (height, yearMonth) = init.success ?: return@combine null
             createState(height = height, yearMonth = yearMonth, isLoading = confirm.loading)
         }.withLce(groupLce(initLce, confirmLce), errorStateMapper::mapToState)
             .stateIn(this)
@@ -81,6 +72,7 @@ class ResyncConfirmVM(
             change =
                 ButtonState(
                     stringRes(R.string.resyncWallet_change),
+                    isEnabled = !isLoading,
                     onClick = {
                         onChangeClick(height)
                     }
@@ -108,15 +100,15 @@ class ResyncConfirmVM(
                 ),
         )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
 
-    private fun onChangeClick(height: BlockHeight) {
+    private fun onChangeClick(height: BlockHeight) = confirmLce.guardLoading {
         val uuid = UUID.randomUUID().toString()
         val args = ResyncDateArgs(uuid = uuid, initialBlockHeight = height.value)
         navigationRouter.forward(args)
     }
 
-    private fun onConfirmClick(height: BlockHeight) {
+    private fun onConfirmClick(height: BlockHeight) = confirmLce.guardLoading {
         confirmLce.execute {
             confirmResync(height)
         }
