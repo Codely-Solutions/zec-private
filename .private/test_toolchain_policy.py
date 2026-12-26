@@ -91,13 +91,18 @@ fetch test.jar ./out.jar "$expected" 64
         smoke = (workflows / 'toolchain-review.yml').read_text().split('  compatibility:')[0]
         self.assertIn('    permissions: {}', smoke)
         self.assertNotIn('actions/checkout', smoke)
-        for tool in ('actions/setup-node', 'oras-project/setup-oras'):
+        workflows_using_tool = {
+            'actions/setup-node': {'hosted-core': 1, 'hosted-acceptance-probe': 1},
+            'oras-project/setup-oras': {'hosted-core': 2, 'hosted-acceptance-probe': 1, 'preserve-hosted-fixture': 2},
+        }
+        for tool, uses in workflows_using_tool.items():
             pattern = rf'uses: {tool}@([a-f0-9]{{40}}).*?\n +with:\n +(?:node-)?version: (\S+)'
             expected = re.findall(pattern, smoke)
             self.assertEqual(1, len(expected))
-            for wf in ('hosted-core', 'hosted-acceptance-probe', 'preserve-hosted-fixture'):
+            for wf, count in uses.items():
                 text = (workflows / f'{wf}.yml').read_text()
-                self.assertEqual(expected * text.count(f'uses: {tool}@'), re.findall(pattern, text), wf)
+                self.assertEqual(count, text.count(f'uses: {tool}@'), wf)
+                self.assertEqual(expected * count, re.findall(pattern, text), wf)
 
     def test_pull_request_job_has_no_signing_or_write_credentials(self):
         workflow=(ROOT/'.github/workflows/toolchain-review.yml').read_text()
