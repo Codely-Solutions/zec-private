@@ -60,6 +60,7 @@ class ActivityWidgetVM(
                 }
 
                 else -> {
+                    val restored = restoreTimestampDataSource.getOrCreate()
                     ActivityWidgetState.Data(
                         header =
                             TransactionHistoryWidgetHeaderState(
@@ -78,7 +79,7 @@ class ActivityWidgetVM(
                                 .map { transaction ->
                                     activityMapper.createTransactionState(
                                         data = transaction,
-                                        restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
+                                        restoreTimestamp = restored,
                                         onTransactionClick = ::onTransactionClick,
                                         onSwapClick = ::onSwapClick,
                                         onDisplayed = ::onActivityDisplayed

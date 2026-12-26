@@ -68,7 +68,7 @@ class ActivityMapper {
                     isShielded = isTransactionShielded(data),
                     value = getTransactionValue(data),
                     onClick = { onTransactionClick(data.transaction) },
-                    isUnread = isTransactionUnread(data, restoreTimestamp),
+                    isUnread = data.isUnread(restoreTimestamp),
                     onDisplayed = { onDisplayed(data) }
                 )
             }
@@ -117,20 +117,6 @@ class ActivityMapper {
                 EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_receive_failed
             }
         }
-
-    private fun isTransactionUnread(data: ActivityData.ByTransaction, restoreTimestamp: Instant): Boolean {
-        val transactionDateTime = data.transaction.timestamp?.atZone(ZoneId.systemDefault())
-        val hasMemo = data.transaction.memoCount > 0
-        val transactionDate = transactionDateTime?.toLocalDate() ?: LocalDate.now()
-        val restoreDate = restoreTimestamp.atZone(ZoneId.systemDefault()).toLocalDate()
-
-        return if (hasMemo && transactionDate < restoreDate) {
-            false
-        } else {
-            val transactionMetadata = data.metadata
-            hasMemo && transactionMetadata.isRead.not()
-        }
-    }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun getTransactionBigIcon(data: ActivityData.ByTransaction) =

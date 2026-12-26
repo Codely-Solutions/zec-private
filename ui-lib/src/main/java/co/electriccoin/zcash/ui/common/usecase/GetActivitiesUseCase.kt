@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.time.ZoneId
 
 class GetActivitiesUseCase(
     private val transactionRepository: TransactionRepository,
@@ -65,6 +66,12 @@ sealed interface ActivityData {
         val metadata: TransactionMetadata
     ) : ActivityData {
         override val timestamp = transaction.timestamp
+
+        fun isUnread(restored: Instant): Boolean {
+            val zone = ZoneId.systemDefault()
+            val date = timestamp?.atZone(zone)?.toLocalDate() ?: LocalDate.now(zone)
+            return transaction.memoCount > 0 && !metadata.isRead && date >= restored.atZone(zone).toLocalDate()
+        }
     }
 
     data class BySwap(
