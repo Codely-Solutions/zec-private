@@ -235,19 +235,6 @@ class AccountListVMTest {
         collect(vm)
         val row = assertNotNull(vm.state.value.sections).flatMap { it.items }.single()
         assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
-        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
-        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
-        assertEquals(false, locked.canSpend(Zatoshi(1)))
-        val onlyLocked = locked.copy(pqBalance = null)
-        assertEquals(false, onlyLocked.isAllShielded)
-        assertEquals(Zatoshi(10), onlyLocked.loadedBalances?.locked)
-        assertEquals(Zatoshi(0), onlyLocked.paymentBalance)
-        val enabled = locked.copy(supportsPq = true)
-        assertEquals(Zatoshi(55), enabled.paymentBalance)
-        assertEquals(true, enabled.canSpend(Zatoshi(55)))
-        assertEquals(false, enabled.canSpend(Zatoshi(56)))
-        assertEquals(false, enabled.isShieldingAvailable)
-        assertEquals(false, enabled.isAllShielded)
     }
 
     @Test

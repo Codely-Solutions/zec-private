@@ -65,8 +65,7 @@ class BalanceWidgetVM(
     )
 
     private fun createBalanceButtonState(account: WalletAccount): BalanceButtonState? {
-        val balances = account.loadedBalances ?: return null
-        if (balances.isAllShielded) return null
+        val balances = account.loadedBalances?.takeUnless { it.isAllShielded } ?: return null
         return BalanceButtonState(
             icon = R.drawable.ic_balances_expand,
             text = stringRes(R.string.widget_balances_button_spendable),

@@ -56107,7 +56107,7 @@ index 56175c546..19e25c993 100644
 -            onFail()
 +            LaunchedEffect(authenticationResult) { onFail() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-index b0370b7b4..980f97399 100644
+index b0370b7b4..21efded4b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 @@ -5 +4,0 @@ import androidx.lifecycle.viewModelScope
@@ -56131,7 +56131,7 @@ index b0370b7b4..980f97399 100644
 +        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.total ?: account?.ownedTotal(),
 @@ -74 +66,0 @@ class BalanceWidgetVM(
 -    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-@@ -76,44 +68,8 @@ class BalanceWidgetVM(
+@@ -76,44 +68,7 @@ class BalanceWidgetVM(
 -        val isAllShielded = account.isAllShielded ?: return null
 -        if (isAllShielded) return null
 -
@@ -56176,8 +56176,7 @@ index b0370b7b4..980f97399 100644
 -                null
 -            }
 -        }
-+        val balances = account.loadedBalances ?: return null
-+        if (balances.isAllShielded) return null
++        val balances = account.loadedBalances?.takeUnless { it.isAllShielded } ?: return null
 +        return BalanceButtonState(
 +            icon = R.drawable.ic_balances_expand,
 +            text = stringRes(R.string.widget_balances_button_spendable),
@@ -88150,21 +88149,49 @@ index 4cdbad7f5..b4dd09407 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
-index a37fd384e..4cb6c3535 100644
+index a37fd384e..f02649f60 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.TPQBalance
-@@ -54,0 +56 @@ class GetBalancePoolsUseCaseTest {
+@@ -39 +40 @@ class GetBalancePoolsUseCaseTest {
+-    private fun account(uuid: AccountUuid): WalletAccount =
++    private fun account(uuid: AccountUuid): ZodlAccount =
+@@ -51,0 +53,24 @@ class GetBalancePoolsUseCaseTest {
++    @Test
++    fun lockedAndUnsupportedPublicFundsStayOutOfPaymentLimits() {
++        val locked = account(accountAUuid).copy(
++            orchardBalance = zeroBalance().copy(locked = Zatoshi(10)),
++            ironwoodBalance = zeroBalance(),
++            saplingBalance = zeroBalance(),
++            transparentBalance = Zatoshi(0),
++            pqBalance = TPQBalance(Zatoshi(55), Zatoshi(2)),
++        )
++        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
++        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
++        assertEquals(false, locked.canSpend(Zatoshi(1)))
++        val onlyLocked = locked.copy(pqBalance = null)
++        assertEquals(false, onlyLocked.isAllShielded)
++        assertEquals(Zatoshi(10), onlyLocked.loadedBalances?.locked)
++        assertEquals(Zatoshi(0), onlyLocked.paymentBalance)
++        val enabled = locked.copy(supportsPq = true)
++        assertEquals(Zatoshi(55), enabled.paymentBalance)
++        assertEquals(true, enabled.canSpend(Zatoshi(55)))
++        assertEquals(false, enabled.canSpend(Zatoshi(56)))
++        assertEquals(false, enabled.isShieldingAvailable)
++        assertEquals(false, enabled.isAllShielded)
++    }
++
+@@ -54,0 +80 @@ class GetBalancePoolsUseCaseTest {
 +        tpq: TPQBalance = TPQBalance.ZERO,
-@@ -62,0 +65 @@ class GetBalancePoolsUseCaseTest {
+@@ -62,0 +89 @@ class GetBalancePoolsUseCaseTest {
 +                    tpq = tpq,
-@@ -71 +74,3 @@ class GetBalancePoolsUseCaseTest {
+@@ -71 +98,3 @@ class GetBalancePoolsUseCaseTest {
 -                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(balancesFor(accountAUuid, available = 500_000L))
 +                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(
 +                    balancesFor(accountAUuid, 500_000L, TPQBalance(Zatoshi(300L), Zatoshi(20L)))
 +                )
-@@ -94,0 +100,7 @@ class GetBalancePoolsUseCaseTest {
+@@ -94,0 +124,7 @@ class GetBalancePoolsUseCaseTest {
 +            val first = checkNotNull(emissions.last())
 +            assertEquals(accountAUuid, first.owner)
 +            assertEquals(Zatoshi(500_320L), first.total)
@@ -88172,7 +88199,7 @@ index a37fd384e..4cb6c3535 100644
 +            assertEquals(Zatoshi(0), first.transparent)
 +            assertEquals(Zatoshi(320L), first.pqTransparent)
 +
-@@ -102,0 +115,5 @@ class GetBalancePoolsUseCaseTest {
+@@ -102,0 +139,5 @@ class GetBalancePoolsUseCaseTest {
 +            walletBalances.value = balancesFor(accountBUuid, 100L)
 +            advanceUntilIdle()
 +            assertEquals(accountBUuid, emissions.last()?.owner)
@@ -93124,7 +93151,7 @@ index ab0e2ee1d..000000000
 -    }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..b91758aed 100644
+index 708658383..c6f36452c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -93140,7 +93167,7 @@ index 708658383..b91758aed 100644
 +import io.mockk.coEvery
 @@ -46,0 +51 @@ import kotlinx.coroutines.test.setMain
 +import java.io.IOException
-@@ -222,0 +228,25 @@ class AccountListVMTest {
+@@ -222,0 +228,12 @@ class AccountListVMTest {
 +    @Test
 +    fun accountListIncludesOwnedPqAndLockedNotesWithoutMakingThemSpendable() = runTest {
 +        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(
@@ -93151,37 +93178,24 @@ index 708658383..b91758aed 100644
 +        collect(vm)
 +        val row = assertNotNull(vm.state.value.sections).flatMap { it.items }.single()
 +        assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
-+        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
-+        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
-+        assertEquals(false, locked.canSpend(Zatoshi(1)))
-+        val onlyLocked = locked.copy(pqBalance = null)
-+        assertEquals(false, onlyLocked.isAllShielded)
-+        assertEquals(Zatoshi(10), onlyLocked.loadedBalances?.locked)
-+        assertEquals(Zatoshi(0), onlyLocked.paymentBalance)
-+        val enabled = locked.copy(supportsPq = true)
-+        assertEquals(Zatoshi(55), enabled.paymentBalance)
-+        assertEquals(true, enabled.canSpend(Zatoshi(55)))
-+        assertEquals(false, enabled.canSpend(Zatoshi(56)))
-+        assertEquals(false, enabled.isShieldingAvailable)
-+        assertEquals(false, enabled.isAllShielded)
 +    }
 +
-@@ -260 +290 @@ class AccountListVMTest {
+@@ -260 +277 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(ledger, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(ledger, any(), any()) }
-@@ -321 +351 @@ class AccountListVMTest {
+@@ -321 +338 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(updated, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(updated, any(), any()) }
-@@ -358 +388 @@ class AccountListVMTest {
+@@ -358 +375 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
-@@ -373 +403 @@ class AccountListVMTest {
+@@ -373 +390 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
-@@ -402 +432 @@ class AccountListVMTest {
+@@ -402 +419 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
-@@ -425,45 +455 @@ class AccountListVMTest {
+@@ -425,45 +442 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 -        }
 -
@@ -93228,17 +93242,17 @@ index 708658383..b91758aed 100644
 -            }
 -            verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
-@@ -500 +485,0 @@ class AccountListVMTest {
+@@ -500 +472,0 @@ class AccountListVMTest {
 -            assertNull(state.keystonePromo)
-@@ -509 +494,2 @@ class AccountListVMTest {
+@@ -509 +481,2 @@ class AccountListVMTest {
 -            val viewOnlyNavigator = mockk<ViewOnlyNavigator>(relaxed = true)
 +            val addAccount = Any()
 +            val viewOnlyNavigator = mockk<ViewOnlyNavigator> { every { addAccountRoute() } returns addAccount }
-@@ -524,2 +510 @@ class AccountListVMTest {
+@@ -524,2 +497 @@ class AccountListVMTest {
 -            verify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount() }
 -            verify(exactly = 0) { navigationRouter.forward(any()) }
 +            verify(exactly = 1) { navigationRouter.forward(addAccount) }
-@@ -594,0 +580,59 @@ class AccountListVMTest {
+@@ -594,0 +567,59 @@ class AccountListVMTest {
 +    @Test
 +    fun selectionRetryRebindsToTheResumedVisit() = runTest {
 +        val ledger = ledger(id = 2, isSelected = false)
@@ -93298,15 +93312,15 @@ index 708658383..b91758aed 100644
 +        verify(exactly = 1) { navigation.forward(WalletOptionsArgs(ledger.sdkAccount.accountUuid.toStorageKeyId())) }
 +    }
 +
-@@ -600 +644,3 @@ class AccountListVMTest {
+@@ -600 +631,3 @@ class AccountListVMTest {
 -    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator)
 +        visit: ScreenVisit = ScreenVisit(),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator, visit, access)
-@@ -606,0 +653,2 @@ class AccountListVMTest {
+@@ -606,0 +640,2 @@ class AccountListVMTest {
 +        visit: ScreenVisit = ScreenVisit(),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
-@@ -624 +672,6 @@ class AccountListVMTest {
+@@ -624 +659,6 @@ class AccountListVMTest {
 -    )
 +        appAccess = access,
 +        walletAccess = WalletWriteAccess(),

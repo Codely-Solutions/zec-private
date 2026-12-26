@@ -37,7 +37,7 @@ class GetBalancePoolsUseCaseTest {
 
     private fun zeroBalance() = WalletBalance(Zatoshi(0), Zatoshi(0), Zatoshi(0))
 
-    private fun account(uuid: AccountUuid): WalletAccount =
+    private fun account(uuid: AccountUuid): ZodlAccount =
         ZodlAccount(
             sdkAccount = Account.new(uuid),
             unifiedAddress = "unified-$uuid",
@@ -49,6 +49,30 @@ class GetBalancePoolsUseCaseTest {
             transparentBalance = null,
             isSelected = true,
         )
+
+    @Test
+    fun lockedAndUnsupportedPublicFundsStayOutOfPaymentLimits() {
+        val locked = account(accountAUuid).copy(
+            orchardBalance = zeroBalance().copy(locked = Zatoshi(10)),
+            ironwoodBalance = zeroBalance(),
+            saplingBalance = zeroBalance(),
+            transparentBalance = Zatoshi(0),
+            pqBalance = TPQBalance(Zatoshi(55), Zatoshi(2)),
+        )
+        assertEquals(Zatoshi(0), locked.spendableShieldedBalance)
+        assertEquals(Zatoshi(0), locked.totalTransparentBalance)
+        assertEquals(false, locked.canSpend(Zatoshi(1)))
+        val onlyLocked = locked.copy(pqBalance = null)
+        assertEquals(false, onlyLocked.isAllShielded)
+        assertEquals(Zatoshi(10), onlyLocked.loadedBalances?.locked)
+        assertEquals(Zatoshi(0), onlyLocked.paymentBalance)
+        val enabled = locked.copy(supportsPq = true)
+        assertEquals(Zatoshi(55), enabled.paymentBalance)
+        assertEquals(true, enabled.canSpend(Zatoshi(55)))
+        assertEquals(false, enabled.canSpend(Zatoshi(56)))
+        assertEquals(false, enabled.isShieldingAvailable)
+        assertEquals(false, enabled.isAllShielded)
+    }
 
     private fun balancesFor(
         uuid: AccountUuid,
