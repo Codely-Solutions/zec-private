@@ -37,7 +37,7 @@ internal class AndroidUncaughtExceptionHandler(
         private val isInitialized = AtomicBoolean(false)
 
         /**
-         * Call to register writing uncaught exceptions to external storage.
+         * Call to register recording uncaught exception types locally.
          */
         @MainThread
         internal fun register(context: Context) {

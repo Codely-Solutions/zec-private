@@ -10,7 +10,7 @@ import java.util.UUID
 object ExceptionPath {
     const val LOG_DIRECTORY_NAME = "log" // $NON-NLS-1$
     const val EXCEPTION_DIRECTORY_NAME = "exception" // $NON-NLS-1$
-    const val SEPARATOR = "|"
+    const val SEPARATOR = "@"
     const val TYPE = "txt"
 
     @Suppress("MaxLineLength")

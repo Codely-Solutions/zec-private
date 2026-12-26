@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.crash.android.internal.local
 
 import android.content.Context
-import android.media.MediaScannerConnection
 import co.electriccoin.zcash.crash.ExceptionPath
 import co.electriccoin.zcash.crash.ReportableException
 import co.electriccoin.zcash.crash.android.getExceptionPath
@@ -17,15 +16,5 @@ internal object AndroidExceptionReporter {
                 ?: return
 
         reportableException.write(exceptionPath)
-
-        // Media Scan necessary for files to immediately show up as visible
-        // Note: must break out of BroadcastReceiver context in order to start media
-        // scanner service.
-        MediaScannerConnection.scanFile(
-            context.applicationContext,
-            arrayOf(exceptionPath.absolutePath),
-            null,
-            null
-        )
     }
 }

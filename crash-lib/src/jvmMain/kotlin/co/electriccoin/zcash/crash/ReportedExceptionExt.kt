@@ -9,7 +9,7 @@ fun ReportedException.Companion.new(file: File): ReportedException? {
     // Exclude temp files
     if (file.extension == ExceptionPath.TYPE) {
         val name: String = file.nameWithoutExtension
-        val splitName = name.split(ExceptionPath.SEPARATOR)
+        val splitName = name.split(ExceptionPath.SEPARATOR, "|")
 
         val epochSeconds = splitName.firstOrNull()?.toLongOrNull()
         val classNameString = splitName.getOrNull(2)

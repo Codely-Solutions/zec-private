@@ -1667,6 +1667,119 @@ index 2363811ad..45a638fc9 100644
 +++ b/crash-android-lib/gradle.lockfile
 @@ -3,0 +4 @@
 +# To regenerate this file, run: ./gradlew :crash-android-lib:dependencies --write-locks
+diff --git a/crash-android-lib/src/androidTest/kotlin/co/electriccoin/zcash/crash/android/internal/local/ReportableExceptionTest.kt b/crash-android-lib/src/androidTest/kotlin/co/electriccoin/zcash/crash/android/internal/local/ReportableExceptionTest.kt
+index 7b7f0fedc..77b31d184 100644
+--- a/crash-android-lib/src/androidTest/kotlin/co/electriccoin/zcash/crash/android/internal/local/ReportableExceptionTest.kt
++++ b/crash-android-lib/src/androidTest/kotlin/co/electriccoin/zcash/crash/android/internal/local/ReportableExceptionTest.kt
+@@ -4,0 +5 @@ import co.electriccoin.zcash.crash.fixture.ReportableExceptionFixture
++import androidx.test.core.app.ApplicationProvider
+@@ -5,0 +7 @@ import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
+@@ -8,0 +11,10 @@ class ReportableExceptionTest {
++    @Test
++    fun privateDetailsNeverEnterTheCrashBroadcast() {
++        val failure = IllegalArgumentException("synthetic detail", IllegalStateException("synthetic cause"))
++        val summary = ReportableException.new(ApplicationProvider.getApplicationContext(), failure, false)
++        val extras = summary.toBundle()
++        assertEquals(4, extras.size())
++        assertFalse(extras.toString().contains("synthetic"))
++        assertEquals(failure.javaClass.name, ReportableException.fromBundle(extras).exceptionClass)
++    }
++
+diff --git a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/AndroidExceptionPath.kt b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/AndroidExceptionPath.kt
+index 83269ed5e..db09b5806 100644
+--- a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/AndroidExceptionPath.kt
++++ b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/AndroidExceptionPath.kt
+@@ -7 +7,2 @@ import co.electriccoin.zcash.spackle.Twig
+-import co.electriccoin.zcash.spackle.getExternalFilesDirSuspend
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
+@@ -10,12 +11,2 @@ import java.io.File
+-@Suppress("ReturnCount")
+-suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? {
+-    val exceptionDirectory =
+-        context
+-            .getExternalFilesDirSuspend(null)
+-            ?.let { File(File(it, ExceptionPath.LOG_DIRECTORY_NAME), ExceptionPath.EXCEPTION_DIRECTORY_NAME) }
+-
+-    if (null == exceptionDirectory) {
+-        Twig.info { "Unable to get external storage directory; external storage may not be available" }
+-        return null
+-    }
+-
++suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? = withContext(Dispatchers.IO) {
++    val directory = File(File(context.noBackupFilesDir, LOG_DIRECTORY_NAME), EXCEPTION_DIRECTORY_NAME)
+@@ -23,4 +14,5 @@ suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? {
+-        validateDir(exceptionDirectory)
+-    } catch (e: IllegalArgumentException) {
+-        Twig.info(e) { "Unable to get exception directory" }
+-        return null
++        validateDir(directory)
++        directory
++    } catch (_: IllegalArgumentException) {
++        Twig.info { "Unable to get exception directory" }
++        null
+@@ -28,2 +19,0 @@ suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? {
+-
+-    return exceptionDirectory
+diff --git a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidExceptionReporter.kt b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidExceptionReporter.kt
+index fd64e8ccc..54ace902f 100644
+--- a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidExceptionReporter.kt
++++ b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidExceptionReporter.kt
+@@ -4 +3,0 @@ import android.content.Context
+-import android.media.MediaScannerConnection
+@@ -20,10 +18,0 @@ internal object AndroidExceptionReporter {
+-
+-        // Media Scan necessary for files to immediately show up as visible
+-        // Note: must break out of BroadcastReceiver context in order to start media
+-        // scanner service.
+-        MediaScannerConnection.scanFile(
+-            context.applicationContext,
+-            arrayOf(exceptionPath.absolutePath),
+-            null,
+-            null
+-        )
+diff --git a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidReportableException.kt b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidReportableException.kt
+index 932daac94..7f5741e34 100644
+--- a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidReportableException.kt
++++ b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidReportableException.kt
+@@ -22 +21,0 @@ internal fun ReportableException.Companion.new(
+-        throwable.stackTraceToString(),
+@@ -31,4 +30 @@ internal fun ReportableException.toBundle() =
+-        // Although Exception is Serializable, some Kotlin Coroutines exception classes break this
+-        // API contract.  Therefore we have to convert to a string here.
+-        putSerializable(ReportableException.EXTRA_STRING_CLASS_NAME, exceptionClass)
+-        putSerializable(ReportableException.EXTRA_STRING_TRACE, exceptionTrace)
++        putString(ReportableException.EXTRA_STRING_CLASS_NAME, exceptionClass)
+@@ -42 +37,0 @@ internal fun ReportableException.Companion.fromBundle(bundle: Bundle): Reportabl
+-    val trace = bundle.getString(EXTRA_STRING_TRACE)!!
+@@ -47 +42 @@ internal fun ReportableException.Companion.fromBundle(bundle: Bundle): Reportabl
+-    return ReportableException(className, trace, appVersion, isUncaught, time)
++    return ReportableException(className, appVersion, isUncaught, time)
+@@ -53,3 +47,0 @@ private val ReportableException.Companion.EXTRA_STRING_CLASS_NAME
+-private val ReportableException.Companion.EXTRA_STRING_TRACE
+-    get() = "co.electriccoin.zcash.crash.extra.STRING_TRACE" // $NON-NLS-1$
+-
+diff --git a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidUncaughtExceptionHandler.kt b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidUncaughtExceptionHandler.kt
+index 1b2bd671c..a7570a007 100644
+--- a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidUncaughtExceptionHandler.kt
++++ b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/AndroidUncaughtExceptionHandler.kt
+@@ -40 +40 @@ internal class AndroidUncaughtExceptionHandler(
+-         * Call to register writing uncaught exceptions to external storage.
++         * Call to register recording uncaught exception types locally.
+diff --git a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/LocalCrashReporter.kt b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/LocalCrashReporter.kt
+index 9c3bb5aa5..841efbff3 100644
+--- a/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/LocalCrashReporter.kt
++++ b/crash-android-lib/src/main/kotlin/co/electriccoin/zcash/crash/android/internal/local/LocalCrashReporter.kt
+@@ -14 +14 @@ import kotlinx.coroutines.launch
+- * Registers an exception handler to write exceptions to disk.
++ * Keep local exception summaries separate from opt-in remote reporting.
+@@ -32 +32 @@ internal class LocalCrashReporter(
+-        // Noop, because there's no privacy implication for locally stored data
++        // This setting applies to remote reporting.
+@@ -36 +36 @@ internal class LocalCrashReporter(
+-        // Noop, because there's no privacy implication for locally stored data
++        // This setting applies to remote reporting.
 diff --git a/crash-lib/gradle.lockfile b/crash-lib/gradle.lockfile
 index 8c6f0b5b2..a21b0dc35 100644
 --- a/crash-lib/gradle.lockfile
@@ -1742,6 +1855,44 @@ index 8c6f0b5b2..a21b0dc35 100644
 @@ -108 +123 @@ org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1=commonMainApiDependencies
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
+diff --git a/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/ReportableException.kt b/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/ReportableException.kt
+index c79ca8a35..bd65ad036 100644
+--- a/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/ReportableException.kt
++++ b/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/ReportableException.kt
+@@ -7 +6,0 @@ data class ReportableException(
+-    val exceptionTrace: String,
+diff --git a/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/fixture/ReportableExceptionFixture.kt b/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/fixture/ReportableExceptionFixture.kt
+index e524189ae..6eae41cbf 100644
+--- a/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/fixture/ReportableExceptionFixture.kt
++++ b/crash-lib/src/commonMain/kotlin/co/electriccoin/zcash/crash/fixture/ReportableExceptionFixture.kt
+@@ -9 +8,0 @@ object ReportableExceptionFixture {
+-    val TRACE = EXCEPTION.stackTraceToString()
+@@ -18 +16,0 @@ object ReportableExceptionFixture {
+-        trace: String = TRACE,
+@@ -22 +20 @@ object ReportableExceptionFixture {
+-    ) = ReportableException(className, trace, appVersion, isUncaught, time)
++    ) = ReportableException(className, appVersion, isUncaught, time)
+diff --git a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ExceptionPath.kt b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ExceptionPath.kt
+index 3162ce45d..6d37886e6 100644
+--- a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ExceptionPath.kt
++++ b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ExceptionPath.kt
+@@ -13 +13 @@ object ExceptionPath {
+-    const val SEPARATOR = "|"
++    const val SEPARATOR = "@"
+diff --git a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportableExceptionExt.kt b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportableExceptionExt.kt
+index 224748459..92e394d07 100644
+--- a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportableExceptionExt.kt
++++ b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportableExceptionExt.kt
+@@ -16 +16 @@ suspend fun ReportableException.write(path: File) {
+-            append(exceptionTrace)
++            append(exceptionClass)
+diff --git a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportedExceptionExt.kt b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportedExceptionExt.kt
+index 0bee32847..aa53c5c9b 100644
+--- a/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportedExceptionExt.kt
++++ b/crash-lib/src/jvmMain/kotlin/co/electriccoin/zcash/crash/ReportedExceptionExt.kt
+@@ -12 +12 @@ fun ReportedException.Companion.new(file: File): ReportedException? {
+-        val splitName = name.split(ExceptionPath.SEPARATOR)
++        val splitName = name.split(ExceptionPath.SEPARATOR, "|")
 diff --git a/docs/Architecture.md b/docs/Architecture.md
 index 66cc3760c..5935d66eb 100644
 --- a/docs/Architecture.md
@@ -2275,6 +2426,53 @@ index e7df245c3..a69006d0a 100644
 @@ -0,0 +1,2 @@
 +> Upstream reference. Some tools, integrations and deployment instructions here are retired in ZEC Private. Use [fork maintainer guidance](../../.private/MAINTENANCE.md) for current commands and [foundation boundaries](../../docs/FOUNDATION.md) for the fork architecture.
 +
+diff --git a/docs/testing/manual_testing/Contact Support.md b/docs/testing/manual_testing/Contact Support.md
+index 8f0d1d01e..183651be1 100644
+--- a/docs/testing/manual_testing/Contact Support.md	
++++ b/docs/testing/manual_testing/Contact Support.md	
+@@ -1,2 +1 @@
+-Note: Contact Support will fail and display an error message on some devices without an app to handle email, such as an 
+-Android TV device.
++# Check support sharing
+@@ -4,10 +3 @@ Android TV device.
+-# Check Support Email Contents
+-1. If using a test device or emulator, be sure to configure a default email app.  For example, try opening the Gmail app and confirm that it shows your inbox.
+-1. Clear the app's data.  This ensures no crash reports exist on external storage
+-1. Open the Zcash app
+-1. Navigate to Profile
+-1. Navigate to Support
+-1. Type a message
+-1. Choose send
+-1. Choose OK
+-1. Verify that the email app opens with a pre-filled message.  The email subject should be "Zcash", the recipient should be the correct support email address, and the message body should include the message typed above, along with information about the user's current setup.
++Use an isolated debug wallet and a local share target. Never send the test report. Start with a fresh installation and verify that dismissing the Android chooser leaves the wallet usable.
+@@ -15,10 +5 @@ Android TV device.
+-# Verify Support Screen Closes After Send
+-1. If using a test device or emulator, be sure to configure a default email app.  For example, try opening the Gmail app and confirm that it shows your inbox.
+-1. Open the Zcash app
+-1. Navigate to Profile
+-1. Navigate to Support
+-1. Type a message
+-1. Choose send
+-1. Choose OK
+-1. After the email app opens, task switch back to the Zcash app
+-1. Verify that you're returned to the Profile screen (specifically confirm the Support screen with the confirmation dialog is no longer on the screen)
++Trigger six synthetic exceptions with distinct timestamps. Open the diagnostic share preview and inspect the Exceptions section. It lists the five most recent classes, timestamps and uncaught flags. Check that exception messages, nested causes and stack traces from those stored records are absent. A report about a specific current error can include sanitized frame names.
+@@ -26,12 +7 @@ Android TV device.
+-# With Crashes
+-1. If using a test device or emulator, be sure to configure a default email app.  For example, try opening the Gmail app and confirm that it shows your inbox.
+-1. Install a debug build of the app
+-1. From the Home screen, choose Throw Uncaught Exception from the debug menu
+-1. Repeat that at least 6 times
+-1. Open the Zcash app
+-1. Navigate to Profile
+-1. Navigate to Support
+-1. Type a message
+-1. Choose send
+-1. Choose OK
+-1. Verify that the email app opens with a pre-filled message.  Specifically look at the Exceptions section, verifying that it contains 5 entries (we limit to 5 to keep the email from getting too long).  Note that the number of reported exceptions is set via `CrashInfo.MAX_EXCEPTIONS_TO_REPORT` and could be changed over time.
+\ No newline at end of file
++Check the app’s internal no-backup directory under `log/exception`. New summaries stay there. No new exception files should appear in app-specific external storage or reach the media scanner.
 diff --git a/feature-ledger/build.gradle.kts b/feature-ledger/build.gradle.kts
 index d6c40f3d0..1f3c96f8f 100644
 --- a/feature-ledger/build.gradle.kts
@@ -69055,6 +69253,13 @@ index 285d9d850..66fde5715 100644
 +                }
 +            }
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
+index d43232372..41025e0ce 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
+@@ -26,2 +25,0 @@ data class CrashInfo(
+-
+-            // For now, don't include the stacktrace. It'll be too long for the emails we want to generate
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
 index 4d5247e44..41b95828c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
@@ -102055,6 +102260,52 @@ index 000000000..0c716de28
 +        compose.onNodeWithText("Go back to prepare the payment again.").assertIsDisplayed()
 +        compose.onNodeWithText("Back").assertIsDisplayed().performClick()
 +        compose.runOnIdle { assertTrue(closed) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt
+new file mode 100644
+index 000000000..714278f07
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt
+@@ -0,0 +1,40 @@
++package co.electriccoin.zcash.ui.screen.support.model
++
++import co.electriccoin.zcash.crash.ExceptionPath
++import co.electriccoin.zcash.crash.android.getExceptionPath
++import co.electriccoin.zcash.crash.fixture.ReportableExceptionFixture
++import co.electriccoin.zcash.crash.write
++import kotlinx.coroutines.runBlocking
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++import kotlin.time.Instant
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class CrashSummaryTest {
++    @Test
++    fun onlyPrivateSummariesReachSupport() = runBlocking {
++        val context = RuntimeEnvironment.getApplication()
++        repeat(6) { index ->
++            val report = ReportableExceptionFixture.new(
++                className = "Fixture$index",
++                time = Instant.fromEpochSeconds(1000L + index)
++            )
++            val path = checkNotNull(ExceptionPath.getExceptionPath(context, report))
++            assertTrue(path.startsWith(context.noBackupFilesDir))
++            report.write(path)
++            assertEquals(
++                listOf("App version: 1.0.2", "Is uncaught: true", "Time: ${report.time}", report.exceptionClass),
++                path.readLines()
++            )
++        }
++        val listed = CrashInfo.all(context)
++        assertEquals((5 downTo 1).map { "Fixture$it" }, listed.map { it.exceptionClassName })
++        assertTrue(listed.all { it.isUncaught })
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt

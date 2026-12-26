@@ -11,7 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Registers an exception handler to write exceptions to disk.
+ * Keep local exception summaries separate from opt-in remote reporting.
  */
 internal class LocalCrashReporter(
     private val applicationContext: Context
@@ -29,11 +29,11 @@ internal class LocalCrashReporter(
     }
 
     override fun enable() {
-        // Noop, because there's no privacy implication for locally stored data
+        // This setting applies to remote reporting.
     }
 
     override fun disableAndDelete() {
-        // Noop, because there's no privacy implication for locally stored data
+        // This setting applies to remote reporting.
     }
 
     companion object {

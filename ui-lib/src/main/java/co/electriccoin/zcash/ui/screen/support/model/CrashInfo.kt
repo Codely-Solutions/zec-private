@@ -23,8 +23,6 @@ data class CrashInfo(
             appendLine("  Class name: $exceptionClassName")
             appendLine("  Is uncaught: $isUncaught")
             appendLine("  Timestamp: $timestamp")
-
-            // For now, don't include the stacktrace. It'll be too long for the emails we want to generate
         }
 
     companion object

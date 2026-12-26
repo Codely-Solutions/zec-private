@@ -13,7 +13,7 @@ suspend fun ReportableException.write(path: File) {
             appendLine("App version: $appVersion")
             appendLine("Is uncaught: $isUncaught")
             appendLine("Time: $time")
-            append(exceptionTrace)
+            append(exceptionClass)
         }
 
     withContext(Dispatchers.IO) {
