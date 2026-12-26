@@ -1085,6 +1085,7 @@
     <string name="transaction_history_receiving">Receiving…</string>
     <string name="transaction_history_receiving_failed">Receiving failed</string>
     <string name="transaction_history_shielding">Shielding…</string>
+    <string name="private_payment_unverified">Unverified</string>
     <string name="swapStatus_paid">Paid</string>
     <string name="transaction_history_paying">Paying…</string>
     <string name="swapStatus_paymentFailed">Payment Failed</string>

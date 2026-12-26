@@ -76,7 +76,7 @@ class SwapDetailVM(
                             ),
                             status = swapData.status?.status ?: swapData.savedMetadata?.status,
                             mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
-                            pendingLabel = swapData.fundingNotSentLabel(),
+                            pendingLabel = swapData.savedPendingLabel(),
                         ),
                     depositTo = swapData.savedMetadata?.takeIf {
                         it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
@@ -249,7 +249,7 @@ class SwapDetailVM(
     private fun createHeaderTitle(swapData: SwapData): StringResource? =
         when (swapData.status?.status ?: swapData.savedMetadata?.status) {
             EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
-            PENDING -> swapData.fundingNotSentLabel() ?: stringRes(
+            PENDING -> swapData.savedPendingLabel() ?: stringRes(
                 if (swapData.isOutgoingAttempt()) R.string.swapAndPay_status_pending
                 else R.string.swapAndPay_status_pendingDeposit
             )
@@ -285,8 +285,11 @@ class SwapDetailVM(
 
 private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation == true
 
-private fun SwapData.fundingNotSentLabel() =
-    if (savedMetadata?.fundingNotSubmitted == true) stringRes(R.string.private_swap_funding_not_sent) else null
+private fun SwapData.savedPendingLabel() = when {
+    status == null && savedMetadata?.unverifiedPayment == true -> stringRes(R.string.private_payment_unverified)
+    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
+    else -> null
+}
 
 private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
     val amount = data.refund

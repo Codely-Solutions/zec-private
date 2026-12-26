@@ -43,14 +43,14 @@ class UpdateSwapActivityMetadataUseCase(
             is ActivityData.BySwap -> activity.swap
             is ActivityData.ByTransaction -> activity.metadata.swapMetadata
         }
-        if (swap == null || swap.status.isTerminal) return
+        if (swap == null || !swap.needsBackgroundRefresh) return
         val id = selectedId() ?: return
         val revision = accounts.selectionRevision
         val deposit = swap.depositAddress
         polling.start(id, revision, deposit) {
             val tracked = metadata.trackedSwap(deposit) ?: return@start false
             val sameAccount = tracked.account.sdkAccount.accountUuid == id && accounts.selectionRevision == revision
-            if (!sameAccount || !tracked.current() || tracked.saved.status.isTerminal) {
+            if (!sameAccount || !tracked.current() || !tracked.saved.needsBackgroundRefresh) {
                 false
             } else {
                 getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()

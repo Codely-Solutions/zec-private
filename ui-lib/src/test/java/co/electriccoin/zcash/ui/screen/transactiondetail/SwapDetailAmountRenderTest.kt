@@ -89,9 +89,16 @@ class SwapDetailAmountRenderTest {
         compose.onNodeWithText("old deposit").assertIsDisplayed().assertHasNoClickAction()
     }
 
-    private fun swap(deposit: String?) {
+    @Test
+    fun uncheckedPaymentShowsItsOwnStatusInsteadOfPending() {
+        swap(null, "Unverified")
+        compose.onNodeWithText("Unverified").assertIsDisplayed()
+    }
+
+    private fun swap(deposit: String?, label: String? = null) {
         val state = SendSwapState(
             status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
+            pendingLabel = label?.let { stringRes(it) },
             message = null,
             quoteHeader = SwapQuoteHeaderState(from = null, to = null),
             depositAddress = deposit?.let { stringRes(it).withStyle() },

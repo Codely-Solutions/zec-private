@@ -232,6 +232,17 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun olderPaymentWithoutOutputVerificationIsNotPaidOffline() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.PENDING).copy(
+            mode = SwapMode.EXACT_OUTPUT, recordedStatus = null, unverifiedPayment = true
+        )
+        val detail = state(data(sent, saved, SwapQuoteStatusData(isLoading = false, savedMetadata = saved)))
+        val label = stringRes(R.string.private_payment_unverified)
+        assertEquals(label, detail.header.title)
+        assertEquals(label, assertIs<SendSwapState>(detail.info).pendingLabel)
+    }
+
+    @Test
     fun linkedOutgoingSwapKeepsItsSavedRefundOffline() = runTest(dispatcher) {
         val metadata = swapMetadata(SwapStatus.REFUNDED).copy(refund = BigDecimal("0.00123"))
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = metadata)

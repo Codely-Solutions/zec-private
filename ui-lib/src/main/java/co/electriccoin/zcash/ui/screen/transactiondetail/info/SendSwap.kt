@@ -60,7 +60,8 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                 state =
                     TransactionDetailSwapStatusRowState(
                         title = stringRes(R.string.swapAndPay_status),
-                        status = state.status
+                        status = state.status,
+                        pendingLabel = state.pendingLabel,
                     )
             )
             if (state.depositAddress != null) {

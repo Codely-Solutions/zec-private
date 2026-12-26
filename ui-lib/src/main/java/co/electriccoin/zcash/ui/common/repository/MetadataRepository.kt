@@ -586,11 +586,16 @@ data class TransactionSwapMetadata(
     val refund: BigDecimal? = null,
     val approvedOutput: BigDecimal? = null,
     val approvedRecipientHash: String? = null,
+    val unverifiedPayment: Boolean = false,
 ) {
+    // Recheck a legacy report only when the user opens its details.
+    internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
+
     val status: SwapStatus
         get() = recordedStatus ?: if (mode == SwapMode.FLEX_INPUT) SwapStatus.SUCCESS else SwapStatus.PENDING
 
     internal fun outgoingStatus(transaction: SendTransaction, liveStatus: SwapStatus? = null): SwapStatus {
+        if (liveStatus == null && unverifiedPayment) return SwapStatus.PENDING
         val settlement = liveStatus ?: recordedStatus
         // An explicit settlement can outlive a stale local funding transaction state.
         return when {
@@ -606,6 +611,8 @@ internal fun SwapMetadataV3.toBusinessObject(
     simpleSwapAssetProvider: SimpleSwapAssetProvider
 ): TransactionSwapMetadata {
     val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
+    val unchecked = origin is ZecSimpleSwapAsset && exactInput == false &&
+        status == SwapStatus.SUCCESS && !outputVerified
     return TransactionSwapMetadata(
         depositAddress = depositAddress,
         lastUpdated = lastUpdated,
@@ -624,7 +631,8 @@ internal fun SwapMetadataV3.toBusinessObject(
             } else {
                 SwapMode.FLEX_INPUT
             },
-        recordedStatus = status,
+        recordedStatus = status.takeUnless { unchecked },
+        unverifiedPayment = unchecked,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

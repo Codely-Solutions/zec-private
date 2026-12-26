@@ -116,6 +116,16 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun olderSavedPaymentRemainsUnverifiedOffline() = runTest {
+        val old = saved(SwapStatus.PENDING).copy(
+            mode = SwapMode.EXACT_OUTPUT, recordedStatus = null, unverifiedPayment = true
+        )
+        val display = harness(SwapQuoteStatusData(isLoading = false, savedMetadata = old)).state()
+        assertEquals(stringRes(R.string.private_payment_unverified), display.transactionHeader.title)
+        assertEquals(display.transactionHeader.title, display.status.pendingLabel)
+    }
+
+    @Test
     fun completedSavedSwapSurvivesTheFirstStatusFailure() = runTest {
         val saved = saved(SwapStatus.SUCCESS)
         val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))

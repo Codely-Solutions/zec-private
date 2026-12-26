@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
+import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
+import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+import co.electriccoin.zcash.ui.common.repository.toBusinessObject
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -180,6 +184,31 @@ class SwapActivityStatusTest {
         assertEquals(SwapStatus.PENDING, payment.outgoingStatus(confirmed))
         assertEquals(SwapStatus.FAILED, payment.outgoingStatus(failed))
         assertEquals(SwapStatus.REFUNDED, payment.outgoingStatus(confirmed, SwapStatus.REFUNDED))
+    }
+
+    @Test
+    fun oldCrossPaySuccessNeedsVerificationWithoutBackgroundDisclosure() {
+        val assets = mockk<SimpleSwapAssetProvider> {
+            every { get("zec", "zec") } returns SwapAssetTestFixture.zecSimpleAsset()
+            every { get("btc", "btc") } returns SwapAssetTestFixture.simpleAsset()
+        }
+        val stored = SwapMetadataV3(
+            depositAddress = deposit, provider = "near", totalFees = Zatoshi(0),
+            totalUSDFeesInternal = BigDecimal.ZERO, lastUpdated = Instant.EPOCH,
+            fromAsset = MetadataSimpleSwapAssetV3("zec", "zec"),
+            toAsset = MetadataSimpleSwapAssetV3("btc", "btc"),
+            exactInput = false, status = SwapStatus.SUCCESS, amountOutFormatted = BigDecimal.ONE
+        )
+        val old = stored.toBusinessObject(assets)
+        assertEquals(false, old.needsBackgroundRefresh)
+        assertEquals(null, old.recordedStatus)
+        assertEquals(stringRes(R.string.private_payment_unverified), activity(confirmed, old).title)
+        assertEquals(R.drawable.ic_transaction_paying, activity(confirmed, old).bigIcon)
+        val checked = stored.copy(outputVerified = true).toBusinessObject(assets)
+        assertEquals(stringRes(R.string.swapStatus_paid), activity(confirmed, checked).title)
+        val ordinary = stored.copy(exactInput = true).toBusinessObject(assets)
+        assertEquals(stringRes(R.string.swapStatus_swapped), activity(confirmed, ordinary).title)
+        assertEquals(true, stored.copy(status = SwapStatus.PROCESSING).toBusinessObject(assets).needsBackgroundRefresh)
     }
 
     @Test

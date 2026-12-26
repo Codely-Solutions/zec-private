@@ -91,8 +91,11 @@ class ActivityMapper {
     private fun getSwapTitle(data: ActivityData.BySwap): StringResource =
         stringRes(
             when (data.swap.status) {
-                PENDING -> if (data.swap.fundingNotSubmitted) R.string.private_swap_funding_not_sent
-                else R.string.transaction_history_swapping
+                PENDING -> when {
+                    data.swap.unverifiedPayment -> R.string.private_payment_unverified
+                    data.swap.fundingNotSubmitted -> R.string.private_swap_funding_not_sent
+                    else -> R.string.transaction_history_swapping
+                }
                 INCOMPLETE_DEPOSIT, PROCESSING -> R.string.transaction_history_swapping
                 SUCCESS -> R.string.swapStatus_swapped
                 REFUNDED -> R.string.swapStatus_swapRefunded
@@ -276,7 +279,13 @@ class ActivityMapper {
                             when (status) {
                                 INCOMPLETE_DEPOSIT,
                                 PROCESSING,
-                                PENDING -> stringRes(R.string.transaction_history_paying)
+                                PENDING -> stringRes(
+                                    if (data.metadata.swapMetadata.unverifiedPayment) {
+                                        R.string.private_payment_unverified
+                                    } else {
+                                        R.string.transaction_history_paying
+                                    }
+                                )
 
                                 SUCCESS -> stringRes(R.string.swapStatus_paid)
 

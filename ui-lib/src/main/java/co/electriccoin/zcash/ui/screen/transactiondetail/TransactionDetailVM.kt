@@ -225,13 +225,17 @@ class TransactionDetailVM(
                         val funding = transaction.transaction
                         val pendingFunding = funding is SendTransaction.Pending &&
                             isPending(transaction) && saved?.fundingNotSubmitted != true
-                        val outcome = if (funding is SendTransaction.Failed && saved != null) {
+                        val unchecked = live == null && saved?.unverifiedPayment == true
+                        val outcome = if (unchecked) {
+                            PENDING
+                        } else if (funding is SendTransaction.Failed && saved != null) {
                             saved.outgoingStatus(funding, live)
                         } else {
                             live ?: saved?.recordedStatus?.takeIf { it == SUCCESS || it == REFUNDED }
                         }
                         SendSwapState(
                             status = outcome,
+                            pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
                             message = getSwapMessage.getMessage(swap.status),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(
@@ -613,7 +617,8 @@ class TransactionDetailVM(
                                 EXACT_OUTPUT -> {
                                     when (swapStatus) {
                                         PROCESSING,
-                                        PENDING -> stringRes(R.string.swapStatus_paying)
+                                        PENDING -> (info as? SendSwapState)?.pendingLabel
+                                            ?: stringRes(R.string.swapStatus_paying)
 
                                         INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 
@@ -654,7 +659,13 @@ class TransactionDetailVM(
                             when (data.metadata.swapMetadata?.mode) {
                                 FLEX_INPUT -> throw UnsupportedOperationException("FLEX_INPUT not supported")
                                 EXACT_INPUT -> imageRes(R.drawable.ic_transaction_sent)
-                                EXACT_OUTPUT -> imageRes(R.drawable.ic_transaction_paid)
+                                EXACT_OUTPUT -> imageRes(
+                                    when (info.status) {
+                                        SUCCESS -> R.drawable.ic_transaction_paid
+                                        FAILED, EXPIRED, REFUNDED -> R.drawable.ic_transaction_pay_failed
+                                        else -> R.drawable.ic_transaction_paying
+                                    }
+                                )
                                 null -> imageRes(R.drawable.ic_transaction_sent)
                             },
                             data.metadata.swapMetadata
