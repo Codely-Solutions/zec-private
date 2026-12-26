@@ -13,6 +13,11 @@ import androidx.navigation.toRoute
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
+import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
+import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollmentNavType
+import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.SelectKeystoneAccount
 import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
@@ -34,6 +39,33 @@ import kotlin.test.assertSame
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class RestoreNavigationPrivacyTest {
+    @Test
+    fun keystoneScanReferenceSurvivesAndroidRouteRestoration() {
+        val controller = newController().also { it.graph = hardwareGraph(it) }
+        val scan = SelectKeystoneAccount(java.util.UUID.randomUUID().toString())
+        val birthday = HWNewOrActiveArgs(HWWalletEnrollment.Keystone(scan.scanId))
+        controller.navigate(scan)
+        controller.navigate(birthday)
+        val restored = newController()
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(assertNotNull(controller.saveState()))
+            parcel.setDataPosition(0)
+            restored.restoreState(parcel.readBundle(javaClass.classLoader))
+        } finally {
+            parcel.recycle()
+        }
+        restored.graph = hardwareGraph(restored)
+        assertEquals(birthday, restored.currentBackStackEntry?.toRoute<HWNewOrActiveArgs>())
+        assertEquals(scan, restored.previousBackStackEntry?.toRoute<SelectKeystoneAccount>())
+    }
+
+    private fun hardwareGraph(controller: NavHostController) = controller.createGraph(startDestination = HomeArgs) {
+        composable<HomeArgs> {}
+        composable<SelectKeystoneAccount> {}
+        composable<HWNewOrActiveArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {}
+    }
+
     @Test
     fun navigationSavesOnlyTheOpaqueSessionAndReopensSeedAfterProcessLoss() {
         val controller = newController().also { it.graph = graph(it) }

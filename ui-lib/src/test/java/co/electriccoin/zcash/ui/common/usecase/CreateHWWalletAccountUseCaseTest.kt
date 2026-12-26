@@ -22,7 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The single vendor branch of the shared enrollment flow: a Keystone enrollment parses its UR and
+ * The single vendor branch of the shared enrollment flow: a Keystone enrollment resolves its scan and
  * goes through the Keystone import, a Ledger enrollment goes straight to the Ledger one and returns
  * to the root when its pairing went missing, a view-only enrollment hands its birthday to the
  * view-only importer, which goes on to name the account, and returns to the root when its pending
@@ -33,6 +33,18 @@ class CreateHWWalletAccountUseCaseTest {
     private val birthday = BlockHeight.new(2_500_000L)
 
     @Test
+    fun expiredScanReturnsHomeWithoutImporting() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val create = mockk<CreateKeystoneAccountUseCase>(relaxed = true)
+        useCase(expired = true, navigationRouter = router, createKeystoneAccount = create)(
+            HWWalletEnrollment.Keystone(SCAN),
+            birthday,
+        )
+        verify(exactly = 1) { router.backToRoot() }
+        coVerify(exactly = 0) { create(any(), any(), any()) }
+    }
+
+    @Test
     fun aKeystoneEnrollmentImportsThroughTheKeystoneUseCase() =
         runTest {
             val account = mockk<ZcashAccount>()
@@ -41,12 +53,12 @@ class CreateHWWalletAccountUseCaseTest {
             val ledgerAccountImporter = mockk<LedgerAccountImporter>(relaxed = true)
             val useCase =
                 useCase(
-                    accountsForUr = accounts,
+                    scanned = accounts,
                     createKeystoneAccount = createKeystoneAccount,
                     ledgerAccountImporter = ledgerAccountImporter,
                 )
 
-            useCase(HWWalletEnrollment.Keystone(UR), birthday)
+            useCase(HWWalletEnrollment.Keystone(SCAN), birthday)
 
             coVerify(exactly = 1) { createKeystoneAccount.invoke(accounts, account, birthday) }
             coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any()) }
@@ -134,13 +146,13 @@ class CreateHWWalletAccountUseCaseTest {
         }
 
     @Test
-    fun aKeystoneUrWithNoAccountsFailsInsteadOfImportingNothing() =
+    fun aKeystoneScanWithNoAccountsFailsInsteadOfImportingNothing() =
         runTest {
             val accounts = mockk<ZcashAccounts> { every { this@mockk.accounts } returns emptyList() }
-            val useCase = useCase(accountsForUr = accounts)
+            val useCase = useCase(scanned = accounts)
 
             assertFailsWith<InitializeException.NoAccountLoaded> {
-                useCase(HWWalletEnrollment.Keystone(UR), birthday = null)
+                useCase(HWWalletEnrollment.Keystone(SCAN), birthday = null)
             }
         }
 
@@ -149,10 +161,10 @@ class CreateHWWalletAccountUseCaseTest {
         val withAccounts = mockk<ZcashAccounts> { every { accounts } returns listOf(mockk()) }
         val withoutAccounts = mockk<ZcashAccounts> { every { accounts } returns emptyList() }
 
-        assertTrue(useCase(accountsForUr = withAccounts).isReady(HWWalletEnrollment.Keystone(UR)))
-        assertFalse(useCase(accountsForUr = withoutAccounts).isReady(HWWalletEnrollment.Keystone(UR)))
+        assertTrue(useCase(scanned = withAccounts).isReady(HWWalletEnrollment.Keystone(SCAN)))
+        assertFalse(useCase(scanned = withoutAccounts).isReady(HWWalletEnrollment.Keystone(SCAN)))
         assertFalse(
-            useCase(parseThrows = true).isReady(HWWalletEnrollment.Keystone(UR))
+            useCase(expired = true).isReady(HWWalletEnrollment.Keystone(SCAN))
         )
 
         assertTrue(useCase(hasPendingPairing = true).isReady(HWWalletEnrollment.Ledger))
@@ -163,8 +175,8 @@ class CreateHWWalletAccountUseCaseTest {
     }
 
     private fun useCase(
-        accountsForUr: ZcashAccounts = mockk { every { accounts } returns listOf(mockk()) },
-        parseThrows: Boolean = false,
+        scanned: ZcashAccounts = mockk { every { accounts } returns listOf(mockk()) },
+        expired: Boolean = false,
         hasPendingPairing: Boolean = true,
         hasPendingViewOnlyImport: Boolean = true,
         createKeystoneAccount: CreateKeystoneAccountUseCase = mockk(relaxed = true),
@@ -172,15 +184,9 @@ class CreateHWWalletAccountUseCaseTest {
         viewOnlyAccountImporter: ViewOnlyAccountImporter = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
     ) = CreateHWWalletAccountUseCase(
-        parseKeystoneUrToZashiAccounts =
-            mockk {
-                if (parseThrows) {
-                    every { this@mockk.invoke(any()) } throws
-                        InvalidKeystoneSignInQRException(RuntimeException("bad ur"))
-                } else {
-                    every { this@mockk.invoke(any()) } returns accountsForUr
-                }
-            },
+        pending = mockk(relaxed = true) {
+            every { this@mockk.get(SCAN) } returns if (expired) null else scanned
+        },
         createKeystoneAccount = createKeystoneAccount,
         ledgerAccountImporter =
             ledgerAccountImporter.also {
@@ -194,4 +200,4 @@ class CreateHWWalletAccountUseCaseTest {
     )
 }
 
-private const val UR = "ur:zcash-accounts/fixture"
+private const val SCAN = "scan"

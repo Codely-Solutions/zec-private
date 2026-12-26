@@ -3664,23 +3664,21 @@ index 457a98c1b..4d494800e 100644
 +            repository.createExactInputSwapProposal(send, draft.quote)
 +        }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
-index bed02742e..8d6e6f87b 100644
+index bed02742e..315f405a9 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 @@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
 +import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepositoryImpl
 +import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
-@@ -13,0 +16 @@ import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedAr
-+import co.electriccoin.zcash.ui.screen.home.HomeArgs
-@@ -21,0 +25 @@ import kotlinx.coroutines.test.runTest
+@@ -21,0 +24 @@ import kotlinx.coroutines.test.runTest
 +import java.io.IOException
-@@ -45 +49 @@ class CreateLedgerAccountUseCaseTest {
+@@ -45 +48 @@ class CreateLedgerAccountUseCaseTest {
 -            verify(exactly = 1) { ledgerPairingRepository.clear() }
 +            verify(exactly = 1) { ledgerPairingRepository.clearIfCurrent(any()) }
-@@ -94 +98 @@ class CreateLedgerAccountUseCaseTest {
+@@ -94 +97 @@ class CreateLedgerAccountUseCaseTest {
 -            verify(exactly = 0) { ledgerPairingRepository.clear() }
 +            verify(exactly = 0) { ledgerPairingRepository.clearIfCurrent(any()) }
-@@ -97,0 +102,36 @@ class CreateLedgerAccountUseCaseTest {
+@@ -97,0 +101,36 @@ class CreateLedgerAccountUseCaseTest {
 +    @Test
 +    fun aNewPairingSurvivesThePreviousImport() = runTest {
 +        val router = mockk<NavigationRouter>(relaxed = true)
@@ -3713,11 +3711,11 @@ index bed02742e..8d6e6f87b 100644
 +
 +        kotlin.test.assertNull(repository.get())
 +        verify(exactly = 1) { sync.resetSynchronizer() }
-+        verify(exactly = 1) { router.replaceAll(HomeArgs, AccountListArgs) }
++        verify(exactly = 1) { router.replaceAll(AccountListArgs) }
 +        verify(exactly = 0) { router.forward(*anyVararg()) }
 +    }
 +
-@@ -105,0 +146 @@ class CreateLedgerAccountUseCaseTest {
+@@ -105,0 +145 @@ class CreateLedgerAccountUseCaseTest {
 +            every { clearIfCurrent(any()) } returns true
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
 index cc5f1a0db..8865e7850 100644
@@ -4335,7 +4333,7 @@ index 459ac8e4e..d6e9cae44 100644
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..3062c8bfa 100644
+index 294506ed1..2b2b4a3ab 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -8,0 +9,2 @@ import cash.z.ecc.android.sdk.InternalTestingApi
@@ -4349,20 +4347,21 @@ index 294506ed1..3062c8bfa 100644
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 @@ -24 +29,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-@@ -27,0 +33 @@ import co.electriccoin.zcash.ui.dialogComposable
+@@ -28 +33 @@ import co.electriccoin.zcash.ui.dialogComposable
+-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -48,0 +55 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyScreen
+@@ -48,0 +54 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyScreen
 +import co.electriccoin.zcash.ui.screen.migration.progress.MigrationAccountProgressArgs
-@@ -58 +64,0 @@ import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
+@@ -58 +63,0 @@ import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
 -import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingScreen
-@@ -66 +72,5 @@ import co.electriccoin.zcash.work.MigrationScheduler
+@@ -66 +71,5 @@ import co.electriccoin.zcash.work.MigrationScheduler
 -import co.electriccoin.zcash.work.MigrationWorker
 +import co.electriccoin.zcash.work.MigrationDueAlarmScheduler
 +import co.electriccoin.zcash.work.MigrationDriveOnce
 +import co.electriccoin.zcash.work.MigrationLiveDriver
 +import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 +import kotlinx.coroutines.CancellationException
-@@ -67,0 +78,8 @@ import kotlinx.coroutines.CoroutineScope
+@@ -67,0 +77,8 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
@@ -4371,16 +4370,16 @@ index 294506ed1..3062c8bfa 100644
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.first
-@@ -68,0 +87,3 @@ import kotlinx.coroutines.launch
+@@ -68,0 +86,3 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
 +import kotlin.time.Duration
-@@ -116 +136,0 @@ class MigrationSyncedHookImpl(
+@@ -116 +135,0 @@ class MigrationSyncedHookImpl(
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-@@ -118 +138 @@ class MigrationSyncedHookImpl(
+@@ -118 +137 @@ class MigrationSyncedHookImpl(
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
 +    private val accountDataSource: AccountDataSource,
-@@ -120,10 +140,4 @@ class MigrationSyncedHookImpl(
+@@ -120,10 +139,4 @@ class MigrationSyncedHookImpl(
 -    override suspend fun onSynced() {
 -        // Engine state is the only "migration active" signal — no plan cache exists anymore.
 -        // getMigrationStateUnreconciled(): this gate never mutates (2026-08-07 read/write-
@@ -4395,21 +4394,21 @@ index 294506ed1..3062c8bfa 100644
 +        val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
 +            ?.takeIf { isCurrentEngine() } ?: return
 +        onMigrationSyncCompleted(selected.sdkAccount.accountUuid.toStorageKeyId(), isCurrentEngine)
-@@ -136 +149,0 @@ class MigrationAppHooksImpl(
+@@ -136 +148,0 @@ class MigrationAppHooksImpl(
 -    private val navigationRouter: NavigationRouter,
-@@ -139,0 +153,6 @@ class MigrationAppHooksImpl(
+@@ -139,0 +152,6 @@ class MigrationAppHooksImpl(
 +    private val migrationLiveDriver: MigrationLiveDriver,
 +    private val migrationDriveOnce: MigrationDriveOnce,
 +    private val resetProgress: ResetProgressStore,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val pendingSchedule: PendingMigrationScheduleRepository,
 +    private val pendingSignatures: PendingKeystoneMigrationPcztsRepository,
-@@ -140,0 +160,4 @@ class MigrationAppHooksImpl(
+@@ -140,0 +159,4 @@ class MigrationAppHooksImpl(
 +    private val pendingNotification = MutableStateFlow<MigrationNotification?>(null)
 +    private val notificationDelivery = Mutex()
 +    override val notificationChanges = combine(pendingNotification, accountDataSource.allAccounts) { _, _ -> Unit }
 +
-@@ -153,7 +176,30 @@ class MigrationAppHooksImpl(
+@@ -153,7 +175,30 @@ class MigrationAppHooksImpl(
 -            intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) -> {
 -                // replaceAll ensures Home is always on the back stack regardless of how the app
 -                // was opened. Account selection first — the migration screens read the SELECTED
@@ -4447,16 +4446,16 @@ index 294506ed1..3062c8bfa 100644
 +                    if (MigrationWorkerHeartbeat.wakeId(context, request.accountKey) != null) {
 +                        MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
 +                    }
-@@ -161 +206,0 @@ class MigrationAppHooksImpl(
+@@ -161 +205,0 @@ class MigrationAppHooksImpl(
 -                true
-@@ -162,0 +208,6 @@ class MigrationAppHooksImpl(
+@@ -162,0 +207,6 @@ class MigrationAppHooksImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
 +            migrationLog("Migration notification could not schedule work (${e.javaClass.simpleName}).")
 +        }
 +    }
-@@ -164,11 +215,21 @@ class MigrationAppHooksImpl(
+@@ -164,11 +214,21 @@ class MigrationAppHooksImpl(
 -            intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> {
 -                // Dead-man's-switch tap: everything is pre-signed, so no review UI exists — the
 -                // app open exists purely to give the OS a live process. RE-KICK the worker
@@ -4489,18 +4488,18 @@ index 294506ed1..3062c8bfa 100644
 +                val canOpen = {
 +                    stillPresent() && accountDataSource.allAccounts.value.orEmpty().any {
 +                        it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
-@@ -176 +236,0 @@ class MigrationAppHooksImpl(
+@@ -176 +235,0 @@ class MigrationAppHooksImpl(
 -                    navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
-@@ -178 +238,7 @@ class MigrationAppHooksImpl(
+@@ -178 +237,7 @@ class MigrationAppHooksImpl(
 -                true
 +                val progress = MigrationAccountProgressArgs(request.accountKey)
-+                val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, progress))
++                val command = NavigationCommand.ReplaceAll(listOf(progress))
 +                if (navigate(command, canOpen)) {
 +                    pendingNotification.compareAndSet(request, null)
 +                }
 +            } else {
 +                accountDataSource.selectAccount(target)
-@@ -179,0 +246,10 @@ class MigrationAppHooksImpl(
+@@ -179,0 +245,10 @@ class MigrationAppHooksImpl(
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
@@ -4511,7 +4510,7 @@ index 294506ed1..3062c8bfa 100644
 +
 +    private fun ownsWallet(request: MigrationNotification): Boolean =
 +        request.walletGeneration == walletWriteAccess.token() && !resetProgress.isPending.value
-@@ -181,2 +257,14 @@ class MigrationAppHooksImpl(
+@@ -181,2 +256,14 @@ class MigrationAppHooksImpl(
 -            else -> {
 -                false
 +    override suspend fun checkRecovery(
@@ -4528,12 +4527,12 @@ index 294506ed1..3062c8bfa 100644
 +                stillOwnsWallet() && accountDataSource.allAccounts.value.orEmpty().any {
 +                    it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner
 +                }
-@@ -183,0 +272,2 @@ class MigrationAppHooksImpl(
-+            val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, MigrationAccountProgressArgs(owner)))
+@@ -183,0 +271,2 @@ class MigrationAppHooksImpl(
++            val command = NavigationCommand.ReplaceAll(listOf(MigrationAccountProgressArgs(owner)))
 +            canOpen() && navigate(command, canOpen)
-@@ -184,0 +275 @@ class MigrationAppHooksImpl(
+@@ -184,0 +274 @@ class MigrationAppHooksImpl(
 +    }
-@@ -186,28 +277,11 @@ class MigrationAppHooksImpl(
+@@ -186,28 +276,11 @@ class MigrationAppHooksImpl(
 -    /**
 -     * Selects the account the tapped notification belongs to (its storage-key id travels in
 -     * [MigrationNotifier.EXTRA_ACCOUNT_KEY_ID]) before the migration screens — which all read the
@@ -4573,7 +4572,7 @@ index 294506ed1..3062c8bfa 100644
 +            repair.join()
 +        } finally {
 +            reset.cancel()
-@@ -217 +291,18 @@ class MigrationAppHooksImpl(
+@@ -217 +290,18 @@ class MigrationAppHooksImpl(
 -    override suspend fun checkRecovery() = checkMigrationRecovery()
 +    override suspend fun removeAccount(accountKeyId: String, delete: suspend () -> Unit) {
 +        val generation = walletWriteAccess.token()
@@ -4593,7 +4592,7 @@ index 294506ed1..3062c8bfa 100644
 +        }
 +        check(removed == true) { "Migration in progress" }
 +    }
-@@ -220,5 +311,17 @@ class MigrationAppHooksImpl(
+@@ -220,5 +310,17 @@ class MigrationAppHooksImpl(
 -        val keys =
 -            accountKeyId?.let { listOf(it) }
 -                ?: runCatching {
@@ -4616,55 +4615,55 @@ index 294506ed1..3062c8bfa 100644
 +            accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() } +
 +                MigrationWorkerHeartbeat.accountKeyIds(context)
 +            ).distinct()
-@@ -226 +329 @@ class MigrationAppHooksImpl(
+@@ -226 +328 @@ class MigrationAppHooksImpl(
 -            MigrationScheduler(context).cancel(key)
 +            scheduler.cancel(key)
-@@ -227,0 +331 @@ class MigrationAppHooksImpl(
+@@ -227,0 +330 @@ class MigrationAppHooksImpl(
 +            migrationNotifier.cancelStepDue(key)
-@@ -229,2 +332,0 @@ class MigrationAppHooksImpl(
+@@ -229,2 +331,0 @@ class MigrationAppHooksImpl(
 -        // Belt-and-braces (wallet reset): WorkManager auto-tags every request with its worker
 -        // class name, so a tag sweep also catches jobs whose account key we can no longer resolve.
-@@ -232,2 +334,3 @@ class MigrationAppHooksImpl(
+@@ -232,2 +333,3 @@ class MigrationAppHooksImpl(
 -            val wm = androidx.work.WorkManager.getInstance(context)
 -            wm.cancelAllWorkByTag(MigrationWorker::class.java.name)
 +            val alarms = MigrationDueAlarmScheduler(context)
 +            keys.forEach(alarms::cancelLegacy)
 +            migrationNotifier.cancelWalletAlerts()
-@@ -236,0 +340,6 @@ class MigrationAppHooksImpl(
+@@ -236,0 +339,6 @@ class MigrationAppHooksImpl(
 +
 +    private class MigrationNotification(val accountKey: String, val walletGeneration: Long)
 +
 +    private companion object {
 +        val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
 +    }
-@@ -250 +359 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -250 +358 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationSetupArgs> { MigrationSetupScreen() }
 +            composable<MigrationSetupArgs> { MigrationSetupScreen(it.id) }
-@@ -252 +361 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -252 +360 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute()) }
 +            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
-@@ -255,2 +364,2 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -255,2 +363,2 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationBatteryArgs> { MigrationBatteryScreen() }
 -            composable<MigrationNotificationArgs> { MigrationNotificationScreen() }
 +            composable<MigrationBatteryArgs> { MigrationBatteryScreen(it.toRoute()) }
 +            composable<MigrationNotificationArgs> { MigrationNotificationScreen(it.toRoute()) }
-@@ -259 +368 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -259 +367 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            dialogComposable<MigrationTorFailureArgs> { MigrationTorFailureScreen() }
 +            dialogComposable<MigrationTorFailureArgs> { MigrationTorFailureScreen(it.id) }
-@@ -261 +370 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -261 +369 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationSendingArgs> { MigrationSendingScreen() }
 +            composable<MigrationSendingArgs> { MigrationProgressScreen() }
-@@ -264 +373 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -264 +372 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute()) }
 +            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute(), it.id) }
-@@ -265,0 +375 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -265,0 +374 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 +            composable<MigrationAccountProgressArgs> { MigrationProgressScreen(it.toRoute()) }
-@@ -267 +377 @@ class MigrationNavContributorImpl : MigrationNavContributor {
+@@ -267 +376 @@ class MigrationNavContributorImpl : MigrationNavContributor {
 -            composable<MigrationRestartArgs> { MigrationRestartScreen() }
 +            composable<MigrationRestartArgs> { MigrationRestartScreen(it.id) }
-@@ -277 +386,0 @@ class MigrationDebugActionsImpl(
+@@ -277 +385,0 @@ class MigrationDebugActionsImpl(
 -    private val checkMigrationRecovery: CheckMigrationRecoveryUseCase,
-@@ -282,2 +391,5 @@ class MigrationDebugActionsImpl(
+@@ -282,2 +390,5 @@ class MigrationDebugActionsImpl(
 -        restartMigrationUseCase()
 -        return "Migration reset. Propose a new migration to test."
 +        return if (restartMigrationUseCase()) {
@@ -4672,16 +4671,16 @@ index 294506ed1..3062c8bfa 100644
 +        } else {
 +            "Migration reset could not start. Check the active wallet."
 +        }
-@@ -287,4 +399 @@ class MigrationDebugActionsImpl(
+@@ -287,4 +398 @@ class MigrationDebugActionsImpl(
 -    // NetworkError-while-useTor branch) without waiting for a real background run to fail — sets
 -    // the same persisted flag and posts the same notification, then immediately re-runs the same
 -    // on-launch reconciliation HomeVM's init{} triggers, so the Sending screen shows up right away
 -    // instead of only on the next app relaunch/foreground.
 +    // NetworkError-while-useTor branch), using the real account-scoped flag and notification.
-@@ -297 +406 @@ class MigrationDebugActionsImpl(
+@@ -297 +405 @@ class MigrationDebugActionsImpl(
 -        pendingMigrationTorFailureStorageProvider.store(true)
 +        pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-@@ -299,3 +408 @@ class MigrationDebugActionsImpl(
+@@ -299,3 +407 @@ class MigrationDebugActionsImpl(
 -        checkMigrationRecovery()
 -        return "Pending Tor failure flag set. Routing to the Sending screen now " +
 -            "(same routing HomeVM triggers on every launch/foreground)."
@@ -10612,10 +10611,10 @@ index 698a60fbd..12bcb9f60 100644
 -
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationOwnershipTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationOwnershipTest.kt
 new file mode 100644
-index 000000000..f6c1544d9
+index 000000000..156e9983e
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNotificationOwnershipTest.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,199 @@
 +package co.electriccoin.zcash.migration
 +
 +import android.content.ComponentName
@@ -10632,7 +10631,6 @@ index 000000000..f6c1544d9
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-+import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.screen.migration.progress.MigrationAccountProgressArgs
 +import co.electriccoin.zcash.work.MigrationDriveOnce
 +import co.electriccoin.zcash.work.MigrationLiveDriver
@@ -10731,7 +10729,7 @@ index 000000000..f6c1544d9
 +        hooks.presentNotification({ visible }, navigate)
 +        hooks.presentNotification({ visible }, navigate)
 +        val expected = MigrationAccountProgressArgs(owner.accountUuid.toStorageKeyId())
-+        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(HomeArgs, expected))), opened)
++        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(expected))), opened)
 +    }
 +
 +    @Test
@@ -10792,7 +10790,7 @@ index 000000000..f6c1544d9
 +        onOriginalHome = true
 +        hooks.checkRecovery({ onOriginalHome }) { command, canOpen -> canOpen() && opened.add(command) }
 +        val expected = MigrationAccountProgressArgs(ownerKey)
-+        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(HomeArgs, expected))), opened)
++        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(expected))), opened)
 +
 +        assertTrue(hooks.handleIntent(notice(other.accountUuid.toStorageKeyId()), this))
 +        hooks.checkRecovery({ true }) { _, _ -> error("Automatic recovery displaced the queued notification") }
@@ -10917,36 +10915,35 @@ index 607511b4f..9efcefcb2 100644
 -            }
 -        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt
-index d329553c7..867508022 100644
+index d329553c7..d31c79e63 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/model/migration/sim/MigrationBackgroundRecoveryScenarioTest.kt
-@@ -13,0 +14,2 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
-+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+@@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
 +import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
-@@ -18,0 +21 @@ import io.mockk.mockk
+@@ -18,0 +20 @@ import io.mockk.mockk
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -19,0 +23,2 @@ import kotlinx.coroutines.test.runTest
+@@ -19,0 +22,2 @@ import kotlinx.coroutines.test.runTest
 +import org.junit.Rule
 +import org.junit.rules.TemporaryFolder
-@@ -21 +25,0 @@ import java.util.UUID
+@@ -21 +24,0 @@ import java.util.UUID
 -import kotlin.test.BeforeTest
-@@ -38,2 +42 @@ import kotlin.test.assertTrue
+@@ -38,2 +41 @@ import kotlin.test.assertTrue
 - *  - A worker merely SCHEDULED for later (armed, not yet due) is accelerated to run now — the
 - *    app-open forward-progress trigger, for users with no reliable background execution.
 + *  - A worker scheduled for later keeps its scheduled wake and relies on the live driver for acceleration.
-@@ -46,0 +50,3 @@ class MigrationBackgroundRecoveryScenarioTest {
+@@ -46,0 +49,3 @@ class MigrationBackgroundRecoveryScenarioTest {
 +    @get:Rule
 +    val walletStorage = TemporaryFolder()
 +
-@@ -56,0 +63 @@ class MigrationBackgroundRecoveryScenarioTest {
+@@ -56,0 +62 @@ class MigrationBackgroundRecoveryScenarioTest {
 +            every { isSelected } returns true
-@@ -59,5 +65,0 @@ class MigrationBackgroundRecoveryScenarioTest {
+@@ -59,5 +64,0 @@ class MigrationBackgroundRecoveryScenarioTest {
 -    @BeforeTest
 -    fun resetThrottle() {
 -        CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
 -    }
 -
-@@ -108,17 +110,22 @@ class MigrationBackgroundRecoveryScenarioTest {
+@@ -108,17 +109,22 @@ class MigrationBackgroundRecoveryScenarioTest {
 -    ) = CheckMigrationRecoveryUseCase(
 -        getOrchardMigrationSdk =
 -            mockk<GetOrchardMigrationSdkUseCase> {
@@ -10986,7 +10983,7 @@ index d329553c7..867508022 100644
 +                },
 +            context = mockk<Context>(relaxed = true) {
 +                every { noBackupFilesDir } returns walletStorage.root
-@@ -126,9 +133,11 @@ class MigrationBackgroundRecoveryScenarioTest {
+@@ -126,9 +132,11 @@ class MigrationBackgroundRecoveryScenarioTest {
 -        accountDataSource =
 -            mockk<AccountDataSource>(relaxed = true) {
 -                coEvery { getAllAccounts() } returns listOf(testWalletAccount)
@@ -11002,7 +10999,7 @@ index d329553c7..867508022 100644
 +        )
 +        return {
 +            checkRecovery({ true }) {
-+                navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
++                navigationRouter.replaceAll(MigrationProgressArgs)
 +                true
 +            }
 +        }
@@ -11119,12 +11116,14 @@ index e2be5482b..7420a6497 100644
 -        assertEquals(true, repo.decision.value)
 -    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
-index 05231840e..1405c5188 100644
+index 05231840e..e5c6ff5d8 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
 @@ -10,0 +11 @@ import cash.z.ecc.android.sdk.fixture.AccountFixture
 +import cash.z.ecc.android.sdk.model.PersistableWallet
-@@ -27,0 +29,8 @@ import io.mockk.mockk
+@@ -18 +18,0 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+-import co.electriccoin.zcash.ui.screen.home.HomeArgs
+@@ -27,0 +28,8 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
@@ -11133,37 +11132,37 @@ index 05231840e..1405c5188 100644
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.runCurrent
-@@ -30,0 +40,2 @@ import kotlin.test.Test
+@@ -30,0 +39,2 @@ import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -43,0 +55 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -43,0 +54 @@ class CheckMigrationRecoveryUseCaseTest {
 +            every { isSelected } returns true
-@@ -45,5 +57 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -45,5 +56 @@ class CheckMigrationRecoveryUseCaseTest {
 -
 -    @kotlin.test.BeforeTest
 -    fun resetThrottle() {
 -        CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
 -    }
 +    private val ownerKey = testSdkAccount.accountUuid.toStorageKeyId()
-@@ -67,0 +76 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -67,0 +75 @@ class CheckMigrationRecoveryUseCaseTest {
 +        torEnabled: Boolean = true,
-@@ -70 +79 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -70 +78 @@ class CheckMigrationRecoveryUseCaseTest {
 -                coEvery { get() } returns pendingMigrationTorFailure
 +                coEvery { this@mockk.get(any()) } returns pendingMigrationTorFailure
-@@ -76,0 +86,3 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -76,0 +85,3 @@ class CheckMigrationRecoveryUseCaseTest {
 +        isResetPending: () -> Boolean = { false },
 +        resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false),
 +        walletRead: (suspend () -> PersistableWallet?)? = null,
-@@ -77,0 +90 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -77,0 +89 @@ class CheckMigrationRecoveryUseCaseTest {
 +        visibleAccounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
-@@ -81,5 +94 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -81,5 +93 @@ class CheckMigrationRecoveryUseCaseTest {
 -                    coEvery { this@mockk() } returns sdk
 -                    // Explicit-account overload — used by the driver-start/worker-revival loop,
 -                    // which now enumerates accountDataSource.getAllAccounts() instead of only the
 -                    // selected account.
 -                    coEvery { this@mockk(any()) } returns sdk
 +                    coEvery { fromHydratedAccounts(any()) } returns sdk
-@@ -88,5 +97,120 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -88,5 +96,120 @@ class CheckMigrationRecoveryUseCaseTest {
 -    ) = CheckMigrationRecoveryUseCase(
 -        getOrchardMigrationSdk = getOrchardMigrationSdk,
 -        persistableWalletProvider =
@@ -11200,7 +11199,7 @@ index 05231840e..1405c5188 100644
 +        private val router: NavigationRouter,
 +    ) {
 +        suspend operator fun invoke() = recovery({ true }) {
-+            router.replaceAll(HomeArgs, MigrationProgressArgs)
++            router.replaceAll(MigrationProgressArgs)
 +            true
 +        }
 +
@@ -11289,7 +11288,7 @@ index 05231840e..1405c5188 100644
 +                    awaitCancellation()
 +                }
 +                MigrationWorkerRunState.ABSENT
-@@ -94,5 +218,64 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -94,5 +217,64 @@ class CheckMigrationRecoveryUseCaseTest {
 -        navigationRouter = navigationRouter,
 -        pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
 -        accountDataSource =
@@ -11341,7 +11340,7 @@ index 05231840e..1405c5188 100644
 +
 +        recovery()
 +        assertEquals(expected, scheduled)
-+        coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
++        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
 +    }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
@@ -11359,7 +11358,7 @@ index 05231840e..1405c5188 100644
 +                entered.complete(Unit)
 +                release.await()
 +                mockk(relaxed = true)
-@@ -100,5 +283,14 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -100,5 +282,14 @@ class CheckMigrationRecoveryUseCaseTest {
 -        context = mockk<Context>(relaxed = true),
 -        getWorkerRunState = getWorkerRunState,
 -        scheduleNow = scheduleNow,
@@ -11379,13 +11378,16 @@ index 05231840e..1405c5188 100644
 +        drained.await()
 +        coVerify(exactly = 0) { migrationSdk.fromHydratedAccounts(any()) }
 +    }
-@@ -127 +319 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -123 +314 @@ class CheckMigrationRecoveryUseCaseTest {
+-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs) }
+@@ -127 +318 @@ class CheckMigrationRecoveryUseCaseTest {
 -    fun pendingTorFailureStillAutoNavigatesToMigrationSending_whenNextTransferIsBroadcastReady() =
 +    fun pendingTorFailureOffersProgressWhenTheTrackedTransferIsReady() =
-@@ -147 +339 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -147 +338 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationSendingArgs) }
-+            coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
-@@ -149,0 +342,16 @@ class CheckMigrationRecoveryUseCaseTest {
++            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
+@@ -149,0 +341,16 @@ class CheckMigrationRecoveryUseCaseTest {
 +    @Test
 +    fun legacyTorFailureDoesNotPromptWhenMigrationNoLongerUsesTor() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -11398,31 +11400,34 @@ index 05231840e..1405c5188 100644
 +
 +        useCase(sdk, router, pendingMigrationTorFailure = true, torEnabled = false).invoke()
 +
-+        coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
++        coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs) }
 +        coVerify(exactly = 0) { sdk.getMigrationTransferStates() }
 +    }
 +
-@@ -169 +377 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -168,3 +375,3 @@ class CheckMigrationRecoveryUseCaseTest {
+-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationTransferInvalidArgs) }
 -            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
-+            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationSendingArgs) }
-@@ -183 +391 @@ class CheckMigrationRecoveryUseCaseTest {
+-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationCompleteArgs()) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationTransferInvalidArgs) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationSendingArgs) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationCompleteArgs()) }
+@@ -183 +390 @@ class CheckMigrationRecoveryUseCaseTest {
 -                    coEvery { get() } returns true
 +                    coEvery { this@mockk.get(ownerKey) } returns true
-@@ -204,2 +412,2 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -204,2 +411,2 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationSendingArgs) }
 -            coVerify(exactly = 1) { storageProvider.store(false) }
 +            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
 +            coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
-@@ -213 +421 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -213 +420 @@ class CheckMigrationRecoveryUseCaseTest {
 -                    coEvery { get() } returns true
 +                    coEvery { this@mockk.get(ownerKey) } returns true
-@@ -231,2 +439,36 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -231,2 +438,2 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationSendingArgs) }
 -            coVerify(exactly = 1) { storageProvider.store(false) }
 +            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
 +            coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
-+        }
-+
+@@ -234,0 +442,72 @@ class CheckMigrationRecoveryUseCaseTest {
 +    @Test
 +    fun switchingAccountsDuringTheSdkReadKeepsBothRecoveryFlags() = runTest {
 +        val secondAccount = AccountFixture.new(accountUuid = UUID(0L, 2L))
@@ -11455,7 +11460,7 @@ index 05231840e..1405c5188 100644
 +        val flags = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
 +            coEvery { this@mockk.get(ownerKey) } returns true
 +            coEvery { this@mockk.get(secondKey) } returns true
-@@ -233,0 +476,38 @@ class CheckMigrationRecoveryUseCaseTest {
++        }
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val recovery = useCase(
 +            sdk = first,
@@ -11476,7 +11481,7 @@ index 05231840e..1405c5188 100644
 +        coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
 +        recovery()
 +        coVerify(exactly = 1) { flags.get(secondKey) }
-+        coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
++        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
 +    }
 +
 +    @Test
@@ -11494,23 +11499,28 @@ index 05231840e..1405c5188 100644
 +        coVerify(exactly = 0) { flags.store(any<String>(), any()) }
 +        coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
 +    }
-@@ -251 +531 @@ class CheckMigrationRecoveryUseCaseTest {
++
+@@ -250,2 +529,2 @@ class CheckMigrationRecoveryUseCaseTest {
+-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationTransferInvalidArgs) }
+-            coVerify(exactly = 0) { router.replaceAll(any()) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationTransferInvalidArgs) }
++            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
+@@ -273,2 +552,2 @@ class CheckMigrationRecoveryUseCaseTest {
+-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationCompleteArgs()) }
+-            coVerify(exactly = 0) { router.replaceAll(any()) }
++            coVerify(exactly = 0) { router.replaceAll(MigrationCompleteArgs()) }
++            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
+@@ -295 +574 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 0) { router.replaceAll(any()) }
 +            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
-@@ -274 +554 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -305 +584 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 0) { router.replaceAll(any()) }
 +            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
-@@ -295 +575 @@ class CheckMigrationRecoveryUseCaseTest {
--            coVerify(exactly = 0) { router.replaceAll(any()) }
-+            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
-@@ -305 +585 @@ class CheckMigrationRecoveryUseCaseTest {
--            coVerify(exactly = 0) { router.replaceAll(any()) }
-+            coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
-@@ -433,2 +713 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -433,2 +712 @@ class CheckMigrationRecoveryUseCaseTest {
 -                    coEvery { this@mockk() } returns sdk
 -                    coEvery { this@mockk(any()) } returns sdk
 +                    coEvery { fromHydratedAccounts(any()) } returns sdk
-@@ -455 +734 @@ class CheckMigrationRecoveryUseCaseTest {
+@@ -455 +733 @@ class CheckMigrationRecoveryUseCaseTest {
 -            coVerify(exactly = 0) { getOrchardMigrationSdk(viewOnlyKeyId) }
 +            coVerify(exactly = 0) { getOrchardMigrationSdk.fromHydratedAccounts(viewOnlyKeyId) }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt
@@ -39380,7 +39390,7 @@ index 1c2a8787c..a259a2633 100644
 -        singleOf(::TransactionRepositoryImpl) bind TransactionRepository::class
 +        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
-index c9262f680..03dd797a2 100644
+index c9262f680..5a70c830a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 @@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
@@ -39410,6 +39420,9 @@ index c9262f680..03dd797a2 100644
 -import co.electriccoin.zcash.ui.common.usecase.ObserveSeedMismatchUseCase
 @@ -108 +105,0 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 -import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
+@@ -117 +114 @@ import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
+-import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneUrToZashiAccountsUseCase
++import co.electriccoin.zcash.ui.common.usecase.PendingKeystoneAccounts
 @@ -122 +118,0 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 -import co.electriccoin.zcash.ui.common.usecase.RecoverFromSeedMismatchUseCase
 @@ -137 +132,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
@@ -39425,8 +39438,10 @@ index c9262f680..03dd797a2 100644
 +        singleOf(::CopyRecoveryToClipboardUseCase)
 @@ -201 +196,0 @@ val useCaseModule =
 -        factoryOf(::SendSupportEmailUseCase)
-@@ -215 +209,0 @@ val useCaseModule =
+@@ -214,2 +209 @@ val useCaseModule =
+-        factoryOf(::ParseKeystoneUrToZashiAccountsUseCase)
 -        factoryOf(::GetExchangeRateUseCase)
++        singleOf(::PendingKeystoneAccounts)
 @@ -219 +212,0 @@ val useCaseModule =
 -        factoryOf(::GetTransactionsUseCase)
 @@ -220,0 +214,4 @@ val useCaseModule =
@@ -50127,7 +50142,7 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..81cd4955c 100644
+index a2a749ea9..3bada8523 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.InitializeException
@@ -50138,18 +50153,42 @@ index a2a749ea9..81cd4955c 100644
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 @@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
 +import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
-@@ -10,0 +15,4 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
-+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+@@ -10,0 +15,3 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import java.io.IOException
-@@ -44 +52 @@ class CreateHWWalletAccountUseCase(
+@@ -17 +24 @@ class CreateHWWalletAccountUseCase(
+-    private val parseKeystoneUrToZashiAccounts: ParseKeystoneUrToZashiAccountsUseCase,
++    private val pending: PendingKeystoneAccounts,
+@@ -23,6 +30 @@ class CreateHWWalletAccountUseCase(
+-    /**
+-     * Whether [enrollment] still carries what the import needs. A Ledger pairing and a pending
+-     * view-only key live in memory only and are gone after process death; a Keystone UR travels in
+-     * the route but can be unusable. Either way the screens have nothing to offer, and send the user back to the root
+-     * instead of a form that cannot be submitted.
+-     */
++    /** Expire enrollment after process death or a replacement scan. */
+@@ -31,7 +33 @@ class CreateHWWalletAccountUseCase(
+-            is HWWalletEnrollment.Keystone -> {
+-                try {
+-                    parseKeystoneUrToZashiAccounts(enrollment.ur).accounts.isNotEmpty()
+-                } catch (_: InvalidKeystoneSignInQRException) {
+-                    false
+-                }
+-            }
++            is HWWalletEnrollment.Keystone -> !pending.get(enrollment.scanId)?.accounts.isNullOrEmpty()
+@@ -44 +40 @@ class CreateHWWalletAccountUseCase(
 -                viewOnlyAccountImporter.hasPendingImport()
 +                viewOnlyAccountImporter.hasPendingImport(enrollment.importId)
-@@ -76 +84 @@ class CreateHWWalletAccountUseCase(
+@@ -61 +57 @@ class CreateHWWalletAccountUseCase(
+-                val accounts = parseKeystoneUrToZashiAccounts(enrollment.ur)
++                val accounts = pending.get(enrollment.scanId) ?: return navigationRouter.backToRoot()
+@@ -63,0 +60 @@ class CreateHWWalletAccountUseCase(
++                pending.clear(enrollment.scanId)
+@@ -76 +73 @@ class CreateHWWalletAccountUseCase(
 -                    viewOnlyAccountImporter.continueWithBirthday(birthday)
 +                    viewOnlyAccountImporter.continueWithBirthday(enrollment.importId, birthday)
-@@ -83,0 +92,21 @@ class CreateHWWalletAccountUseCase(
+@@ -83,0 +81,21 @@ class CreateHWWalletAccountUseCase(
 +
 +/** Once the SDK has imported an account, a selection failure must never offer a second import. */
 +suspend fun AccountDataSource.finishHardwareImport(
@@ -50169,7 +50208,7 @@ index a2a749ea9..81cd4955c 100644
 +        synchronizer.resetSynchronizer()
 +    }
 +    currentCoroutineContext().ensureActive()
-+    if (selected) router.forward(success) else router.replaceAll(HomeArgs, AccountListArgs)
++    if (selected) router.forward(success) else router.replaceAll(AccountListArgs)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
 index 27977ac75..712802fcd 100644
@@ -53207,6 +53246,81 @@ index 6600cf554..21b640bf7 100644
 @@ -52 +80 @@ abstract class BaseKeystoneScanner(
 -                            onSuccess(ur)
 +                            accept(ur)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
+index 69ad472f1..cfbf7d50f 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
+@@ -12,0 +13 @@ class ParseKeystoneSignInRequestUseCase(
++    private val pending: PendingKeystoneAccounts,
+@@ -15,2 +16,2 @@ class ParseKeystoneSignInRequestUseCase(
+-        parseOrThrow(ur)
+-        navigationRouter.replace(SelectKeystoneAccount(ur.toString()))
++        val accounts = parseOrThrow(ur)
++        navigationRouter.replace(SelectKeystoneAccount(pending.begin(accounts)))
+@@ -24 +25 @@ class ParseKeystoneSignInRequestUseCase(
+-                keystoneSDKProvider.parseZcashAccounts(ur)
++                keystoneSDKProvider.parseZcashAccounts(ur).also { require(it.accounts.isNotEmpty()) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneUrToZashiAccountsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneUrToZashiAccountsUseCase.kt
+deleted file mode 100644
+index 0fb36e850..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneUrToZashiAccountsUseCase.kt
++++ /dev/null
+@@ -1,28 +0,0 @@
+-package co.electriccoin.zcash.ui.common.usecase
+-
+-import co.electriccoin.zcash.spackle.Twig
+-import co.electriccoin.zcash.ui.common.provider.KeystoneSDKException
+-import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
+-import com.keystone.module.ZcashAccounts
+-import com.sparrowwallet.hummingbird.UR
+-import com.sparrowwallet.hummingbird.URDecoder
+-
+-class ParseKeystoneUrToZashiAccountsUseCase(
+-    private val keystoneSDKProvider: KeystoneSDKProvider,
+-) {
+-    @Throws(InvalidKeystoneSignInQRException::class)
+-    operator fun invoke(urRaw: String): ZcashAccounts {
+-        val ur = URDecoder.decode(urRaw)
+-        return getAccountsFromKeystone(ur)
+-    }
+-
+-    @Throws(InvalidKeystoneSignInQRException::class)
+-    private fun getAccountsFromKeystone(ur: UR): ZcashAccounts =
+-        try {
+-            keystoneSDKProvider.parseZcashAccounts(ur).also {
+-                Twig.debug { "=========> progress: $it" }
+-            }
+-        } catch (e: KeystoneSDKException) {
+-            throw InvalidKeystoneSignInQRException(e)
+-        }
+-}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccounts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccounts.kt
+new file mode 100644
+index 000000000..0e91b103f
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccounts.kt
+@@ -0,0 +1,21 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import com.keystone.module.ZcashAccounts
++import java.util.UUID
++import java.util.concurrent.atomic.AtomicReference
++
++/** The scanned accounts contain viewing keys. Only a random reference may enter navigation state. */
++class PendingKeystoneAccounts {
++    private class Scan(val accounts: ZcashAccounts, val id: String = UUID.randomUUID().toString())
++
++    private val pending = AtomicReference<Scan?>()
++
++    fun begin(accounts: ZcashAccounts): String = Scan(accounts).also { pending.set(it) }.id
++
++    fun get(id: String): ZcashAccounts? = pending.get()?.takeIf { it.id == id }?.accounts
++
++    fun clear(id: String) {
++        val scan = pending.get() ?: return
++        if (scan.id == id) pending.compareAndSet(scan, null)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 index 9c8b54fdb..b1df1ac80 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
@@ -58493,10 +58607,24 @@ index 210b67a37..0d0a6cb19 100644
 +    return height?.takeIf { it in VersionInfo.NETWORK.saplingActivationHeight.value..UInt.MAX_VALUE.toLong() }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
-index 263cf2572..4b149b72c 100644
+index 263cf2572..68d0671ad 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
-@@ -30 +30 @@ sealed interface HWWalletEnrollment {
+@@ -10,9 +10 @@ import kotlin.reflect.typeOf
+-/**
+- * Which hardware wallet is being enrolled, and everything the shared enrollment screens need to
+- * finish it. Keystone carries the UR its QR flow scanned; Ledger carries nothing, because its
+- * pairing is held by the Ledger feature (see `LedgerAccountImporter`) until the account is imported.
+- * ViewOnly is the import of a full viewing key, which reuses the same birthday screens but skips
+- * the new-or-active question, going from the key straight to the date and on to its name after the
+- * height; it carries nothing either, because the key must never ride in a route: the view-only
+- * feature holds it in memory (see `ViewOnlyAccountImporter`).
+- */
++/** Enrollment routes reference in-memory scans and imports. Never serialize viewing keys. */
+@@ -23 +15 @@ sealed interface HWWalletEnrollment {
+-        val ur: String
++        val scanId: String
+@@ -30 +22 @@ sealed interface HWWalletEnrollment {
 -    data object ViewOnly : HWWalletEnrollment
 +    data class ViewOnly(val importId: String = "") : HWWalletEnrollment
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
@@ -62600,7 +62728,7 @@ index 000000000..5decd9867
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..f476b2e1c 100644
+index ad829ccb0..fffdb8f4a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.home
@@ -62610,10 +62738,18 @@ index ad829ccb0..f476b2e1c 100644
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.matchesShieldOffer
 @@ -42,0 +46 @@ import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingMessageStat
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
-@@ -103,0 +108,2 @@ class HomeVM(
+@@ -89,5 +93,2 @@ class HomeVM(
+-    // NOTE: no checkMigrationRecovery() here. HomeVM is lazily created on Home's FIRST
+-    // composition — with replaceAll(Home, Progress) that moment is exactly when the user backs
+-    // out of the Progress screen, so an init-time recovery check re-redirected them straight
+-    // back (visible as "back closes Progress and it immediately reopens", plus stacked Home
+-    // entries). MainActivity.onStart and RootNavGraph's unlock redirect cover the real cases.
++    // RootNavGraph checks recovery when Home is resumed. Running it at first composition
++    // can reopen Progress just as the user returns from it.
+@@ -103,0 +105,2 @@ class HomeVM(
 +    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
 +
-@@ -108,2 +114,10 @@ class HomeVM(
+@@ -108,2 +111,10 @@ class HomeVM(
 -        ) { message, isShieldFundsInfoEnabled ->
 -            createMessageState(message, isShieldFundsInfoEnabled)
 +            shieldVisit,
@@ -62626,23 +62762,23 @@ index ad829ccb0..f476b2e1c 100644
 +            } else {
 +                createMessageState(message, info, visit)
 +            }
-@@ -152 +166 @@ class HomeVM(
+@@ -152 +163 @@ class HomeVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
-@@ -232 +246 @@ class HomeVM(
+@@ -232 +243 @@ class HomeVM(
 -    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean) =
 +    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean, visit: ShieldVisit?) =
-@@ -296 +310 @@ class HomeVM(
+@@ -296 +307 @@ class HomeVM(
 -                homeMessageMapper.createState(
 +                if (visit?.syncing == true) null else homeMessageMapper.createState(
-@@ -299,2 +313,4 @@ class HomeVM(
+@@ -299,2 +310,4 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },
 +                    onButtonClick = {
 +                        if (visit != null) viewModelScope.launch { shieldFundsFromMessage(data, visit) }
 +                    },
-@@ -364,5 +379,0 @@ class HomeVM(
+@@ -364,5 +376,0 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -68440,6 +68576,60 @@ index 02557c26e..e9a36c83c 100644
 @@ -48 +61 @@ internal class ScanKeystonePCZTViewModel(
 -                // do nothing
 +                validationState.value = ScanValidationState.INVALID
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt
+index 84f357f50..e26c78e9c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/SelectKeystoneAccount.kt
+@@ -7 +7 @@ data class SelectKeystoneAccount(
+-    val ur: String
++    val scanId: String
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/viewmodel/SelectKeystoneAccountViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/viewmodel/SelectKeystoneAccountViewModel.kt
+index ced2a1fd1..6ff1fe8fe 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/viewmodel/SelectKeystoneAccountViewModel.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/selectkeystoneaccount/viewmodel/SelectKeystoneAccountViewModel.kt
+@@ -7 +6,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+-import co.electriccoin.zcash.spackle.Twig
+@@ -10 +9 @@ import co.electriccoin.zcash.ui.common.usecase.DeriveKeystoneAccountUnifiedAddre
+-import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneUrToZashiAccountsUseCase
++import co.electriccoin.zcash.ui.common.usecase.PendingKeystoneAccounts
+@@ -22,0 +22 @@ import com.keystone.module.ZcashAccount
++import kotlinx.coroutines.CancellationException
+@@ -33 +33 @@ class SelectKeystoneAccountViewModel(
+-    parseKeystoneUrToZashiAccounts: ParseKeystoneUrToZashiAccountsUseCase,
++    private val pending: PendingKeystoneAccounts,
+@@ -38,2 +38 @@ class SelectKeystoneAccountViewModel(
+-    private val accounts = parseKeystoneUrToZashiAccounts(args.ur)
+-    private val account = accounts.accounts.firstOrNull()
++    private val account = pending.get(args.scanId)?.accounts?.firstOrNull()
+@@ -45 +44,6 @@ class SelectKeystoneAccountViewModel(
+-        account?.let { deriveAddress(it) }
++        if (account == null) navigationRouter.backToRoot() else deriveAddress(account)
++    }
++
++    override fun onCleared() {
++        pending.clear(args.scanId)
++        super.onCleared()
+@@ -52,0 +57,2 @@ class SelectKeystoneAccountViewModel(
++            } catch (cancelled: CancellationException) {
++                throw cancelled
+@@ -57,2 +63,3 @@ class SelectKeystoneAccountViewModel(
+-                Twig.warn(e) { "Scanned Keystone account can't be used by this app" }
+-                navigateToError(ErrorArgs.KeystoneAccountUnsupported(e)) { replace(it) }
++                if (pending.get(args.scanId) != null) {
++                    navigateToError(ErrorArgs.KeystoneAccountUnsupported(e)) { replace(it) }
++                }
+@@ -89,2 +96,2 @@ class SelectKeystoneAccountViewModel(
+-                    onClick = { if (selection != null) onConfirmClick() },
+-                    isEnabled = selection != null,
++                    onClick = { if (selection != null && address != null) onConfirmClick() },
++                    isEnabled = selection != null && address != null,
+@@ -124,2 +131,4 @@ class SelectKeystoneAccountViewModel(
+-    private fun onConfirmClick() =
+-        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.ur)))
++    private fun onConfirmClick() {
++        if (pending.get(args.scanId) == null || selectedAccount.value == null || derivedAddress.value == null) return
++        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.scanId)))
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 index ab537808f..551d3f465 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
@@ -80783,10 +80973,10 @@ index 000000000..9dc0d9d2b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
 new file mode 100644
-index 000000000..3d1eb295e
+index 000000000..4f41b05e7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,156 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
@@ -80802,6 +80992,11 @@ index 000000000..3d1eb295e
 +import cash.z.ecc.android.bip39.Mnemonics
 +import cash.z.ecc.android.sdk.model.SeedPhrase
 +import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
++import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollmentNavType
++import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.SelectKeystoneAccount
 +import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 +import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 +import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
@@ -80823,6 +81018,33 @@ index 000000000..3d1eb295e
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class RestoreNavigationPrivacyTest {
++    @Test
++    fun keystoneScanReferenceSurvivesAndroidRouteRestoration() {
++        val controller = newController().also { it.graph = hardwareGraph(it) }
++        val scan = SelectKeystoneAccount(java.util.UUID.randomUUID().toString())
++        val birthday = HWNewOrActiveArgs(HWWalletEnrollment.Keystone(scan.scanId))
++        controller.navigate(scan)
++        controller.navigate(birthday)
++        val restored = newController()
++        val parcel = Parcel.obtain()
++        try {
++            parcel.writeBundle(assertNotNull(controller.saveState()))
++            parcel.setDataPosition(0)
++            restored.restoreState(parcel.readBundle(javaClass.classLoader))
++        } finally {
++            parcel.recycle()
++        }
++        restored.graph = hardwareGraph(restored)
++        assertEquals(birthday, restored.currentBackStackEntry?.toRoute<HWNewOrActiveArgs>())
++        assertEquals(scan, restored.previousBackStackEntry?.toRoute<SelectKeystoneAccount>())
++    }
++
++    private fun hardwareGraph(controller: NavHostController) = controller.createGraph(startDestination = HomeArgs) {
++        composable<HomeArgs> {}
++        composable<SelectKeystoneAccount> {}
++        composable<HWNewOrActiveArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {}
++    }
++
 +    @Test
 +    fun navigationSavesOnlyTheOpaqueSessionAndReopensSeedAfterProcessLoss() {
 +        val controller = newController().also { it.graph = graph(it) }
@@ -90099,29 +90321,89 @@ index 0a57ab991..000000000
 -    }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
-index 1a8bb1b8b..e73000279 100644
+index 1a8bb1b8b..f6396494b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
-@@ -112 +112 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -25 +25 @@ import kotlin.test.assertTrue
+- * The single vendor branch of the shared enrollment flow: a Keystone enrollment parses its UR and
++ * The single vendor branch of the shared enrollment flow: a Keystone enrollment resolves its scan and
+@@ -34,0 +35,12 @@ class CreateHWWalletAccountUseCaseTest {
++    @Test
++    fun expiredScanReturnsHomeWithoutImporting() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val create = mockk<CreateKeystoneAccountUseCase>(relaxed = true)
++        useCase(expired = true, navigationRouter = router, createKeystoneAccount = create)(
++            HWWalletEnrollment.Keystone(SCAN),
++            birthday,
++        )
++        verify(exactly = 1) { router.backToRoot() }
++        coVerify(exactly = 0) { create(any(), any(), any()) }
++    }
++
+@@ -44 +56 @@ class CreateHWWalletAccountUseCaseTest {
+-                    accountsForUr = accounts,
++                    scanned = accounts,
+@@ -49 +61 @@ class CreateHWWalletAccountUseCaseTest {
+-            useCase(HWWalletEnrollment.Keystone(UR), birthday)
++            useCase(HWWalletEnrollment.Keystone(SCAN), birthday)
+@@ -112 +124 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(HWWalletEnrollment.ViewOnly, birthday)
 +            useCase(HWWalletEnrollment.ViewOnly("test"), birthday)
-@@ -114 +114 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -114 +126 @@ class CreateHWWalletAccountUseCaseTest {
 -            verify(exactly = 1) { viewOnlyAccountImporter.continueWithBirthday(birthday) }
 +            verify(exactly = 1) { viewOnlyAccountImporter.continueWithBirthday("test", birthday) }
-@@ -125 +125 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -125 +137 @@ class CreateHWWalletAccountUseCaseTest {
 -                    every { continueWithBirthday(any()) } throws ViewOnlyPendingImportMissingException()
 +                    every { continueWithBirthday(any(), any()) } throws ViewOnlyPendingImportMissingException()
-@@ -131 +131 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -131 +143 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(HWWalletEnrollment.ViewOnly, birthday = null)
 +            useCase(HWWalletEnrollment.ViewOnly("test"), birthday = null)
-@@ -161,2 +161,2 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -137 +149 @@ class CreateHWWalletAccountUseCaseTest {
+-    fun aKeystoneUrWithNoAccountsFailsInsteadOfImportingNothing() =
++    fun aKeystoneScanWithNoAccountsFailsInsteadOfImportingNothing() =
+@@ -140 +152 @@ class CreateHWWalletAccountUseCaseTest {
+-            val useCase = useCase(accountsForUr = accounts)
++            val useCase = useCase(scanned = accounts)
+@@ -143 +155 @@ class CreateHWWalletAccountUseCaseTest {
+-                useCase(HWWalletEnrollment.Keystone(UR), birthday = null)
++                useCase(HWWalletEnrollment.Keystone(SCAN), birthday = null)
+@@ -152,2 +164,2 @@ class CreateHWWalletAccountUseCaseTest {
+-        assertTrue(useCase(accountsForUr = withAccounts).isReady(HWWalletEnrollment.Keystone(UR)))
+-        assertFalse(useCase(accountsForUr = withoutAccounts).isReady(HWWalletEnrollment.Keystone(UR)))
++        assertTrue(useCase(scanned = withAccounts).isReady(HWWalletEnrollment.Keystone(SCAN)))
++        assertFalse(useCase(scanned = withoutAccounts).isReady(HWWalletEnrollment.Keystone(SCAN)))
+@@ -155 +167 @@ class CreateHWWalletAccountUseCaseTest {
+-            useCase(parseThrows = true).isReady(HWWalletEnrollment.Keystone(UR))
++            useCase(expired = true).isReady(HWWalletEnrollment.Keystone(SCAN))
+@@ -161,2 +173,2 @@ class CreateHWWalletAccountUseCaseTest {
 -        assertTrue(useCase(hasPendingViewOnlyImport = true).isReady(HWWalletEnrollment.ViewOnly))
 -        assertFalse(useCase(hasPendingViewOnlyImport = false).isReady(HWWalletEnrollment.ViewOnly))
 +        assertTrue(useCase(hasPendingViewOnlyImport = true).isReady(HWWalletEnrollment.ViewOnly("test")))
 +        assertFalse(useCase(hasPendingViewOnlyImport = false).isReady(HWWalletEnrollment.ViewOnly("test")))
-@@ -191 +191 @@ class CreateHWWalletAccountUseCaseTest {
+@@ -166,2 +178,2 @@ class CreateHWWalletAccountUseCaseTest {
+-        accountsForUr: ZcashAccounts = mockk { every { accounts } returns listOf(mockk()) },
+-        parseThrows: Boolean = false,
++        scanned: ZcashAccounts = mockk { every { accounts } returns listOf(mockk()) },
++        expired: Boolean = false,
+@@ -175,9 +187,3 @@ class CreateHWWalletAccountUseCaseTest {
+-        parseKeystoneUrToZashiAccounts =
+-            mockk {
+-                if (parseThrows) {
+-                    every { this@mockk.invoke(any()) } throws
+-                        InvalidKeystoneSignInQRException(RuntimeException("bad ur"))
+-                } else {
+-                    every { this@mockk.invoke(any()) } returns accountsForUr
+-                }
+-            },
++        pending = mockk(relaxed = true) {
++            every { this@mockk.get(SCAN) } returns if (expired) null else scanned
++        },
+@@ -191 +197 @@ class CreateHWWalletAccountUseCaseTest {
 -                every { it.hasPendingImport() } returns hasPendingViewOnlyImport
 +                every { it.hasPendingImport("test") } returns hasPendingViewOnlyImport
+@@ -197 +203 @@ class CreateHWWalletAccountUseCaseTest {
+-private const val UR = "ur:zcash-accounts/fixture"
++private const val SCAN = "scan"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt
 new file mode 100644
 index 000000000..e973aeb61
@@ -92188,6 +92470,117 @@ index c8c624762..000000000
 -            mockk<AccountDataSource> { every { selectedAccount } returns flowOf(account) }
 -    )
 -}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt
+new file mode 100644
+index 000000000..789a98544
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PendingKeystoneAccountsTest.kt
+@@ -0,0 +1,105 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
++import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.SelectKeystoneAccount
++import co.electriccoin.zcash.ui.screen.selectkeystoneaccount.viewmodel.SelectKeystoneAccountViewModel
++import com.keystone.module.ZcashAccounts
++import com.sparrowwallet.hummingbird.UR
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.slot
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.flow.collect
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlinx.serialization.json.Json
++import java.util.UUID
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++
++class PendingKeystoneAccountsTest {
++    private val pending = PendingKeystoneAccounts()
++    private val parsed = mockk<ZcashAccounts> { every { accounts } returns listOf(mockk()) }
++    private val sdk = mockk<KeystoneSDKProvider>()
++    private val router = mockk<NavigationRouter>(relaxed = true)
++    private val scanner = ParseKeystoneSignInRequestUseCase(router, sdk, pending)
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun cancellingAddressDerivationCannotReplaceTheScreenWithAnError() = runTest {
++        val main = UnconfinedTestDispatcher(testScheduler)
++        Dispatchers.setMain(main)
++        try {
++            val address = CompletableDeferred<String>()
++            val id = pending.begin(parsed)
++            val vm = SelectKeystoneAccountViewModel(
++                SelectKeystoneAccount(id),
++                pending,
++                mockk { coEvery { this@mockk.invoke(any()) } coAnswers { address.await() } },
++                NavigateToErrorUseCase(router),
++                router,
++            )
++            backgroundScope.launch(main) { vm.state.collect() }
++            val button = checkNotNull(vm.state.value).positiveButtonState
++            assertFalse(button.isEnabled)
++            button.onClick()
++            vm.viewModelScope.cancel()
++            verify(exactly = 0) { router.forward(*anyVararg()) }
++            verify(exactly = 0) { router.replace(*anyVararg()) }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun navigationContainsOnlyTheScanReference() = runTest {
++        val qr = UR.fromBytes("zcash-accounts", "fixture".encodeToByteArray())
++        every { sdk.parseZcashAccounts(qr) } returns parsed
++        scanner.onSuccess(qr)
++
++        val route = slot<SelectKeystoneAccount>()
++        verify { router.replace(capture(route)) }
++        val id = route.captured.scanId
++        assertEquals(id, UUID.fromString(id).toString())
++        assertSame(parsed, pending.get(id))
++        val enrollment: HWWalletEnrollment = HWWalletEnrollment.Keystone(id)
++        assertFalse(Json.encodeToString(route.captured).contains(qr.toString()))
++        assertFalse(Json.encodeToString(enrollment).contains(qr.toString()))
++        assertNull(PendingKeystoneAccounts().get(id))
++    }
++
++    @Test
++    fun anOldScreenCannotRemoveAnIdenticalRescan() {
++        val old = pending.begin(parsed)
++        val next = pending.begin(parsed)
++        pending.clear(old)
++        assertNull(pending.get(old))
++        assertSame(parsed, pending.get(next))
++        pending.clear(next)
++        assertNull(pending.get(next))
++    }
++
++    @Test
++    fun emptyScansStayOnTheScanner() = runTest {
++        every { parsed.accounts } returns emptyList()
++        every { sdk.parseZcashAccounts(any()) } returns parsed
++        assertFailsWith<InvalidKeystoneSignInQRException> { scanner.onSuccess(mockk()) }
++        verify(exactly = 0) { router.replace(*anyVararg()) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 index 5db80f520..79f4ce65a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
@@ -97152,12 +97545,24 @@ index 000000000..5e7424826
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..78d997e13 100644
+index 34f86a64f..d94f553cd 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
+@@ -60 +60 @@ class HWEnrollmentVMTest {
+-            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
++            HWWalletEnrollment.Keystone(scanId = "scan"),
 @@ -62 +62 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.ViewOnly,
 +            HWWalletEnrollment.ViewOnly("test"),
+@@ -67 +67 @@ class HWEnrollmentVMTest {
+-            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
++            HWWalletEnrollment.Keystone(scanId = "scan"),
+@@ -99 +99 @@ class HWEnrollmentVMTest {
+-        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
++        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
+@@ -124 +124 @@ class HWEnrollmentVMTest {
+-        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
++        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
 @@ -138 +138 @@ class HWEnrollmentVMTest {
 -        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly, viewOnlyContent))
 +        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly("test"), viewOnlyContent))

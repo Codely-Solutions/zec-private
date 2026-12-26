@@ -14,7 +14,6 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationAccountProgressArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
@@ -113,7 +112,7 @@ class MigrationNotificationOwnershipTest {
         hooks.presentNotification({ visible }, navigate)
         hooks.presentNotification({ visible }, navigate)
         val expected = MigrationAccountProgressArgs(owner.accountUuid.toStorageKeyId())
-        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(HomeArgs, expected))), opened)
+        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(expected))), opened)
     }
 
     @Test
@@ -174,7 +173,7 @@ class MigrationNotificationOwnershipTest {
         onOriginalHome = true
         hooks.checkRecovery({ onOriginalHome }) { command, canOpen -> canOpen() && opened.add(command) }
         val expected = MigrationAccountProgressArgs(ownerKey)
-        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(HomeArgs, expected))), opened)
+        assertEquals(listOf(NavigationCommand.ReplaceAll(listOf(expected))), opened)
 
         assertTrue(hooks.handleIntent(notice(other.accountUuid.toStorageKeyId()), this))
         hooks.checkRecovery({ true }) { _, _ -> error("Automatic recovery displaced the queued notification") }

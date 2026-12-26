@@ -10,10 +10,11 @@ import kotlinx.coroutines.withContext
 class ParseKeystoneSignInRequestUseCase(
     private val navigationRouter: NavigationRouter,
     keystoneSDKProvider: KeystoneSDKProvider,
+    private val pending: PendingKeystoneAccounts,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
     override suspend fun onSuccess(ur: UR) {
-        parseOrThrow(ur)
-        navigationRouter.replace(SelectKeystoneAccount(ur.toString()))
+        val accounts = parseOrThrow(ur)
+        navigationRouter.replace(SelectKeystoneAccount(pending.begin(accounts)))
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -21,7 +22,7 @@ class ParseKeystoneSignInRequestUseCase(
     private suspend fun parseOrThrow(ur: UR) =
         withContext(Dispatchers.Default) {
             try {
-                keystoneSDKProvider.parseZcashAccounts(ur)
+                keystoneSDKProvider.parseZcashAccounts(ur).also { require(it.accounts.isNotEmpty()) }
             } catch (e: Exception) {
                 throw InvalidKeystoneSignInQRException(e)
             }

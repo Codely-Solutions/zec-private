@@ -90,11 +90,8 @@ class HomeVM(
     private var hasRecoveredPendingVotingRoute = false
     private var hasResumedShareTracking = false
 
-    // NOTE: no checkMigrationRecovery() here. HomeVM is lazily created on Home's FIRST
-    // composition — with replaceAll(Home, Progress) that moment is exactly when the user backs
-    // out of the Progress screen, so an init-time recovery check re-redirected them straight
-    // back (visible as "back closes Progress and it immediately reopens", plus stacked Home
-    // entries). MainActivity.onStart and RootNavGraph's unlock redirect cover the real cases.
+    // RootNavGraph checks recovery when Home is resumed. Running it at first composition
+    // can reopen Progress just as the user returns from it.
 
     private val messageData =
         getHomeMessage

@@ -13,7 +13,6 @@ import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
 import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepositoryImpl
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedArgs
-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import io.mockk.coEvery
@@ -131,7 +130,7 @@ class CreateLedgerAccountUseCaseTest {
 
         kotlin.test.assertNull(repository.get())
         verify(exactly = 1) { sync.resetSynchronizer() }
-        verify(exactly = 1) { router.replaceAll(HomeArgs, AccountListArgs) }
+        verify(exactly = 1) { router.replaceAll(AccountListArgs) }
         verify(exactly = 0) { router.forward(*anyVararg()) }
     }
 
