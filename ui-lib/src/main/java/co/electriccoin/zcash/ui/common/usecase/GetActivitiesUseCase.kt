@@ -6,16 +6,12 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-import co.electriccoin.zcash.ui.design.util.combineToFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,12 +22,13 @@ class GetActivitiesUseCase(
     private val transactionRepository: TransactionRepository,
     private val metadataRepository: MetadataRepository,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe() =
-        combine(observeTransactions(), metadataRepository.observeSwapMetadata()) { transactions, swaps ->
-            if (transactions == null || swaps == null) {
+    fun observe(): Flow<List<ActivityData>?> =
+        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
+            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
                 null
             } else {
+                val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
+                val swaps = snapshot.swaps
                 val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
                     it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
                 }
@@ -57,21 +54,7 @@ class GetActivitiesUseCase(
                     is ActivityData.BySwap -> activity.swap.lastUpdated
                 }
             }
-        }.flowOn(Dispatchers.Default)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private fun observeTransactions(): Flow<List<ActivityData.ByTransaction>?> =
-        transactionRepository.transactions
-            .flatMapLatest { transactions ->
-                transactions
-                    ?.map {
-                        metadataRepository
-                            .observeTransactionMetadata(it)
-                            .mapLatest { metadata ->
-                                ActivityData.ByTransaction(transaction = it, metadata = metadata)
-                            }
-                    }?.combineToFlow() ?: flowOf(null)
-            }
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
 
 sealed interface ActivityData {

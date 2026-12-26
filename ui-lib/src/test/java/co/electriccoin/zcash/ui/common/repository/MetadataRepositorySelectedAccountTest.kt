@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import androidx.compose.ui.graphics.Color
+import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
+import co.electriccoin.zcash.ui.common.usecase.ActivityData
+import co.electriccoin.zcash.ui.common.usecase.GetActivitiesUseCase
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -95,6 +99,50 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun historyClearsWhileThePreviousAccountsTransactionsAreReplayed() = runTest {
+        val id = TransactionId.new(ByteArray(32))
+        fun row(owner: AccountUuid, address: String) = mockk<SendTransaction.Success> {
+            every { this@mockk.id } returns id
+            every { recipient } returns address
+            every { accountUuid } returns owner
+            every { timestamp } returns Instant.EPOCH
+        }
+        val rows = MutableStateFlow<List<Transaction>?>(listOf(row(FIRST_UUID, FIRST_SWAP)))
+        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
+        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it == null }
+            .produceIn(backgroundScope)
+        fun owner(list: List<ActivityData>?) =
+            (list?.single() as ActivityData.ByTransaction).metadata.noteOwner?.accountUuid
+        assertEquals(FIRST_UUID, owner(activity.receive()))
+        selection.value = second
+        assertEquals(null, activity.receive())
+        rows.value = listOf(row(SECOND_UUID, SECOND_SWAP))
+        assertEquals(SECOND_UUID, owner(activity.receive()))
+    }
+
+    @Test
+    fun historyIndexMatchesIndividualLookupsEvenForRepeatedKeys() = runTest {
+        val row = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        val id = row.id.txIdString()
+        val old = checkNotNull(firstMetadata.value)
+        firstMetadata.value = old.copy(
+            accountMetadata = old.accountMetadata.copy(
+                bookmarked = listOf(true, false).map { BookmarkMetadataV3(id, Instant.EPOCH, it) },
+                read = listOf(id),
+                annotations = listOf("first", "second").map { AnnotationMetadataV3(id, it, Instant.EPOCH) }
+            )
+        )
+        val snapshot = checkNotNull(repository.observeActivityMetadata().first { it != null })
+        val expected = repository.observeTransactionMetadata(row).first()
+        assertEquals("first", expected.note)
+        assertEquals(expected, snapshot.lookup(row))
+    }
+
+    @Test
     fun swapHistoryFollowsTheSelectedAccount() =
         runTest {
             val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
@@ -110,14 +158,14 @@ class MetadataRepositorySelectedAccountTest {
     @Test
     fun swapMetadataOfTheNewSelectionReplacesTheOld() =
         runTest {
-            val seen = repository.observeSwapMetadata().dropWhile { it == null }.produceIn(backgroundScope)
-            assertEquals(listOf(FIRST_SWAP), seen.receive()?.depositAddresses())
+            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
+            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
             repository.metadata.first { FIRST_UUID in it && SECOND_UUID in it }
 
             selection.value = second
 
-            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
-            assertEquals(listOf(SECOND_SWAP), seen.receive()?.depositAddresses())
+            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
+            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
         }
 
     @Test

@@ -115,8 +115,6 @@ interface MetadataRepository {
 
     suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus)
 
-    // fun deleteSwap(depositAddress: String)
-
     /**
      * A background write: a failure is only logged.
      */
@@ -124,7 +122,7 @@ interface MetadataRepository {
 
     fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 
-    fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?>
+    fun observeActivityMetadata(): Flow<ActivityMetadata?>
 
     suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 
@@ -176,11 +174,15 @@ class MetadataRepositoryImpl(
             )
 
     /** The selected account's entry in [metadata]. */
-    private val selectedMetadata: Flow<MetadataV3?> =
+    private val selectedSnapshot =
         combine(
             accountDataSource.selectedAccount.map { it?.sdkAccount?.accountUuid }.distinctUntilChanged(),
             metadata
-        ) { uuid, all -> uuid?.let { all[it] } }.distinctUntilChanged()
+        ) { uuid, all ->
+            uuid?.let { id -> all[id]?.let { id to it } }
+        }.distinctUntilChanged()
+
+    private val selectedMetadata = selectedSnapshot.map { it?.second }
 
     override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
         writeTransactionMetadata(owner.accountUuid, owner.token) {
@@ -391,15 +393,13 @@ class MetadataRepositoryImpl(
         }.distinctUntilChanged()
     }
 
-    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
-        selectedMetadata
-            .map { metadata ->
-                metadata
-                    ?.accountMetadata
-                    ?.swaps
-                    ?.swapIds
-                    ?.map { it.toBusinessObject(simpleSwapAssetProvider) }
-            }.distinctUntilChanged()
+    override fun observeActivityMetadata(): Flow<ActivityMetadata?> =
+        selectedSnapshot.map { entry ->
+            entry?.let { (id, data) ->
+                val owner = TransactionNoteOwner(id, walletWriteAccess.token())
+                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider)
+            }
+        }
 
     override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
         selectedMetadata

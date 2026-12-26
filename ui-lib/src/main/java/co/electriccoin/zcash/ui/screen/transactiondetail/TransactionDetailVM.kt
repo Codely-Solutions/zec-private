@@ -231,7 +231,7 @@ class TransactionDetailVM(
                         } else if (funding is SendTransaction.Failed && saved != null) {
                             saved.outgoingStatus(funding, live)
                         } else {
-                            live ?: saved?.recordedStatus?.takeIf { it == SUCCESS || it == REFUNDED }
+                            live ?: saved?.recordedStatus?.takeIf { it.isTerminal }
                         }
                         SendSwapState(
                             status = outcome,

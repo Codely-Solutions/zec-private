@@ -13,6 +13,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -229,6 +230,17 @@ class TransactionDetailVMTest {
         val info = assertIs<SendSwapState>(detail.info)
         assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.totalFees)
         assertNull(info.donationBasisZec)
+    }
+
+    @Test
+    fun failedAndExpiredCrossPayKeepTheirStatusAndIconOffline() = runTest(dispatcher) {
+        for (outcome in listOf(SwapStatus.FAILED, SwapStatus.EXPIRED)) {
+            val saved = swapMetadata(outcome).copy(mode = SwapMode.EXACT_OUTPUT)
+            val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = saved)
+            val detail = state(data(sent, saved, offline))
+            assertEquals(outcome, assertIs<SendSwapState>(detail.info).status)
+            assertEquals(imageRes(R.drawable.ic_transaction_pay_failed), detail.header.icons[1])
+        }
     }
 
     @Test
