@@ -392,9 +392,16 @@ class ProposalDataSourceTest {
         coEvery { sdk.validateAddress(ZIP321_RECIPIENT) } returns AddressType.Unified
         coEvery { sdk.isTPQAddress(ZIP321_RECIPIENT) } returns true
         val uri = "zcash:$ZIP321_RECIPIENT?amount=0.00000057"
-        coEvery { sdk.proposeFulfillingPaymentUri(any(), uri) } returns
-            poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
-        assertTrue(source.createZip321Proposal(account, uri).destination is WalletAddress.TPQ)
+        val proposal = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
+        coEvery { sdk.proposeTransfer(any(), any(), any(), any()) } returns proposal
+        val result = source.createZip321Proposal(account, uri)
+        assertTrue(result.destination is WalletAddress.TPQ)
+        assertEquals(ZIP321_RECIPIENT, result.destination.address)
+        assertEquals(Zatoshi(57L), result.amount)
+        coVerify(exactly = 1) { sdk.proposeTransfer(any(), any(), any(), any()) }
+        val labeled = "$uri&label=Invoice"
+        coEvery { sdk.proposeFulfillingPaymentUri(any(), labeled) } returns proposal
+        source.createZip321Proposal(account, labeled)
         assertFailsWith<TransactionProposalNotCreatedException> {
             source.createZip321Proposal(account, uri.dropLast(1) + "6")
         }

@@ -40,8 +40,6 @@ class Zip321ParseUriValidationUseCase(
                 }
             }
 
-        Twig.info { "Payment Request Zip321 validation result: $paymentRequest." }
-
         return when (paymentRequest) {
             is ZIP321.ParserResult.Request -> {
                 if (paymentRequest.paymentRequest.payments.size == 1) {
@@ -74,7 +72,7 @@ class Zip321ParseUriValidationUseCase(
             synchronizer.validateAddress(address).let { validation ->
                 when (validation) {
                     is AddressType.Invalid -> {
-                        Twig.error { "Address from Zip321 validation failed: ${validation.reason}" }
+                        Twig.debug { "Invalid payment request recipient" }
                         false
                     }
 

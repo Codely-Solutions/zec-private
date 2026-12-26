@@ -222,8 +222,8 @@ internal class SwapVM(
 
     private fun onBalanceButtonClick() {
         val current = internalState.value
+        if (current.isRequestingQuote || quoteActionInProgress) return
         if (isSelectedAccountSpendable.value == true && current.swapDirection == SWAP_FROM_ZEC &&
-            !current.isRequestingQuote && !quoteActionInProgress &&
             state.value?.amountTextField?.max?.isLoading == false
         ) {
             navigationRouter.forward(SpendableBalanceArgs)

@@ -41226,7 +41226,7 @@ index 000000000..ca6883786
 +    return shield
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..edfa9627c 100644
+index bf147a8b5..9132afdec 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -41334,11 +41334,10 @@ index bf147a8b5..edfa9627c 100644
 -                            ?.toBigDecimal()
 -                            .convertZecToZatoshi(),
 +                    amount = amount,
-@@ -161,2 +206,10 @@ class ProposalDataSourceImpl(
+@@ -161,2 +206,9 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri),
 -                )
-+                    proposal = synchronizer
-+                        .proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
++                    proposal = synchronizer.proposeCheckedPayment(account, zip321Uri, destination, amount)
 +                        .requireCompatibleSaplingInputs(),
 +                ).also { reviewed ->
 +                    if (reviewed.destination.address == DonationPolicy.recipient()) {
@@ -41347,21 +41346,21 @@ index bf147a8b5..edfa9627c 100644
 +                        )
 +                    }
 +                }
-@@ -178 +231 @@ class ProposalDataSourceImpl(
+@@ -178 +230 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -196 +249 @@ class ProposalDataSourceImpl(
+@@ -196 +248 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -217 +270 @@ class ProposalDataSourceImpl(
+@@ -217 +269 @@ class ProposalDataSourceImpl(
 -                    ?.let { ShieldTransactionProposal(proposal = it) }
 +                    ?.let { ShieldTransactionProposal(proposal = it.requireCompatibleSaplingInputs()) }
-@@ -239,2 +292,2 @@ class ProposalDataSourceImpl(
+@@ -239,2 +291,2 @@ class ProposalDataSourceImpl(
 -        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) {
 -            it.broadcaster.createTransactionFromPczt(
 +        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) { sync, _ ->
 +            sync.broadcaster.createTransactionFromPczt(
-@@ -246,6 +299,22 @@ class ProposalDataSourceImpl(
+@@ -246,6 +298,22 @@ class ProposalDataSourceImpl(
 -    override suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult =
 -        submitTransactionInternal(MULTI_SUBMIT_TAG) {
 -            it.broadcaster.createProposedTransactions(
@@ -41390,11 +41389,11 @@ index bf147a8b5..edfa9627c 100644
 +                        pcztWithSignatures = payment.signatures,
 +                    )
 +                }
-@@ -264 +333,2 @@ class ProposalDataSourceImpl(
+@@ -264 +332,2 @@ class ProposalDataSourceImpl(
 -        block: suspend (Synchronizer) -> List<CreatedTransaction>
 +        admission: PaymentSubmissionAdmission? = null,
 +        block: suspend (Synchronizer, () -> Unit) -> List<CreatedTransaction>
-@@ -267,15 +337,26 @@ class ProposalDataSourceImpl(
+@@ -267,15 +336,26 @@ class ProposalDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
 -            val transactions = block(synchronizer)
 -
@@ -41436,7 +41435,7 @@ index bf147a8b5..edfa9627c 100644
 +                    }
 +                    return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
 +                }
-@@ -283,7 +364,7 @@ class ProposalDataSourceImpl(
+@@ -283,7 +363,7 @@ class ProposalDataSourceImpl(
 -            val submitResults =
 -                submitCreatedTransactions(
 -                    synchronizer = synchronizer,
@@ -41451,7 +41450,7 @@ index bf147a8b5..edfa9627c 100644
 +                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
 +                    )
 +                }
-@@ -291 +372,25 @@ class ProposalDataSourceImpl(
+@@ -291 +371,25 @@ class ProposalDataSourceImpl(
 -            Twig.debug { "Internal transaction submit results: $submitResults" }
 +                val result = runCatchingRecoverable {
 +                    val endpoints = getSubmissionEndpoints()
@@ -41478,7 +41477,7 @@ index bf147a8b5..edfa9627c 100644
 +                    if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return@whileOperating uncertain
 +                    uncertain
 +                }
-@@ -293 +398,9 @@ class ProposalDataSourceImpl(
+@@ -293 +397,9 @@ class ProposalDataSourceImpl(
 -            val result = submitResults.toSubmitResult()
 +                if (synchronizer is SdkSynchronizer) {
 +                    runCatchingRecoverable {
@@ -41489,34 +41488,34 @@ index bf147a8b5..edfa9627c 100644
 +                        Twig.warn { "Could not refresh wallet after submission" }
 +                    }
 +                }
-@@ -295,3 +408 @@ class ProposalDataSourceImpl(
+@@ -295,3 +407 @@ class ProposalDataSourceImpl(
 -            if (synchronizer is SdkSynchronizer) {
 -                synchronizer.refreshTransactions()
 -                synchronizer.refreshAllBalances()
 +                result
-@@ -299,3 +409,0 @@ class ProposalDataSourceImpl(
+@@ -299,3 +408,0 @@ class ProposalDataSourceImpl(
 -
 -            Twig.debug { "Transaction submit result: $result" }
 -            result
-@@ -308 +416,4 @@ class ProposalDataSourceImpl(
+@@ -308 +415,4 @@ class ProposalDataSourceImpl(
 -        logTag: String
 +        logTag: String,
 +        beforeFirstSubmission: () -> Unit,
 +        lease: WalletTransportAccess.Lease,
 +        onBroadcastAttempt: (String) -> Unit,
-@@ -310,0 +422,2 @@ class ProposalDataSourceImpl(
+@@ -310,0 +421,2 @@ class ProposalDataSourceImpl(
 +            onDrained = lease.retainUntilDrain(),
 +            beforeFirstSubmission = beforeFirstSubmission,
-@@ -312 +425,4 @@ class ProposalDataSourceImpl(
+@@ -312 +424,4 @@ class ProposalDataSourceImpl(
 -                synchronizer.broadcaster.submit(transaction, endpoint)
 +                val broadcaster = synchronizer.broadcaster
 +                currentCoroutineContext().ensureActive()
 +                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
 +                broadcaster.submit(transaction, endpoint)
-@@ -327 +443 @@ class ProposalDataSourceImpl(
+@@ -327 +442 @@ class ProposalDataSourceImpl(
 -    private suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
 +    internal suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
-@@ -329 +445,6 @@ class ProposalDataSourceImpl(
+@@ -329 +444,6 @@ class ProposalDataSourceImpl(
 -        val currentEndpoint = persistableWalletProvider.requirePersistableWallet().endpoint
 +        // Read the pair under the same lock as manual selection. Release it before any network I/O.
 +        val selection = walletWriteAccess.write(walletWriteAccess.token()) {
@@ -41524,14 +41523,15 @@ index bf147a8b5..edfa9627c 100644
 +        }
 +        val (currentEndpoint, automatic) = checkNotNull(selection) { "Wallet unavailable during server selection" }
 +        if (!WalletRelay.canValidate(currentEndpoint)) return emptyList()
-@@ -332 +453 @@ class ProposalDataSourceImpl(
+@@ -332 +452 @@ class ProposalDataSourceImpl(
 -                isAutomaticPreference = isServerSelectionAutomaticProvider.get(),
 +                isAutomaticPreference = automatic,
-@@ -347,0 +469,2 @@ class ProposalDataSourceImpl(
+@@ -347,0 +468,2 @@ class ProposalDataSourceImpl(
 +        } catch (e: UnsupportedZip321PaymentCountException) {
 +            throw e
-@@ -351,9 +473,0 @@ class ProposalDataSourceImpl(
--
+@@ -350,0 +473 @@ class ProposalDataSourceImpl(
++}
+@@ -352,7 +475,18 @@ class ProposalDataSourceImpl(
 -    private suspend fun AddressType.toWalletAddress(value: String) =
 -        when (this) {
 -            AddressType.Unified -> WalletAddress.Unified.new(value)
@@ -41539,14 +41539,37 @@ index bf147a8b5..edfa9627c 100644
 -            AddressType.Transparent -> WalletAddress.Transparent.new(value)
 -            AddressType.Tex -> WalletAddress.Tex.new(value)
 -            is AddressType.Invalid -> error("Invalid address type")
--        }
-@@ -361,0 +476,5 @@ class ProposalDataSourceImpl(
++// Slipstream 9.1 rejects TPQ recipients in URIs even when its transfer API accepts the same payment.
++// Use that API only for a single exact address and amount. Preserve the whole URI for any other fields.
++private suspend fun Synchronizer.proposeCheckedPayment(
++    owner: WalletAccount,
++    uri: String,
++    destination: WalletAddress,
++    amount: Zatoshi,
++): Proposal {
++    if (destination is WalletAddress.TPQ) {
++        val prefix = "zcash:${destination.address}?amount="
++        val value = uri.removePrefix(prefix)
++        if (plainZecAmount.matches(value) &&
++            value.toBigDecimal().movePointRight(ZEC_DECIMAL_PLACES).longValueExact() == amount.value
++        ) {
++            return proposeSend(
++                account = owner.sdkAccount,
++                send = ZecSend(destination = destination, amount = amount, memo = Memo(""), proposal = null)
++            )
+@@ -359,0 +494,2 @@ class ProposalDataSourceImpl(
++    }
++    return proposeFulfillingPaymentUri(account = owner.sdkAccount, uri = uri)
+@@ -361,0 +498,8 @@ class ProposalDataSourceImpl(
++private const val ZEC_DECIMAL_PLACES = 8
++private val plainZecAmount = Regex("[0-9]{1,8}([.][0-9]{1,8})?")
++
 +private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
 +    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
 +    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
 +)
 +
-@@ -403,8 +521,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -403,8 +546,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
 -            SubmitResult.Failure(
 -                txIds = txIds,
@@ -41555,22 +41578,22 @@ index bf147a8b5..edfa9627c 100644
 -            )
 -        }
 -
-@@ -412,3 +523,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -412,3 +548,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
 -            // This includes server rejections: reporting a terminal partial failure would invite a
 -            // manual retry while background resubmission can still broadcast the same transaction.
 +            // A single endpoint cannot decide the outcome. Progress and history observe the
 +            // SDK's aggregate rejection verdict, which can change after a late acceptance.
-@@ -416 +526 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -416 +551 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -481 +591,2 @@ data class RegularTransactionProposal(
+@@ -481 +616,2 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
-@@ -522,0 +634 @@ data class MigrationSweepTransactionProposal(
+@@ -522,0 +659 @@ data class MigrationSweepTransactionProposal(
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-@@ -529,0 +642,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+@@ -529,0 +667,15 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
 +
 +// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
 +private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
@@ -54837,16 +54860,22 @@ index bd3f4dc9a..81a400748 100644
 +        ) { isBackedUp, reminder ->
 +            Triple(isBackedUp, reminder.count, reminder.timestamp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
-index 3e12c9c99..bd85a60d3 100644
+index 3e12c9c99..867044638 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
-@@ -47 +47,5 @@ class Zip321ParseUriValidationUseCase(
+@@ -43,2 +42,0 @@ class Zip321ParseUriValidationUseCase(
+-        Twig.info { "Payment Request Zip321 validation result: $paymentRequest." }
+-
+@@ -47 +45,5 @@ class Zip321ParseUriValidationUseCase(
 -                Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
 +                if (paymentRequest.paymentRequest.payments.size == 1) {
 +                    Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
 +                } else {
 +                    Zip321ParseUriValidation.Invalid
 +                }
+@@ -73 +75 @@ class Zip321ParseUriValidationUseCase(
+-                        Twig.error { "Address from Zip321 validation failed: ${validation.reason}" }
++                        Twig.debug { "Invalid payment request recipient" }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 index 5c0129d9c..1525f35ec 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
@@ -67892,7 +67921,7 @@ index 000000000..952dcd541
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..60813f63e 100644
+index 79f574053..c6fa74002 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
@@ -67930,8 +67959,8 @@ index 79f574053..60813f63e 100644
 @@ -207 +224,7 @@ internal class SwapVM(
 -        // navigationRouter.forward(SpendableBalanceArgs)
 +        val current = internalState.value
++        if (current.isRequestingQuote || quoteActionInProgress) return
 +        if (isSelectedAccountSpendable.value == true && current.swapDirection == SWAP_FROM_ZEC &&
-+            !current.isRequestingQuote && !quoteActionInProgress &&
 +            state.value?.amountTextField?.max?.isLoading == false
 +        ) {
 +            navigationRouter.forward(SpendableBalanceArgs)
@@ -80738,7 +80767,7 @@ index 000000000..57595f579
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..64e3d3ca6 100644
+index 4c13e2085..efd8d3d5d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -80982,7 +81011,7 @@ index 4c13e2085..64e3d3ca6 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +366,42 @@ class ProposalDataSourceTest {
+@@ -134,2 +366,49 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
 +    @Test
@@ -81014,9 +81043,16 @@ index 4c13e2085..64e3d3ca6 100644
 +        coEvery { sdk.validateAddress(ZIP321_RECIPIENT) } returns AddressType.Unified
 +        coEvery { sdk.isTPQAddress(ZIP321_RECIPIENT) } returns true
 +        val uri = "zcash:$ZIP321_RECIPIENT?amount=0.00000057"
-+        coEvery { sdk.proposeFulfillingPaymentUri(any(), uri) } returns
-+            poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
-+        assertTrue(source.createZip321Proposal(account, uri).destination is WalletAddress.TPQ)
++        val proposal = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
++        coEvery { sdk.proposeTransfer(any(), any(), any(), any()) } returns proposal
++        val result = source.createZip321Proposal(account, uri)
++        assertTrue(result.destination is WalletAddress.TPQ)
++        assertEquals(ZIP321_RECIPIENT, result.destination.address)
++        assertEquals(Zatoshi(57L), result.amount)
++        coVerify(exactly = 1) { sdk.proposeTransfer(any(), any(), any(), any()) }
++        val labeled = "$uri&label=Invoice"
++        coEvery { sdk.proposeFulfillingPaymentUri(any(), labeled) } returns proposal
++        source.createZip321Proposal(account, labeled)
 +        assertFailsWith<TransactionProposalNotCreatedException> {
 +            source.createZip321Proposal(account, uri.dropLast(1) + "6")
 +        }
@@ -81027,9 +81063,9 @@ index 4c13e2085..64e3d3ca6 100644
 +        coEvery { synchronizer.validateAddress(RECIPIENT) } returns AddressType.Unified
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
 +        return ProposalDataSourceImpl(
-@@ -140,0 +413 @@ class ProposalDataSourceTest {
+@@ -140,0 +420 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +424 @@ class ProposalDataSourceTest {
+@@ -150,0 +431 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
