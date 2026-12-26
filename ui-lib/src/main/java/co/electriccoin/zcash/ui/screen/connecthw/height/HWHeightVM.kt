@@ -6,7 +6,6 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
-import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -19,6 +18,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+import co.electriccoin.zcash.ui.screen.common.birthdayHeight
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,11 +43,7 @@ class HWHeightVM(
 
     val state: StateFlow<LceState<BlockHeightState>> =
         combine(blockHeightText, createAccountLce.state) { text, lce ->
-            val isHigherThanSaplingActivationHeight =
-                text.amount
-                    ?.let { it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value }
-                    ?: false
-            val isValid = !text.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
+            val height = text.birthdayHeight()
 
             BlockHeightState(
                 title = null,
@@ -61,8 +57,12 @@ class HWHeightVM(
                 primaryButton =
                     ButtonState(
                         text = branding.connect,
-                        onClick = { text.amount?.toLong()?.let { onConfirmClick(it) } },
-                        isEnabled = isValid && !lce.loading,
+                        onClick = {
+                            if (height != null && blockHeightText.value.birthdayHeight() == height) {
+                                onConfirmClick(height)
+                            }
+                        },
+                        isEnabled = height != null && !lce.loading,
                         isLoading = lce.loading,
                         hapticFeedbackType = HapticFeedbackType.Confirm,
                     ),

@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
+import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -107,11 +108,11 @@ class ResyncEstimationVM(
     }
 
     private fun onConfirmClick() =
-        confirmLce.execute {
-            confirmResync(BlockHeight.new(args.blockHeight))
+        confirmLce.guardLoading {
+            confirmLce.execute { confirmResync(BlockHeight.new(args.blockHeight)) }
         }
 
-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
+    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
 }

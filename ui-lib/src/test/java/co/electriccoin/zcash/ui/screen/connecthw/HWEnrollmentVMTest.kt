@@ -316,9 +316,20 @@ class HWEnrollmentVMTest {
 
                 assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
 
-                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
+                val field = assertNotNull(vm.state.value.content).blockHeight
+                field.onValueChange(heightText(VALID_HEIGHT))
                 runCurrent()
-                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
+                val previous = assertNotNull(vm.state.value.content).primaryButton
+                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
+                    field.onValueChange(heightText(invalid))
+                    runCurrent()
+                    val button = assertNotNull(vm.state.value.content).primaryButton
+                    assertFalse(button.isEnabled)
+                    previous.onClick()
+                    button.onClick()
+                    runCurrent()
+                }
+                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
 
                 assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText(VALID_HEIGHT))
                 runCurrent()

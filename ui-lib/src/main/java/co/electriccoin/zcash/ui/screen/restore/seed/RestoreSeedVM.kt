@@ -192,7 +192,6 @@ class RestoreSeedVM(
         index: Int,
         state: SeedWordInnerTextFieldState
     ) {
-        pasteError.value = false
         if (state.value.trim().any { it.isWhitespace() }) {
             pasteSeed(state.value)
         } else {
@@ -200,21 +199,16 @@ class RestoreSeedVM(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun onPasteClicked() {
         val paste = readClipboardText()
-        if (paste == null || !pasteSeed(paste.text)) {
-            pasteError.value = true
-            return
-        }
-        paste.owner?.let { clearClipboard(it) }
+        if (pasteSeed(paste?.text.orEmpty())) paste?.owner?.let { clearClipboard(it) }
     }
 
     private fun pasteSeed(text: String): Boolean {
         val words = text.trim().split(Regex("[\\s\\p{Z}]+")).map { it.lowercase(Locale.ROOT) }
         val seed = words.takeIf { it.size == SEED_WORD_COUNT }?.let(validateSeed::invoke)
+        if (seed == null) restoreSession.clear() else prefillSeed(seed)
         pasteError.value = seed == null
-        if (seed != null) prefillSeed(seed)
         return seed != null
     }
 
@@ -222,12 +216,15 @@ class RestoreSeedVM(
         index: Int,
         newState: SeedWordInnerTextFieldState
     ) {
-        if (seedWords.value[index].innerState.value != newState.value.trim()) restoreSession.clear()
+        val value = newState.value.trim().lowercase(Locale.ROOT)
+        val changed = seedWords.value[index].innerState.value != value
+        if (changed) restoreSession.clear()
         seedWords.update {
             val newSeedWords = it.toMutableList()
-            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
+            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
             newSeedWords.toList()
         }
+        if (changed) pasteError.value = false
     }
 
     private fun prefillSeed(seed: SeedPhrase) {

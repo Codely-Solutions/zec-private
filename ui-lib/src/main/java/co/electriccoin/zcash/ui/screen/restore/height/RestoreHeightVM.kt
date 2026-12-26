@@ -6,13 +6,13 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+import co.electriccoin.zcash.ui.screen.common.birthdayHeight
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
@@ -41,14 +41,7 @@ class RestoreHeightVM(
             )
 
     private fun createState(blockHeight: NumberTextFieldInnerState): BlockHeightState {
-        val isHigherThanSaplingActivationHeight =
-            blockHeight
-                .amount
-                ?.let {
-                    it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value
-                }
-                ?: false
-        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
+        val height = blockHeight.birthdayHeight()
 
         return BlockHeightState(
             title = stringRes(R.string.root_existingWallet_restore),
@@ -62,8 +55,8 @@ class RestoreHeightVM(
             primaryButton =
                 ButtonState(
                     stringRes(R.string.root_existingWallet_restore),
-                    onClick = ::onRestoreClick,
-                    isEnabled = isValid,
+                    onClick = { onRestoreClick(height) },
+                    isEnabled = height != null,
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ),
             primaryButtonTestTag = RestoreHeightTags.RESTORE_BTN,
@@ -79,11 +72,12 @@ class RestoreHeightVM(
 
     private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
 
-    private fun onRestoreClick() {
+    private fun onRestoreClick(height: Long?) {
+        if (height == null || blockHeightText.value.birthdayHeight() != height) return
         navigationRouter.forward(
             RestoreTorArgs(
                 sessionId = restoreHeight.sessionId,
-                blockHeight = blockHeightText.value.amount?.toLong() ?: return
+                blockHeight = height
             )
         )
     }

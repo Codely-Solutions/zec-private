@@ -139,6 +139,41 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun individualWordsUseTheSameCaseRulesAsAPastedPhrase() = runVmTest {
+        val vm = vm()
+        val fields = vm.state.first { it != null }!!.seed.values
+        fields.forEach { it.onValueChange(SeedWordInnerTextFieldState("  FIXTURE ")) }
+        assertTrue(vm.state.first { it?.nextButton != null }!!.seed.values.all { it.innerState.value == "fixture" })
+    }
+
+    @Test
+    fun failedReplacementRevokesSessionAndSelectionCannotReenableTheOldPhrase() = runVmTest {
+        val route = slot<RestoreHeight>()
+        every { navigation.forward(capture(route)) } returns Unit
+        every { readClipboard() } returns paste(words.joinToString(" "))
+        val vm = vm()
+        vm.state.first { it != null }!!.pasteButton!!.onClick()
+        val ready = vm.state.first { it?.nextButton != null }!!
+        ready.nextButton!!.onClick()
+        advanceUntilIdle()
+        val session = route.captured.sessionId
+        val field = ready.seed.values.first()
+        field.onValueChange(SeedWordInnerTextFieldState("not a valid replacement"))
+        assertNull(vm.restoreSession.resolve(session))
+        val rejected = vm.state.first { it?.isPasteError == true }!!
+        field.onValueChange(field.innerState.copy(selection = TextSelection.End))
+        val moved = vm.state.first { it?.seed?.values?.first()?.innerState?.selection == TextSelection.End }!!
+        assertTrue(moved.isPasteError)
+        assertNull(moved.nextButton)
+        ready.nextButton!!.onClick()
+        advanceUntilIdle()
+        verify(exactly = 1) { navigation.forward(any()) }
+        rejected.pasteButton!!.onClick()
+        vm.state.first { it?.nextButton != null }
+        assertNull(vm.restoreSession.resolve(session))
+    }
+
+    @Test
     fun selectionOnlyChangesPreserveTheAcceptedRestoreSession() = runVmTest {
         val route = slot<RestoreHeight>()
         every { navigation.forward(capture(route)) } returns Unit

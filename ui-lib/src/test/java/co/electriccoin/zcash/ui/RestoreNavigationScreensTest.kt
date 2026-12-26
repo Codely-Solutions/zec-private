@@ -6,12 +6,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -88,7 +90,11 @@ class RestoreNavigationScreensTest {
         openSeedEntry()
         compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
         compose.onNodeWithText(next).performClick()
-        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
+        val height = compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD)
+        height.performTextInput("4294967296")
+        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).assertIsNotEnabled()
+        height.performTextClearance()
+        height.performTextInput(BIRTHDAY.toString())
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
         compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(restoredWallet) }

@@ -58091,6 +58091,25 @@ index 61d54cff3..de2df8981 100644
 +                isEnabled = state.primaryButton.isEnabled && stillSelected(),
 +                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
 +            ),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
+index 210b67a37..0d0a6cb19 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
+@@ -3,0 +4,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+@@ -25,0 +28,11 @@ data class BlockHeightState(
++
++// The SDK accepts unsigned 32-bit heights. Never truncate a decimal or wrap a pasted value.
++internal fun NumberTextFieldInnerState.birthdayHeight(): Long? {
++    if (innerTextFieldState.value.isEmpty()) return null
++    val height = try {
++        amount?.longValueExact()
++    } catch (_: ArithmeticException) {
++        null
++    }
++    return height?.takeIf { it in VersionInfo.NETWORK.saplingActivationHeight.value..UInt.MAX_VALUE.toLong() }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
 index 263cf2572..4b149b72c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
@@ -58175,6 +58194,30 @@ index 32493930f..b0ccbbfe0 100644
 +                    }
 +                }
 +            }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
+index 5c54cac5d..5c694a44a 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
+@@ -9 +8,0 @@ import co.electriccoin.zcash.ui.common.model.LceState
+-import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -21,0 +21 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
++import co.electriccoin.zcash.ui.screen.common.birthdayHeight
+@@ -46,5 +46 @@ class HWHeightVM(
+-            val isHigherThanSaplingActivationHeight =
+-                text.amount
+-                    ?.let { it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value }
+-                    ?: false
+-            val isValid = !text.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
++            val height = text.birthdayHeight()
+@@ -64,2 +60,6 @@ class HWHeightVM(
+-                        onClick = { text.amount?.toLong()?.let { onConfirmClick(it) } },
+-                        isEnabled = isValid && !lce.loading,
++                        onClick = {
++                            if (height != null && blockHeightText.value.birthdayHeight() == height) {
++                                onConfirmClick(height)
++                            }
++                        },
++                        isEnabled = height != null && !lce.loading,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ABContactState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ABContactState.kt
 index 31c48cfce..f962cc91f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ABContactState.kt
@@ -65394,15 +65437,40 @@ index a2030581f..991eea342 100644
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-index f257cb81f..a947d8b21 100644
+index f257cb81f..b15337f56 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-@@ -80 +80 @@ class RestoreHeightVM(
+@@ -9 +8,0 @@ import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -15,0 +15 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
++import co.electriccoin.zcash.ui.screen.common.birthdayHeight
+@@ -44,8 +44 @@ class RestoreHeightVM(
+-        val isHigherThanSaplingActivationHeight =
+-            blockHeight
+-                .amount
+-                ?.let {
+-                    it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value
+-                }
+-                ?: false
+-        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
++        val height = blockHeight.birthdayHeight()
+@@ -65,2 +58,2 @@ class RestoreHeightVM(
+-                    onClick = ::onRestoreClick,
+-                    isEnabled = isValid,
++                    onClick = { onRestoreClick(height) },
++                    isEnabled = height != null,
+@@ -80 +73 @@ class RestoreHeightVM(
 -    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(seed = restoreHeight.seed))
 +    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
-@@ -85 +85 @@ class RestoreHeightVM(
+@@ -82 +75,2 @@ class RestoreHeightVM(
+-    private fun onRestoreClick() {
++    private fun onRestoreClick(height: Long?) {
++        if (height == null || blockHeightText.value.birthdayHeight() != height) return
+@@ -85,2 +79,2 @@ class RestoreHeightVM(
 -                seed = restoreHeight.seed.trim(),
+-                blockHeight = blockHeightText.value.amount?.toLong() ?: return
 +                sessionId = restoreHeight.sessionId,
++                blockHeight = height
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
 index c19f96635..f6475d45e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
@@ -65429,7 +65497,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..5dd11ae88 100644
+index b9cced4ff..9d90811ae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -65481,7 +65549,7 @@ index b9cced4ff..5dd11ae88 100644
 @@ -159 +187 @@ class RestoreSeedVM(
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +195,3 @@ class RestoreSeedVM(
+@@ -167,7 +195,2 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -65489,33 +65557,34 @@ index b9cced4ff..5dd11ae88 100644
 -            } else {
 -                updateSeedWord(index, state)
 -            }
-+        pasteError.value = false
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            pasteSeed(state.value)
-@@ -178,0 +203,18 @@ class RestoreSeedVM(
-+    @Suppress("TooGenericExceptionCaught")
+@@ -178,0 +202,13 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        val paste = readClipboardText()
-+        if (paste == null || !pasteSeed(paste.text)) {
-+            pasteError.value = true
-+            return
-+        }
-+        paste.owner?.let { clearClipboard(it) }
++        if (pasteSeed(paste?.text.orEmpty())) paste?.owner?.let { clearClipboard(it) }
 +    }
 +
 +    private fun pasteSeed(text: String): Boolean {
 +        val words = text.trim().split(Regex("[\\s\\p{Z}]+")).map { it.lowercase(Locale.ROOT) }
 +        val seed = words.takeIf { it.size == SEED_WORD_COUNT }?.let(validateSeed::invoke)
++        if (seed == null) restoreSession.clear() else prefillSeed(seed)
 +        pasteError.value = seed == null
-+        if (seed != null) prefillSeed(seed)
 +        return seed != null
 +    }
 +
-@@ -182,0 +225 @@ class RestoreSeedVM(
-+        if (seedWords.value[index].innerState.value != newState.value.trim()) restoreSession.clear()
-@@ -190,0 +234 @@ class RestoreSeedVM(
+@@ -182,0 +219,3 @@ class RestoreSeedVM(
++        val value = newState.value.trim().lowercase(Locale.ROOT)
++        val changed = seedWords.value[index].innerState.value != value
++        if (changed) restoreSession.clear()
+@@ -185 +224 @@ class RestoreSeedVM(
+-            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
++            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
+@@ -187,0 +227 @@ class RestoreSeedVM(
++        if (changed) pasteError.value = false
+@@ -190,0 +231 @@ class RestoreSeedVM(
 +        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
-@@ -199,0 +244,4 @@ class RestoreSeedVM(
+@@ -199,0 +241,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
@@ -65729,6 +65798,80 @@ index d54443e9d..5c641e87b 100644
 +                    }
 +                }
 +            }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
+index 5d712be93..e0a090043 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.groupLce
++import co.electriccoin.zcash.ui.common.model.guardLoading
+@@ -110,2 +111,2 @@ class ResyncEstimationVM(
+-        confirmLce.execute {
+-            confirmResync(BlockHeight.new(args.blockHeight))
++        confirmLce.guardLoading {
++            confirmLce.execute { confirmResync(BlockHeight.new(args.blockHeight)) }
+@@ -114 +115 @@ class ResyncEstimationVM(
+-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
++    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
+@@ -116 +117 @@ class ResyncEstimationVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt
+index 2768a582c..1eb6558a8 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.resync.height
++import androidx.activity.compose.BackHandler
+@@ -6 +7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+-import co.electriccoin.zcash.di.koinActivityViewModel
++import co.electriccoin.zcash.ui.common.compose.SecureScreen
+@@ -9,0 +11 @@ import kotlinx.serialization.Serializable
++import org.koin.androidx.compose.koinViewModel
+@@ -13 +15 @@ fun ResyncHeightScreen() {
+-    val viewModel = koinActivityViewModel<ResyncHeightVM>()
++    val viewModel = koinViewModel<ResyncHeightVM>()
+@@ -15 +17,5 @@ fun ResyncHeightScreen() {
+-    LceRenderer(state) { BlockHeightView(it) }
++    SecureScreen()
++    LceRenderer(state) {
++        BackHandler { it.onBack() }
++        BlockHeightView(it)
++    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightVM.kt
+index 47e73ee03..d04891415 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightVM.kt
+@@ -9 +9 @@ import co.electriccoin.zcash.ui.common.model.LceState
+-import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.common.model.guardLoading
+@@ -20,0 +21 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
++import co.electriccoin.zcash.ui.screen.common.birthdayHeight
+@@ -45,5 +46 @@ class ResyncHeightVM(
+-        val isHigherThanSaplingActivationHeight =
+-            blockHeight.amount
+-                ?.let { it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value }
+-                ?: false
+-        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
++        val height = blockHeight.birthdayHeight()
+@@ -63,2 +60,2 @@ class ResyncHeightVM(
+-                    onClick = ::onConfirmClick,
+-                    isEnabled = isValid && !isConfirming,
++                    onClick = { onConfirmClick(height) },
++                    isEnabled = height != null && !isConfirming,
+@@ -73,4 +70,4 @@ class ResyncHeightVM(
+-    private fun onConfirmClick() {
+-        val heightValue = blockHeightText.value.amount?.toLong() ?: return
+-        confirmLce.execute {
+-            confirmResync(BlockHeight.new(heightValue))
++    private fun onConfirmClick(height: Long?) {
++        if (height == null || blockHeightText.value.birthdayHeight() != height) return
++        confirmLce.guardLoading {
++            confirmLce.execute { confirmResync(BlockHeight.new(height)) }
+@@ -80 +77 @@ class ResyncHeightVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
+@@ -82 +79 @@ class ResyncHeightVM(
+-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
++    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt
 index 227797764..a6a61da26 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt
@@ -80334,10 +80477,10 @@ index 000000000..3d1eb295e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 new file mode 100644
-index 000000000..e9c38cf1c
+index 000000000..55b32f380
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,250 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -80346,12 +80489,14 @@ index 000000000..e9c38cf1c
 +import androidx.compose.runtime.remember
 +import androidx.compose.ui.test.assertIsNotDisplayed
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.isDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onAllNodesWithText
 +import androidx.compose.ui.test.onNodeWithTag
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performTextClearance
 +import androidx.compose.ui.test.performTextInput
 +import androidx.navigation.NavDestination.Companion.hasRoute
 +import androidx.navigation.NavHostController
@@ -80428,7 +80573,11 @@ index 000000000..e9c38cf1c
 +        openSeedEntry()
 +        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
 +        compose.onNodeWithText(next).performClick()
-+        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
++        val height = compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD)
++        height.performTextInput("4294967296")
++        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).assertIsNotEnabled()
++        height.performTextClearance()
++        height.performTextInput(BIRTHDAY.toString())
 +        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
 +        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
 +        compose.runOnIdle { assertTrue(restoredWallet) }
@@ -96444,7 +96593,7 @@ index 000000000..5e7424826
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..37dc01883 100644
+index 34f86a64f..78d997e13 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 @@ -62 +62 @@ class HWEnrollmentVMTest {
@@ -96466,6 +96615,23 @@ index 34f86a64f..37dc01883 100644
 -        val selection = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content).selection
 +        val vm = dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase())
 +        val selection = assertNotNull(vm.state.value.content).selection
+@@ -318 +319,2 @@ class HWEnrollmentVMTest {
+-                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
++                val field = assertNotNull(vm.state.value.content).blockHeight
++                field.onValueChange(heightText(VALID_HEIGHT))
+@@ -320 +322,11 @@ class HWEnrollmentVMTest {
+-                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
++                val previous = assertNotNull(vm.state.value.content).primaryButton
++                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
++                    field.onValueChange(heightText(invalid))
++                    runCurrent()
++                    val button = assertNotNull(vm.state.value.content).primaryButton
++                    assertFalse(button.isEnabled)
++                    previous.onClick()
++                    button.onClick()
++                    runCurrent()
++                }
++                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 index 514e2b2bc..df87d665a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
@@ -100142,10 +100308,10 @@ index 8a8f44aa3..3d3195c5f 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..9d1f7b4c2
+index 000000000..ba357e3af
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,229 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
@@ -100287,6 +100453,41 @@ index 000000000..9d1f7b4c2
 +    }
 +
 +    @Test
++    fun individualWordsUseTheSameCaseRulesAsAPastedPhrase() = runVmTest {
++        val vm = vm()
++        val fields = vm.state.first { it != null }!!.seed.values
++        fields.forEach { it.onValueChange(SeedWordInnerTextFieldState("  FIXTURE ")) }
++        assertTrue(vm.state.first { it?.nextButton != null }!!.seed.values.all { it.innerState.value == "fixture" })
++    }
++
++    @Test
++    fun failedReplacementRevokesSessionAndSelectionCannotReenableTheOldPhrase() = runVmTest {
++        val route = slot<RestoreHeight>()
++        every { navigation.forward(capture(route)) } returns Unit
++        every { readClipboard() } returns paste(words.joinToString(" "))
++        val vm = vm()
++        vm.state.first { it != null }!!.pasteButton!!.onClick()
++        val ready = vm.state.first { it?.nextButton != null }!!
++        ready.nextButton!!.onClick()
++        advanceUntilIdle()
++        val session = route.captured.sessionId
++        val field = ready.seed.values.first()
++        field.onValueChange(SeedWordInnerTextFieldState("not a valid replacement"))
++        assertNull(vm.restoreSession.resolve(session))
++        val rejected = vm.state.first { it?.isPasteError == true }!!
++        field.onValueChange(field.innerState.copy(selection = TextSelection.End))
++        val moved = vm.state.first { it?.seed?.values?.first()?.innerState?.selection == TextSelection.End }!!
++        assertTrue(moved.isPasteError)
++        assertNull(moved.nextButton)
++        ready.nextButton!!.onClick()
++        advanceUntilIdle()
++        verify(exactly = 1) { navigation.forward(any()) }
++        rejected.pasteButton!!.onClick()
++        vm.state.first { it?.nextButton != null }
++        assertNull(vm.restoreSession.resolve(session))
++    }
++
++    @Test
 +    fun selectionOnlyChangesPreserveTheAcceptedRestoreSession() = runVmTest {
 +        val route = slot<RestoreHeight>()
 +        every { navigation.forward(capture(route)) } returns Unit
@@ -100408,6 +100609,73 @@ index 000000000..9d025beda
 +        toggle.assertIsOn()
 +        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
 +        toggle.assertIsOn().assertIsNotEnabled()
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
+new file mode 100644
+index 000000000..59c851afc
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
+@@ -0,0 +1,61 @@
++package co.electriccoin.zcash.ui.screen.resync
++
++import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
++import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
++import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
++import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationVM
++import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightVM
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import java.time.YearMonth
++import kotlin.test.Test
++import kotlin.test.assertNotNull
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ResyncConfirmationTest {
++    @Test
++    fun repeatedTapsAndBackCannotInterruptARewind() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val rewind = mockk<ConfirmResyncUseCase> { coEvery { invoke(any()) } coAnswers { awaitCancellation() } }
++        val manual = ResyncHeightVM(router, rewind, mockk())
++        val estimate = ResyncEstimationVM(
++            ResyncEstimationArgs("fixture", 2500000L), router, mockk(),
++            mockk { coEvery { invoke(any()) } returns YearMonth.of(2025, 1) }, rewind, mockk()
++        )
++        try {
++            val input = assertNotNull(manual.state.value.content).blockHeight
++            input.onValueChange(NumberTextFieldInnerState.fromAmount(2500000.toBigDecimal()))
++            val entered = assertNotNull(manual.state.first { it.content?.primaryButton?.isEnabled == true }.content)
++            val estimated = assertNotNull(estimate.state.first { it.content != null }.content)
++            for (action in listOf(entered.primaryButton, estimated.primaryButton)) {
++                action.onClick()
++                runCurrent()
++                action.onClick()
++                runCurrent()
++            }
++            entered.onBack()
++            estimated.onBack()
++            verify(exactly = 0) { router.back() }
++            coVerify(exactly = 2) { rewind(any()) }
++        } finally {
++            manual.viewModelScope.cancel()
++            estimate.viewModelScope.cancel()
++            Dispatchers.resetMain()
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
