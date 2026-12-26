@@ -26,22 +26,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Imports the pending viewing key under its name at its birthday, selects the new account,
- * forgets the key and restarts the synchronizer, then moves on: straight to the success screen when
- * the account imports from the chain tip, through the keep-open screen when it has history to scan.
- * A key the wallet turns out to hold already ends the flow on the "already imported" sheet.
- *
- * Imports run one at a time. A call that finds the pending import it started with already taken by
- * the call before it (a double tap) returns without doing anything, so it neither imports the key a
- * second time nor reports the account the first call just created as already imported. Registered
- * as a single, so every caller shares the one lock.
- *
- * Once the import starts it runs to the restarted synchronizer even if the caller is cancelled, so
- * an account is never left imported but unselected; only the navigation is skipped then. A colour
- * picked for the account is stored in its metadata on the way, best-effort.
+ * Serialize imports. After SDK success retire only that request, even if selection fails.
+ * Finish the restart on cancellation but navigate only for the original, still active flow.
  */
 internal class ImportViewOnlyAccountUseCase(
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
@@ -63,14 +53,16 @@ internal class ImportViewOnlyAccountUseCase(
 
     suspend operator fun invoke(requested: PendingViewOnlyImport) {
         mutex.withLock {
-            if (pendingImportRepository.get() === requested) import(requested)
+            val snapshot = pendingImportRepository.snapshot()
+            if (snapshot.value === requested) import(requested, snapshot.id)
         }
     }
 
-    private suspend fun import(pending: PendingViewOnlyImport) {
+    private suspend fun import(pending: PendingViewOnlyImport, requestId: String) {
         val route = withContext(NonCancellable) { importAndSelect(pending, pending.birthday) }
         currentCoroutineContext().ensureActive()
-        if (route != null && pendingImportRepository.get() == null) navigationRouter.forward(route)
+        val current = pendingImportRepository.snapshot()
+        if (route != null && current.id == requestId && current.value == null) navigationRouter.forward(route)
     }
 
     /**
@@ -91,12 +83,22 @@ internal class ImportViewOnlyAccountUseCase(
             } catch (_: ViewOnlyAccountAlreadyExistsException) {
                 return AlreadyImportedVKArgs.takeIf { pendingImportRepository.replace(pending, null) }
             }
-        accountDataSource.selectAccount(created)
+        return try {
+            if (pendingImportRepository.replace(pending, null)) selectImportedAccount(created, pending) else null
+        } finally {
+            synchronizerProvider.resetSynchronizer()
+        }
+    }
+
+    private suspend fun selectImportedAccount(created: Account, pending: PendingViewOnlyImport): Any {
+        try {
+            accountDataSource.selectAccount(created)
+        } catch (_: IOException) {
+            // The account exists, but the selected account may change on restart.
+            return AlreadyImportedVKArgs
+        }
         pending.color?.let { storeColor(created, it) }
-        val completed = pendingImportRepository.replace(pending, null)
-        synchronizerProvider.resetSynchronizer()
-        val route = if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
-        return route.takeIf { completed }
+        return if (pending.birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
     }
 
     /**

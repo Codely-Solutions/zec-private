@@ -460,13 +460,8 @@ class AccountDataSourceImpl(
      * retry something that cannot be retried. An orphaned binding is keyed by an account UUID that no
      * longer resolves.
      *
-     * Between the cleared selection and the caller's next one there is a short window in which no
-     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
-     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
-     * returns, when the deleted account was the selected one. The order is deliberate: clearing the
-     * selection before the deletion would leave a failed deletion with its account deselected. A
-     * selection left naming the deleted account, when the clear never ran, falls back to the
-     * default account as well.
+     * A cleared or missing UUID selects the default account. Callers must leave any newer
+     * selection intact. A failed SDK deletion leaves the stored selection untouched.
      */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun deleteAccount(account: WalletAccount) =

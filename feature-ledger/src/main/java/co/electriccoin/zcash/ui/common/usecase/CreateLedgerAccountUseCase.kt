@@ -31,13 +31,13 @@ class CreateLedgerAccountUseCase(
     suspend operator fun invoke(birthday: BlockHeight? = null) {
         val pairing = ledgerPairingRepository.get() ?: throw LedgerPairingMissingException()
         val createdAccount = accountDataSource.importLedgerAccount(pairing, birthday)
-        accountDataSource.selectAccount(createdAccount)
-        ledgerPairingRepository.clear()
-        synchronizerProvider.resetSynchronizer()
-        if (birthday != null) {
-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.LEDGER))
-        } else {
-            navigationRouter.forward(LedgerConnectedArgs)
-        }
+        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.LEDGER) else LedgerConnectedArgs
+        accountDataSource.finishHardwareImport(
+            createdAccount,
+            synchronizerProvider,
+            navigationRouter,
+            success,
+            ownsImport = ledgerPairingRepository.clearIfCurrent(pairing),
+        )
     }
 }

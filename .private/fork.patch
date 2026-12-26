@@ -2543,6 +2543,37 @@ index e4f949e2c..ed5eb8aac 100644
 @@ -500 +502 @@ private fun disconnected(context: LedgerIssueContext) =
 -internal const val LEDGER_ZCASH_APP_MIN_VERSION = "3.6.0"
 +internal const val LEDGER_ZCASH_APP_MIN_VERSION = "3.12.0"
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerPairingRepository.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerPairingRepository.kt
+index d13db1a11..cab305315 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerPairingRepository.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerPairingRepository.kt
+@@ -4,4 +4 @@ import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.asStateFlow
+-import kotlinx.coroutines.flow.update
++import java.util.concurrent.atomic.AtomicReference
+@@ -15,2 +11,0 @@ interface LedgerPairingRepository {
+-    val pairing: StateFlow<LedgerAccountPairing?>
+-
+@@ -21,0 +17,2 @@ interface LedgerPairingRepository {
++
++    fun clearIfCurrent(pairing: LedgerAccountPairing): Boolean
+@@ -25 +22 @@ class LedgerPairingRepositoryImpl : LedgerPairingRepository {
+-    private val mutablePairing = MutableStateFlow<LedgerAccountPairing?>(null)
++    private val pending = AtomicReference<LedgerAccountPairing?>()
+@@ -27 +24 @@ class LedgerPairingRepositoryImpl : LedgerPairingRepository {
+-    override val pairing: StateFlow<LedgerAccountPairing?> = mutablePairing.asStateFlow()
++    override fun set(pairing: LedgerAccountPairing) = pending.set(pairing)
+@@ -29 +26 @@ class LedgerPairingRepositoryImpl : LedgerPairingRepository {
+-    override fun set(pairing: LedgerAccountPairing) = mutablePairing.update { pairing }
++    override fun get(): LedgerAccountPairing? = pending.get()
+@@ -31 +28 @@ class LedgerPairingRepositoryImpl : LedgerPairingRepository {
+-    override fun get(): LedgerAccountPairing? = mutablePairing.value
++    override fun clear() = pending.set(null)
+@@ -33 +30 @@ class LedgerPairingRepositoryImpl : LedgerPairingRepository {
+-    override fun clear() = mutablePairing.update { null }
++    override fun clearIfCurrent(pairing: LedgerAccountPairing) = pending.compareAndSet(pairing, null)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
 index 683867b58..b7722ca82 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepository.kt
@@ -2952,6 +2983,27 @@ index e8193931b..ecb7311bd 100644
 +    internal fun endSession() {
 @@ -22 +26,0 @@ class CancelLedgerSigningUseCase(
 -        navigationRouter.back()
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
+index 291d24903..27cda18bb 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
+@@ -34,8 +34,8 @@ class CreateLedgerAccountUseCase(
+-        accountDataSource.selectAccount(createdAccount)
+-        ledgerPairingRepository.clear()
+-        synchronizerProvider.resetSynchronizer()
+-        if (birthday != null) {
+-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.LEDGER))
+-        } else {
+-            navigationRouter.forward(LedgerConnectedArgs)
+-        }
++        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.LEDGER) else LedgerConnectedArgs
++        accountDataSource.finishHardwareImport(
++            createdAccount,
++            synchronizerProvider,
++            navigationRouter,
++            success,
++            ownsImport = ledgerPairingRepository.clearIfCurrent(pairing),
++        )
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
 index 9b3861f62..c5a6c41d0 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
@@ -3611,6 +3663,62 @@ index 457a98c1b..4d494800e 100644
 +            coEvery { proposalDataSource.createExactInputProposal(account, send, draft.quote) } returns draft
 +            repository.createExactInputSwapProposal(send, draft.quote)
 +        }
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
+index bed02742e..8d6e6f87b 100644
+--- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
+@@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
++import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepositoryImpl
++import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
+@@ -13,0 +16 @@ import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedAr
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
+@@ -21,0 +25 @@ import kotlinx.coroutines.test.runTest
++import java.io.IOException
+@@ -45 +49 @@ class CreateLedgerAccountUseCaseTest {
+-            verify(exactly = 1) { ledgerPairingRepository.clear() }
++            verify(exactly = 1) { ledgerPairingRepository.clearIfCurrent(any()) }
+@@ -94 +98 @@ class CreateLedgerAccountUseCaseTest {
+-            verify(exactly = 0) { ledgerPairingRepository.clear() }
++            verify(exactly = 0) { ledgerPairingRepository.clearIfCurrent(any()) }
+@@ -97,0 +102,36 @@ class CreateLedgerAccountUseCaseTest {
++    @Test
++    fun aNewPairingSurvivesThePreviousImport() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val data = accountDataSource()
++        val repository = LedgerPairingRepositoryImpl()
++        val replacement = mockk<LedgerAccountPairing>()
++        repository.set(mockk())
++        coEvery { data.importLedgerAccount(any(), any()) } coAnswers {
++            repository.set(replacement)
++            createdAccount
++        }
++
++        useCase(data, repository, router)()
++
++        assertTrue(repository.get() === replacement)
++        coVerify(exactly = 0) { data.selectAccount(any<Account>()) }
++        verify(exactly = 0) { router.forward(*anyVararg()) }
++    }
++
++    @Test
++    fun selectionFailureAfterImportOpensAccountsAndRestartsSync() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val data = accountDataSource()
++        val repository = LedgerPairingRepositoryImpl()
++        repository.set(mockk())
++        val sync = mockk<SynchronizerProvider>(relaxed = true)
++        coEvery { data.selectAccount(createdAccount) } throws IOException()
++
++        CreateLedgerAccountUseCase(data, repository, sync, router)()
++
++        kotlin.test.assertNull(repository.get())
++        verify(exactly = 1) { sync.resetSynchronizer() }
++        verify(exactly = 1) { router.replaceAll(HomeArgs, AccountListArgs) }
++        verify(exactly = 0) { router.forward(*anyVararg()) }
++    }
++
+@@ -105,0 +146 @@ class CreateLedgerAccountUseCaseTest {
++            every { clearIfCurrent(any()) } returns true
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
 index cc5f1a0db..8865e7850 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
@@ -16070,32 +16178,72 @@ index 725b23d17..2bbda8cf9 100644
 -    override fun clear() = pending.update { null }
 +    fun clear() = end(snapshot().root)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
-index 373ecf3ca..8d67f0267 100644
+index 373ecf3ca..c22b51c07 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
-@@ -61 +61,4 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -28,0 +29 @@ import kotlinx.coroutines.withTimeoutOrNull
++import java.io.IOException
+@@ -32,13 +33,2 @@ import kotlin.time.Duration.Companion.seconds
+- * Imports the pending viewing key under its name at its birthday, selects the new account,
+- * forgets the key and restarts the synchronizer, then moves on: straight to the success screen when
+- * the account imports from the chain tip, through the keep-open screen when it has history to scan.
+- * A key the wallet turns out to hold already ends the flow on the "already imported" sheet.
+- *
+- * Imports run one at a time. A call that finds the pending import it started with already taken by
+- * the call before it (a double tap) returns without doing anything, so it neither imports the key a
+- * second time nor reports the account the first call just created as already imported. Registered
+- * as a single, so every caller shares the one lock.
+- *
+- * Once the import starts it runs to the restarted synchronizer even if the caller is cancelled, so
+- * an account is never left imported but unselected; only the navigation is skipped then. A colour
+- * picked for the account is stored in its metadata on the way, best-effort.
++ * Serialize imports. After SDK success retire only that request, even if selection fails.
++ * Finish the restart on cancellation but navigate only for the original, still active flow.
+@@ -61 +51,4 @@ internal class ImportViewOnlyAccountUseCase(
 -        val requested = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
 +        invoke(pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException())
 +    }
 +
 +    suspend operator fun invoke(requested: PendingViewOnlyImport) {
-@@ -70 +73 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -63 +56,2 @@ internal class ImportViewOnlyAccountUseCase(
+-            if (pendingImportRepository.get() === requested) import(requested)
++            val snapshot = pendingImportRepository.snapshot()
++            if (snapshot.value === requested) import(requested, snapshot.id)
+@@ -67 +61 @@ internal class ImportViewOnlyAccountUseCase(
+-    private suspend fun import(pending: PendingViewOnlyImport) {
++    private suspend fun import(pending: PendingViewOnlyImport, requestId: String) {
+@@ -70 +64,2 @@ internal class ImportViewOnlyAccountUseCase(
 -        navigationRouter.forward(route)
-+        if (route != null && pendingImportRepository.get() == null) navigationRouter.forward(route)
-@@ -80 +83 @@ internal class ImportViewOnlyAccountUseCase(
++        val current = pendingImportRepository.snapshot()
++        if (route != null && current.id == requestId && current.value == null) navigationRouter.forward(route)
+@@ -80 +75 @@ internal class ImportViewOnlyAccountUseCase(
 -    ): Any {
 +    ): Any? {
-@@ -89,2 +92 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -89,2 +84 @@ internal class ImportViewOnlyAccountUseCase(
 -                pendingImportRepository.clear()
 -                return AlreadyImportedVKArgs
 +                return AlreadyImportedVKArgs.takeIf { pendingImportRepository.replace(pending, null) }
-@@ -94 +96 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -92 +86,14 @@ internal class ImportViewOnlyAccountUseCase(
+-        accountDataSource.selectAccount(created)
++        return try {
++            if (pendingImportRepository.replace(pending, null)) selectImportedAccount(created, pending) else null
++        } finally {
++            synchronizerProvider.resetSynchronizer()
++        }
++    }
++
++    private suspend fun selectImportedAccount(created: Account, pending: PendingViewOnlyImport): Any {
++        try {
++            accountDataSource.selectAccount(created)
++        } catch (_: IOException) {
++            // The account exists, but the selected account may change on restart.
++            return AlreadyImportedVKArgs
++        }
+@@ -94,3 +101 @@ internal class ImportViewOnlyAccountUseCase(
 -        pendingImportRepository.clear()
-+        val completed = pendingImportRepository.replace(pending, null)
-@@ -96 +98,2 @@ internal class ImportViewOnlyAccountUseCase(
+-        synchronizerProvider.resetSynchronizer()
 -        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
-+        val route = if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
-+        return route.takeIf { completed }
++        return if (pending.birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
 index e73b23b21..a50804823 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
@@ -16558,10 +16706,12 @@ index 0aa3a0379..596f81efe 100644
 +            "pnqej5wzj6ereyfe4nej4nm6um766vtlyqyygnu8cp02h7dwv0l4d6zz9m0e0x0ue29edhdkctp04h6wzx93jmyl7dgpqfpf" +
 +            "a85"
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
-index e528212fd..663397810 100644
+index e528212fd..5966d7806 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
-@@ -78,0 +79,17 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -35,0 +36 @@ import kotlinx.coroutines.test.runTest
++import java.io.IOException
+@@ -78,0 +80,47 @@ class ImportViewOnlyAccountUseCaseTest {
 +    @Test
 +    fun finishingAnImportCannotClearOrAdvanceAReplacement() = runTest {
 +        val first = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
@@ -16575,20 +16725,50 @@ index e528212fd..663397810 100644
 +        useCase(first)
 +        useCase(first)
 +        kotlin.test.assertSame(replacement, repository.get())
++        coVerify(exactly = 0) { accountDataSource.selectAccount(created) }
++        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
 +        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
 +        verify(exactly = 0) { navigationRouter.forward(any()) }
 +    }
 +
-@@ -254 +271 @@ class ImportViewOnlyAccountUseCaseTest {
++    @Test
++    fun selectionWriteFailureAfterImportRetiresTheKeyAndReportsTheExistingAccount() = runTest {
++        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
++        repository.set(pending)
++        coEvery { accountDataSource.selectAccount(created) } throws IOException()
++
++        useCase(pending)
++        useCase(pending)
++
++        assertNull(repository.get())
++        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
++        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
++        verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
++        verify(exactly = 0) { navigationRouter.forward(ImportedVKArgs) }
++    }
++
++    @Test
++    fun aNewEmptyFlowDuringRestartDoesNotReceiveTheOldSuccessScreen() = runTest {
++        repository.set(PendingViewOnlyImport(ufvk = UFVK, name = "Savings"))
++        every { synchronizerProvider.resetSynchronizer() } answers {
++            repository.begin()
++        }
++
++        useCase()
++
++        verify(exactly = 0) { navigationRouter.forward(any()) }
++    }
++
+@@ -254 +302 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertFalse(importer.hasPendingImport())
 +        assertFalse(importer.hasPendingImport(repository.snapshot().id))
-@@ -258 +275 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -258 +306 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertTrue(importer.hasPendingImport())
 +        assertTrue(importer.hasPendingImport(repository.snapshot().id))
-@@ -267 +284 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -267 +315 @@ class ImportViewOnlyAccountUseCaseTest {
 -        importer.continueWithBirthday(birthday)
 +        importer.continueWithBirthday(repository.snapshot().id, birthday)
-@@ -276,0 +294,20 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -276,0 +325,20 @@ class ImportViewOnlyAccountUseCaseTest {
 +    @Test
 +    fun oldBirthdayAndRootCannotChangeAnIdenticalNewImport() {
 +        val importer = ViewOnlyAccountImporterImpl(repository, navigationRouter)
@@ -16609,7 +16789,7 @@ index e528212fd..663397810 100644
 +        verify(exactly = 0) { navigationRouter.forward(any()) }
 +    }
 +
-@@ -281 +318 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -281 +349 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday(null) }
 +        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday("missing", null) }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
@@ -40524,7 +40704,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..393a3ac2b 100644
+index 4d388e80f..60249f974 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -40636,12 +40816,22 @@ index 4d388e80f..393a3ac2b 100644
 +            throw FreshShieldedAddressUnavailableException()
 +        } else {
 +            getSelectedAccount().unifiedAddress
-@@ -415,3 +487 @@ class AccountDataSourceImpl(
+@@ -391,7 +463,2 @@ class AccountDataSourceImpl(
+-     * Between the cleared selection and the caller's next one there is a short window in which no
+-     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
+-     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
+-     * returns, when the deleted account was the selected one. The order is deliberate: clearing the
+-     * selection before the deletion would leave a failed deletion with its account deselected. A
+-     * selection left naming the deleted account, when the clear never ran, falls back to the
+-     * default account as well.
++     * A cleared or missing UUID selects the default account. Callers must leave any newer
++     * selection intact. A failed SDK deletion leaves the stored selection untouched.
+@@ -415,3 +482 @@ class AccountDataSourceImpl(
 -                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
 -                    selectedAccountUUIDProvider.clearUUID()
 -                }
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
-@@ -430 +500,8 @@ class AccountDataSourceImpl(
+@@ -430 +495,8 @@ class AccountDataSourceImpl(
 -        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
 +        val version = coroutineContext[AccountEdit]?.version ?: walletWriteAccess.token()
 +        account.checkAccountEdit()
@@ -40651,26 +40841,26 @@ index 4d388e80f..393a3ac2b 100644
 +            engine.renameAccount(account.sdkAccount.accountUuid, name)
 +        } ?: throw CancellationException("Wallet replaced before account edit")
 +        Unit
-@@ -483 +560 @@ class AccountDataSourceImpl(
+@@ -483 +555 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -486,0 +564 @@ class AccountDataSourceImpl(
+@@ -486,0 +559 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -497 +575 @@ class AccountDataSourceImpl(
+@@ -497 +570 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -500,0 +579 @@ class AccountDataSourceImpl(
+@@ -500,0 +574 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -514,0 +594 @@ class AccountDataSourceImpl(
+@@ -514,0 +589 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -526 +606 @@ class AccountDataSourceImpl(
+@@ -526 +601 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -527,0 +608 @@ class AccountDataSourceImpl(
+@@ -527,0 +603 @@ class AccountDataSourceImpl(
 +                    supportsPq = snapshot.supportsPq,
-@@ -531,0 +613 @@ class AccountDataSourceImpl(
+@@ -531,0 +608 @@ class AccountDataSourceImpl(
 +                    pqBalance = snapshot.balance?.tpq,
-@@ -567,8 +649,2 @@ class AccountDataSourceImpl(
+@@ -567,8 +644,2 @@ class AccountDataSourceImpl(
 -            val addressRequest =
 -                if (isOrchardOnlyAccount(sdkAccount)) {
 -                    UnifiedAddressRequest.Orchard
@@ -40681,7 +40871,7 @@ index 4d388e80f..393a3ac2b 100644
 -            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, addressRequest)
 +            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
 +            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-@@ -582,16 +658,11 @@ class AccountDataSourceImpl(
+@@ -582,16 +653,11 @@ class AccountDataSourceImpl(
 -            send(rotateAddress())
 -
 -            launch {
@@ -40709,7 +40899,7 @@ index 4d388e80f..393a3ac2b 100644
 +                        return@collect
 +                    }
 +                    val address =
-@@ -599,4 +670,6 @@ class AccountDataSourceImpl(
+@@ -599,4 +665,6 @@ class AccountDataSourceImpl(
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
@@ -40720,22 +40910,22 @@ index 4d388e80f..393a3ac2b 100644
 +                        } catch (e: Exception) {
 +                            it.responseChannel.close(e)
 +                            throw e
-@@ -603,0 +677,6 @@ class AccountDataSourceImpl(
+@@ -603,0 +672,6 @@ class AccountDataSourceImpl(
 +                    send(address)
 +                    try {
 +                        it.responseChannel.send(address)
 +                        it.responseChannel.close()
 +                    } catch (_: ClosedSendChannelException) {
 +                        // ignore
-@@ -605,3 +684 @@ class AccountDataSourceImpl(
+@@ -605,3 +679 @@ class AccountDataSourceImpl(
 -            }
 -
 -            awaitClose()
 +                }
-@@ -626 +703 @@ class AccountDataSourceImpl(
+@@ -626 +698 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +705,12 @@ class AccountDataSourceImpl(
+@@ -628 +700,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -40749,16 +40939,16 @@ index 4d388e80f..393a3ac2b 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -649 +737,2 @@ private data class AddressRequest(
+@@ -649 +732,2 @@ private data class AddressRequest(
 -    val responseChannel: Channel<String>
 +    val responseChannel: Channel<String>,
 +    val owner: PaymentDraftOwner?,
-@@ -657,0 +747 @@ private data class AccountSnapshot(
+@@ -657,0 +742 @@ private data class AccountSnapshot(
 +    val supportsPq: Boolean,
-@@ -659 +749 @@ private data class AccountSnapshot(
+@@ -659 +744 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -665,0 +756,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +751,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -40774,7 +40964,7 @@ index 4d388e80f..393a3ac2b 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -720,0 +826,3 @@ class AccountDeletionException(
+@@ -720,0 +821,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -49937,15 +50127,64 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..887d25d9c 100644
+index a2a749ea9..81cd4955c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-@@ -44 +44 @@ class CreateHWWalletAccountUseCase(
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.InitializeException
++import cash.z.ecc.android.sdk.model.Account
+@@ -5,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingExcepti
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
++import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
+@@ -10,0 +15,4 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import java.io.IOException
+@@ -44 +52 @@ class CreateHWWalletAccountUseCase(
 -                viewOnlyAccountImporter.hasPendingImport()
 +                viewOnlyAccountImporter.hasPendingImport(enrollment.importId)
-@@ -76 +76 @@ class CreateHWWalletAccountUseCase(
+@@ -76 +84 @@ class CreateHWWalletAccountUseCase(
 -                    viewOnlyAccountImporter.continueWithBirthday(birthday)
 +                    viewOnlyAccountImporter.continueWithBirthday(enrollment.importId, birthday)
+@@ -83,0 +92,21 @@ class CreateHWWalletAccountUseCase(
++
++/** Once the SDK has imported an account, a selection failure must never offer a second import. */
++suspend fun AccountDataSource.finishHardwareImport(
++    created: Account,
++    synchronizer: SynchronizerProvider,
++    router: NavigationRouter,
++    success: Any,
++    ownsImport: Boolean = true,
++) {
++    val selected = try {
++        if (!ownsImport) return
++        selectAccount(created)
++        true
++    } catch (_: IOException) {
++        false
++    } finally {
++        synchronizer.resetSynchronizer()
++    }
++    currentCoroutineContext().ensureActive()
++    if (selected) router.forward(success) else router.replaceAll(HomeArgs, AccountListArgs)
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
+index 27977ac75..712802fcd 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
+@@ -40,7 +40,2 @@ class CreateKeystoneAccountUseCase(
+-        accountDataSource.selectAccount(createdAccount)
+-        synchronizerProvider.resetSynchronizer()
+-        if (birthday != null) {
+-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.KEYSTONE))
+-        } else {
+-            navigationRouter.forward(KeystoneConnectedArgs)
+-        }
++        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.KEYSTONE) else KeystoneConnectedArgs
++        accountDataSource.finishHardwareImport(createdAccount, synchronizerProvider, navigationRouter, success)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt
 index c9908dc7c..3d5f4f511 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt

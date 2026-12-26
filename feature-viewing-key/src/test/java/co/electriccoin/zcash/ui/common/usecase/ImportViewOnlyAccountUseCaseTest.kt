@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -89,7 +90,37 @@ class ImportViewOnlyAccountUseCaseTest {
         useCase(first)
         useCase(first)
         kotlin.test.assertSame(replacement, repository.get())
+        coVerify(exactly = 0) { accountDataSource.selectAccount(created) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
         coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
+    fun selectionWriteFailureAfterImportRetiresTheKeyAndReportsTheExistingAccount() = runTest {
+        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
+        repository.set(pending)
+        coEvery { accountDataSource.selectAccount(created) } throws IOException()
+
+        useCase(pending)
+        useCase(pending)
+
+        assertNull(repository.get())
+        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
+        verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
+        verify(exactly = 0) { navigationRouter.forward(ImportedVKArgs) }
+    }
+
+    @Test
+    fun aNewEmptyFlowDuringRestartDoesNotReceiveTheOldSuccessScreen() = runTest {
+        repository.set(PendingViewOnlyImport(ufvk = UFVK, name = "Savings"))
+        every { synchronizerProvider.resetSynchronizer() } answers {
+            repository.begin()
+        }
+
+        useCase()
+
         verify(exactly = 0) { navigationRouter.forward(any()) }
     }
 

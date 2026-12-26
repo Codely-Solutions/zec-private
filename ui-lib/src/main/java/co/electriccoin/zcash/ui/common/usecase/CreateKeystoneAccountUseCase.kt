@@ -37,12 +37,7 @@ class CreateKeystoneAccountUseCase(
                 index = account.index.toLong(),
                 birthday = birthday,
             )
-        accountDataSource.selectAccount(createdAccount)
-        synchronizerProvider.resetSynchronizer()
-        if (birthday != null) {
-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.KEYSTONE))
-        } else {
-            navigationRouter.forward(KeystoneConnectedArgs)
-        }
+        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.KEYSTONE) else KeystoneConnectedArgs
+        accountDataSource.finishHardwareImport(createdAccount, synchronizerProvider, navigationRouter, success)
     }
 }

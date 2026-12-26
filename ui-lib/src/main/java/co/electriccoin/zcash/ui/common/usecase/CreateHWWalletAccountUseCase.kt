@@ -1,13 +1,21 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.exception.InitializeException
+import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
 import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
+import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
 
 /**
  * The one place the shared enrollment screens dispatch on vendor: everything else about them —
@@ -80,4 +88,25 @@ class CreateHWWalletAccountUseCase(
             }
         }
     }
+}
+
+/** Once the SDK has imported an account, a selection failure must never offer a second import. */
+suspend fun AccountDataSource.finishHardwareImport(
+    created: Account,
+    synchronizer: SynchronizerProvider,
+    router: NavigationRouter,
+    success: Any,
+    ownsImport: Boolean = true,
+) {
+    val selected = try {
+        if (!ownsImport) return
+        selectAccount(created)
+        true
+    } catch (_: IOException) {
+        false
+    } finally {
+        synchronizer.resetSynchronizer()
+    }
+    currentCoroutineContext().ensureActive()
+    if (selected) router.forward(success) else router.replaceAll(HomeArgs, AccountListArgs)
 }
