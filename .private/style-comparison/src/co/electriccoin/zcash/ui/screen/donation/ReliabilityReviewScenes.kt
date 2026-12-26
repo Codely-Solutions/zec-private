@@ -26,6 +26,11 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsState
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsView
 import co.electriccoin.zcash.ui.screen.onboarding.view.Onboarding
 import co.electriccoin.zcash.ui.screen.receive.*
+import co.electriccoin.zcash.ui.screen.reviewtransaction.FinancialInfoState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicPaymentNotice
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReceiverState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
 import co.electriccoin.zcash.ui.screen.restore.seed.*
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +109,19 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
+        "reliability-public", "reliability-pq" -> ReviewTransactionView(
+            ReviewTransactionState(
+                title = stringRes(R.string.send_review),
+                items = listOf(
+                    ReceiverState(stringRes(R.string.send_to), null, styledStringResource("Synthetic recipient")),
+                    FinancialInfoState(stringRes(R.string.send_amount), Zatoshi(500000L)),
+                    FinancialInfoState(stringRes(R.string.private_wallet_transaction_fee), Zatoshi(10000L)),
+                    PublicPaymentNotice(postQuantum = screen.endsWith("-pq"))
+                ),
+                primaryButton = ButtonState(stringRes("Confirm"), onClick = {}),
+                onBack = {}
+            )
+        )
         "reliability-receive-unified-only", "reliability-receive-transparent" -> ReceiveView(ReceiveState(
             items = listOfNotNull(ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),

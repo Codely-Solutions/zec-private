@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.screen.reviewtransaction
 
-import androidx.annotation.DrawableRes
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -70,11 +69,7 @@ data class MessageState(
     val message: StringResource
 ) : ReviewTransactionItemState
 
-data class MessagePlaceholderState(
-    @field:DrawableRes val icon: Int,
-    val title: StringResource,
-    val message: StringResource,
-) : ReviewTransactionItemState
+data class PublicPaymentNotice(val postQuantum: Boolean) : ReviewTransactionItemState
 
 // Spec §8 "Orchard Privacy Warning on Regular Send": shown when Proposal.usesOrchardInputs() is
 // true — see ReviewTransactionVM.createState(). Distinct from the migration flow's own

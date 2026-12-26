@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.hasTransparentPayment
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -199,12 +200,7 @@ class ReviewTransactionVM(
                             message = stringRes(it.value)
                         )
                     }?.takeIf { transactionProposal.destination !is WalletAddress.Transparent },
-                MessagePlaceholderState(
-                    title = stringRes(R.string.send_message),
-                    message = stringRes(R.string.send_info_memo),
-                    icon = R.drawable.ic_confirmation_message_info,
-                ).takeIf { transactionProposal.destination is WalletAddress.Transparent },
-                pqNotice(transactionProposal.destination),
+                transactionProposal.publicPaymentNotice(),
                 orchardPrivacyWarningState(transactionProposal.proposal.usesOrchardInputs()),
             ),
         primaryButton =
@@ -279,7 +275,7 @@ class ReviewTransactionVM(
                     title = stringRes(R.string.private_wallet_transaction_fee),
                     amount = transactionProposal.proposal.totalFeeRequired()
                 ),
-                pqNotice(transactionProposal.destination),
+                transactionProposal.publicPaymentNotice(),
                 orchardPrivacyWarningState(transactionProposal.proposal.usesOrchardInputs()),
             ),
         primaryButton =
@@ -383,12 +379,10 @@ internal fun unavailableReview(
     onBack = onBack,
 )
 
-internal fun pqNotice(destination: WalletAddress): MessageState? =
-    if (destination is WalletAddress.TPQ) {
-        MessageState(
-            title = stringRes(R.string.private_pq_title),
-            message = stringRes(R.string.private_pq_public),
-        )
-    } else {
-        null
+internal fun SendTransactionProposal.publicPaymentNotice(): PublicPaymentNotice? =
+    when (destination) {
+        is WalletAddress.TPQ -> PublicPaymentNotice(postQuantum = true)
+        is WalletAddress.Transparent, is WalletAddress.Tex -> PublicPaymentNotice(postQuantum = false)
+        is WalletAddress.Unified -> if (proposal.hasTransparentPayment()) PublicPaymentNotice(false) else null
+        else -> null
     }

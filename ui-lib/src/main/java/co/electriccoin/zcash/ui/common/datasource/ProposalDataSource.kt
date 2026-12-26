@@ -581,6 +581,12 @@ sealed interface SendTransactionProposal : TransactionProposal {
     val memo: Memo
 }
 
+// Payment outputs alone determine recipient visibility. Inputs and change belong to the sender.
+internal fun Proposal.hasTransparentPayment(): Boolean =
+    ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList.any { step ->
+        step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
+    }
+
 sealed interface SwapTransactionProposal : SendTransactionProposal {
     val quote: SwapQuote
 

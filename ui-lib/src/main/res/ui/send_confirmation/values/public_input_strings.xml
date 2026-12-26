@@ -6,4 +6,5 @@
     <string name="private_pq_public">This post-quantum address makes the payment amount public. It cannot receive a memo.</string>
     <string name="private_pq_hardware">Hardware wallets cannot pay this post-quantum address. Ask for a shielded address.</string>
     <string name="private_pq_minimum">Send at least 0.00000057 ZEC to this post-quantum address.</string>
+    <string name="private_output_public">Anyone can see the amount. This payment cannot include a memo.</string>
 </resources>

@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import co.electriccoin.zcash.ui.screen.reviewtransaction.publicPaymentNotice
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -138,6 +139,21 @@ class ProposalDataSourceTest {
             coEvery { synchronizer.proposeTransfer(any(), any(), any(), any()) } returns proposal
             assertSame(proposal, source.createProposal(account, send()).proposal)
         }
+    }
+
+    @Test
+    fun reviewNoticesFollowPaymentOutputsAndIgnorePublicChange() = runBlocking {
+        val recipient = WalletAddress.Unified.new(RECIPIENT)
+        val public = poolProposal(ValuePool.Orchard, ValuePool.Transparent, ValuePool.Orchard)
+        val shielded = poolProposal(ValuePool.Transparent, ValuePool.Orchard, ValuePool.Transparent)
+        val regular = RegularTransactionProposal(recipient, Zatoshi(100L), Memo(""), public)
+        val request = Zip321TransactionProposal(recipient, regular.amount, regular.memo, public)
+        assertEquals(false, regular.publicPaymentNotice()?.postQuantum)
+        assertEquals(false, request.publicPaymentNotice()?.postQuantum)
+        assertEquals(null, regular.copy(proposal = shielded).publicPaymentNotice())
+        assertEquals(null, request.copy(proposal = shielded).publicPaymentNotice())
+        val pq = regular.copy(destination = WalletAddress.TPQ.new(RECIPIENT))
+        assertEquals(true, pq.publicPaymentNotice()?.postQuantum)
     }
 
     private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {

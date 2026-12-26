@@ -184,6 +184,7 @@ class ReviewTransactionVMTest {
                 mockk<Proposal> {
                     every { totalFeeRequired() } returns Zatoshi(1000L)
                     every { usesOrchardInputs() } returns false
+                    every { toByteArray() } returns byteArrayOf()
                 },
         )
 
