@@ -8,7 +8,9 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -429,7 +431,7 @@ class TransactionDetailVM(
             }
 
             data.contact == null -> {
-                if (data.transaction is SendTransaction) {
+                if (data.transaction is SendTransaction && !data.recipient?.address.isNullOrBlank()) {
                     ButtonState(
                         text = stringRes(R.string.transactionHistory_saveAddress),
                         onClick = { onSaveAddressClick(data) }
@@ -497,15 +499,17 @@ class TransactionDetailVM(
     }
 
     private fun onSaveAddressClick(transaction: DetailedTransactionData) {
-        transaction.recipient?.let {
-            navigationRouter.forward(AddZashiABContactArgs(it.address))
+        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() } ?: return
+        val (entry, current) = captureDetailVisit?.invoke() ?: return
+        navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
+            NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))
         }
     }
 
-    internal var captureRepeat: (() -> Pair<String, () -> Boolean>)? = null
+    internal var captureDetailVisit: (() -> Pair<String, () -> Boolean>)? = null
 
     private fun onSendAgainClick(transaction: DetailedTransactionData) {
-        val (entry, current) = captureRepeat?.invoke() ?: return
+        val (entry, current) = captureDetailVisit?.invoke() ?: return
         viewModelScope.launch {
             sendTransactionAgain(transaction, entry) {
                 current() && this@TransactionDetailVM.transaction.value === transaction

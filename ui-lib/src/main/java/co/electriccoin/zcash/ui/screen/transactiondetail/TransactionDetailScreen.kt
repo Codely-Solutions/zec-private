@@ -23,12 +23,12 @@ fun TransactionDetailScreen(transactionDetailArgs: TransactionDetailArgs, entry:
     val access = koinInject<AppAccessSession>()
     val wallet = koinInject<WalletWriteAccess>()
     DisposableEffect(vm, visit, entry) {
-        vm.captureRepeat = {
+        vm.captureDetailVisit = {
             val grant = access.capture()
             val token = wallet.token()
             entry.id to { visit?.isCurrent() == true && grant?.invoke() == true && wallet.permits(token) }
         }
-        onDispose { vm.captureRepeat = null }
+        onDispose { vm.captureDetailVisit = null }
     }
     val mainTopAppBarVM = koinActivityViewModel<ZashiTopAppBarVM>()
     val mainAppBarState by mainTopAppBarVM.state.collectAsStateWithLifecycle()
