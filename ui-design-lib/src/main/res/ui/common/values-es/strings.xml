@@ -218,7 +218,7 @@
     <string name="serverSetup_active">Activo</string>
     <string name="serverSetup_testing">Probando</string>
     <string name="serverSetup_default">Predeterminado</string>
-    <string name="choose_server_multi_server_info">Los pagos pendientes pueden volver a enviarse por servidores anteriores. El modo automático puede enviar pagos nuevos a varios servidores y el manual a uno. Las pruebas de velocidad pueden contactar con otros.</string>
+    <string name="choose_server_multi_server_info">Los pagos pendientes pueden reenviarse por servidores anteriores o nuevos. El modo automático puede enviar pagos nuevos a varios servidores y el manual a uno. Las pruebas de velocidad pueden contactar con otros.</string>
 
     <!-- ===== connect_keystone ===== -->
     <string name="keystone_addHWWallet_scan">Escanea el código QR de tu dispositivo para conectarte.</string>

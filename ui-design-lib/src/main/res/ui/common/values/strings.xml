@@ -225,7 +225,7 @@
     <string name="serverSetup_refresh">Refresh</string>
     <string name="serverSetup_active">Active</string>
     <string name="serverSetup_testing">Testing</string>
-    <string name="choose_server_multi_server_info">Pending payments may retry through previous servers. Automatic can send new payments to several servers, Manual to one. Speed tests may contact others.</string>
+    <string name="choose_server_multi_server_info">Pending payments may retry through old or new servers. Automatic can send new payments to several servers, Manual to one. Speed tests may contact others.</string>
 
     <!-- ===== connect_keystone ===== -->
     <string name="keystone_addHWWallet_scan">Scan your device’s QR code to connect.</string>
