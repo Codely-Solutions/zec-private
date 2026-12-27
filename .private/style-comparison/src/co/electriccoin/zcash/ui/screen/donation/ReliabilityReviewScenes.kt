@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.screen.donation
 
+import co.electriccoin.zcash.ui.screen.swap.refundwarning.*
 import androidx.compose.foundation.layout.PaddingValues
+import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressView
+import co.electriccoin.zcash.ui.screen.transactionprogress.incompletePaymentProgress
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,7 +30,19 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsState
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsView
 import co.electriccoin.zcash.ui.screen.onboarding.view.Onboarding
 import co.electriccoin.zcash.ui.screen.receive.*
+import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.screen.send.view.Send
+import co.electriccoin.zcash.ui.screen.send.model.*
+import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.screen.reviewtransaction.FinancialInfoState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicPaymentNotice
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReceiverState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionState
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
 import co.electriccoin.zcash.ui.screen.restore.seed.*
+import co.electriccoin.zcash.ui.screen.addressbook.*
+import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -35,6 +51,65 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @Composable
 internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount): Boolean {
     when (screen) {
+        "incomplete-payment" -> TransactionProgressView(
+            incompletePaymentProgress(
+                result = SubmitResult.Partial(List(3) { index -> index.toString().repeat(64) }, emptyList()),
+                bound = true,
+                close = {},
+                copy = {},
+                report = {},
+            )
+        )
+        "refund-limit" -> SwapRefundWarningView(
+            state =
+                SwapRefundWarningState(
+                    title = stringRes(R.string.swap_refund_warning_title),
+                    message = stringRes(R.string.swap_refund_warning_message_swap),
+                    checkbox =
+                        CheckboxState(
+                            title = stringRes(R.string.swap_refund_warning_checkbox),
+                            isChecked = false,
+                            onClick = {}
+                        ),
+                    cancelButton =
+                        ButtonState(text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel)),
+                    continueButton = ButtonState(text = stringRes(R.string.swap_refund_warning_continue)),
+                    onBack = {}
+                )
+        )
+        "book-search", "book-loading", "book-wait" -> AddressBookView(
+            AddressBookState(
+                info = null,
+                title = stringRes(R.string.addressBook_selectRecipient),
+                items = (if (screen == "book-wait") emptyList() else listOf("Lucía", "Morgan", "Quinn"))
+                    .mapIndexed { index, name ->
+                    val address = "u1" + "example".repeat(16) + "sample$index"
+                    AddressBookItem.Contact(
+                        address,
+                        ContactListItemState(
+                            imageRes(name.take(1)), null, false, stringRes(name), stringResByAddress(address), {}
+                        )
+                    )
+                },
+                isLoading = screen != "book-search",
+                onBack = {},
+                scanButton = ButtonState(text = stringRes(R.string.addressBook_scanAddress)),
+                manualButton = ButtonState(text = stringRes(R.string.addressBook_manualEntry)),
+            )
+        )
+        "gift-viewing" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+            co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.ready(
+                redeemable = Zatoshi(1000000),
+                ticker = stringRes("ZEC"),
+                message = "Happy birthday!",
+                walletName = stringRes("Savings"),
+                viewOnlyDisclaimer =
+                    org.koin.compose.koinInject<co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent>()
+                        .giftDestination(stringRes("Savings")),
+                onRedeem = {},
+                onBack = {},
+            )
+        )
         "reliability-onboarding", "reliability-onboarding-pending", "reliability-onboarding-failed" -> Onboarding(
             onImportWallet = {},
             onCreateWallet = {},
@@ -104,14 +179,46 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "reliability-receive-unified-only" -> ReceiveView(ReceiveState(
-            items = listOf(ReceiveAddressState(
+        "reliability-max" -> Send(
+            balanceWidgetState = BalanceWidgetState(true, Zatoshi(500000L), null, ExchangeRateState.OptedOut),
+            sendStage = SendStage.Form, onCreateZecSend = {}, onBack = {}, onQrScannerOpen = {},
+            hasCameraFeature = true,
+            recipientAddressState = RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified),
+            onRecipientAddressChange = {}, setAmountState = {},
+            amountState = AmountState.newFromZec("", "", false, ExchangeRateState.OptedOut),
+            setMemoState = {}, memoState = MemoState.new(""), selectedAccount = originalAccount,
+            exchangeRateState = ExchangeRateState.OptedOut,
+            sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
+            zashiMainTopAppBarState = null, onReviewMax = {}
+        )
+        "reliability-public", "reliability-pq" -> ReviewTransactionView(
+            ReviewTransactionState(
+                title = stringRes(R.string.send_review),
+                items = listOf(
+                    ReceiverState(stringRes(R.string.send_to), null, styledStringResource("Synthetic recipient")),
+                    FinancialInfoState(stringRes(R.string.send_amount), Zatoshi(500000L)),
+                    FinancialInfoState(stringRes(R.string.private_wallet_transaction_fee), Zatoshi(10000L)),
+                    PublicPaymentNotice(postQuantum = screen.endsWith("-pq"))
+                ),
+                primaryButton = ButtonState(stringRes("Confirm"), onClick = {}),
+                onBack = {}
+            )
+        )
+        "reliability-receive-unified-only", "reliability-receive-transparent" -> ReceiveView(ReceiveState(
+            items = listOfNotNull(ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),
                 title = stringRes(R.string.accounts_zashi_shieldedAddress),
                 subtitle = styledStringResource("synthetic-shielded-address"),
-                isExpanded = true, colorMode = ReceiveAddressState.ColorMode.ZASHI,
+                isExpanded = screen.endsWith("only"), colorMode = ReceiveAddressState.ColorMode.ZASHI,
                 infoIconButton = IconButtonState(R.drawable.ic_receive_zashi_shielded_info) {},
                 onClick = {}, isShielded = true, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
+            ), if (screen.endsWith("only")) null else ReceiveAddressState(
+                icon = imageRes(R.drawable.ic_zec_round_full),
+                title = stringRes(R.string.accounts_zashi_transparentAddress),
+                subtitle = styledStringResource("synthetic-transparent-address"),
+                isExpanded = true, colorMode = ReceiveAddressState.ColorMode.DEFAULT,
+                infoIconButton = IconButtonState(R.drawable.ic_receive_zcash_info) {},
+                onClick = {}, isShielded = false, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
             )),
             isLoading = false, onBack = {}
         ), appBarState = co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new())

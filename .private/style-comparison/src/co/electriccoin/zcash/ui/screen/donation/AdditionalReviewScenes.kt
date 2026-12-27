@@ -157,7 +157,14 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
         "swap-review", "crosspay-review", "price-warning", "price-unavailable", "price-checking" -> SwapQuoteView(
             SwapQuoteState.Success(
                 title = stringRes(if (screen == "crosspay-review") "Pay now" else "Swap"), rotateIcon = screen == "swap-review",
-                from = SwapTokenAmountState(amount = stringRes("0.01"), fiatAmount = stringRes("$0.40"), chain = stringRes("Zcash"), token = stringRes("ZEC"), bigIcon = imageRes(R.drawable.ic_zec_round_full), smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded)),
+                publicDeposit = screen == "crosspay-review",
+                from = SwapTokenAmountState(
+                    amount = stringRes("0.01"), fiatAmount = stringRes("$0.40"),
+                    chain = stringRes("Zcash"), token = stringRes("ZEC"),
+                    bigIcon = imageRes(R.drawable.ic_zec_round_full), smallIcon = imageRes(
+                    if (screen == "crosspay-review") co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded
+                    else co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded
+                )),
                 to = SwapTokenAmountState(amount = stringRes("0.000004"), fiatAmount = stringRes("$0.39"), chain = stringRes("Bitcoin"), token = stringRes("BTC"), bigIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc),
                     valueDifference = QuoteValueDifferenceState(
                         percentage = stringRes("-3.47%"),

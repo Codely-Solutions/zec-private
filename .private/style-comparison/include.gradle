@@ -3,11 +3,6 @@ allprojects { p ->
     p.plugins.withId('com.android.library') {
         if (p.path == ':ui-lib') {
             p.android.sourceSets.debug.kotlin.directories.add(new File(p.rootProject.projectDir, '.private/style-comparison/src').path)
-            // Keep the controller usable with the previous wallet until the new API ships.
-            def pay = p.file('src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt')
-            def scenes = pay.getText('UTF-8').contains('override val isABHintVisible:') ? 'legacy' : 'current'
-            def fixtures = new File(p.rootProject.projectDir, ".private/style-comparison/$scenes")
-            p.android.sourceSets.debug.kotlin.directories.add(fixtures.path)
             p.android.sourceSets.debug.manifest.srcFile(new File(p.rootProject.projectDir, '.private/style-comparison/AndroidManifest.xml'))
         }
     }
