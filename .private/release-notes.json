@@ -286,9 +286,9 @@
     "Payment and Keystone QR scans share camera handling while keeping their separate rules for repeated frames."
   ],
   "v1.2.0-private.64": [
-    "**Ask a friend for 0.5 ZEC.** Open **Receive → Request**, enter 0.5 ZEC and tap **Copy payment link**. Send it in a message. Anyone with the link or QR code can read any note you include.",
+    "**Ask a friend for 0.5 ZEC.** Open **Receive → Request**, enter 0.5 ZEC and tap **Copy payment link** (or **Copy link with memo** if you added a note). Send the link in a message. Anyone with the link or QR code can read any note you include.",
     "**Pay from a message.** No second screen needed. Copy the payment link, open **Send** and tap the QR icon beside the address, then **Paste link**. Check the address and amount before approving. You can also open a saved QR image.",
-    "**Send your full private balance.** The wallet works out the fee for you. In **Send**, tap **Review max from shielded funds** to see how much the recipient will get. Available for wallets that sign on your phone.",
+    "**Send all your available shielded ZEC.** The wallet works out the fee for you. In **Send**, tap **Review max from shielded funds** to see how much the recipient will get. Available for wallets that sign on your phone.",
     "**Find a payment by amount.** Search **Activity** for the amount you remember, a transaction ID or a swap deposit address.",
     "**Restore a wallet without knowing when you created it.** Choose the earliest starting point during recovery. Scanning more history takes longer.",
     "**Export a year of transactions.** In **Advanced Settings → Data Export**, choose a year for your CSV file. Years follow UTC. After the wallet closes, you must unlock protected exports again.",
