@@ -85,7 +85,7 @@ class SwapDetailVMTest {
     }
 
     @Test
-    fun onlyMatchingIncomingHistoryShowsAReadOnlyDepositReference() = runTest {
+    fun onlyCurrentMatchingIncomingHistoryCanCopyTheDepositReference() = runTest {
         val incoming = saved(SwapStatus.PENDING)
         val harness = harness(SwapQuoteStatusData())
         assertNull(harness.state().depositTo)
@@ -96,10 +96,31 @@ class SwapDetailVMTest {
             harness.emit(SwapQuoteStatusData(savedMetadata = saved(status)))
             runCurrent()
             val historical = assertNotNull(harness.state().depositTo)
-            assertNull(historical.onClick)
-            assertNull(historical.trailingIcon)
+            val copy = assertNotNull(historical.onClick)
+            assertNotNull(historical.trailingIcon)
+            harness.emit(SwapQuoteStatusData())
+            runCurrent()
+            copy()
         }
         verify(exactly = 0) { harness.clipboard(DEPOSIT) }
+    }
+
+    @Test
+    fun incompleteDepositShowsMinimumAndOffersStatusSupportAndCopy() = runTest {
+        val harness = harness(SwapQuoteStatusData(
+            status = status(SwapStatus.INCOMPLETE_DEPOSIT), savedMetadata = saved(SwapStatus.INCOMPLETE_DEPOSIT),
+            isLoading = false,
+        ))
+        val state = harness.state()
+        assertNotNull(state.minimumDeposit)
+        assertNotNull(state.primaryButton)
+        assertNotNull(state.refresh).onClick()
+        assertEquals(1, harness.reloadRequests())
+        val copy = assertNotNull(state.depositTo?.onClick)
+        copy()
+        harness.vm.captureDetailVisit = { "detail" to { false } }
+        copy()
+        verify(exactly = 1) { harness.clipboard(DEPOSIT) }
     }
 
     @Test
@@ -392,6 +413,10 @@ class SwapDetailVMTest {
         every { amountInUsd } returns BigDecimal("30")
         every { amountOutUsd } returns BigDecimal("29")
         every { quotedAmountOut } returns OUTPUT
+        every { minimumAmountIn } returns BigDecimal("0.99")
+        every { quotedAmountIn } returns BigDecimal.ONE
+        every { depositedAmountFormatted } returns BigDecimal("0.9")
+        every { deadline } returns kotlin.time.Instant.fromEpochSeconds(0)
         every { executedAmountOut } returns output.takeIf { value == SwapStatus.SUCCESS }
         every { originTransactionIds } returns emptyList()
         every { destinationTransactionIds } returns emptyList()

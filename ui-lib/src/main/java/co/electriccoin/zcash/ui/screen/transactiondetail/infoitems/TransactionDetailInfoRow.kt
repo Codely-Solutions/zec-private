@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -48,53 +49,66 @@ fun TransactionDetailInfoRow(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     wrapMessage: Boolean = false,
+    stacked: Boolean = false,
 ) {
     TransactionDetailRowSurface(
         onClick = state.onClick,
         modifier = modifier,
         contentPadding = contentPadding
     ) {
-        Text(
-            maxLines = 1,
-            text = state.title.getValue(),
-            style = ZashiTypography.textSm,
-            color = ZashiColors.Text.textTertiary
-        )
-        if (state.message != null) {
-            Spacer(Modifier.width(16.dp))
-            SelectionContainer(
-                modifier = Modifier.weight(1f),
-            ) {
+        if (stacked && state.message != null) {
+            Column(Modifier.weight(1f)) {
+                Text(state.title.getValue(), style = ZashiTypography.textSm, color = ZashiColors.Text.textTertiary)
                 Text(
-                    maxLines = if (wrapMessage) Int.MAX_VALUE else 1,
-                    text =
-                        state.message orHiddenString
-                            stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+                    text = state.message orHiddenString
+                        stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
                     style = ZashiTypography.textSm,
                     color = ZashiColors.Text.textPrimary,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.End
                 )
             }
         } else {
-            Spacer(Modifier.width(16.dp))
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .shimmer(rememberZashiShimmer()),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                val textSize =
-                    measureTextStyle(
-                        style = ZashiTypography.textSm.copy(fontWeight = FontWeight.Medium)
+            Text(
+                maxLines = 1,
+                text = state.title.getValue(),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textTertiary
+            )
+            if (state.message != null) {
+                Spacer(Modifier.width(16.dp))
+                SelectionContainer(
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        maxLines = if (wrapMessage) Int.MAX_VALUE else 1,
+                        text =
+                            state.message orHiddenString
+                                stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+                        style = ZashiTypography.textSm,
+                        color = ZashiColors.Text.textPrimary,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End
                     )
+                }
+            } else {
+                Spacer(Modifier.width(16.dp))
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .shimmer(rememberZashiShimmer()),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    val textSize =
+                        measureTextStyle(
+                            style = ZashiTypography.textSm.copy(fontWeight = FontWeight.Medium)
+                        )
 
-                ShimmerRectangle(
-                    width = 64.dp,
-                    height = textSize.size.heightDp,
-                    color = ZashiColors.Surfaces.bgTertiary
-                )
+                    ShimmerRectangle(
+                        width = 64.dp,
+                        height = textSize.size.heightDp,
+                        color = ZashiColors.Surfaces.bgTertiary
+                    )
+                }
             }
         }
         if (state.trailingIcon != null && state.message != null) {

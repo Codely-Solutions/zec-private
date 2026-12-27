@@ -41,7 +41,8 @@
   <string name="private_price_poor">%1$s %% por debajo del precio de mercado</string>
   <string name="private_swap_anyway">Intercambiar de todos modos</string>
   <string name="private_pay_anyway">Pagar de todos modos</string>
-  <string name="private_minimum_deposit">Depósito mínimo</string>
+  <string name="private_deposit_deadline">Recibir antes del %1$s. Ten en cuenta las comisiones de retiro.</string>
+    <string name="private_minimum_deposit">Depósito mínimo</string>
   <string name="private_minimum_deposit_help_label">Acerca del depósito mínimo</string>
   <string name="private_minimum_deposit_help">La dirección de depósito debe recibir al menos este monto antes de que caduque la cotización.</string>
   <string name="private_price_no_market">Sin referencia de mercado para este activo</string>

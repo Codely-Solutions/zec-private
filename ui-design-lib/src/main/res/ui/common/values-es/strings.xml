@@ -861,6 +861,7 @@
     <string name="swap_refund_warning_checkbox">No volver a mostrar este mensaje</string>
     <string name="swap_refund_warning_continue">Continuar</string>
     <string name="swapToZec_swapDetails">Detalles del swap</string>
+    <string name="private_refresh_swap">Actualizar estado</string>
     <string name="private_past_deposit">Depósito · No reutilizar</string>
     <string name="swapToZec_depositTo">Depositar en</string>
     <string name="swapStatus_swapExpired">Swap expirado</string>
@@ -1000,8 +1001,8 @@
     <string name="swapStatus_paying">Pagando</string>
     <string name="swapStatus_swapIncomplete">Swap incompleto</string>
     <string name="swapStatus_paymentIncomplete">Pago incompleto</string>
-    <string name="incomplete_deposit_check_status">Consulta el estado del depósito con el proveedor antes de enviar más fondos. El reembolso no está garantizado.</string>
-    <string name="transaction_detail_info_incomplete_deposit_message">Según el proveedor, faltan %1$s. El plazo indicado en la cotización es el %2$s. Consulta el estado actual con el proveedor antes de enviar más fondos. El reembolso no está garantizado.</string>
+    <string name="incomplete_deposit_check_status">El proveedor indica que el depósito está incompleto. Comprueba el estado antes de enviar más fondos. El reembolso no está garantizado.</string>
+    <string name="transaction_detail_info_incomplete_deposit_message">Faltan %1$s para alcanzar el mínimo. Plazo del depósito: %2$s. Comprueba el estado antes de enviar más fondos. El reembolso no está garantizado.</string>
 
     <!-- ===== transaction_filters ===== -->
     <string name="filter_title">Filtrar</string>

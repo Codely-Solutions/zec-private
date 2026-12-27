@@ -1,7 +1,5 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
-import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
-import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -15,14 +13,16 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.PROCESSING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapData
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
+import co.electriccoin.zcash.ui.design.util.Ellipsize
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.loadingImageRes
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
@@ -31,17 +31,18 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
+import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
+import java.time.ZoneId
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.time.ZoneId
+import kotlinx.coroutines.isActive
 
 class SwapDetailVM(
     getReloadableSwapQuote: GetReloadableSwapQuoteUseCase,
@@ -84,9 +85,29 @@ class SwapDetailVM(
                     }?.let { saved ->
                         TransactionDetailInfoRowState(
                             title = stringRes(R.string.private_past_deposit),
-                            message = stringResByAddress(saved.depositAddress),
+                            message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
+                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+                            onClick = copyAddress(saved.depositAddress, deposit = true),
                         )
                     },
+                    minimumDeposit = swapData.status?.let { report ->
+                        if (report.destinationAsset is ZecSimpleSwapAsset) report.minimumAmountIn?.let { amount ->
+                            TransactionDetailInfoRowState(
+                                title = stringRes(R.string.private_minimum_deposit),
+                                message = stringResByCurrencyNumber(
+                                    amount, report.originAsset.tokenTicker, minDecimals = 0,
+                                    maxDecimals = report.originAsset.decimals,
+                                ).withStyle()
+                            )
+                        } else null
+                    },
+                    refresh = if (swapData.status?.status == INCOMPLETE_DEPOSIT && swapData.error == null) {
+                        ButtonState(
+                            text = stringRes(R.string.private_refresh_swap),
+                            style = ButtonStyle.SECONDARY,
+                            onClick = { swapData.handle.requestReload() },
+                        )
+                    } else null,
                     recipient = createRecipientState(swapData),
                     totalFees = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
@@ -171,7 +192,7 @@ class SwapDetailVM(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-            onClick = destinationAddress?.let { address -> copyRecipient(address) }
+            onClick = destinationAddress?.let { address -> copyAddress(address) }
         )
     }
 
@@ -274,11 +295,12 @@ class SwapDetailVM(
 
     internal var captureDetailVisit: HistoryVisit? = null
 
-    private fun copyRecipient(address: String): () -> Unit = object : () -> Unit {
+    private fun copyAddress(address: String, deposit: Boolean = false): () -> Unit = object : () -> Unit {
         override fun invoke() {
             val current = state.value ?: return
             if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-            if (viewModelScope.isActive && current.recipient.onClick === this) copyToClipboard(address)
+            val row = if (deposit) current.depositTo else current.recipient
+            if (viewModelScope.isActive && row?.onClick === this) copyToClipboard(address)
         }
     }
 }

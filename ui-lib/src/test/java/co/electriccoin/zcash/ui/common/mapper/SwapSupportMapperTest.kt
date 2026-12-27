@@ -26,6 +26,7 @@ class SwapSupportMapperTest {
             val quote = mockk<SwapQuoteStatus> {
                 every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
                 every { quotedAmountIn } returns BigDecimal.ONE
+                every { minimumAmountIn } returns BigDecimal.ONE
                 every { depositedAmountFormatted } returns amount
             }
             val message = assertNotNull(SwapSupportMapper().getMessage(quote))
@@ -40,7 +41,8 @@ class SwapSupportMapperTest {
         val quoteStatus = mockk<SwapQuoteStatus> {
             every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
             every { amountInFormatted } returns BigDecimal.ZERO
-            every { quotedAmountIn } returns BigDecimal("0.22283949")
+            every { quotedAmountIn } returns BigDecimal("0.223")
+            every { minimumAmountIn } returns BigDecimal("0.22283949")
             every { depositedAmountFormatted } returns BigDecimal("0.1")
             every { originAsset } returns SwapAssetTestFixture.zecAsset()
             every { deadline } returns Instant.fromEpochSeconds(0)
@@ -49,7 +51,7 @@ class SwapSupportMapperTest {
         val text = message.text as StyledStringResource.ByResource
         val required = text.args.first() as StyledStringResource.ByStringResource
         assertEquals(
-            stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0),
+            stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),
             required.resource
         )
     }

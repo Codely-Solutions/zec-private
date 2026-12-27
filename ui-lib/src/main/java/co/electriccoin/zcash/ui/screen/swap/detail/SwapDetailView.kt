@@ -156,6 +156,10 @@ fun SwapDetailView(
                     Spacer(8.dp)
                     TransactionDetailInfoContainer {
                         TransactionDetailSwapStatusRow(state = state.status)
+                        state.minimumDeposit?.let {
+                            ZashiHorizontalDivider()
+                            TransactionDetailInfoRow(it, stacked = true)
+                        }
                         AnimatedVisibility(
                             visible = isExpanded,
                             enter = expandVertically(expandFrom = Alignment.Top),
@@ -164,7 +168,7 @@ fun SwapDetailView(
                             Column {
                                 state.depositTo?.let {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it)
+                                    TransactionDetailInfoRow(it, stacked = true)
                                 }
                                 if (state.showLiveDetails && state.recipient.message != null) {
                                     ZashiHorizontalDivider()
@@ -190,6 +194,10 @@ fun SwapDetailView(
                     state.message?.let {
                         Spacer(8.dp)
                         ZashiMessage(it)
+                    }
+                    state.refresh?.let {
+                        Spacer(8.dp)
+                        ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
                     }
                     if (state.explorerLinks.isNotEmpty()) {
                         Spacer(8.dp)

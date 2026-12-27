@@ -71,13 +71,13 @@ class SwapSupportMapper {
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
         if (when (quoteStatus?.status) {
+                SwapStatus.INCOMPLETE_DEPOSIT,
                 SwapStatus.REFUNDED,
                 SwapStatus.FAILED,
                 SwapStatus.EXPIRED -> true
 
                 SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
 
-                SwapStatus.INCOMPLETE_DEPOSIT,
                 SwapStatus.PENDING,
                 SwapStatus.SUCCESS,
                 null -> false
@@ -98,14 +98,17 @@ class SwapSupportMapper {
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
         val deposited = quoteStatus.depositedAmountFormatted
-        if (deposited == null || deposited.signum() <= 0 || deposited >= quoteStatus.quotedAmountIn) {
+        val minimum = quoteStatus.minimumAmountIn
+        if (deposited == null || deposited.signum() <= 0 || minimum == null ||
+            minimum > quoteStatus.quotedAmountIn || deposited >= minimum
+        ) {
             return ZashiMessageState(
                 title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
                 text = styledStringResource(R.string.incomplete_deposit_check_status),
                 type = ZashiMessageState.Type.WARNING,
             )
         }
-        val missingAmount = quoteStatus.quotedAmountIn - deposited
+        val missingAmount = minimum - deposited
         val deadline =
             quoteStatus.deadline
                 .toJavaInstant()
@@ -120,7 +123,8 @@ class SwapSupportMapper {
             styledStringResource(
                 R.string.transaction_detail_info_incomplete_deposit_message,
                 StyledStringStyle(StringResourceColor.WARNING),
-                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0)
+                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
+                    maxDecimals = quoteStatus.originAsset.decimals)
                     .withStyle(style),
                 stringResByDateTime(deadline, true).withStyle(style),
             ),

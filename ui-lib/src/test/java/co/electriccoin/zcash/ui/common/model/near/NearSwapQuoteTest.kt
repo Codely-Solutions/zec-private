@@ -27,6 +27,15 @@ import kotlin.test.assertFailsWith
  */
 class NearSwapQuoteTest {
     @Test
+    fun flexibleDepositUsesEarlierFundingCutoffWithoutExtendingAddressLifetime() {
+        val response = quoteResponse(swapType = SwapType.FLEX_INPUT)
+        val later = kotlin.time.Instant.fromEpochSeconds(7200)
+        assertEquals(EPOCH, nearSwapQuote(response.copy(quote = response.quote.copy(deadline = later))).deadline)
+        val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
+        assertEquals(EPOCH, nearSwapQuote(extended).deadline)
+    }
+
+    @Test
     fun flexibleInputMinimumUsesExactOriginPrecision() {
         val minimum = BigDecimal("99999999")
         val flex = nearSwapQuote(quoteResponse(swapType = SwapType.FLEX_INPUT, minAmountIn = minimum))

@@ -209,6 +209,10 @@ private fun Success(
                     color = ZashiColors.Surfaces.bgPrimary
                 )
             }
+            state.minimumDeposit?.let {
+                Spacer(12.dp)
+                SwapQuoteInfo(it)
+            }
             if (state.publicDeposit) {
                 Spacer(8.dp)
                 co.electriccoin.zcash.ui.screen.common.PrivacyDisclaimerCard(
@@ -236,9 +240,9 @@ private fun Success(
                 descriptionColor = ZashiColors.Text.textPrimary
             )
             val priceDetails = state.priceCheck?.takeUnless { it.showInline }
-            if (priceDetails != null || state.minimumDeposit != null) {
+            if (priceDetails != null) {
                 Spacer(8.dp)
-                QuoteDetails(priceDetails, state.minimumDeposit)
+                QuoteDetails(priceDetails)
             }
             if (state.infoText != null) {
                 Spacer(48.dp)
@@ -277,7 +281,7 @@ private fun Success(
 }
 
 @Composable
-private fun QuoteDetails(state: PriceCheckNoticeState?, minimumDeposit: SwapQuoteInfoItem?) {
+private fun QuoteDetails(state: PriceCheckNoticeState) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val description = stringResource(
         if (expanded) R.string.private_quote_details_expanded else R.string.private_quote_details_collapsed
@@ -297,7 +301,7 @@ private fun QuoteDetails(state: PriceCheckNoticeState?, minimumDeposit: SwapQuot
                 contentDescription = null, modifier = Modifier.size(24.dp),
             )
         }
-        val standaloneNotice = state?.takeIf { it.detailItem == null }
+        val standaloneNotice = state.takeIf { it.detailItem == null }
         if (standaloneNotice != null && (expanded || standaloneNotice.explanation != null)) {
             Text(
                 standaloneNotice.label.getValue(), style = MaterialTheme.typography.bodySmall,
@@ -305,9 +309,6 @@ private fun QuoteDetails(state: PriceCheckNoticeState?, minimumDeposit: SwapQuot
             )
         }
         if (expanded) {
-            minimumDeposit?.let { SwapQuoteInfo(it) }
-        }
-        if (expanded && state != null) {
             state.detailItem?.let { item ->
                 Spacer(8.dp)
                 SwapQuoteInfo(item)
@@ -431,12 +432,11 @@ private fun StackedSwapQuoteInfo(
     descriptionColor: Color
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
+        QuoteInfoLabel(
+            item = item,
             modifier = Modifier.fillMaxWidth(),
-            text = item.description.getValue(),
-            style = descriptionStyle,
-            fontWeight = descriptionFontWeight,
-            color = descriptionColor
+            style = descriptionStyle.copy(fontWeight = descriptionFontWeight),
+            color = descriptionColor,
         )
         Spacer(4.dp)
         SelectionContainer {

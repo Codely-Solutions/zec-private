@@ -26,5 +26,7 @@ data class SwapDetailState(
     val explorerLinks: List<co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink> = emptyList(),
     val refundedAmount: TransactionDetailInfoRowState? = null,
     val donationBasisZec: String? = null,
+    val minimumDeposit: TransactionDetailInfoRowState? = null,
+    val refresh: ButtonState? = null,
     val showLiveDetails: Boolean = true,
 )

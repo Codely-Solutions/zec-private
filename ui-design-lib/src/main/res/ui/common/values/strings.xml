@@ -1053,8 +1053,8 @@
     <string name="swapStatus_paying">Paying</string>
     <string name="swapStatus_swapIncomplete">Swap Incomplete</string>
     <string name="swapStatus_paymentIncomplete">Payment Incomplete</string>
-    <string name="incomplete_deposit_check_status">Check the deposit status with the provider before sending more. A refund is not guaranteed.</string>
-    <string name="transaction_detail_info_incomplete_deposit_message">The reported deposit is %1$s short. The quote lists %2$s as the deadline. Check the current status with the provider before sending more. A refund is not guaranteed.</string>
+    <string name="incomplete_deposit_check_status">The provider reports an incomplete deposit. Check the status before sending more. A refund is not guaranteed.</string>
+    <string name="transaction_detail_info_incomplete_deposit_message">The deposit is %1$s below the minimum. Deposit deadline: %2$s. Check the status before sending more. A refund is not guaranteed.</string>
 
     <!-- ===== transaction_filters ===== -->
     <string name="filter_title">Filter</string>
@@ -1491,6 +1491,7 @@
     <string name="accountName_duplicate">An account with this name already exists</string>
     <string name="editAccount_save">Save changes</string>
 
+    <string name="private_refresh_swap">Refresh status</string>
     <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
     <string name="private_swap_saved_update">Last saved update</string>

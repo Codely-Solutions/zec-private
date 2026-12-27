@@ -22,6 +22,7 @@ class FakeSwapQuote(
     destinationAddress: String,
     refundAddress: String,
     override val provider: String = "near",
+    override val minimumAmountIn: BigDecimal? = null,
     override val deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")
 ) : SwapQuote {
     override val depositAddress: SwapAddress = DynamicSwapAddress(depositAddress)

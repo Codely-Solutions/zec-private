@@ -133,6 +133,7 @@ class ORSwapConfirmationVMTest {
             val vm = startedVm(copyToClipboard = copyToClipboard)
             val state = requireNotNull(vm.state.value)
 
+            requireNotNull(state.minimumDeposit?.subtitle)
             state.copyButton.onClick()
             state.onAmountClick()
 
@@ -230,6 +231,7 @@ class ORSwapConfirmationVMTest {
         val vm = startedVm(copyToClipboard = copy, shareQR = share, deadline = Instant.parse("2000-01-01T00:00:00Z"))
         val state = requireNotNull(vm.state.value).withFundingPermission("deposit") { true }
         assertFalse(state.fundingEnabled)
+        assertEquals(null, state.minimumDeposit)
         assertEquals(
             stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
             requireNotNull(state.expiredBackButton).text,
@@ -280,6 +282,7 @@ class ORSwapConfirmationVMTest {
             mode = SwapMode.FLEX_INPUT,
             amountIn = amount,
             amountInFormatted = amount,
+            minimumAmountIn = amount,
             amountOutFormatted = BigDecimal.ONE,
             depositAddress = DEPOSIT_ADDRESS,
             destinationAddress = "u1destination",

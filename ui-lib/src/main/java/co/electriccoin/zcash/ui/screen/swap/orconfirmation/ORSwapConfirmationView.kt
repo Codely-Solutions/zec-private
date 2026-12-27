@@ -67,6 +67,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
+import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteInfo
 
 @Composable
 fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
@@ -96,6 +97,10 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
                         .scaffoldPadding(it)
             ) {
                 Header(state)
+                state.minimumDeposit?.let { minimum ->
+                    Spacer(12.dp)
+                    SwapQuoteInfo(minimum)
+                }
                 Spacer(12.dp)
                 if (state.fundingEnabled) ZashiQr(
                     modifier = Modifier.align(CenterHorizontally),

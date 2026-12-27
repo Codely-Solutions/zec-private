@@ -1,16 +1,16 @@
 package co.electriccoin.zcash.ui.screen.swap.orconfirmation
 
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.navigateFromVisit
-import co.electriccoin.zcash.ui.common.model.SwapMode
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
@@ -26,10 +26,11 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.error.ErrorState
 import co.electriccoin.zcash.ui.screen.swap.info.DepositSwapInfoArgs
+import co.electriccoin.zcash.ui.screen.swap.quote.minimumDepositInfo
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
-import androidx.lifecycle.SavedStateHandle
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -92,6 +93,7 @@ class ORSwapConfirmationVM(
                 val fundingEnabled = result.canFund()
                 ORSwapConfirmationState(
                     fundingEnabled = fundingEnabled,
+                    minimumDeposit = if (fundingEnabled) quote.minimumDepositInfo() else null,
                     expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
                     expiredBackButton = if (fundingEnabled) null else ButtonState(
                         text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
