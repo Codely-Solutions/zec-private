@@ -1,10 +1,23 @@
 """Fork invariants. Static checks supplement, and never replace, Kotlin tests."""
 import hashlib, json, re, subprocess, sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from check_exclusions import check as check_exclusions
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMON = Path('ui-lib/src/main/java/co/electriccoin/zcash/ui/common')
+
+FEE_RESOURCE = Path('ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml')
+FEE_TEXT = '0.25%% included in quote'
+
+
+def valid_fee_label(data):
+    try:
+        labels = ET.fromstring(data).findall("string[@name='private_provider_costs_included']")
+    except ET.ParseError:
+        return False
+    return len(labels) == 1 and len(labels[0]) == 0 and labels[0].text == FEE_TEXT
+
 
 def check(root=ROOT):
     errors=check_exclusions(root)
@@ -40,8 +53,7 @@ def check(root=ROOT):
         need(not re.search(r'AFFILIATE_FEE_BPS|AFFILIATE_ADDRESS|eyJhbGciOiJSUzI1Ni',text),'Obsolete affiliate/JWT reference: '+str(p.relative_to(root)))
     quote=(root/COMMON/'model/near/NearSwapQuote.kt').read_text()
     need('override val affiliateFee: BigDecimal = BigDecimal.ZERO' in quote,'Affiliate display is nonzero')
-    fee_copy=(root/'ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml').read_text()
-    need('0.25%% included in quote' in fee_copy,'Platform fee must be included and Android-format safe')
+    need(valid_fee_label((root/FEE_RESOURCE).read_bytes()), 'Platform fee must be included and Android-format safe')
     mapper=(root/'ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt').read_text()
     need('layout = SwapQuoteInfoLayout.STACKED' in mapper,'Provider costs can collapse the quote label into a vertical column')
     build=(root/'app/build.gradle.kts').read_text()

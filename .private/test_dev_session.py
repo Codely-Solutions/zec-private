@@ -17,6 +17,9 @@ class SessionTest(unittest.TestCase):
             self.assertEqual(command[index + 1:index + 3], ['--tests', 'Fixture*'])
         self.assertEqual(command[-1], ':detektAll')
         self.assertEqual(command.count('--tests'), 2)
+        self.assertIn('--max-workers=1', command)
+        self.assertIn('--no-parallel', command)
+        self.assertTrue(any('-Xmx2560m' in arg for arg in command))
 
     def test_filters_require_a_unit_test_task(self):
         with self.assertRaisesRegex(ValueError, 'explicit JVM test task'):
@@ -153,6 +156,25 @@ class SessionTest(unittest.TestCase):
     def run_session(self, operations, runner, **kw):
         return session.execute(dict(source=str(self.source), operations=operations, **kw), self.root, self.evidence, runner)
 
+    def test_windows_clone_disables_probe_without_changing_the_source(self):
+        self.git('config', 'core.symlinks', 'true')
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            if session.os.name == 'nt':
+                self.assertEqual(session.git(cwd, 'config', '--local', '--get', 'core.symlinks'), 'false')
+            return dict(exitCode=0)
+        self.run_session([self.operation(self.first)], runner)
+        self.assertEqual(self.git('config', '--get', 'core.symlinks'), 'true')
+
+    def test_rejects_symlink_tree_before_materializing_it(self):
+        blob = self.git('rev-parse', 'HEAD:value')
+        self.git('update-index', '--add', '--cacheinfo', '120000', blob, 'link')
+        self.git('commit', '-qm', 'synthetic link')
+        runner = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'symbolic links'):
+            self.run_session([self.operation(self.git('rev-parse', 'HEAD'))], runner)
+        runner.assert_not_called()
+        self.assertFalse((self.root/'src'/'link').is_symlink())
+
     def test_warm_changed_source_and_configuration(self):
         seen = []
         def runner(command, cwd, seconds, root, name, **kwargs):
@@ -286,7 +308,7 @@ class SessionTest(unittest.TestCase):
         for task in (':wallet-foundation-lib:test', ':ui-lib:testZcashmainnetFossReleaseUnitTest'):
             self.assertIn(task, session.gradle(self.root, {'tasks':[task]}, session.JDK))
 
-    def test_full_suite_limits_workers_and_preserves_focused_runs(self):
+    def test_full_suite_limits_workers_and_preserves_single_module_focused_runs(self):
         config = {'tasks': [':detektAll', ':ui-lib:testZcashmainnetFossReleaseUnitTest']}
         full = session.gradle(self.root, config, session.JDK)
         self.assertIn('--max-workers=1', full)

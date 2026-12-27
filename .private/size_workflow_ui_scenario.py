@@ -323,7 +323,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                 while time.monotonic()<deadline:
                     state=action('snapshot')
                     current=labels(state)
-                    if 'no refunds under $300' in current:
+                    if {'mistakes under $300', 'no refunds under $300'} & current:
                         click('Continue')
                     elif 'review quote' in current:
                         break

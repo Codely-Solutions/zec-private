@@ -44,6 +44,8 @@ def pin(source, commit):
         raise ValueError('Operation requires a full commit hash')
     if git(source, 'rev-parse', commit + '^{commit}') != commit:
         raise ValueError('Source commit mismatch')
+    if re.search(r'(?m)^120000 ', git(source, 'ls-tree', '-r', commit)):
+        raise ValueError('Guarded checkout cannot contain symbolic links')
     return commit
 
 
@@ -113,10 +115,10 @@ def gradle(root, config, jdk):
         raise ValueError('Invalid Gradle properties')
     tests = config.get('tests', [])
     unit_tasks = {task for task in tasks if is_jvm_test_task(task)}
-    # Leave room for the test JVM inside the local development job's memory limit.
-    full_suite = bool(unit_tasks) and not tests
-    workers = ['--max-workers=1', '--no-parallel'] if full_suite else ['--max-workers=2']
-    heap = '-Xms96m -Xmx2560m -XX:ActiveProcessorCount=3' if full_suite else '-Xmx3g'
+    # Filtered suites in separate modules can still start concurrent test JVMs.
+    serialize_tests = len(unit_tasks) > 1 or (bool(unit_tasks) and not tests)
+    workers = ['--max-workers=1', '--no-parallel'] if serialize_tests else ['--max-workers=2']
+    heap = '-Xms96m -Xmx2560m -XX:ActiveProcessorCount=3' if serialize_tests else '-Xmx3g'
     args = [str(jdk/'bin/java.exe'), '-classpath', str(root/'src/gradle/wrapper/gradle-wrapper.jar'),
             'org.gradle.wrapper.GradleWrapperMain', '--project-cache-dir', str(root/'project-cache'),
             '-I', str(root/'outputs.gradle'), '--no-daemon', '--no-watch-fs', *workers,
@@ -178,8 +180,11 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
     if deadline <= start or idle_seconds <= 0:
         raise ValueError('Positive session and idle bounds required')
     src = root/'src'
-    subprocess.run(['git', '-c', 'core.autocrlf=false', 'clone', '--shared', '--quiet', '--no-checkout',
-                    str(source), str(src)], check=True, timeout=60)
+    # Git for Windows probes link support inside .git during clone. The guard can observe
+    # that transient link. Disable the probe only here and reject linked inputs in pin().
+    subprocess.run(['git', '-c', 'core.autocrlf=false', '-c', 'core.symlinks=false',
+                    'clone', '--shared', '--quiet', '--no-checkout', str(source), str(src)],
+                   check=True, timeout=60)
     (root/'outputs.gradle').write_text("allprojects { p -> p.layout.buildDirectory.set(new File(System.getenv('CODEX_GUARD_OUTPUT'), 'builds/' + (p.path == ':' ? 'root' : p.path.substring(1).replace(':','/')))) }\n")
     env = dict(os.environ, JAVA_HOME=str(manifest.get('jdk', JDK)), ANDROID_HOME=str(manifest.get('sdk', SDK)),
                ANDROID_SDK_ROOT=str(manifest.get('sdk', SDK)), GRADLE_USER_HOME=str(manifest.get('gradle_home', Path.home()/'.gradle')),

@@ -1,4 +1,5 @@
 import base64
+import subprocess
 import unittest
 from unittest.mock import patch
 from xml.etree.ElementTree import fromstring
@@ -8,6 +9,17 @@ import network_watch as watch
 
 
 class NetworkWatch(unittest.TestCase):
+    def test_chain_failure_is_partial_and_does_not_echo_untrusted_errors(self):
+        with patch.object(watch.subprocess, 'run') as run:
+            run.return_value = subprocess.CompletedProcess([], 1, b'', b'chain explorer-tip 429\n')
+            result = watch.check(watch.chain)
+            self.assertEqual(result, dict(unavailable='chain probe', stage='explorer-tip', status_code=429))
+            self.assertEqual(watch.coverage(dict(chain=result, triage={})), ('partial', ['chain']))
+            run.return_value = subprocess.CompletedProcess([], 1, b'', b'chain light-block 0')
+            self.assertIsNone(watch.chain()['status_code'])
+            run.return_value = subprocess.CompletedProcess([], 1, b'', b'chain explorer-tip 500\nremote body')
+            self.assertEqual(watch.check(watch.chain), dict(unavailable='CalledProcessError', status_code=None))
+
     def test_activation_requires_both_tips_and_branch(self):
         data = dict(light_tip=3685001, other_tip=3685000, branch='42e13092',
                     hash='a' * 64, other_hash='a' * 64, height=3685000)

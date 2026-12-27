@@ -61,11 +61,21 @@ def quote(mode,incoming,dry=True):
     if (echo['swapType']!=mode or echo['recipient']!=body['recipient'] or echo['refundTo']!=body['refundTo']):
         raise RuntimeError('NEAR quote echo is incompatible; publication stopped')
     if not dry:
+        require_funding_terms(body, echo, result['quote'])
         required=('depositAddress','amountIn','amountInFormatted','amountInUsd','minAmountIn',
                   'amountOut','amountOutFormatted','amountOutUsd','minAmountOut','deadline')
         if any(result['quote'].get(field) is None for field in required):
             raise RuntimeError('NEAR production quote response is incomplete')
     return result
+
+def require_funding_terms(requested, echo, details):
+    for key in ('depositType', 'refundType', 'recipientType'):
+        if echo.get(key) not in (None, requested[key]):
+            raise RuntimeError('Unexpected swap route in production quote')
+    if echo.get('dry') is not False or echo.get('appFees') != []:
+        raise RuntimeError('Expected a live quote without app fees')
+    if echo.get('depositMode') not in (None, 'SIMPLE') or details.get('depositMemo') is not None:
+        raise RuntimeError('Unsupported swap deposit instructions')
 
 def main():
     for mode,incoming in [('FLEX_INPUT',True),('EXACT_INPUT',False),('EXACT_OUTPUT',False)]:

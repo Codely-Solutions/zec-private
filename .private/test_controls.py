@@ -19,6 +19,32 @@ def fixture_directory():
             yield temp
 
 class ControlsTest(unittest.TestCase):
+    def test_unfunded_contract_rejects_unsupported_funding_terms(self):
+        from unittest.mock import patch
+        import live_near
+
+        def simulate(echo_changes, quote_changes):
+            def reply(path, request):
+                self.assertEqual('/v0/quote', path)
+                fields = ('depositAddress amountIn amountInFormatted amountInUsd minAmountIn '
+                          'amountOut amountOutFormatted amountOutUsd minAmountOut deadline')
+                details = dict.fromkeys(fields.split(), 'synthetic')
+                return 200, {'quoteRequest': request | echo_changes, 'quote': details | quote_changes}
+            with patch.object(live_near, 'request', reply):
+                live_near.quote('EXACT_INPUT', False, dry=False)
+
+        simulate({}, {})
+        simulate({'depositMode': 'SIMPLE'}, {})
+        simulate({'depositType': None, 'refundType': None, 'recipientType': None}, {'depositMemo': None})
+        for echo, details in [
+            ({'depositMode': 'MEMO'}, {}), ({}, {'depositMemo': 'private-tag'}),
+            ({'appFees': [{'recipient': 'synthetic', 'fee': 5}]}, {}), ({'dry': True}, {}),
+            ({'depositType': 'INTENTS'}, {}), ({'refundType': 'OTHER'}, {}), ({'recipientType': 'INTENTS'}, {}),
+        ]:
+            with self.subTest(fields=list(echo) + list(details)), self.assertRaises(RuntimeError) as rejection:
+                simulate(echo, details)
+            self.assertNotIn('private-tag', str(rejection.exception))
+
     def test_active_repository_references_follow_transfer(self):
         legacy='Sammy'+'-Lastre/zec-private'
         root=checks.ROOT
@@ -98,9 +124,17 @@ class ControlsTest(unittest.TestCase):
             p.write_text(p.read_text()+'\n// Authorization: Bearer regression\n')
             self.assertTrue(checks.check(root))
             p.write_text(p.read_text().replace('// Authorization: Bearer regression',''))
-            p=root/'ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml'
-            p.write_text(p.read_text().replace('0.25%% included in quote','0.25% included in quote'))
-            self.assertTrue(checks.check(root))
+            from test_quote_rendering_regression import malformed_fee
+            p=root/checks.FEE_RESOURCE
+            original=p.read_bytes()
+            broken=malformed_fee(original)
+            self.assertIn(b'0.25% platform fee',broken)
+            decoy=b'<!--0.25%% included in quote-->'
+            p.write_bytes(broken+decoy)
+            self.assertIn('Platform fee must be included and Android-format safe',checks.check(root))
+            for invalid in (broken+decoy,original+decoy,original.replace(b'private_provider_costs_included',b'other')):
+                with self.assertRaises(RuntimeError):
+                    malformed_fee(invalid)
 
     def test_excluded_integrations_cannot_return(self):
         from check_exclusions import check

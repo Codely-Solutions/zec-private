@@ -35,20 +35,31 @@ default {throw 'Unhandled field'}
 return $fields
 }
 try{
+$stage='light-info'
 $info=Read-Fields (Get-PublicChainFrame GetLightdInfo @())
 if([Text.Encoding]::ASCII.GetString($info[4]) -ne 'main'){throw 'Unexpected network'}
 $branch=[Text.Encoding]::ASCII.GetString($info[6])
+$stage='light-tip'
 $tip=Read-Fields (Get-PublicChainFrame GetLatestBlock @())
+$stage='explorer-tip'
 $other=(Invoke-RestMethod https://api.blockchair.com/zcash/stats -TimeoutSec 15).data
 $height=[math]::Min([long]3685000,[math]::Min([long]$tip[1],[long]$other.best_block_height))
 if($height -lt 1){throw "Invalid tip"}
 $encoded=@(8)
 for($v=$height;$v -ge 128;$v=$v -shr 7){$encoded+=128+($v -band 127)}
 $encoded+=$v
+$stage='light-block'
 $block=Read-Fields (Get-PublicChainFrame GetBlock $encoded)
 if($block[2] -ne $height -or $block[3].Length -ne 32){throw 'Incorrect block'}
 [array]::Reverse($block[3])
 $hash=[Convert]::ToHexString($block[3]).ToLowerInvariant()
+$stage='explorer-block'
 $bc=(Invoke-RestMethod "https://api.blockchair.com/zcash/dashboards/block/$height" -TimeoutSec 15).data."$height".block
 [ordered]@{height=$height; hash=$hash; other_hash=$bc.hash; light_tip=$tip[1]; other_tip=$other.best_block_height; branch=$branch} | ConvertTo-Json -Compress
+}catch{
+    # Only emit a local stage and optional HTTP status. Never copy remote errors into the report.
+    $code=[int]$_.Exception.Response.StatusCode
+    if(!$code){$code=[int]$_.Exception.GetBaseException().StatusCode}
+    [Console]::Error.WriteLine("chain $stage $code")
+    exit 1
 }finally{$client.Dispose()}

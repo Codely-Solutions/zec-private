@@ -98,7 +98,7 @@ def run(root, stop):
             # The safety warning remains enabled; its Continue only requests a quote.
             for _ in range(6):
                 state=action('snapshot')
-                if 'no refunds under $300' in labels(state):
+                if {'mistakes under $300', 'no refunds under $300'} & labels(state):
                     click('Continue')
                     break
                 if 'review quote' in labels(state):break

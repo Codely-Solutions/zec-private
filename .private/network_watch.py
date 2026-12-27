@@ -134,9 +134,15 @@ def stable_target():
 
 def chain():
     script = Path(__file__).with_name('nu8_chain.ps1')
-    raw = subprocess.check_output(['pwsh', '-NoProfile', '-File', str(script)],
-                                  stderr=subprocess.DEVNULL, timeout=85)
-    data = json.loads(raw)
+    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script)],
+                            capture_output=True, timeout=85)
+    if result.returncode:
+        failure = re.fullmatch(rb'chain (light-info|light-tip|explorer-tip|light-block|explorer-block) (0|[1-5][0-9]{2})',
+                               result.stderr.strip())
+        if failure:
+            return dict(unavailable='chain probe', stage=failure[1].decode(), status_code=int(failure[2]) or None)
+        result.check_returncode()
+    data = json.loads(result.stdout)
     return dict(status=chain_status(data), **data)
 
 
