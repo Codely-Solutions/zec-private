@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PROCESSING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.isZCashAsset
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapData
@@ -91,7 +92,7 @@ class SwapDetailVM(
                         )
                     },
                     minimumDeposit = swapData.status?.let { report ->
-                        if (report.destinationAsset is ZecSimpleSwapAsset) report.minimumAmountIn?.let { amount ->
+                        if (report.destinationAsset.isZCashAsset) report.minimumAmountIn?.let { amount ->
                             TransactionDetailInfoRowState(
                                 title = stringRes(R.string.private_minimum_deposit),
                                 message = stringResByCurrencyNumber(
