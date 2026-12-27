@@ -2,7 +2,9 @@
 
 The quote is an estimate of output. Its minimum output is the provider's base-unit guarantee converted using the destination asset's decimals. Token amounts, deposit totals and that minimum retain exact asset precision; compact fiat formatting is not suitable for a token guarantee because it may round upward. The review shows the minimum for floating-output swaps.
 
-For incoming FLEX_INPUT, expandable **Quote details** shows the provider's positive `minAmountIn` at exact origin-asset precision. The minimum must reach the deposit address before the quote expires. The deposit screen displays and copies the suggested `amountIn`.
+For incoming FLEX_INPUT, review and funding show **Minimum deposit** at full asset precision when the provider supplies a valid `minAmountIn`. The deposit must arrive after fees by the earlier of the request and quote deadlines. The suggested amount is still `amountIn`.
+
+For an incomplete deposit, **Refresh status** checks with the provider. Show the shortfall only when a positive deposit is below the verified minimum. The saved address in **Swap Details** can be copied for lookup. Do not reuse it for a new swap.
 
 For EXACT_OUTPUT, `amountIn` is the deposit including the input allowance; `minAmountIn` is the minimum input, not a maximum. Both must be positive integer atomic amounts, with `minAmountIn <= amountIn` and `minAmountIn >= floor(amountIn × (10000 − requestedBps) / 10000)`. The included allowance is their difference. Its ZEC and fiat values share the quote's input valuation; the explanatory row never increases the funded total. Fund the exact amount reviewed. See the provider's [quote contract](https://docs.near-intents.org/api-reference/oneclick/get-quote).
 
