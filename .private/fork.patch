@@ -128831,10 +128831,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..e2e0ebee2
+index 000000000..122ee3aa5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,505 @@
+@@ -0,0 +1,507 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -129201,7 +129201,9 @@ index 000000000..e2e0ebee2
 +
 +    @Test
 +    fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
-+        val report = status(SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
++        val report = status(
++            SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset()
++        )
 +        val stale = SwapQuoteStatusData(report, isLoading = false, error = IllegalStateException("unavailable"))
 +        val screen = state(data(sent, swapMetadata(SwapStatus.PENDING), stale))
 +        val button = assertNotNull(screen.primaryButton)

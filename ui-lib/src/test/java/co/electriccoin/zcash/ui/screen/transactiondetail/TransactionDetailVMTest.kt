@@ -364,7 +364,9 @@ class TransactionDetailVMTest {
 
     @Test
     fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
-        val report = status(SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val report = status(
+            SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset()
+        )
         val stale = SwapQuoteStatusData(report, isLoading = false, error = IllegalStateException("unavailable"))
         val screen = state(data(sent, swapMetadata(SwapStatus.PENDING), stale))
         val button = assertNotNull(screen.primaryButton)

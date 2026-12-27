@@ -3137,7 +3137,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt": "31db98f88e46a5d80497acd3b4f3b7e275efcec2f74a1dbfa9016c49ff8dcdc6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt": "145bf98e608292da96e89ba1429f9d5128675e26e5b5a0388f8d3eb5b23157af",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailTimingTest.kt": "694bfbcd98afda55a6f80a92ba5aa665c43215034b1dfa1494a77fc392a6d216",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt": "3c4a383c7948e0a635a7ca90968147ffa7686606650883fb1aec5e28bba0c636",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt": "80a65c28055b9b249ec4acd8365faa4d08019eb4c92d4f2c25996ed92fb6bac8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt": "b6044bb2cfe81e7eb70052f639f15590aca9ef4e7413bfc343a89b7bdb29c6ef",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt": "f1f79c51b5bda0e2310f2d2bf0ed9349f596003fc41f8a05f0a68c241c8c2542",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt": "7a3c6768669ef42dec22314c14760cd8663d2a61888f96044e0baffad3a5a4da",
