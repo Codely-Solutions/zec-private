@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.screen.balances.spendable
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -37,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.compose.BalancePrivacyIcon
 import co.electriccoin.zcash.ui.common.compose.ZashiTooltipBox
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
@@ -89,6 +88,7 @@ fun BottomSheetContent(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
+    val visible = LocalBalancesAvailable.current
     val hazeState = rememberZashiFrostState()
     var headerHeight by remember { mutableStateOf(0.dp) }
     Box(modifier = modifier) {
@@ -106,26 +106,29 @@ fun BottomSheetContent(
                     )
         ) {
             Text(
-                text = state.message.getValue(),
+                text = if (visible) state.message.getValue() else stringResource(R.string.private_balance_hidden),
                 color = ZashiColors.Text.textTertiary,
                 style = ZashiTypography.textMd
             )
-            Spacer(32.dp)
-            val rows = if (LocalBalancesAvailable.current) state.rows else state.rows.filterNot { it.hideWhenPrivate }
+            val rows = if (visible) state.rows else emptyList()
+            if (rows.isNotEmpty()) Spacer(32.dp)
             rows.forEachIndexed { index, state ->
                 if (index != 0) {
                     Spacer(12.dp)
                 }
                 BalanceActionRow(state)
             }
-            state.shieldButton?.let {
+            state.shieldButton?.takeIf { visible }?.let {
                 Spacer(32.dp)
                 BalanceShieldButton(it)
             }
             Spacer(36.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
-                state = state.positive
+                state = if (visible) state.positive else ButtonState(
+                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
+                    onClick = state.onBack,
+                )
             )
         }
 
@@ -236,7 +239,8 @@ private fun BalanceRowInfo(info: StringResource) {
 @Composable
 private fun BalanceRowIcon(icon: ImageResource) {
     when (icon) {
-        is ImageResource.ByDrawable, is ImageResource.Layered -> icon.Compose(modifier = Modifier.size(20.dp))
+        is ImageResource.ByDrawable -> BalancePrivacyIcon(icon.resource, Modifier.size(20.dp))
+        is ImageResource.Layered -> icon.Compose(modifier = Modifier.size(20.dp))
         ImageResource.Loading -> LottieProgress(modifier = Modifier.size(20.dp))
         is ImageResource.DisplayString -> Unit
     }
@@ -268,10 +272,7 @@ private fun BalanceShieldButton(state: SpendableBalanceShieldButtonState) {
                         maxLines = 1
                     )
                     Spacer(4.dp)
-                    Image(
-                        painter = painterResource(R.drawable.ic_transparent_small),
-                        contentDescription = null
-                    )
+                    BalancePrivacyIcon(R.drawable.ic_transparent_small)
                 }
                 Spacer(4.dp)
                 ZashiAutoSizeText(

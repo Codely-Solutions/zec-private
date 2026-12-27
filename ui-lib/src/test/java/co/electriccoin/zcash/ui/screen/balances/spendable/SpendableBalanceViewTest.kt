@@ -17,6 +17,20 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import androidx.compose.ui.test.assertIsNotEnabled
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import co.electriccoin.zcash.ui.common.compose.BalancePrivacyIcon
+import co.electriccoin.zcash.ui.design.theme.AppearanceMode
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,13 +45,39 @@ class SpendableBalanceViewTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun hidingAmountsAlsoHidesThePublicFundsRow() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun balanceIconsContrastWhenTheWalletOverridesDayMode() {
+        val icons = listOf(R.drawable.ic_balance_shield, R.drawable.ic_transparent_small)
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
+                Row {
+                    icons.forEach { id ->
+                        Box(Modifier.testTag(id.toString()).background(MaterialTheme.colorScheme.surface)) {
+                            BalancePrivacyIcon(id)
+                        }
+                    }
+                }
+            }
+        }
+        icons.forEach { id ->
+            val pixels = compose.onNodeWithTag(id.toString()).captureToImage().toPixelMap()
+            val surface = pixels[0, 0].luminance()
+            val ink = (0 until pixels.width).maxOf { x ->
+                (0 until pixels.height).maxOf { y -> pixels[x, y].luminance() }
+            }
+            assertTrue((ink + 0.05f) / (surface + 0.05f) >= 3f)
+        }
+    }
+
+    @Test
+    fun hiddenBalancesDoNotRevealFundingStatusOrShieldingEligibility() {
         val visible = mutableStateOf(true)
         val row = SpendableBalanceRowState(
-            stringRes("Post-quantum"), imageRes(R.drawable.ic_balance_shield), stringRes("57"), hideWhenPrivate = true
+            stringRes("Post-quantum"), imageRes(R.drawable.ic_balance_shield), stringRes("57")
         )
         val state = SpendableBalanceState(
-            stringRes("Balance"), stringRes(""), listOf(row), null,
+            stringRes("Balance"), stringRes("Pending funds"), listOf(row),
+            SpendableBalanceShieldButtonState(Zatoshi(500_000), {}),
             ButtonState(text = stringRes("Dismiss"), onClick = {}), {}
         )
         compose.setContent {
@@ -50,6 +90,13 @@ class SpendableBalanceViewTest {
         compose.onNodeWithText("Post-quantum").assertIsDisplayed()
         compose.runOnIdle { visible.value = false }
         compose.onNodeWithText("Post-quantum").assertDoesNotExist()
+        compose.onNodeWithText("Pending funds").assertDoesNotExist()
+        compose.onNodeWithText("Dismiss").assertDoesNotExist()
+        val context = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(context.getString(R.string.smartBanner_content_shield_button)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.private_balance_hidden)).assertIsDisplayed()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithText("Pending funds").assertIsDisplayed()
     }
 
     @Test

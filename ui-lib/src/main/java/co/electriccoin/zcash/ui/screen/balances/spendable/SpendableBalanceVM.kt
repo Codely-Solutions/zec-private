@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
-import cash.z.ecc.sdk.extension.typicalFee
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -17,7 +16,6 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
-import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.loadingImageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -103,13 +101,7 @@ class SpendableBalanceVM(
                 }
             }
 
-        val shielding =
-            stringRes(
-                R.string.balances_infoShielding,
-                CURRENCY_TICKER,
-                stringRes(Zatoshi.typicalFee, HIDDEN),
-                CURRENCY_TICKER
-            ).takeIf { canShield }
+        val shielding = stringRes(R.string.balances_infoShielding, CURRENCY_TICKER).takeIf { canShield }
 
         return if (pending != null && shielding != null) {
             pending + stringRes("\n\n") + shielding
@@ -141,23 +133,21 @@ class SpendableBalanceVM(
             ),
             SpendableBalanceRowState(
                 title = stringRes(R.string.private_pq_spendable),
-                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+                icon = imageRes(R.drawable.ic_transparent_small),
                 value = stringRes(balances.spendablePq),
                 info = stringRes(R.string.private_pq_spending_help),
-                hideWhenPrivate = true,
             ).takeIf { balances.pqTotal.value > 0 },
             balances.pqTotal.takeIf { it > balances.spendablePq }?.let { total ->
                 SpendableBalanceRowState(
                     title = stringRes(R.string.private_pq_unavailable),
-                    icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+                    icon = imageRes(R.drawable.ic_transparent_small),
                     value = stringRes(total - balances.spendablePq),
                     info = stringRes(R.string.private_pq_unavailable_help),
-                    hideWhenPrivate = true,
                 )
             },
             SpendableBalanceRowState(
                 title = stringRes(R.string.private_balance_transparent_row),
-                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+                icon = imageRes(R.drawable.ic_transparent_small),
                 value = stringRes(balances.totalTransparentBalance),
                 info = stringRes(
                     R.string.private_balance_transparent_help,
@@ -168,7 +158,6 @@ class SpendableBalanceVM(
                 title = stringRes(R.string.private_locked_funds),
                 icon = imageRes(R.drawable.ic_balance_shield),
                 value = stringRes(balances.locked),
-                hideWhenPrivate = true,
             ).takeIf { balances.locked.value > 0 },
             when {
                 balances.pendingShieldedBalance > Zatoshi(0) -> {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="private_balance_hidden">Los saldos están ocultos. Muéstralos en Inicio para ver los detalles.</string>
     <string name="private_balance_transparent_remainder">Queda un pequeño saldo transparente sin proteger.</string>
     <string name="private_balance_transparent_row">Transparente (sin proteger)</string>
     <string name="private_balance_transparent_help">Proteger fondos requiere una comisión de red de Zcash. La billetera lo permite para saldos transparentes superiores a %1$s.</string>

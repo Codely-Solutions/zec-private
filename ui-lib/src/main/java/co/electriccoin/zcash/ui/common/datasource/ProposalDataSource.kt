@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.SHIELDING_THRESHOLD_ZATOSHI
 import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
@@ -291,7 +292,7 @@ class ProposalDataSourceImpl(
                 val newProposal =
                     synchronizer.proposeShielding(
                         account = account.sdkAccount,
-                        shieldingThreshold = Zatoshi(DEFAULT_SHIELDING_THRESHOLD),
+                        shieldingThreshold = Zatoshi(SHIELDING_THRESHOLD_ZATOSHI),
                         // Using empty string for memo to clear the default memo prefix value defined in the SDK
                         memo = "",
                         // Using null will select whichever of the account's trans. receivers has funds to shield
@@ -652,7 +653,6 @@ data class MigrationSweepTransactionProposal(
 ) : TransactionProposal
 
 private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-private const val DEFAULT_SHIELDING_THRESHOLD = 100000L
 private const val MULTI_SUBMIT_TAG = "[MultiSubmit]"
 private const val MULTI_SUBMIT_PCZT_TAG = "[MultiSubmit/PCZT]"
 private const val MULTI_SUBMIT_EMPTY_TRANSACTION_CODE = -1

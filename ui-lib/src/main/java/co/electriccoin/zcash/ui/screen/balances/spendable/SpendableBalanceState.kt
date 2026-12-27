@@ -20,7 +20,6 @@ data class SpendableBalanceRowState(
     val icon: ImageResource,
     val value: StringResource,
     val info: StringResource? = null,
-    val hideWhenPrivate: Boolean = false,
 )
 
 data class SpendableBalanceShieldButtonState(

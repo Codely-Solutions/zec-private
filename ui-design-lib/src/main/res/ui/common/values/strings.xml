@@ -424,10 +424,8 @@
     <string name="smartBanner_help_shield_notNow">Not now</string>
     <string name="smartBanner_help_shield_doNotShowAgain">Do not show this message again.</string>
     <string name="smartBanner_help_shield_title">Always Shield Transparent Funds</string>
-    <string name="smartBanner_help_shield_info1">To protect user privacy, ZEC Private doesn\'t support spending transparent
-        %s. Tap the \"Shield\" button below to make your transparent funds spendable and your total ZEC Private balance private. </string>
-    <string name="smartBanner_help_shield_info2">This will create a shielding in-wallet transaction, consolidating your
-        transparent and shielded funds. (Typical fee: &lt; %1$s %2$s)</string>
+    <string name="smartBanner_help_shield_info1">Shielding moves transparent %1$s into your shielded balance. It cannot hide past activity on a public address.</string>
+    <string name="smartBanner_help_shield_info2">A network fee is deducted from the funds you shield. The fee depends on the transaction.</string>
     <string name="smartBanner_help_diconnected_info">Sync has paused. Check your internet connection. If other apps work, the wallet server or your selected route may be unavailable. Try again later.</string>
     <string name="smartBanner_help_restore_title">Wallet Restore in Progress</string>
     <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
@@ -458,7 +456,7 @@
     <string name="balances_everythingDone">All your funds are shielded and spendable.</string>
     <string name="balances_infoPending">Pending receipt of change from a prior transaction.</string>
     <string name="balances_infoSyncing">ZEC Private is scanning the blockchain to make sure your balances are displayed correctly.</string>
-    <string name="balances_infoShielding">Shield your transparent %1$s to make it spendable and private. Doing so will create a shielding in-wallet transaction, consolidating your transparent and shielded funds. (Typical fee: %2$s %3$s)</string>
+    <string name="balances_infoShielding">Shield transparent %1$s to spend it privately. A variable network fee is deducted from the funds you shield.</string>
     <string name="balances_spendableBalance">Shielded (Spendable)</string>
     <string name="balances_pending">Pending</string>
     <string name="crosspay_pay">Pay</string>

@@ -14,9 +14,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import cash.z.ecc.android.sdk.model.Zatoshi
-import cash.z.ecc.sdk.extension.typicalFee
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.compose.BalancePrivacyIcon
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.Spacer
@@ -29,7 +28,6 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
-import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -59,11 +57,7 @@ fun ShieldFundsInfoView(
         )
         Spacer(24.dp)
         Text(
-            stringRes(
-                R.string.smartBanner_help_shield_info2,
-                stringRes(Zatoshi.typicalFee, HIDDEN),
-                CURRENCY_TICKER,
-            ).getValue(),
+            stringResource(R.string.smartBanner_help_shield_info2),
             color = ZashiColors.Text.textTertiary,
             style = ZashiTypography.textMd,
         )
@@ -81,7 +75,7 @@ fun ShieldFundsInfoView(
                     fontWeight = FontWeight.Medium,
                 )
                 Spacer(4.dp)
-                Image(painterResource(R.drawable.ic_transparent_small), contentDescription = null)
+                BalancePrivacyIcon(R.drawable.ic_transparent_small)
             }
             Spacer(4.dp)
             Text(

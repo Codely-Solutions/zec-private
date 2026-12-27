@@ -59,7 +59,8 @@ fun BalanceWidget(state: BalanceWidgetState, modifier: Modifier = Modifier) {
             showDust = state.showDust
         )
 
-        state.button?.let {
+        val visible = LocalBalancesAvailable.current
+        state.button?.takeIf { visible }?.let {
             Spacer(12.dp)
             BalanceWidgetButton(it)
         }

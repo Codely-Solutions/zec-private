@@ -9,8 +9,3 @@ val Zatoshi.Companion.ZERO: Zatoshi
 const val FIAT_ZATOSHI_INCREMENT = 5_000L
 
 fun Zatoshi.floor(): Zatoshi = Zatoshi(value - value % FIAT_ZATOSHI_INCREMENT)
-
-val Zatoshi.Companion.typicalFee: Zatoshi
-    get() = Zatoshi(TYPICAL_FEE)
-
-private const val TYPICAL_FEE = 100000L

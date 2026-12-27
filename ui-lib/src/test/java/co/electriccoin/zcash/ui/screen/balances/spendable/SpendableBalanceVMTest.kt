@@ -24,7 +24,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -53,7 +52,10 @@ class SpendableBalanceVMTest {
 
             val shieldButton = assertNotNull(state.shieldButton)
             assertEquals(TRANSPARENT, shieldButton.amount)
-            assertNotEquals(stringRes(""), state.message)
+            assertEquals(
+                stringRes(R.string.balances_infoShielding, co.electriccoin.zcash.ui.util.CURRENCY_TICKER),
+                state.message,
+            )
             assertEquals(stringRes(co.electriccoin.zcash.ui.design.R.string.balances_dismiss), state.positive.text)
         }
 
@@ -135,11 +137,10 @@ class SpendableBalanceVMTest {
         }
 
     @Test
-    fun lockedNotesAreListedSeparatelyAndHiddenInPrivateMode() = runTest {
+    fun lockedNotesAreListedSeparately() = runTest {
         val state = stateFor(account(true, BALANCES.copy(locked = Zatoshi(13))))
         val row = state.rows.single { it.title == stringRes(R.string.private_locked_funds) }
         assertEquals(stringRes(Zatoshi(13)), row.value)
-        assertEquals(true, row.hideWhenPrivate)
     }
 
     @Test
@@ -158,7 +159,6 @@ class SpendableBalanceVMTest {
         val row = state.rows.single { it.title == stringRes(R.string.private_pq_unavailable) }
         assertEquals(stringRes(balances.pqTotal), row.value)
         assertEquals(stringRes(R.string.private_pq_unavailable_help), row.info)
-        assertEquals(true, row.hideWhenPrivate)
         assertEquals(null, state.shieldButton)
     }
 

@@ -397,8 +397,8 @@
     <string name="smartBanner_help_shield_notNow">Ahora no</string>
     <string name="smartBanner_help_shield_doNotShowAgain">No volver a mostrar este mensaje.</string>
     <string name="smartBanner_help_shield_title">Siempre Proteger Fondos Transparentes</string>
-    <string name="smartBanner_help_shield_info1">Para proteger la privacidad del usuario, ZEC Private no permite gastar %s transparentes. Toca el botón "Proteger" abajo para hacer que tus fondos transparentes sean utilizables y tu balance total en ZEC Private sea privado.</string>
-    <string name="smartBanner_help_shield_info2">Esto creará una transacción de protección dentro de la wallet, consolidando tus fondos transparentes y protegidos. (Comisión típica: %1$s %2$s)</string>
+    <string name="smartBanner_help_shield_info1">Al proteger tus %1$s transparentes, pasan a tu saldo protegido. La actividad anterior de la dirección pública seguirá visible.</string>
+    <string name="smartBanner_help_shield_info2">Se descuenta una comisión de red de los fondos que proteges. El importe depende de la transacción.</string>
     <string name="smartBanner_content_disconnected_title">Wallet Desconectada</string>
     <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Revisa tu conexión a internet. Si otras apps funcionan, es posible que el servidor o la ruta que elegiste no estén disponibles. Vuelve a intentarlo más tarde.</string>
     <string name="smartBanner_help_restore_title">Restauración de Wallet en Progreso</string>
@@ -426,7 +426,7 @@
     <string name="balances_everythingDone">Todos tus fondos están protegidos y disponibles.</string>
     <string name="balances_infoPending">Pendiente de recibir el cambio de una transacción previa.</string>
     <string name="balances_infoSyncing">ZEC Private está escaneando la blockchain para asegurar que tus balances se muestren correctamente.</string>
-    <string name="balances_infoShielding">Protege tu %1$s transparente para hacerlo utilizable y privado. Esto creará una transacción de protección dentro de la wallet, consolidando tus fondos transparentes y protegidos. (Comisión típica: %2$s %3$s)</string>
+    <string name="balances_infoShielding">Protege tus %1$s transparentes para gastarlos de forma privada. Se descuenta una comisión de red variable de los fondos que proteges.</string>
     <string name="balances_spendableBalance">Protegido (Disponible)</string>
     <string name="balances_pending">Pendiente</string>
     <string name="crosspay_pay">Pagar</string>
