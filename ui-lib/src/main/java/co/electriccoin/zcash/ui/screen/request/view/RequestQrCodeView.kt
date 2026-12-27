@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
@@ -62,7 +64,7 @@ internal fun RequestQrCodeView(
 
             is WalletAddress.Unified, is WalletAddress.Sapling -> {
                 ZashiBadge(
-                    text = stringResource(id = R.string.component_maxPrivacy),
+                    text = stringResource(id = R.string.request_shielded_payment),
                     leadingIconVector = painterResource(id = R.drawable.ic_solid_check),
                     colors =
                         ZashiBadgeColors(
@@ -87,11 +89,27 @@ internal fun RequestQrCodeView(
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
 
+        if (state.request.qrCodeState.memo.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.request_qr_memo_disclosure),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textSecondary,
+            )
+            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
+        }
         QrCode(
             requestState = state,
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 
+        TextButton(onClick = state.onCopyPaymentLink) {
+            val label = if (state.request.qrCodeState.memo.isNotBlank()) {
+                R.string.request_copy_payment_link_memo
+            } else {
+                R.string.request_copy_payment_link
+            }
+            Text(stringResource(label))
+        }
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
     }
 }

@@ -23,6 +23,18 @@ class ProcessReviewedFundingTest {
     private val account = EditAccountFixtures.zodl()
 
     @Test
+    fun duplicateDepositCannotReachWalletOrNotifyProvider() = runTest {
+        coEvery { metadata.reserveSwapFunding(any()) } returns false
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps)
+        assertFailsWith<IllegalStateException> {
+            funding.submitReviewedFunding(proposal, account, { true }) {
+                throw AssertionError("Duplicate deposit reached the wallet")
+            }
+        }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction(any(), any()) }
+    }
+
+    @Test
     fun revokedApprovalAfterReservationRecordsOnlyItsOwnRefusal() = runTest {
         var allowed = true
         lateinit var reserved: SwapFundingReservation

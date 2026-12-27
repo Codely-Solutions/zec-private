@@ -31,6 +31,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -122,10 +123,17 @@ class ShieldFundsUseCaseTest {
             val result = SubmitResult.Partial(txIds = listOf("a", "b"), statuses = listOf("success", "notAttempted"))
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
+            val session = AppAccessSession().apply { unlock() }
+            useCase(result, navigateToError, session = session)(false) { true }
             advanceUntilIdle()
 
-            verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
+            val report = slot<ErrorArgs.ShieldingError>()
+            verify(exactly = 1) { navigateToError(capture(report), any()) }
+            assertEquals(result, report.captured.error)
+            assertEquals(true, report.captured.permitsReport())
+            session.lock()
+            session.unlock()
+            assertEquals(false, report.captured.permitsReport())
         }
 
     @Test
@@ -137,7 +145,9 @@ class ShieldFundsUseCaseTest {
             useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
             advanceUntilIdle()
 
-            verify(exactly = 1) { navigateToError(ErrorArgs.ShieldingError(result), any()) }
+            verify(exactly = 1) {
+                navigateToError(match<ErrorArgs> { it is ErrorArgs.ShieldingError && it.error == result }, any())
+            }
         }
 
     @Test
@@ -175,7 +185,7 @@ class ShieldFundsUseCaseTest {
             advanceUntilIdle()
             verify { navigator.approvedSignRoute("shield") }
             assertEquals(!leave, command is NavigationCommand.Forward)
-            verify(exactly = if (leave) 0 else 1) { messages.onShieldingInitiated() }
+            verify(exactly = if (leave) 0 else 1) { messages.onShieldingInitiated(any()) }
             verify(exactly = if (leave) 1 else 0) { pipeline.clear(shield) }
             verify(exactly = 0) { pipeline.clear() }
         }
@@ -294,15 +304,17 @@ class ShieldFundsUseCaseTest {
         )
         shield(true) { true }
         advanceUntilIdle()
-        verify(exactly = 0) { messages.onShieldingInitiated() }
+        verify(exactly = 0) { messages.onShieldingInitiated(any()) }
         coVerify(exactly = 0) { software.submitShield(any(), any()) }
         verify(exactly = 1) { errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError }, any()) }
 
         available = true
         shield(false) { true }
         advanceUntilIdle()
-        verify(exactly = 1) { messages.onShieldingInitiated() }
-        verify(exactly = 1) { errors(ErrorArgs.ShieldingError(failure), any()) }
+        verify(exactly = 1) { messages.onShieldingInitiated(account) }
+        verify(exactly = 1) {
+            errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError && it.error == failure }, any())
+        }
     }
 
     @Test
@@ -331,8 +343,9 @@ class ShieldFundsUseCaseTest {
         submitResult: SubmitResult,
         navigateToError: NavigateToErrorUseCase,
         router: NavigationRouter = mockk(relaxed = true),
+        session: AppAccessSession = AppAccessSession().apply { unlock() },
     ) = ShieldFundsUseCase(
-        access = AppAccessSession().apply { unlock() },
+        access = session,
         keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
         ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true),
         ledgerNavigator = mockk<LedgerNavigator>(relaxed = true),

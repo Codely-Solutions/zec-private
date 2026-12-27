@@ -17,6 +17,7 @@ enum class SwapQuoteMismatchType(
     ORIGIN_ASSET(R.string.swap_mismatch_type_originAsset),
     DESTINATION_ASSET(R.string.swap_mismatch_type_destinationAsset),
     SWAP_TYPE(R.string.swap_mismatch_type_swapType),
+    FUNDING_TERMS(R.string.swap_mismatch_type_fundingTerms),
     SLIPPAGE_TOLERANCE(R.string.swap_mismatch_type_slippageTolerance),
     INPUT_AMOUNT(R.string.swap_mismatch_type_inputAmount),
     OUTPUT_AMOUNT(R.string.swap_mismatch_type_outputAmount),

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.work
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -59,25 +60,24 @@ class DeleteDiagnosticExportWorker(
         private const val RETENTION_HOURS = 1L
 
         /** Android may defer this cleanup while the app is force-stopped or background work is restricted. */
-        fun schedule(context: Context, file: File) = schedule(context, file, qr = false)
+        fun schedule(context: Context, file: File) =
+            enqueue(context, workDataOf(FILE_NAME to file.name, QR_IMAGE to false))
+
+        internal fun scheduleQr(context: Context, file: File) =
+            enqueue(context, workDataOf(FILE_NAME to file.name, QR_IMAGE to true))
 
         internal fun scheduleTax(context: Context, file: File) {
             val staging = checkNotNull(file.parentFile).name
             require(TAX_PATTERN.matches(staging))
+            enqueue(context, workDataOf(FILE_NAME to file.name, TAX_STAGING to staging))
+        }
+
+        private fun enqueue(context: Context, data: Data) {
             val work = OneTimeWorkRequestBuilder<DeleteDiagnosticExportWorker>()
-                .setInputData(workDataOf(FILE_NAME to file.name, TAX_STAGING to staging))
+                .setInputData(data)
                 .setInitialDelay(RETENTION_HOURS, TimeUnit.HOURS)
                 .build()
             WorkManager.getInstance(context).enqueue(work).result.get(ENQUEUE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         }
-
-        internal fun scheduleQr(context: Context, file: File) = schedule(context, file, qr = true)
-
-        private fun schedule(context: Context, file: File, qr: Boolean) = WorkManager.getInstance(context).enqueue(
-            OneTimeWorkRequestBuilder<DeleteDiagnosticExportWorker>()
-                .setInputData(workDataOf(FILE_NAME to file.name, QR_IMAGE to qr))
-                .setInitialDelay(RETENTION_HOURS, TimeUnit.HOURS)
-                .build()
-        )
     }
 }

@@ -10,7 +10,8 @@ data class RestoreSeedState(
     val dialogButton: IconButtonState,
     val nextButton: ButtonState?,
     val pasteButton: ButtonState? = null,
-    val isPasteError: Boolean = false
+    val isPasteError: Boolean = false,
+    val isPhraseError: Boolean = false,
 )
 
 data class RestoreSeedSuggestionsState(

@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
-import cash.z.ecc.android.sdk.model.AccountUuid
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.LedgerDeviceDataSource
@@ -36,13 +38,15 @@ class PairLedgerDeviceUseCase(
         device: LedgerBluetoothDevice,
         zip32AccountIndex: Zip32AccountIndex,
     ): PairLedgerDeviceResult {
+        val request = ledgerRepairTargetRepository.current()
         val pairing = ledgerDeviceDataSource.pair(device, zip32AccountIndex)
         val ledgerAccounts = accountDataSource.getAllAccounts().filterIsInstance<LedgerAccount>()
         val existing = ledgerAccounts.firstOrNull { account -> account.sdkAccount.ufvk == pairing.ufvk.encoding }
-        val target = ledgerRepairTargetRepository.get()
+        currentCoroutineContext().ensureActive()
+        check(ledgerRepairTargetRepository.current() === request) { "Pairing request changed" }
         return when {
-            target != null -> {
-                repair(target, existing, pairing)
+            request.accountUuid != null -> {
+                repair(request, existing, pairing)
             }
 
             existing == null && ledgerAccounts.isNotEmpty() -> {
@@ -51,8 +55,7 @@ class PairLedgerDeviceUseCase(
             }
 
             existing == null -> {
-                ledgerPairingRepository.set(pairing)
-                PairLedgerDeviceResult.Paired
+                PairLedgerDeviceResult.Paired(ledgerPairingRepository.set(pairing))
             }
 
             existing.isBound -> {
@@ -61,19 +64,18 @@ class PairLedgerDeviceUseCase(
             }
 
             else -> {
-                rebind(existing, pairing)
+                rebind(existing, pairing, request)
             }
         }
     }
 
     private suspend fun repair(
-        target: AccountUuid,
+        request: LedgerRepairTargetRepository.Request,
         existing: LedgerAccount?,
         pairing: LedgerAccountPairing,
     ): PairLedgerDeviceResult =
-        if (existing != null && existing.sdkAccount.accountUuid == target) {
-            ledgerRepairTargetRepository.clear()
-            rebind(existing, pairing)
+        if (existing != null && existing.sdkAccount.accountUuid == request.accountUuid) {
+            rebind(existing, pairing, request)
         } else {
             ledgerPairingRepository.clear()
             PairLedgerDeviceResult.WrongLedger
@@ -82,19 +84,23 @@ class PairLedgerDeviceUseCase(
     private suspend fun rebind(
         existing: LedgerAccount,
         pairing: LedgerAccountPairing,
+        request: LedgerRepairTargetRepository.Request,
     ): PairLedgerDeviceResult {
         ledgerPairingRepository.clear()
-        ledgerAccountBindingProvider.save(
+        val attempt = currentCoroutineContext()
+        val saved = ledgerAccountBindingProvider.saveIfAllowed(
             accountUuid = existing.sdkAccount.accountUuid,
             deviceIdentityEncoding = pairing.binding.deviceIdentity.encoding,
             zip32AccountIndex = pairing.binding.zip32AccountIndex.index,
-        )
+        ) { attempt.isActive && ledgerRepairTargetRepository.current() === request }
+        attempt.ensureActive()
+        check(saved && ledgerRepairTargetRepository.finish(request)) { "Pairing request changed" }
         return PairLedgerDeviceResult.Rebound(existing)
     }
 }
 
 sealed interface PairLedgerDeviceResult {
-    data object Paired : PairLedgerDeviceResult
+    data class Paired(val pairingId: String) : PairLedgerDeviceResult
 
     data class AlreadyAdded(
         val account: WalletAccount

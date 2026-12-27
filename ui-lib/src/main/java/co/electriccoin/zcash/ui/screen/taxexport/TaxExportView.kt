@@ -8,8 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -18,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
@@ -103,12 +110,12 @@ private fun Content(
             color = ZashiColors.Text.textPrimary
         )
 
-        if (state.failed || state.missingFee) {
+        Spacer(Modifier.height(16.dp))
+        YearSelector(state)
+        state.error?.let { message ->
             Spacer(Modifier.height(12.dp))
             Text(
-                text = stringResource(
-                    if (state.missingFee) R.string.taxExport_missingFee else R.string.taxExport_failed
-                ),
+                text = message.getValue(),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textPrimary
             )
@@ -121,6 +128,39 @@ private fun Content(
         )
     }
 }
+
+@Composable
+private fun YearSelector(state: TaxExportState) {
+    val enabled = state.exportButton.isEnabled
+    var expanded by remember(enabled, state.year) { mutableStateOf(false) }
+    val years = remember(expanded, state.years) { state.years() }
+    Box {
+        ZashiButton(
+            modifier = Modifier.fillMaxWidth(),
+            state = ButtonState(
+                text = stringRes(R.string.taxExport_year, yearLabel(state.year, years.last)),
+                style = ButtonStyle.SECONDARY,
+                trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down,
+                isEnabled = enabled,
+                onClick = { expanded = true },
+            )
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            years.reversed().forEach { year ->
+                DropdownMenuItem(
+                    text = { Text(yearLabel(year, years.last).getValue()) },
+                    onClick = {
+                        expanded = false
+                        state.onYear(year)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun yearLabel(year: Int, current: Int) =
+    if (year == current) stringRes(R.string.taxExport_ytd, year.toString()) else stringRes(year.toString())
 
 @PreviewScreenSizes
 @Composable

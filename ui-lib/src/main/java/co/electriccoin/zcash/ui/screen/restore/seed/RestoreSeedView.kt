@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -110,6 +112,8 @@ fun RestoreSeedView(
                     Modifier
                         .fillMaxWidth()
                         .zashiFrostedFooter(hazeState)
+                        .navigationBarsPadding()
+                        .imePadding()
             )
         },
         content = { padding ->
@@ -297,11 +301,19 @@ private fun BottomBar(
                 }
             }
         }
+    } else if (state.isPhraseError) {
+        Warn(
+            modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            message = stringResource(R.string.restore_seed_check_order)
+        )
     }
 }
 
 @Composable
-private fun Warn(modifier: Modifier = Modifier) {
+private fun Warn(
+    modifier: Modifier = Modifier,
+    message: String = stringResource(R.string.restore_seed_warning_suggestions),
+) {
     Box(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
@@ -322,7 +334,7 @@ private fun Warn(modifier: Modifier = Modifier) {
                         .fillMaxWidth()
                         .padding(ZcashTheme.dimens.spacingSmall),
                 textAlign = TextAlign.Center,
-                text = stringResource(R.string.restore_seed_warning_suggestions)
+                text = message
             )
         }
     }
@@ -337,12 +349,8 @@ private fun getFilteredSuggestions(
             ?.lowercase(Locale.US)
             ?.trim()
             .orEmpty()
-    val autocomplete = suggestionsState.suggestions.filter { it.startsWith(trimmed) }
-    return when {
-        trimmed.isBlank() -> suggestionsState.suggestions
-        suggestionsState.suggestions.contains(trimmed) && autocomplete.size == 1 -> autocomplete
-        else -> autocomplete
-    }
+    if (trimmed.isBlank()) return suggestionsState.suggestions
+    return suggestionsState.suggestions.filter { it.startsWith(trimmed) }
 }
 
 @PreviewScreens

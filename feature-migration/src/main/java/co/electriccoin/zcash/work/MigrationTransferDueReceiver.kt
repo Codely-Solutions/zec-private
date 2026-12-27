@@ -15,7 +15,7 @@ import org.koin.core.component.inject
  * killers, user-disabled background) — so this compares the [MigrationWorkerHeartbeat] stamps
  * and, if the worker really did not run, raises the generic STEP-DUE fallback notification
  * (prove and broadcast alike — everything is pre-signed, there is nothing to review). Tapping it
- * opens the app, which re-kicks the worker; the worker's own next run start cancels the
+ * opens the app for normal recovery; the worker's own next run start cancels the
  * notification again.
  *
  * Reads the durable Reset marker and the worker heartbeat without using the network or wallet database.
@@ -48,13 +48,10 @@ class MigrationTransferDueReceiver :
             expectedRunAt == null -> migrationLog("MigrationStepDueReceiver: no expected run recorded — no-op.")
             System.currentTimeMillis() - expectedRunAt < lateMarginMs -> Unit
             lastRunAt != null && lastRunAt >= expectedRunAt - RUN_TOLERANCE_MILLIS -> {
-                migrationLog("MigrationStepDueReceiver: worker ran on time ($lastRunAt, expected=$expectedRunAt).")
+                migrationLog("MigrationStepDueReceiver: worker ran on time.")
             }
             else -> {
-                migrationLog(
-                    "MigrationStepDueReceiver: worker MISSED its run (expected=$expectedRunAt, " +
-                        "lastRunAt=$lastRunAt) — raising the step-due fallback notification."
-                )
+                migrationLog("MigrationStepDueReceiver: missed run, raising the fallback notification.")
                 migrationNotifier.notifyMigrationStepDue(accountKeyId)
             }
         }

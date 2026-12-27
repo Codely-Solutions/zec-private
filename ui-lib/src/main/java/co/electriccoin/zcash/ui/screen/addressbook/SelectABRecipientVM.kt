@@ -61,15 +61,13 @@ class SelectABRecipientVM(
                     .filter { !it.isSelected }
                     .map { account ->
                         AddressBookItem.Contact(
+                            account.unifiedAddress,
                             ContactListItemState(
                                 bigIcon = observeAccountIcon.iconOf(colors, account),
                                 smallIcon = null,
                                 isShielded = false,
                                 name = account.name,
-                                address =
-                                    stringResByAddress(
-                                        "${account.unifiedAddress.take(ADDRESS_MAX_LENGTH)}..."
-                                    ),
+                                address = stringResByAddress(account.unifiedAddress),
                                 onClick = { actions.pick(account.unifiedAddress) }
                             )
                         )
@@ -77,7 +75,9 @@ class SelectABRecipientVM(
             )
 
         val addressBookItems =
-            if (contacts.isNullOrEmpty()) {
+            if (contacts == null) {
+                emptyList()
+            } else if (contacts.isEmpty()) {
                 listOf(AddressBookItem.Empty)
             } else {
                 listOf(
@@ -85,6 +85,7 @@ class SelectABRecipientVM(
                     *contacts
                         .map { contact ->
                             AddressBookItem.Contact(
+                                contact.address,
                                 ContactListItemState(
                                     bigIcon = getContactInitials(contact),
                                     smallIcon = null,
@@ -127,6 +128,7 @@ class SelectABRecipientVM(
                 contacts
                     ?.map { contact ->
                         AddressBookItem.Contact(
+                            contact.address,
                             ContactListItemState(
                                 bigIcon = getContactInitials(contact),
                                 smallIcon = null,

@@ -7,7 +7,9 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetZcashCurrencyProvider
@@ -17,9 +19,11 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -47,12 +51,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.MathContext
 import java.text.DecimalFormatSymbols
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 @Suppress("TooManyFunctions")
 class RequestVM(
     private val addressTypeOrdinal: Int,
+    private val entryId: String,
     private val application: Application,
     private val exchangeRateRepository: ExchangeRateRepository,
     getZcashCurrency: GetZcashCurrencyProvider,
@@ -62,6 +65,7 @@ class RequestVM(
     writes: WalletWriteAccess,
     private val navigationRouter: NavigationRouter,
     private val shareQR: ShareQRUseCase,
+    private val copyToClipboard: CopyToClipboardUseCase,
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
     companion object {
@@ -74,9 +78,6 @@ class RequestVM(
 
     private val decimal: String
         get() = Regex.escape(decimalFormatSymbols.decimalSeparator.toString())
-
-    private val grouping: String
-        get() = Regex.escape(decimalFormatSymbols.groupingSeparator.toString())
 
     private val defaultAmount = application.getString(R.string.request_amount_empty)
 
@@ -94,7 +95,10 @@ class RequestVM(
             )
         )
 
-    private val stage = MutableStateFlow(RequestStage.AMOUNT)
+    // Reopening the same step must retire its old callbacks even when the draft is unchanged.
+    private class Step(val stage: RequestStage)
+
+    private val step = MutableStateFlow(Step(RequestStage.AMOUNT))
 
     internal val visit = MutableStateFlow<ScreenVisit?>(null)
     private val emptyRequest = request.value
@@ -112,27 +116,29 @@ class RequestVM(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val state = combine(accounts.allAccounts, access.grant, writes.version) { all, grant, generation ->
         val account = all?.singleOrNull { it.isSelected }
-        val address = account?.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
+        val address = account?.takeIf { access.permits(grant) && writes.permits(generation) }
+            ?.fromReceiveAddressType(addressTypeOrdinal)
         val selected = if (account == null || address == null || grant == null) null else {
             Owner(account.sdkAccount.accountUuid, address.address, accounts.selectionRevision, generation, grant)
         }
-        Triple(account, address, selected)
+        val current = account?.takeIf { access.permits(grant) && writes.permits(generation) }
+        Triple(current, address, selected)
     }.flatMapLatest { (account, walletAddress, selected) ->
         if (selected != owner) {
             request.value = emptyRequest
-            stage.value = RequestStage.AMOUNT
+            step.value = Step(RequestStage.AMOUNT)
         }
         owner = selected
         if (account == null || walletAddress == null || selected == null) {
-            return@flatMapLatest flowOf(RequestState.Loading)
+            return@flatMapLatest flowOf(if (account == null) RequestState.Loading else RequestState.Unavailable)
         }
         combine(
             request,
-            stage,
+            step,
             exchangeRateRepository.state,
             visit,
             observeAccountIcon.observeAll()
-        ) { request, currentStage, exchangeRateUsd, screen, colors ->
+        ) { request, currentStep, exchangeRateUsd, screen, colors ->
             val ownsWallet = {
                 access.permits(selected.grant) && writes.permits(selected.generation) &&
                     accounts.selectionRevision == selected.revision &&
@@ -140,12 +146,12 @@ class RequestVM(
             }
             val canEdit = {
                 screen?.isCurrent() == true && visit.value === screen && ownsWallet() &&
-                    owner === selected && stage.value == currentStage
+                    owner === selected && step.value === currentStep
             }
             val allowed = { canEdit() && this.request.value === request }
             if (!allowed()) return@combine RequestState.Loading
 
-            when (currentStage) {
+            when (currentStep.stage) {
                 RequestStage.AMOUNT -> {
                     val entered = request.amountState
                     val conversion = requestRate(exchangeRateUsd, entered)
@@ -204,13 +210,18 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = request,
-                        onQrCodeShare = { _, _, uri ->
+                        onCopyPaymentLink = {
+                            val uri = request.qrCodeState.requestUri
+                            if (allowed() && uri.isNotBlank()) copyToClipboard(uri)
+                        },
+                        onQrCodeShare = {
                             viewModelScope.launch {
-                                if (!allowed() || uri.isBlank() || uri != request.qrCodeState.requestUri) return@launch
+                                val uri = request.qrCodeState.requestUri
+                                if (!allowed() || uri.isBlank()) return@launch
                                 shareQR(
                                     qrData = uri,
                                     isAllowed = allowed,
-                                    shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
+                                    shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
                                     sharePickerText =
                                         stringRes(R.string.request_qr_code_share_chooser_title, CURRENCY_TICKER),
                                     filenamePrefix = TEMP_FILE_NAME_PREFIX,
@@ -252,14 +263,11 @@ class RequestVM(
     }
 
     private fun ownsAmount(entered: AmountState) =
-        stage.value == RequestStage.AMOUNT && request.value.amountState === entered
+        step.value.stage == RequestStage.AMOUNT && request.value.amountState === entered
 
     private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
-        val rate = state as? ExchangeRateState.Data ?: return null
-        val currency = if (entered.currency == RequestCurrency.FIAT) entered.fiatCurrency else rate.expectedCurrency
-        return rate.currencyConversion?.takeIf {
-            currency == rate.expectedCurrency && it.fiatCurrency == currency && it.priceOfZec.isFinite() &&
-                it.priceOfZec > 0 && !rate.isStale && Clock.System.now() - it.timestamp < REQUEST_RATE_MAX_AGE
+        return state.usableConversion()?.takeIf {
+            entered.currency != RequestCurrency.FIAT || entered.fiatCurrency == it.fiatCurrency
         }
     }
 
@@ -337,12 +345,8 @@ class RequestVM(
     // Validates only zeros and decimal separator
     private val defaultAmountValidationRegex = "^[${defaultAmount}$decimal]*$".toRegex()
 
-    // Validates only numbers the properly use grouping and decimal separators
-    // Note that this regex aligns with the one from ZcashSDK (sdk-incubator-lib/src/main/res/values/strings-regex.xml)
-    // It only adds check for 0-8 digits after the decimal separator at maximum
-    @Suppress("MaxLineLength", "ktlint:standard:max-line-length")
-    private val allowedNumberFormatValidationRegex =
-        "^([0-9]*([0-9]+([$grouping]\$|[$grouping][0-9]+))*([$decimal]\$|[$decimal][0-9]{0,8})?)?\$".toRegex()
+    // The keypad edits plain digits with at most eight fractional places.
+    private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
 
     private fun validateAmountState(
         conversion: FiatCurrencyConversion?,
@@ -354,14 +358,14 @@ class RequestVM(
                 current.copy(
                     // Check for the max decimals in the default (i.e. 0.000) number, too
                     amount =
-                        if (!resultAmount.contains(allowedNumberFormatValidationRegex)) {
+                        if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
                             current.amount
                         } else {
                             resultAmount
                         },
                     isValid = null,
                 )
-            } else if (!resultAmount.contains(allowedNumberFormatValidationRegex)) {
+            } else if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
                 current.copy(isValid = true)
             } else {
                 current.copy(amount = resultAmount, isValid = true)
@@ -377,7 +381,7 @@ class RequestVM(
                     } else {
                         currentValue
                     }
-                if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal()) {
+                if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal() && resultAmount.length >= current.amount.length) {
                     newAmount.copy(amount = current.amount)
                 } else {
                     newAmount
@@ -386,32 +390,40 @@ class RequestVM(
     }
 
     internal fun onBack() {
-        when (stage.value) {
+        when (step.value.stage) {
             RequestStage.AMOUNT -> {
-                navigationRouter.back()
+                onClose()
             }
 
             RequestStage.MEMO -> {
-                stage.update { RequestStage.AMOUNT }
+                step.value = Step(RequestStage.AMOUNT)
             }
 
             RequestStage.QR_CODE -> {
                 when (ReceiveAddressType.fromOrdinal(addressTypeOrdinal)) {
-                    ReceiveAddressType.Transparent -> stage.update { RequestStage.AMOUNT }
-                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
+                    null -> onClose()
+                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
+                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
                 }
             }
         }
     }
 
-    private fun onClose() = navigationRouter.back()
+    private fun onClose() {
+        val screen = visit.value ?: return
+        val currentStep = step.value
+        navigationRouter.navigateFromVisit(entryId, {
+            screen.isCurrent() && visit.value === screen && step.value === currentStep
+        }) { NavigationCommand.Back }
+    }
 
     private fun onAmountDone(zecAmount: String) {
-        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
-        stage.update { RequestStage.MEMO }
+        request.update { it.copy(memoState = MemoState.new(it.memoState.text, zecAmount)) }
+        step.value = Step(RequestStage.MEMO)
     }
 
     private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
+        if (!request.value.memoState.isValid()) return
         request.update {
             it.copy(
                 qrCodeState =
@@ -428,7 +440,7 @@ class RequestVM(
                     )
             )
         }
-        stage.update { RequestStage.QR_CODE }
+        step.value = Step(RequestStage.QR_CODE)
     }
 
     private fun onAmountAndMemoDone(
@@ -453,7 +465,7 @@ class RequestVM(
             )
         }
 
-        stage.update { RequestStage.QR_CODE }
+        step.value = Step(RequestStage.QR_CODE)
     }
 
     private fun onSwitch(
@@ -473,20 +485,20 @@ class RequestVM(
                     }
 
                     RequestCurrency.ZEC -> {
-                        it.amountState.toZecString(
-                            conversion,
-                            application
-                        )
+                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
+                            ?: it.amountState.toZecString(conversion, application)
                     }
                 }
 
+            // Keep display grouping out of the editable buffer when switching currencies.
+            val editable = newAmount.replace(decimalFormatSymbols.groupingSeparator.toString(), "")
             it.copy(
                 amountState =
-                    if (newAmount.contains(defaultAmountValidationRegex)) {
+                    if (editable.contains(defaultAmountValidationRegex)) {
                         AmountState(defaultAmount, onSwitchTo, null, conversion.fiatCurrency)
                     } else {
                         it.amountState.copy(
-                            amount = newAmount,
+                            amount = editable,
                             currency = onSwitchTo,
                             fiatCurrency = conversion.fiatCurrency,
                         )
@@ -517,6 +529,6 @@ class RequestVM(
     }
 }
 
-private val REQUEST_RATE_MAX_AGE = 15.minutes
+
 
 private const val TEMP_FILE_NAME_PREFIX = "zip_321_request_qr_" // NON-NLS

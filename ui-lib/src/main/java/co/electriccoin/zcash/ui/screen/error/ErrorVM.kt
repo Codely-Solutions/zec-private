@@ -9,242 +9,116 @@ import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.errorCopy
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
-import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
+import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
+import co.electriccoin.zcash.ui.common.datasource.UnsupportedZip321PaymentCountException
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-@Suppress("TooManyFunctions")
 class ErrorVM(
-    args: ErrorArgs,
-    private val navigateToErrorBottom: NavigateToErrorUseCase,
+    private val args: ErrorArgs,
     private val navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
     private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
-    val state: StateFlow<ErrorState> = MutableStateFlow(createState(args)).asStateFlow()
+    private var report: Job? = null
 
-    override fun onCleared() {
-        navigateToErrorBottom.clear()
-        super.onCleared()
+    internal fun endVisit() {
+        report?.cancel()
     }
 
-    private fun onBack() = navigationRouter.back()
-
-    private fun createState(args: ErrorArgs): ErrorState =
-        when (args) {
-            is ErrorArgs.SyncError -> createSyncErrorState(args)
-            is ErrorArgs.ShieldingError -> createShieldingErrorState(args)
-            is ErrorArgs.General -> createGeneralErrorState(args)
-            is ErrorArgs.ShieldingGeneralError -> createGeneralShieldingErrorState(args)
-            is ErrorArgs.KeystoneFirmwareUpdateRequired -> createKeystoneFirmwareUpdateRequiredState(args)
-            is ErrorArgs.KeystoneAccountUnsupported -> createKeystoneAccountUnsupportedState(args)
+    internal fun state(entryId: String, visit: ScreenVisit?): ErrorState {
+        val current = { visit?.isCurrent() == true }
+        val close = {
+            if (current()) {
+                report?.cancel()
+                navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
+            }
         }
-
-    private fun createSyncErrorState(args: ErrorArgs.SyncError) =
-        ErrorState(
-            title = stringRes(R.string.smartBanner_help_syncError_title),
-            message = stringRes(args.synchronizerError.getStackTrace(STACKTRACE_LIMIT).orEmpty()),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args) }
-                ),
-            onBack = ::onBack,
-        )
-
-    private fun createKeystoneAccountUnsupportedState(args: ErrorArgs.KeystoneAccountUnsupported) =
-        ErrorState(
-            title = stringRes(R.string.error_keystone_account_title),
-            message = stringRes(R.string.error_keystone_account_message),
-            positive =
-                ButtonState(
-                    text = stringRes(R.string.error_keystone_firmware_close),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
-                ),
-            onBack = ::onBack,
-        )
-
-    private fun createKeystoneFirmwareUpdateRequiredState(args: ErrorArgs.KeystoneFirmwareUpdateRequired) =
-        ErrorState(
-            title = stringRes(R.string.error_keystone_firmware_title),
-            message =
-                args.exception.detected?.let { detected ->
-                    stringRes(
-                        R.string.error_keystone_firmware_message,
-                        detected.toString(),
-                        KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
-                    )
-                } ?: stringRes(
-                    R.string.error_keystone_firmware_message_legacy,
-                    KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
-                ),
-            positive =
-                ButtonState(
-                    text = stringRes(R.string.error_keystone_firmware_close),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
-                ),
-            onBack = ::onBack,
-        )
-
-    private fun createShieldingErrorState(args: ErrorArgs.ShieldingError) =
-        ErrorState(
-            title = stringRes(R.string.shieldFunds_error_title),
-            message =
-                when (args.error) {
-                    is SubmitResult.Error,
-                    is SubmitResult.GrpcFailure -> {
-                        stringRes(R.string.shieldFunds_error_gprc_message)
-                    }
-
-                    is SubmitResult.Failure -> {
-                        stringRes(
-                            R.string.shieldFunds_error_failure_message,
-                            stringRes(
-                                buildString {
-                                    appendLine("Error code: ${args.error.code}")
-                                    appendLine(args.error.description ?: "Unknown error")
-                                }
-                            )
-                        )
-                    }
-
-                    is SubmitResult.Partial -> {
-                        stringRes(
-                            R.string.shieldFunds_error_failure_message,
-                            args.error.statuses.joinToString()
-                        )
-                    }
-
-                    is SubmitResult.Success -> {
-                        stringRes("")
-                    }
-                },
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args) }
-                ),
-            onBack = ::onBack,
-        )
-
-    /**
-     * [AccountOperationUnsupportedException] is a product limitation, not a failure — it gets the
-     * copy of its kind instead of the generic title plus a stack trace.
-     */
-    private fun createGeneralErrorState(args: ErrorArgs.General): ErrorState {
-        val unsupported =
-            (args.exception as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
+        val (title, message) = copyFor(args)
+        val hardware = args is ErrorArgs.KeystoneFirmwareUpdateRequired || args is ErrorArgs.KeystoneAccountUnsupported
+        val dismiss = if (hardware) R.string.error_keystone_firmware_close
+            else co.electriccoin.zcash.ui.design.R.string.general_ok
         return ErrorState(
-            title = unsupported?.title ?: stringRes(R.string.error_general_title),
-            message =
-                unsupported?.message
-                    ?: stringRes(
-                        R.string.error_general_message,
-                        stringRes(args.exception.stackTraceToString().take(STACKTRACE_LIMIT))
-                    ),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
-                ),
-            onBack = ::onBack,
-        )
-    }
-
-    private fun createGeneralShieldingErrorState(args: ErrorArgs.ShieldingGeneralError) =
-        ErrorState(
-            title = stringRes(R.string.shieldFunds_error_title),
-            message =
-                stringRes(
-                    R.string.shieldFunds_error_failure_message,
-                    stringRes(args.exception.stackTraceToString().take(STACKTRACE_LIMIT))
-                ),
-            positive =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
-                ),
-            negative =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = { sendReportClick(args.exception) }
-                ),
-            onBack = ::onBack,
-        )
-
-    private fun sendReportClick(args: ErrorArgs.ShieldingError) =
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                navigationRouter.back()
-                when (args.error) {
-                    is SubmitResult.Failure -> {
-                        sendEmailUseCase(args.error)
-                    }
-
-                    is SubmitResult.GrpcFailure -> {
-                        sendEmailUseCase(args.error)
-                    }
-
-                    is SubmitResult.Partial -> {
-                        sendEmailUseCase(args.error)
-                    }
-
-                    is SubmitResult.Error -> {
-                        sendEmailUseCase(args.error)
-                    }
-
-                    is SubmitResult.Success -> {
-                        // do nothing
+            title = title,
+            message = message,
+            positive = ButtonState(text = stringRes(dismiss), onClick = close),
+            negative = ButtonState(text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report)) {
+                if (current() && report?.isActive != true) {
+                    report = viewModelScope.launch {
+                        val sent = runCatchingRecoverable { share(args, current) }.getOrDefault(false)
+                        if (sent) navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
                     }
                 }
-            }
-        }
+            },
+            onBack = close,
+        )
+    }
 
-    private fun sendReportClick(args: ErrorArgs.SyncError) =
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                navigationRouter.back()
-                sendEmailUseCase(args.synchronizerError)
-            }
+    private fun copyFor(args: ErrorArgs): Pair<StringResource, StringResource> = when (args) {
+        is ErrorArgs.SyncError ->
+            stringRes(R.string.smartBanner_help_syncError_title) to stringRes(R.string.private_sync_error)
+        is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> {
+            val partial = args is ErrorArgs.ShieldingError && args.error is SubmitResult.Partial
+            stringRes(R.string.shieldFunds_error_title) to stringRes(
+                if (partial) R.string.private_shield_partial else R.string.shieldFunds_error_gprc_message
+            )
         }
+        is ErrorArgs.KeystoneAccountUnsupported ->
+            stringRes(R.string.error_keystone_account_title) to stringRes(R.string.error_keystone_account_message)
+        is ErrorArgs.KeystoneFirmwareUpdateRequired -> {
+            val message = args.exception.detected?.let {
+                stringRes(
+                    R.string.error_keystone_firmware_message,
+                    it.toString(),
+                    KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
+                )
+            } ?: stringRes(
+                R.string.error_keystone_firmware_message_legacy,
+                KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
+            )
+            stringRes(R.string.error_keystone_firmware_title) to message
+        }
+        is ErrorArgs.General -> generalCopy(args)
+    }
 
-    private fun sendReportClick(exception: Exception) =
-        viewModelScope.launch {
-            withContext(NonCancellable) {
-                navigationRouter.back()
-                sendEmailUseCase(exception)
-            }
+    private fun generalCopy(args: ErrorArgs.General): Pair<StringResource, StringResource> {
+        val exception = args.exception
+        val unsupported = (exception as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
+        val message = when (exception) {
+            is FreshShieldedAddressUnavailableException -> R.string.private_fresh_address_unavailable
+            is UnsupportedZip321PaymentCountException -> R.string.private_single_payment_required
+            else -> args.messageRes ?: R.string.error_general_message
         }
+        return (unsupported?.title ?: stringRes(R.string.error_general_title)) to
+            (unsupported?.message ?: stringRes(message))
+    }
+
+    private suspend fun share(args: ErrorArgs, current: () -> Boolean): Boolean = when (args) {
+        is ErrorArgs.General -> sendEmailUseCase(args.exception, current)
+        is ErrorArgs.SyncError -> sendEmailUseCase(args.synchronizerError, current)
+        is ErrorArgs.KeystoneAccountUnsupported -> sendEmailUseCase(args.exception, current)
+        is ErrorArgs.KeystoneFirmwareUpdateRequired -> sendEmailUseCase(args.exception, current)
+        is ErrorArgs.ShieldingGeneralError -> sendEmailUseCase(args.exception) { current() && args.permitsReport() }
+        is ErrorArgs.ShieldingError -> shareShielding(args, current)
+    }
+
+    private suspend fun shareShielding(args: ErrorArgs.ShieldingError, current: () -> Boolean): Boolean {
+        val allowed = { current() && args.permitsReport() }
+        if (!allowed()) return false
+        return when (val result = args.error) {
+            is SubmitResult.Failure -> sendEmailUseCase(result)
+            is SubmitResult.GrpcFailure -> sendEmailUseCase(result)
+            is SubmitResult.Partial -> sendEmailUseCase(result, allowed)
+            is SubmitResult.Error -> sendEmailUseCase(result)
+            is SubmitResult.Success -> false
+        }
+    }
 }

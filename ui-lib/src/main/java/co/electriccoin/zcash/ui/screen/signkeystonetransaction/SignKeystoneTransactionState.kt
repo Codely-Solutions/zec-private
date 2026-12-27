@@ -14,7 +14,6 @@ data class SignKeystoneTransactionState(
     val badgeText: StringResource,
     val qrData: String?,
     val generateNextQrCode: () -> Unit,
-    val secondaryButton: ButtonState?,
     val positiveButton: ButtonState,
     val negativeButton: ButtonState,
 ) {

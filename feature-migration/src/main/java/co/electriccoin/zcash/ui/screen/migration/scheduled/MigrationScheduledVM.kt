@@ -78,7 +78,7 @@ class MigrationScheduledVM(
     private suspend fun finalizeIfPendingKeystoneBatch() {
         try {
             val accountKeyId = origin?.accountKey ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-            val schedule = pendingSchedule.get(accountKeyId)
+            val schedule = pendingSchedule.peek(accountKeyId)
             val pending = pendingKeystonePczts.get(accountKeyId)
             if (schedule == null || pending == null) {
                 isFinalizing.value = false
@@ -116,7 +116,7 @@ class MigrationScheduledVM(
     ): BatchResult {
         val accountKeyId = owner.accountKey
         val sameBatch = {
-            migrationWrites.currentAccount(owner) != null && pendingSchedule.get(accountKeyId) === schedule &&
+            migrationWrites.currentAccount(owner) != null && pendingSchedule.peek(accountKeyId) === schedule &&
                 pendingKeystonePczts.get(accountKeyId) === pending
         }
         val states = checkNotNull(sdk.getMigrationTransferStates()) { "Migration state is unavailable" }.transfers
@@ -133,7 +133,7 @@ class MigrationScheduledVM(
         val split = storeSplitIfUnsigned(sdk, pending, states, engine, accountKeyId, sameBatch)
         if (split != null && split !is TransferResult.Success) return BatchResult(split)
         check(sameBatch()) { "Migration signing round changed" }
-        finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, false, sameBatch)
+        finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, sameBatch)
         if (sameBatch()) {
             pendingSchedule.clear()
             pendingKeystonePczts.clear()

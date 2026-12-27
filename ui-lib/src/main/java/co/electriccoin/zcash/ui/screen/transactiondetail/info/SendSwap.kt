@@ -60,20 +60,21 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                 state =
                     TransactionDetailSwapStatusRowState(
                         title = stringRes(R.string.swapAndPay_status),
-                        status = state.status
+                        status = state.status,
+                        pendingLabel = state.pendingLabel,
                     )
             )
-            ZashiHorizontalDivider(thickness = 2.dp)
-            TransactionDetailInfoRow(
-                modifier = Modifier.fillMaxWidth(),
-                state =
-                    TransactionDetailInfoRowState(
-                        title = stringRes(R.string.transactionHistory_sentTo),
-                        message = state.depositAddress,
-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                        onClick = state.onDepositAddressClick
-                    ),
-            )
+            if (state.depositAddress != null) {
+                ZashiHorizontalDivider(thickness = 2.dp)
+                TransactionDetailInfoRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    state =
+                        TransactionDetailInfoRowState(
+                            title = stringRes(co.electriccoin.zcash.ui.design.R.string.private_past_deposit),
+                            message = state.depositAddress,
+                        ),
+                )
+            }
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top),
@@ -91,7 +92,7 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                                 )
                         )
                     }
-                    if (state.status != SwapStatus.REFUNDED) {
+                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -188,7 +189,6 @@ private fun Preview() =
                         transactionId = stringRes("Transaction ID"),
                         refundedAmount = stringRes("Refunded amount"),
                         onTransactionIdClick = {},
-                        onDepositAddressClick = {},
                         onRecipientAddressClick = {},
                         maxSlippage = null,
                         note = stringRes("None"),

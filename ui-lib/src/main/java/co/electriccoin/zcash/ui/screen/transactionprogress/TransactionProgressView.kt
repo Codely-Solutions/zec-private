@@ -27,8 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.constraintlayout.compose.ConstraintLayout
-import androidx.constraintlayout.compose.Dimension
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
@@ -133,38 +135,11 @@ private fun BottomBar(state: TransactionProgressState) {
 @Suppress("MagicNumber")
 @Composable
 private fun Content(state: TransactionProgressState, modifier: Modifier = Modifier) {
-    ConstraintLayout(modifier = modifier.fillMaxSize()) {
-        val (content, spaceTop) = createRefs()
-
-        Spacer(
-            modifier =
-                Modifier.constrainAs(spaceTop) {
-                    width = Dimension.fillToConstraints
-                    top.linkTo(parent.top)
-                    start.linkTo(parent.start)
-                    end.linkTo(parent.end)
-                    bottom.linkTo(content.top)
-
-                    height =
-                        if (state.transactionIds == null) {
-                            Dimension.percent(.45f)
-                        } else {
-                            Dimension.value(12.dp)
-                        }
-                }
-        )
-
+    key(state.title, state.transactionIds) {
         Column(
+            modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier =
-                Modifier
-                    .constrainAs(content) {
-                        top.linkTo(spaceTop.bottom)
-                        start.linkTo(parent.start)
-                        end.linkTo(parent.end)
-                        width = Dimension.fillToConstraints
-                        height = Dimension.wrapContent
-                    }
+            verticalArrangement = if (state.transactionIds == null) Arrangement.Center else Arrangement.Top,
         ) {
             TransactionProgressImage(state.image)
             Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacing2xl))
@@ -172,7 +147,7 @@ private fun Content(state: TransactionProgressState, modifier: Modifier = Modifi
             Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingLg))
             TransactionProgressSubtitle(state.subtitle)
 
-            if (state.transactionIds != null) {
+            if (!state.transactionIds.isNullOrEmpty()) {
                 Spacer(32.dp)
                 Text(
                     modifier = Modifier.fillMaxWidth(),

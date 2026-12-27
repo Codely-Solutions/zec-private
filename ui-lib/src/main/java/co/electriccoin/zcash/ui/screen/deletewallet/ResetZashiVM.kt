@@ -130,7 +130,10 @@ class ResetZashiVM(
         isPending = isPending,
     )
 
-    private fun onCheckboxToggled() = isKeepFilesChecked.update { !it }
+    private fun onCheckboxToggled() {
+        confirmationDialogFlow.value = null
+        isKeepFilesChecked.update { !it }
+    }
 
     internal fun bindRecovery(
         state: ResetZashiState,
@@ -150,25 +153,28 @@ class ResetZashiVM(
             return
         }
         if (resetZashi.isPending.value) onConfirmReset(canReview, awaitHost) else {
-            confirmationDialogFlow.value = createConfirmationState(canReview, awaitHost)
+            showConfirmation(canReview, awaitHost)
         }
     }
 
-    private fun createConfirmationState(
+    private fun showConfirmation(
         canReview: () -> Boolean,
         awaitHost: suspend () -> Boolean,
-    ): ZashiConfirmationState =
-        ZashiConfirmationState.destructive(
+    ) {
+        lateinit var sheet: ZashiConfirmationState
+        sheet = ZashiConfirmationState.destructive(
             title = stringRes(R.string.deleteWallet_sheet_title),
             message = stringRes(R.string.deleteWallet_sheet_msg),
             primaryText = stringRes(R.string.deleteWallet_actionButtonTitle),
             secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
-            onPrimary = { if (canReview()) onConfirmReset(canReview, awaitHost) else onDismissConfirmation() },
-            onBack = ::onDismissConfirmation,
+            onPrimary = {
+                if (confirmationDialogFlow.compareAndSet(sheet, null) && canReview()) {
+                    onConfirmReset(canReview, awaitHost)
+                }
+            },
+            onBack = { confirmationDialogFlow.compareAndSet(sheet, null) },
         )
-
-    private fun onDismissConfirmation() {
-        confirmationDialogFlow.value = null
+        confirmationDialogFlow.value = sheet
     }
 
     private fun onConfirmReset(

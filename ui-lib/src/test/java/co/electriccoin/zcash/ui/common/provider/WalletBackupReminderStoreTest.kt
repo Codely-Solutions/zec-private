@@ -29,8 +29,27 @@ class WalletBackupReminderStoreTest {
     )
 
     init {
+        coEvery { preferences.getString(BACKUP_FLAG) } returns null
         every { preferences.observe(reminderKey) } returns snapshot
         coEvery { preferences.getString(reminderKey) } coAnswers { snapshot.value }
+    }
+
+    @Test
+    fun confirmedBackupCannotScheduleAnIneffectiveReminderFromARestoredScreen() = runTest {
+        coEvery { preferences.getString(BACKUP_FLAG) } returns "true"
+        assertFalse(store.postpone(false, now) { true })
+        coVerify(exactly = 0) { preferences.putStringsWithRollbackIfAllowed(any(), any()) }
+    }
+
+    @Test
+    fun confirmationUsesTheExistingFlagAndRechecksApprovalAtCommit() = runTest {
+        val flag = PreferenceKey("wallet_backup_flag")
+        coEvery { preferences.putStringWithRollbackIfAllowed(flag, "true", any()) } coAnswers {
+            thirdArg<() -> Boolean>()()
+        }
+        assertFalse(store.confirm { false })
+        assertTrue(store.confirm { true })
+        coVerify(exactly = 2) { preferences.putStringWithRollbackIfAllowed(flag, "true", any()) }
     }
 
     @Test

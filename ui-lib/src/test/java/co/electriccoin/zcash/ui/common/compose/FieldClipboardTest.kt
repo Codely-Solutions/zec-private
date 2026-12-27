@@ -1,0 +1,39 @@
+package co.electriccoin.zcash.ui.common.compose
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.AndroidClipboard
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.nativeClipboardManager
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class FieldClipboardTest {
+    @Test
+    fun nativeMenuCanCheckAvailabilityBeforeTheFieldReadsTheClip() = runTest {
+        val manager = mockk<ClipboardManager>()
+        every { manager.hasPrimaryClip() } returns true
+        val data = mockk<ClipData>()
+        every { data.itemCount } returns 1
+        every { data.description } returns mockk { every { timestamp } returns 10L }
+        every { data.getItemAt(0) } returns mockk { every { text } returns "fixture" }
+        val entry = ClipEntry(data)
+        val delegate = mockk<AndroidClipboard>()
+        every { delegate.clipboardManager } returns manager
+        coEvery { delegate.getClipEntry() } returns entry
+        val paste = FieldPaste()
+        val field = FieldClipboard(delegate, paste)
+
+        assertSame(manager, field.nativeClipboardManager)
+        assertTrue(field.nativeClipboardManager.hasPrimaryClip())
+        assertNull(paste.take("fixture"))
+        assertSame(entry, field.getClipEntry())
+        assertTrue(field.matchesPendingPaste("fixture"))
+    }
+}

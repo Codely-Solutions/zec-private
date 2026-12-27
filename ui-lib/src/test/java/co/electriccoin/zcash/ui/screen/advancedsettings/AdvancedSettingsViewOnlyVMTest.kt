@@ -63,6 +63,14 @@ class AdvancedSettingsViewOnlyVMTest {
         }
 
     @Test
+    fun exportIsUnavailableWhileSelectionLoads() =
+        runTest {
+            val vm = vm(emptyList())
+            collect(vm)
+            assertFalse(R.string.settings_exportPrivateData in titles(vm))
+        }
+
+    @Test
     fun spendableAccountsKeepExportPrivateData() =
         runTest {
             listOf(
@@ -91,14 +99,12 @@ class AdvancedSettingsViewOnlyVMTest {
                     every { observe() } returns MutableStateFlow(accounts)
                 },
             navigationRouter = mockk(relaxed = true),
-            navigateToTaxExport = mockk(relaxed = true),
             navigateToWalletBackup = mockk(relaxed = true),
             getVersionInfo =
                 mockk<GetVersionInfoProvider> {
                     every { this@mockk() } returns VersionInfoFixture.new()
                 },
             navigateToResetWallet = mockk(relaxed = true),
-            navigateToExportPrivateData = mockk(relaxed = true),
             migrationGate =
                 mockk<MigrationGate> {
                     coEvery { isRestartAvailable() } returns false

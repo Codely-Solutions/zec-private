@@ -1,6 +1,26 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import cash.z.ecc.android.sdk.model.ObserveFiatCurrencyResult
+import co.electriccoin.zcash.ui.common.datasource.ExchangeRateDataSource
+import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Clock
 import co.electriccoin.zcash.ui.common.datasource.ExchangeRateUnavailable
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
 import io.ktor.client.HttpClient
@@ -24,6 +44,44 @@ import kotlin.test.assertTrue
  * [ExchangeRateRepositoryImpl] when the CMC exchange-rate lookup fails or is unavailable (MOB-1124).
  */
 class ExchangeRateRepositoryTest {
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun anExplicitRefreshCanRecoverAfterTheFirstSdkLookupFails() = runTest {
+        val enabled = MutableStateFlow<Boolean?>(null)
+        val recovered = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD)
+        val sdk = mockk<Synchronizer>(relaxed = true)
+        val source = mockk<ExchangeRateDataSource> {
+            coEvery { getExchangeRate(any()) } throws ExchangeRateUnavailable()
+            every { observeSynchronizerRoute() } returnsMany listOf(
+                flowOf(ObserveFiatCurrencyResult(isLoading = false)),
+                flowOf(ObserveFiatCurrencyResult(isLoading = false, currencyConversion = recovered)),
+            )
+        }
+        val repository = ExchangeRateRepositoryImpl(
+            mockk<IsExchangeRateEnabledStorageProvider> { every { observe() } returns enabled },
+            mockk<PreferredFiatProvider> { every { observe() } returns flowOf(FiatCurrency.USD) },
+            source,
+            mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns sdk },
+            scope = backgroundScope,
+        )
+        val seen = mutableListOf<ExchangeRateState.Data>()
+        backgroundScope.launch { repository.state.filterIsInstance<ExchangeRateState.Data>().collect { seen += it } }
+        runCurrent()
+        assertTrue(seen.isEmpty())
+        enabled.value = true
+        withTimeout(5000L) {
+            val rates = repository.state.filterIsInstance<ExchangeRateState.Data>()
+            val missing = rates.first { !it.isLoading }
+            assertTrue(seen.first().isLoading)
+            assertFalse(seen.first().isRefreshEnabled)
+            assertNull(missing.currencyConversion)
+            assertTrue(missing.isRefreshEnabled)
+            missing.onRefresh()
+            rates.first { it.currencyConversion == recovered && !it.isRefreshEnabled }
+            coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
+        }
+    }
+
     @Test
     fun fallsBackWhenCmcUnavailableAndFiatIsUsd() {
         assertTrue(

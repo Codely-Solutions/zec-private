@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.common
 
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
@@ -22,4 +24,34 @@ data class BlockHeightState(
     val onBack: () -> Unit,
     val primaryButtonTestTag: String? = null,
     val blockHeightFieldTestTag: String? = null,
+    val earliestHeightButton: ButtonState? = null,
+)
+
+// The SDK accepts unsigned 32-bit heights. Never truncate a decimal or wrap a pasted value.
+internal fun NumberTextFieldInnerState.birthdayHeight(): Long? {
+    if (innerTextFieldState.value.isEmpty()) return null
+    val height = try {
+        amount?.longValueExact()
+    } catch (_: ArithmeticException) {
+        null
+    }
+    return height?.takeIf { it in VersionInfo.NETWORK.saplingActivationHeight.value..UInt.MAX_VALUE.toLong() }
+}
+
+internal fun NumberTextFieldInnerState.heightField(
+    isEnabled: Boolean = true,
+    onValueChange: (NumberTextFieldInnerState) -> Unit,
+) = NumberTextFieldState(
+    innerState = this,
+    isEnabled = isEnabled,
+    explicitError = if (!innerTextFieldState.value.isEmpty() && birthdayHeight() == null) {
+        stringRes(
+            R.string.restoreWallet_birthday_invalid,
+            VersionInfo.NETWORK.saplingActivationHeight.value.toString(),
+            UInt.MAX_VALUE.toString()
+        )
+    } else {
+        null
+    },
+    onValueChange = onValueChange,
 )

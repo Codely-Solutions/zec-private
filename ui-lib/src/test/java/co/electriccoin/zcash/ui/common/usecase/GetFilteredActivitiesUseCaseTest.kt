@@ -4,9 +4,24 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.TransactionFilter
+import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.verify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -27,12 +42,24 @@ class GetFilteredActivitiesUseCaseTest {
     private val activity =
         ActivityData.BySwap(
             mockk<TransactionSwapMetadata> {
+                every { destination } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "BTC" }
                 every { lastUpdated } returns Instant.EPOCH
                 every { depositAddress } returns "synthetic-deposit"
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
                 every { totalFeesUsd } returns BigDecimal.ZERO
             }
         )
+
+    @Test
+    fun searchUsesTheDisplayedAsset() = runTest {
+        assertEquals(listOf(activity), filteredActivities("1.23456789 btc"))
+        assertTrue(filteredActivities("ZEC").isEmpty())
+        every { activity.swap.destination } returns mockk<ZecSimpleSwapAsset> {
+            every { tokenTicker } returns CURRENCY_TICKER
+        }
+        assertEquals(listOf(activity), filteredActivities(CURRENCY_TICKER))
+        assertTrue(filteredActivities("btc").isEmpty())
+    }
 
     @Test
     fun incomingSwapMatchesReceivedAmount() =
@@ -46,10 +73,136 @@ class GetFilteredActivitiesUseCaseTest {
             assertTrue(filteredActivities("0.00").isEmpty())
         }
 
-    private suspend fun filteredActivities(query: String): List<ActivityData> {
+    @Test
+    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
+        val row = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32) { it.toByte() })
+                every { memoCount } returns 1
+                every { amount } returns Zatoshi(1000)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
+                every { recipient } returns "recipient"
+            },
+            TransactionMetadata(true, false, "note", null)
+        )
+        val filters = TransactionFilterRepositoryImpl()
+        val id = row.transaction.id
+        val repo = mockk<TransactionRepository> {
+            every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
+            every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
+        }
+        val useCase = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(row)) },
+            filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
+            RuntimeEnvironment.getApplication()
+        )
+        for (text in listOf("recipient", "memo", "note", id.txIdString().uppercase(), id.txIdString().take(8))) {
+            filters.applyFulltext(text)
+            assertEquals(listOf(row), useCase.observe().filterNotNull().first())
+        }
+        filters.apply(listOf(TransactionFilter.RECEIVED))
+        assertEquals(emptyList<ActivityData>(), useCase.observe().first())
+    }
+
+    @Test
+    fun slowMemoLookupReplacesPreviousMatchesAndKeepsKnownResultsVisible() = runTest {
+        val row = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { recipient } returns null
+                every { memoCount } returns 1
+                every { amount } returns Zatoshi(1000)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
+            },
+            TransactionMetadata(true, false, null, null)
+        )
+        val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
+        val memos = kotlinx.coroutines.flow.MutableSharedFlow<List<TransactionId>>(replay = 1)
+        val useCase = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
+            filters, mockk { every { observeTransactionsByMemo(any()) } returns memos },
+            mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
+            RuntimeEnvironment.getApplication()
+        )
+        val results = useCase.observe().produceIn(backgroundScope)
+        assertEquals(listOf(activity), results.receive())
+        filters.applyFulltext("memo")
+        assertEquals(null, results.receive())
+        memos.emit(listOf(row.transaction.id))
+        assertEquals(listOf(row), results.receive())
+        memos.emit(emptyList())
+        assertEquals(emptyList<ActivityData>(), results.receive())
+    }
+
+    @Test
+    fun largeHistoryUsesOneRestoreReadAndOnlySearchesContactsOnDemand() = runTest {
+        val row = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { memoCount } returns 1
+                every { amount } returns Zatoshi(1000)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { recipient } returns "recipient"
+            },
+            TransactionMetadata(true, false, "note", null)
+        )
+        val rows = List(500) { row }
+        val filters = TransactionFilterRepositoryImpl()
+        val restored = mockk<RestoreTimestampDataSource> { coEvery { getOrCreate() } returns Instant.EPOCH }
+        val book = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns book }
+        val transactions = mockk<TransactionRepository> {
+            every { observeTransactionsByMemo("ali") } returns flowOf(emptyList())
+        }
+        val useCase = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(rows + activity) },
+            filters, transactions, restored, contacts, RuntimeEnvironment.getApplication()
+        )
+        filters.applyFulltext("al")
+        assertEquals(rows + activity, useCase.observe().filterNotNull().first())
+        coVerify(exactly = 0) { restored.getOrCreate() }
+        verify(exactly = 0) { contacts.contacts }
+        filters.apply(listOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.UNREAD))
+        filters.applyFulltext(" ali ")
+        val results = useCase.observe().produceIn(backgroundScope)
+        assertEquals(null, results.receive())
+        book.value = listOf(
+            mockk {
+                every { name } returns "Alice"
+                every { address } returns "recipient"
+            }
+        )
+        assertEquals(rows, results.receive())
+        coVerify(exactly = 1) { restored.getOrCreate() }
+        verify(exactly = 1) { contacts.contacts }
+    }
+
+    @Test
+    fun fundedSwapsRemainSearchableByDepositAndDestinationAfterLinking() = runTest {
+        val linked = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { memoCount } returns 0
+                every { recipient } returns null
+                every { amount } returns Zatoshi(123_456_000_000L)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
+            },
+            TransactionMetadata(false, true, null, activity.swap),
+        )
+        for (query in listOf("synthetic-deposit", "bTc", "1234.56", "1,234.56")) {
+            assertEquals(listOf(linked), filteredActivities(query, linked))
+        }
+        assertTrue(filteredActivities("1.23456789", linked).isEmpty())
+    }
+
+    private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {
         val getActivities =
             mockk<GetActivitiesUseCase> {
-                every { observe() } returns flowOf(listOf(activity))
+                every { observe() } returns flowOf(listOf(row))
             }
         val transactionRepository =
             mockk<TransactionRepository> {
@@ -65,7 +218,7 @@ class GetFilteredActivitiesUseCaseTest {
             transactionFilterRepository = filters,
             transactionRepository = transactionRepository,
             restoreTimestampDataSource = restoreTimestamp,
-            addressBookRepository = mockk(),
+            addressBookRepository = mockk { every { contacts } returns flowOf(emptyList()) },
             context = RuntimeEnvironment.getApplication(),
         ).observe().filterNotNull().first()
     }

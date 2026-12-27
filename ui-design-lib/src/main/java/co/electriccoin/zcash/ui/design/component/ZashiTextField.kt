@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -201,6 +202,7 @@ fun ZashiTextField(
         }
     }
 
+    val pendingPaste = LocalClipboard.current as? PendingFieldPaste
     val context = LocalContext.current
     val locale = rememberDesiredFormatLocale()
 
@@ -208,8 +210,13 @@ fun ZashiTextField(
         state =
             enhancedValueState.copy(
                 onValueChange = { newInnerState ->
+                    val previous = enhancedValueState.innerState.value.getString(context, locale)
+                    val next = newInnerState.value.getString(context, locale)
                     enhancedValueState = enhancedValueState.copy(innerState = newInnerState)
-                    state.onValueChange(newInnerState.value.getString(context, locale))
+                    // A cursor move updates local selection, but must not reprice a payment.
+                    if (previous != next || pendingPaste?.matchesPendingPaste(next) == true) {
+                        state.onValueChange(next)
+                    }
                 }
             ),
         textStyle = textStyle,
@@ -303,89 +310,91 @@ private fun TextFieldInternal(
 
     var lastInnerState by remember(state.innerState) { mutableStateOf(state.innerState) }
 
-    CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
-        Column(
-            modifier = modifier,
-        ) {
-            BasicTextField(
-                value = textFieldValue,
-                modifier =
-                    innerModifier then
-                        if (borderColor == Color.Unspecified) {
-                            Modifier
-                        } else {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = borderColor,
-                                shape = shape
+    WithoutPersonalizedLearning {
+        CompositionLocalProvider(LocalTextSelectionColors provides androidColors.selectionColors) {
+            Column(
+                modifier = modifier,
+            ) {
+                BasicTextField(
+                    value = textFieldValue,
+                    modifier =
+                        innerModifier then
+                            if (borderColor == Color.Unspecified) {
+                                Modifier
+                            } else {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = borderColor,
+                                    shape = shape
+                                )
+                            },
+                    onValueChange = { newTextFieldValueState ->
+                        textFieldValueState = newTextFieldValueState
+
+                        val stringChanged = value != newTextFieldValueState.text
+                        val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
+
+                        lastInnerState =
+                            InnerTextFieldState(
+                                value = stringRes(newTextFieldValueState.text),
+                                selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
                             )
-                        },
-                onValueChange = { newTextFieldValueState ->
-                    textFieldValueState = newTextFieldValueState
 
-                    val stringChanged = value != newTextFieldValueState.text
-                    val selectionChanged = lastInnerState.getTextRange(value) != newTextFieldValueState.selection
-
-                    lastInnerState =
-                        InnerTextFieldState(
-                            value = stringRes(newTextFieldValueState.text),
-                            selection = TextSelection.ByTextRange(newTextFieldValueState.selection)
-                        )
-
-                    if (stringChanged || selectionChanged) {
-                        state.onValueChange(lastInnerState)
-                    }
-                },
-                enabled = state.isEnabled,
-                readOnly = false,
-                textStyle = mergedTextStyle,
-                cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
-                visualTransformation = visualTransformation,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                interactionSource = interactionSource,
-                singleLine = singleLine,
-                maxLines = maxLines,
-                minLines = minLines,
-            ) { innerTextField: @Composable () -> Unit ->
-                // places leading icon, text field with label and placeholder, trailing icon
-                TextFieldDefaults.DecorationBox(
-                    value = state.innerState.value.getValue(),
-                    visualTransformation = visualTransformation,
-                    innerTextField = {
-                        DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
+                        if (stringChanged || selectionChanged) {
+                            state.onValueChange(lastInnerState)
+                        }
                     },
-                    placeholder =
-                        if (placeholder != null) {
-                            {
-                                DecorationBox(prefix, suffix, placeholder)
-                            }
-                        } else {
-                            null
-                        },
-                    label = null,
-                    leadingIcon = leadingIcon,
-                    trailingIcon = trailingIcon,
-                    prefix = prefix,
-                    suffix = suffix,
-                    supportingText = null,
-                    shape = shape,
-                    singleLine = singleLine,
                     enabled = state.isEnabled,
-                    isError = state.isError,
+                    readOnly = false,
+                    textStyle = mergedTextStyle,
+                    cursorBrush = SolidColor(androidColors.cursorColor(state.isError).value),
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
                     interactionSource = interactionSource,
-                    colors = androidColors,
-                    contentPadding = contentPadding
-                )
-            }
+                    singleLine = singleLine,
+                    maxLines = maxLines,
+                    minLines = minLines,
+                ) { innerTextField: @Composable () -> Unit ->
+                    // places leading icon, text field with label and placeholder, trailing icon
+                    TextFieldDefaults.DecorationBox(
+                        value = state.innerState.value.getValue(),
+                        visualTransformation = visualTransformation,
+                        innerTextField = {
+                            DecorationBox(prefix = prefix, suffix = suffix, content = innerTextField)
+                        },
+                        placeholder =
+                            if (placeholder != null) {
+                                {
+                                    DecorationBox(prefix, suffix, placeholder)
+                                }
+                            } else {
+                                null
+                            },
+                        label = null,
+                        leadingIcon = leadingIcon,
+                        trailingIcon = trailingIcon,
+                        prefix = prefix,
+                        suffix = suffix,
+                        supportingText = null,
+                        shape = shape,
+                        singleLine = singleLine,
+                        enabled = state.isEnabled,
+                        isError = state.isError,
+                        interactionSource = interactionSource,
+                        colors = androidColors,
+                        contentPadding = contentPadding
+                    )
+                }
 
-            if (state.error != null && state.error.getValue().isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = state.error.getValue(),
-                    style = ZashiTypography.textSm,
-                    color = colors.hintColor(state).value
-                )
+                if (state.error != null && state.error.getValue().isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = state.error.getValue(),
+                        style = ZashiTypography.textSm,
+                        color = colors.hintColor(state).value
+                    )
+                }
             }
         }
     }
@@ -579,6 +588,11 @@ object ZashiTextFieldDefaults {
         top = getVerticalPadding(trailingIcon, leadingIcon, suffix, prefix),
         bottom = getVerticalPadding(trailingIcon, leadingIcon, suffix, prefix),
     )
+}
+
+/** The text may be unchanged when Paste replaces a selection with a newer copy. Never read the clipboard here. */
+interface PendingFieldPaste {
+    fun matchesPendingPaste(value: String): Boolean
 }
 
 data class TextFieldState(

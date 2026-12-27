@@ -33,7 +33,6 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.DebugScreen
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.DebugDBArgs
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.DebugDBScreen
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.orchardbalance.DebugOrchardBalanceArgs
-import co.electriccoin.zcash.ui.screen.advancedsettings.debug.orchardbalance.DebugOrchardBalanceScreen
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.text.DebugTextArgs
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.text.DebugTextScreen
 import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownArgs
@@ -199,7 +198,7 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapInfoScreen
 import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoArgs
 import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoScreen
 import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockArgs
-import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockScreen
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ExpiredPaymentScreen
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchScreen
 import co.electriccoin.zcash.ui.screen.swap.orconfirmation.ORSwapConfirmationArgs
@@ -278,20 +277,24 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
         composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen() }
         composable(NavigationTargets.CRASH_REPORTING_OPT_IN) { AndroidCrashReportingOptIn() }
-        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
-        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it) }
-        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it) }
+        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest(it) }
+        composable<ScanKeystonePCZTRequest> { ExpiredPaymentScreen(it, navigationRouter) }
+        composable<SignKeystoneTransactionArgs> { ExpiredPaymentScreen(it, navigationRouter) }
         composable<BoundKeystoneSignArgs> {
-            SignKeystoneTransactionScreen(it, it.toRoute<BoundKeystoneSignArgs>().approvalId)
+            val approval = it.toRoute<BoundKeystoneSignArgs>().approvalId
+            if (approval.isBlank()) ExpiredPaymentScreen(it, navigationRouter)
+            else SignKeystoneTransactionScreen(it, approval)
         }
         composable<BoundKeystoneScanArgs> {
-            WrapScanKeystonePCZTRequest(it, it.toRoute<BoundKeystoneScanArgs>().approvalId)
+            val approval = it.toRoute<BoundKeystoneScanArgs>().approvalId
+            if (approval.isBlank()) ExpiredPaymentScreen(it, navigationRouter)
+            else WrapScanKeystonePCZTRequest(it, approval)
         }
         composable<AccountListArgs> { AccountListScreen(it) }
         dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute(), it) }
         composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it) }
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it) }
-        composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData() }
+        composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it) }
         composable<ExportVKArgs> { ExportVKScreen() }
         dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen() }
         composable<VKDetailArgs> { VKDetailScreen(it.toRoute()) }
@@ -355,10 +358,10 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<WalletSyncingInfo> { AndroidWalletSyncingInfo() }
         dialogComposable<WalletResyncingInfo> { AndroidWalletResyncingInfo() }
         dialogComposable<WalletUpdatingInfo> { AndroidWalletUpdatingInfo() }
-        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
-        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
+        dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
+        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
         dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen() }
-        dialogComposable<SyncErrorArgs> { SyncErrorScreen() }
+        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it) }
         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen() }
         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }
@@ -399,17 +402,14 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<PayInfoArgs> { PayInfoScreen() }
         composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
         composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
-        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
+        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it) }
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }
         dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
-        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
+        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it) }
         dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it) }
         dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen() }
-        dialogComposable<EphemeralLockArgs> { EphemeralLockScreen() }
-        composable<DebugArgs> { DebugScreen() }
-        composable<DebugDBArgs> { DebugDBScreen() }
-        composable<DebugOrchardBalanceArgs> { DebugOrchardBalanceScreen() }
-        dialogComposable<DebugTextArgs> { DebugTextScreen(it.toRoute()) }
+        dialogComposable<EphemeralLockArgs> { ExpiredPaymentScreen(it, navigationRouter) }
+        debugWalletRoutes()
         composable<ResyncConfirmArgs> { ResyncConfirmScreen() }
         composable<ResyncDateArgs> { ResyncDateScreen(it.toRoute()) }
         composable<ResyncEstimationArgs> { ResyncEstimationScreen(it.toRoute()) }
@@ -431,5 +431,14 @@ fun NavGraphBuilder.walletNavGraph(
         org.koin.mp.KoinPlatform.getKoin().getAll<ViewOnlyNavContributor>().forEach {
             it.contribute(this)
         }
+    }
+}
+
+internal fun NavGraphBuilder.debugWalletRoutes() {
+    if (BuildConfig.DEBUG) {
+        composable<DebugArgs> { DebugScreen() }
+        composable<DebugDBArgs> { DebugDBScreen() }
+        composable<DebugOrchardBalanceArgs> { DebugScreen() }
+        dialogComposable<DebugTextArgs> { DebugTextScreen(it.toRoute()) }
     }
 }

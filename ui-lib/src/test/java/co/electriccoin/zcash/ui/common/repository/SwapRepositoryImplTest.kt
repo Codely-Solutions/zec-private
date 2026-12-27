@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchException
@@ -296,6 +297,14 @@ class SwapRepositoryImplTest {
      * A selection the loaded supported list no longer carries is a stale client-side state, not a
      * request-vs-response disagreement, so it keeps following the generic "quote unavailable" path.
      */
+    @Test
+    fun sameTickerWithChangedQuoteUnitsIsRejected() = runTest {
+        val changed = (btc as NearSwapAsset).copy(decimals = 6)
+        val repository = loadedRepository(dataSourceReturning(fakeQuote(destinationAsset = changed)))
+        repository.requestExactInputQuote(BigDecimal.ONE, "destination", "refund", btc, BigDecimal("2"))
+        assertExactInputError(repository, SwapQuoteMismatchType.DESTINATION_ASSET)
+    }
+
     @Test
     fun exactInputQuoteRejectsUnsupportedSelectedAsset() =
         runTest {

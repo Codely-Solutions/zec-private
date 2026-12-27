@@ -61,6 +61,7 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.loadingImageRes
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.util.orHiddenString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.launch
@@ -110,7 +111,8 @@ fun BottomSheetContent(
                 style = ZashiTypography.textMd
             )
             Spacer(32.dp)
-            state.rows.forEachIndexed { index, state ->
+            val rows = if (LocalBalancesAvailable.current) state.rows else state.rows.filterNot { it.hideWhenPrivate }
+            rows.forEachIndexed { index, state ->
                 if (index != 0) {
                     Spacer(12.dp)
                 }

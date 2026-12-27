@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="swap_enter_usd">Introducir el importe en USD</string>
+    <string name="swap_enter_token">Introducir el importe en tokens</string>
+    <string name="swap_send_zec">Cambiar a enviar ZEC</string>
+    <string name="swap_receive_zec">Cambiar a recibir ZEC</string>
+    <string name="swap_help_action">Cómo funcionan los intercambios</string>
+    <string name="crosspay_help_action">Cómo funciona CrossPay</string>
+</resources>

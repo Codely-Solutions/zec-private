@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.migration.MigrationKeystoneRound
@@ -76,6 +78,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 @Composable
 fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
     val vm = koinViewModel<MigrationReviewVM> { parametersOf(args, entryId) }
+    BindReviewVisit(vm)
     val state by vm.state.collectAsStateWithLifecycle()
     // Hoisted outside LceRenderer (matching MigrationProgressScreen) so back-navigation is always
     // available, even when state.content is permanently null (e.g. NothingToMigrate on propose —
@@ -90,6 +93,15 @@ fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
         loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
     ) { s ->
         MigrationReviewView(s)
+    }
+}
+
+// BiometricActivity pauses the entry while authenticating. Only disposal or Back ends this review.
+@Composable
+internal fun BindReviewVisit(vm: MigrationReviewVM) {
+    DisposableEffect(vm) {
+        vm.beginVisit()
+        onDispose { vm.endVisit() }
     }
 }
 
@@ -196,7 +208,7 @@ private fun ImmediateReviewContent(
                 color = ZashiColors.Text.textTertiary,
             )
             Spacer(Modifier.height(24.dp))
-            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee)
+            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee, requireTor = state.requireTor)
         }
         Spacer(Modifier.height(28.dp))
         ZashiButton(
@@ -223,6 +235,7 @@ private fun ImmediateReviewContent(
 internal fun ImmediateDetailsCard(
     amount: StringResource,
     fee: StringResource?,
+    requireTor: Boolean? = null,
     // Overridable so callers whose [fee] is a placeholder (no real per-transfer fee field exists
     // on TransferProposal — see MigrationTransferReviewVM) can be honest that it's an estimate,
     // without relabeling the real, exact fee IMMEDIATE mode shows (Proposal.totalFeeRequired()).
@@ -246,6 +259,13 @@ internal fun ImmediateDetailsCard(
                     .background(ZashiColors.Surfaces.bgPrimary),
         )
         ImmediateDetailsRow(label = feeLabel, value = fee?.getValue().orEmpty())
+        requireTor?.let { tor ->
+            val route = if (tor) DesignR.string.migrationReview_torRequired else DesignR.string.migrationReview_usual
+            ImmediateDetailsRow(
+                label = stringRes(DesignR.string.migrationReview_connection).getValue(),
+                value = stringRes(route).getValue(),
+            )
+        }
     }
 }
 
@@ -274,6 +294,57 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
 }
 
 @Composable
+private fun ScheduleHeader(state: MigrationReviewState) {
+    Column {
+        Text(
+            text = stringRes(
+                if (state.completed) DesignR.string.migrationScheduled_doneTitle
+                else DesignR.string.migrationReview_confirmTransferPlanTitle
+            ).getValue(),
+            style = ZashiTypography.header6,
+            fontWeight = FontWeight.SemiBold,
+            color = ZashiColors.Text.textPrimary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text =
+                stringRes(
+                    when {
+                        state.completed -> DesignR.string.migrationScheduled_doneSubtitle
+                        state.alreadySigned -> DesignR.string.migrationReview_alreadySigned
+                        state.isKeystone -> DesignR.string.migrationReview_keystoneBody
+                        else -> DesignR.string.migrationReview_privacyBody
+                    },
+                    state.transfers.size,
+                    state.estimatedDuration.getValue()
+                ).getValue(),
+            style = ZashiTypography.textSm,
+            color = ZashiColors.Text.textTertiary,
+        )
+        state.requireTor?.let { tor ->
+            Spacer(Modifier.height(8.dp))
+            val route = if (tor) DesignR.string.migrationReview_scheduledTor else DesignR.string.migrationReview_noTor
+            Text(
+                text = stringRes(route).getValue(),
+                style = ZashiTypography.textSm,
+                fontWeight = FontWeight.Medium,
+                color = ZashiColors.Text.textPrimary,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+        state.keystoneRound?.let { round ->
+            Text(
+                text = stringRes(DesignR.string.migrationReview_roundOfTotal, round.current, round.total).getValue(),
+                style = ZashiTypography.textMd,
+                fontWeight = FontWeight.SemiBold,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
 private fun PrivacyReviewContent(
     state: MigrationReviewState,
     paddingValues: PaddingValues,
@@ -288,35 +359,9 @@ private fun PrivacyReviewContent(
                     bottom = paddingValues.calculateBottomPadding() + ZashiDimensions.Spacing.spacing3xl
                 ),
     ) {
-        Text(
-            text = stringRes(DesignR.string.migrationReview_confirmTransferPlanTitle).getValue(),
-            style = ZashiTypography.header6,
-            fontWeight = FontWeight.SemiBold,
-            color = ZashiColors.Text.textPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text =
-                stringRes(
-                    DesignR.string.migrationReview_privacyBody,
-                    state.transfers.size,
-                    state.estimatedDuration.getValue()
-                ).getValue(),
-            style = ZashiTypography.textSm,
-            color = ZashiColors.Text.textTertiary,
-        )
-        Spacer(Modifier.height(24.dp))
-        state.keystoneRound?.let { round ->
-            Text(
-                text = stringRes(DesignR.string.migrationReview_roundOfTotal, round.current, round.total).getValue(),
-                style = ZashiTypography.textMd,
-                fontWeight = FontWeight.SemiBold,
-                color = ZashiColors.Text.textPrimary,
-            )
-            Spacer(Modifier.height(16.dp))
-        }
-        // Only this list scrolls when it doesn't fit — header and Confirm button stay pinned.
+        // The explanation scrolls with the schedule so enlarged text cannot hide the transfers.
         LazyColumn(modifier = Modifier.weight(1f)) {
+            item { ScheduleHeader(state) }
             if (state.preparationDetails != null) {
                 // Multi-note wallet: collapse the per-preparation "Split balance N" rows into a
                 // single "Split Balance" summary row with a "Show details" sheet (Figma "PR App
@@ -359,7 +404,7 @@ private fun PrivacyReviewContent(
                 item {
                     TransferTimelineRow(
                         title = stringRes(DesignR.string.migration_common_splitBalanceTitle).getValue(),
-                        subtitle = stringRes("Ready now"),
+                        subtitle = stringRes(DesignR.string.migrationTimeline_ready),
                         amount = state.totalAmount,
                         fiatAmount = state.totalFiatAmount,
                         icon = R.drawable.ic_migration_coins_swap,
@@ -384,16 +429,14 @@ private fun PrivacyReviewContent(
         ZashiButton(
             state =
                 ButtonState(
-                    // Figma node 5596:55122: "Start Migration" for the idle state (AUTOMATIC
-                    // mode only — ImmediateReviewContent's "Confirm" is a different screen/copy).
-                    text =
-                        stringRes(
-                            if (state.isConfirming) {
-                                DesignR.string.migrationReview_signing
-                            } else {
-                                DesignR.string.migrationReview_startMigration
-                            }
-                        ),
+                    text = stringRes(
+                        when {
+                            state.completed -> DesignR.string.migration_status_done
+                            state.alreadySigned -> DesignR.string.migrationReview_resume
+                            state.isConfirming -> DesignR.string.migrationReview_signing
+                            else -> DesignR.string.migrationReview_startMigration
+                        }
+                    ),
                     isEnabled = !state.isConfirming,
                     isLoading = state.isConfirming,
                     onClick = state.onConfirm,
@@ -500,57 +543,62 @@ private fun TransferTimelineRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = ZashiTypography.textSm,
-                fontWeight = FontWeight.Medium,
-                color = ZashiColors.Text.textPrimary,
-            )
-            Text(
-                text = subtitle.getValue(),
-                style = ZashiTypography.textXs,
-                color = ZashiColors.Text.textTertiary,
-            )
-            onShowDetails?.let { onClick ->
-                Row(
-                    modifier =
-                        Modifier
-                            .clickable(onClick = onClick)
-                            .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringRes(DesignR.string.migration_common_showDetails).getValue(),
-                        style = ZashiTypography.textXs,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ZashiColors.Text.textPrimary,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down),
-                        contentDescription = null,
-                        tint = ZashiColors.Text.textPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            amount?.let {
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.padding(end = 8.dp)) {
                 Text(
-                    text = it.getValue(),
+                    text = title,
                     style = ZashiTypography.textSm,
                     fontWeight = FontWeight.Medium,
                     color = ZashiColors.Text.textPrimary,
                 )
-            }
-            fiatAmount?.let { fiat ->
                 Text(
-                    text = fiat.getValue(),
+                    text = subtitle.getValue(),
                     style = ZashiTypography.textXs,
                     color = ZashiColors.Text.textTertiary,
                 )
+                onShowDetails?.let { onClick ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .clickable(onClick = onClick)
+                                .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringRes(DesignR.string.migration_common_showDetails).getValue(),
+                            style = ZashiTypography.textXs,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ZashiColors.Text.textPrimary,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down),
+                            contentDescription = null,
+                            tint = ZashiColors.Text.textPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                amount?.let {
+                    Text(
+                        text = it.getValue(),
+                        style = ZashiTypography.textSm,
+                        fontWeight = FontWeight.Medium,
+                        color = ZashiColors.Text.textPrimary,
+                    )
+                }
+                fiatAmount?.let { fiat ->
+                    Text(
+                        text = fiat.getValue(),
+                        style = ZashiTypography.textXs,
+                        color = ZashiColors.Text.textTertiary,
+                    )
+                }
             }
         }
     }
@@ -706,8 +754,8 @@ private fun PreviewPrivacyWithPreparations() =
                     estimatedDuration = stringRes("~8 min"),
                     preparations =
                         listOf(
-                            MigrationReviewPreparationState(1, stringRes("Ready now")),
-                            MigrationReviewPreparationState(2, stringRes("Ready now")),
+                            MigrationReviewPreparationState(1, stringRes(DesignR.string.migrationTimeline_ready)),
+                            MigrationReviewPreparationState(2, stringRes(DesignR.string.migrationTimeline_ready)),
                         ),
                     transfers =
                         listOf(
@@ -778,12 +826,12 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 1 of 3"),
                                         timeLabel = stringRes("in ~0 hours"),
-                                        statusLabel = stringRes("Ready to send"),
+                                        statusLabel = stringRes(DesignR.string.migrationTimeline_readyToSend),
                                     ),
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 2 of 3"),
                                         timeLabel = stringRes("in ~1 hours"),
-                                        statusLabel = stringRes("Preparing"),
+                                        statusLabel = stringRes(DesignR.string.migrationTimeline_preparing),
                                     ),
                                     MigrationPreparationStepDetail(
                                         title = stringRes("Transaction 3 of 3"),

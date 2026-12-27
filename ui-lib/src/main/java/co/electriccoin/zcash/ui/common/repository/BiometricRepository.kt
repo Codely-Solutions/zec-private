@@ -9,18 +9,21 @@ import co.electriccoin.zcash.ui.BiometricActivity
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getString
-import kotlinx.coroutines.CoroutineScope
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import java.util.UUID
 
 interface BiometricRepository {
     val allowedAuthenticators: Int
+
+    fun attachPrompt(requestCode: String): Boolean
 
     fun onBiometricResult(result: BiometricResult)
 
@@ -30,7 +33,6 @@ interface BiometricRepository {
 
 data class BiometricRequest(
     val message: StringResource,
-    val requestCode: String = UUID.randomUUID().toString(),
 )
 
 sealed interface BiometricResult {
@@ -53,13 +55,19 @@ class BiometricsFailureException : Exception()
 
 class BiometricsCancelledException : Exception()
 
+private val PROMPT_LAUNCH_TIMEOUT = 15.seconds
+
 class BiometricRepositoryImpl(
     private val context: Context,
     private val biometricManager: BiometricManager
 ) : BiometricRepository {
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private class Prompt {
+        val code = UUID.randomUUID().toString()
+        val attached = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<BiometricResult>()
+    }
 
-    private val onBiometricsResult = MutableSharedFlow<BiometricResult>()
+    private val active = AtomicReference<Prompt?>()
 
     override val allowedAuthenticators: Int
         get() =
@@ -87,10 +95,16 @@ class BiometricRepositoryImpl(
                 }
             }
 
+    override fun attachPrompt(requestCode: String): Boolean {
+        val prompt = active.get()
+        if (prompt == null || prompt.code != requestCode || prompt.result.isCompleted) return false
+        prompt.attached.complete(Unit)
+        return true
+    }
+
     override fun onBiometricResult(result: BiometricResult) {
-        scope.launch {
-            onBiometricsResult.emit(result)
-        }
+        val prompt = active.get() ?: return
+        if (prompt.code == result.requestCode && prompt.attached.isCompleted) prompt.result.complete(result)
     }
 
     override suspend fun requestBiometrics(request: BiometricRequest) {
@@ -104,27 +118,24 @@ class BiometricRepositoryImpl(
             throw BiometricsFailureException()
         }
 
-        context.startActivity(
-            BiometricActivity.createIntent(
-                context = context,
-                requestCode = request.requestCode,
-                subtitle = request.message.getString(context)
-            )
-        )
-        when (
-            onBiometricsResult.filter { it.requestCode == request.requestCode }.first()
-        ) {
-            is BiometricResult.Cancelled -> {
-                throw BiometricsCancelledException()
+        currentCoroutineContext().ensureActive()
+        val prompt = Prompt()
+        if (!active.compareAndSet(null, prompt)) throw BiometricsCancelledException()
+        try {
+            runCatchingRecoverable {
+                context.startActivity(
+                    BiometricActivity.createIntent(context, prompt.code, request.message.getString(context))
+                )
+            }.getOrElse { throw BiometricsFailureException() }
+            // Android may suppress an activity launch without throwing. Never time the user's response.
+            withTimeoutOrNull(PROMPT_LAUNCH_TIMEOUT) { prompt.attached.await() } ?: throw BiometricsFailureException()
+            when (prompt.result.await()) {
+                is BiometricResult.Cancelled -> throw BiometricsCancelledException()
+                is BiometricResult.Failure -> throw BiometricsFailureException()
+                is BiometricResult.Success -> Unit
             }
-
-            is BiometricResult.Failure -> {
-                throw BiometricsFailureException()
-            }
-
-            is BiometricResult.Success -> {
-                // do nothing
-            }
+        } finally {
+            active.compareAndSet(prompt, null)
         }
     }
 }

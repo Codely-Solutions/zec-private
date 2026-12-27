@@ -15,6 +15,7 @@ class CreateKeystoneAccountUseCase(
     private val accountDataSource: AccountDataSource,
     private val synchronizerProvider: SynchronizerProvider,
     private val navigationRouter: NavigationRouter,
+    private val pending: PendingKeystoneAccounts,
 ) {
     /**
      * @throws InitializeException.ImportAccountCollisionException if the wallet already holds an
@@ -28,7 +29,8 @@ class CreateKeystoneAccountUseCase(
     suspend operator fun invoke(
         accounts: ZcashAccounts,
         account: ZcashAccount,
-        birthday: BlockHeight? = null,
+        birthday: BlockHeight?,
+        scanId: String,
     ) {
         val createdAccount =
             accountDataSource.importKeystoneAccount(
@@ -37,12 +39,14 @@ class CreateKeystoneAccountUseCase(
                 index = account.index.toLong(),
                 birthday = birthday,
             )
-        accountDataSource.selectAccount(createdAccount)
-        synchronizerProvider.resetSynchronizer()
-        if (birthday != null) {
-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.KEYSTONE))
-        } else {
-            navigationRouter.forward(KeystoneConnectedArgs)
-        }
+        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.KEYSTONE) else KeystoneConnectedArgs
+        accountDataSource.finishHardwareImport(
+            createdAccount,
+            synchronizerProvider,
+            navigationRouter,
+            success,
+            ownsImport = { pending.get(scanId) === accounts },
+            retireImport = { pending.clear(scanId) },
+        )
     }
 }

@@ -19,7 +19,7 @@ import org.koin.core.parameter.parametersOf
 
 @Composable
 internal fun RequestScreen(args: RequestArgs, entry: NavBackStackEntry) {
-    val vm = koinViewModel<RequestVM> { parametersOf(args.addressType) }
+    val vm = koinViewModel<RequestVM> { parametersOf(args.addressType, entry.id) }
     val visit = rememberScreenVisit(entry)
     DisposableEffect(vm, visit) {
         vm.visit.value = visit
@@ -27,11 +27,11 @@ internal fun RequestScreen(args: RequestArgs, entry: NavBackStackEntry) {
     }
     val requestState by vm.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    BackHandler(enabled = visit?.isCurrent() == true && requestState !is RequestState.Loading) {
-        vm.onBack()
-    }
+    val back = { if (visit?.isCurrent() == true && vm.visit.value === visit) vm.onBack() }
+    BackHandler(enabled = visit?.isCurrent() == true && requestState !is RequestState.Loading, onBack = back)
     RequestView(
         state = requestState,
-        snackbarHostState = snackbarHostState
+        snackbarHostState = snackbarHostState,
+        onBack = back,
     )
 }

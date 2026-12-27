@@ -22,7 +22,6 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,9 +50,10 @@ class QrCodeVM(
                     accounts.allAccounts.value?.singleOrNull { it.isSelected } === account
             }
             if (!allowed()) return@combine QrCodeState.Loading
-            val walletAddress = account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
-            if (walletAddress == null || !allowed()) {
-                QrCodeState.Loading
+            val walletAddress = account.fromReceiveAddressType(addressTypeOrdinal)
+            if (!allowed()) return@combine QrCodeState.Loading
+            if (walletAddress == null) {
+                QrCodeState.Unavailable
             } else {
                 QrCodeState.Prepared(
                     walletAddress = walletAddress,

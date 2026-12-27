@@ -6,13 +6,13 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.ownedTotal
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -24,9 +24,7 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 import co.electriccoin.zcash.ui.deliverFromVisit
 import co.electriccoin.zcash.ui.design.component.AlertDialogState
-import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.ImageResource
-import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsArgs
 import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
@@ -140,7 +138,7 @@ class AccountListVM(
                 },
             icon = icon,
             name = account.name,
-            balance = account.totalBalance,
+            balance = account.ownedTotal(),
             isSelected = account.isSelected,
             onClick = onAccountClicks.getOrPut(uuid) { { owner?.let { selectAccount(uuid, it) } } },
             onOptionsClick = if (account is ZodlAccount) null else {
@@ -192,19 +190,7 @@ class AccountListVM(
     private fun renderSelectionError(failure: SelectionFailure, owner: WalletsActionOwner): AlertDialogState {
         val stillCurrent = { owner.permits() && selectionFailure.value === failure }
         val dismiss = { if (stillCurrent()) selectionFailure.value = null }
-        return AlertDialogState(
-            title = stringRes(R.string.account_list_selection_error_title),
-            text = stringRes(R.string.account_list_selection_error_message),
-            confirmButtonState = ButtonState(
-                text = stringRes(R.string.account_list_selection_retry),
-                onClick = { if (stillCurrent()) selectAccount(failure.uuid, owner) },
-            ),
-            dismissButtonState = ButtonState(
-                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
-                onClick = dismiss,
-            ),
-            onDismissRequest = dismiss,
-        )
+        return accountSelectionError(dismiss) { if (stillCurrent()) selectAccount(failure.uuid, owner) }
     }
 
     private fun openOptions(uuid: AccountUuid, owner: WalletsActionOwner) {

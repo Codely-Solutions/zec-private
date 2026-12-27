@@ -89,6 +89,27 @@ class MigrationScheduledVMTest {
         }
 
     @Test
+    fun openingAnotherAccountsCompletionKeepsAnInterruptedSigningSession() = runTest {
+        val pending = PendingMigrationScheduleRepositoryImpl()
+        val signatures = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val original = schedule()
+        val signed = PendingKeystoneMigrationPczts(
+            requestId = byteArrayOf(1),
+            splitUnsignedPczt = null,
+            transferUnsignedPczts = listOf(11L to byteArrayOf(2)),
+            roundIndex = 1,
+            accumulatedTransferSigned = listOf(11L to byteArrayOf(3)),
+        )
+        pending.set("other", original)
+        signatures.set("other", signed)
+        val vm = vm(pendingSchedule = pending, pendingKeystonePczts = signatures)
+        advanceUntilIdle()
+        assertFalse(vm.isFinalizing.value)
+        assertTrue(pending.peek("other") === original)
+        assertTrue(signatures.get("other") === signed)
+    }
+
+    @Test
     fun backgroundNotAvailableShowsHint() =
         runTest {
             val backgroundAvailable =
@@ -161,7 +182,7 @@ class MigrationScheduledVMTest {
             // MOB-1669: the post-Keystone-scan path opts out of eagerly starting the live driver
             // here — see FinalizeMigrationScheduleUseCase's doc for why.
             coVerify(exactly = 1) {
-                finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), false, any())
+                finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), any())
             }
             assertNull(pendingSchedule.get(testAccountKeyId))
             assertNull(pendingPczts.get(testAccountKeyId))
@@ -224,7 +245,7 @@ class MigrationScheduledVMTest {
 
             assertNotNull(vm.failureSheet.value)
             coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
-            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
@@ -282,7 +303,7 @@ class MigrationScheduledVMTest {
             coVerify(exactly = 1) { router.backToRoot() }
             coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
             assertTrue(vm.isFinalizing.value)
-            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))

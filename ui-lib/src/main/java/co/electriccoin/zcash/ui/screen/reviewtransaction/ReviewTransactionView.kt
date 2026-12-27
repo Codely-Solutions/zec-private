@@ -2,7 +2,6 @@
 
 package co.electriccoin.zcash.ui.screen.reviewtransaction
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,9 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +30,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.fixture.ZatoshiFixture
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarTags
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.R as WalletR
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -162,9 +160,17 @@ fun ReviewTransactionView(state: ReviewTransactionState) {
                             MessageWidget(item)
                         }
 
-                        is MessagePlaceholderState -> {
+                        is PublicPaymentNotice -> {
                             Spacer(16.dp)
-                            MessagePlaceholderWidget(item)
+                            val body = if (item.postQuantum) {
+                                WalletR.string.private_pq_public
+                            } else {
+                                WalletR.string.private_output_public
+                            }
+                            PrivacyDisclaimerCard(
+                                title = stringRes(WalletR.string.private_pq_title).getValue(),
+                                body = stringRes(body).getValue()
+                            )
                         }
 
                         is OrchardPrivacyWarningState -> {
@@ -322,49 +328,6 @@ private fun MessageWidget(state: MessageState) {
                     disabledPlaceholderColor = ZashiColors.Inputs.Disabled.text,
                 ),
             minLines = 4
-        )
-    }
-}
-
-@Composable
-private fun MessagePlaceholderWidget(state: MessagePlaceholderState) {
-    Column {
-        Text(
-            state.title.getValue(),
-            style = ZashiTypography.textSm,
-            fontWeight = FontWeight.Medium,
-            color = ZashiColors.Text.textTertiary
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        ZashiTextField(
-            state = TextFieldState(value = stringRes(""), isEnabled = false) {},
-            modifier =
-                Modifier
-                    .fillMaxWidth(),
-            colors =
-                ZashiTextFieldDefaults.defaultColors(
-                    disabledTextColor = ZashiColors.Inputs.Filled.text,
-                    disabledHintColor = ZashiColors.Inputs.Disabled.hint,
-                    disabledBorderColor = Color.Unspecified,
-                    disabledContainerColor = ZashiColors.Inputs.Disabled.bg,
-                    disabledPlaceholderColor = ZashiColors.Inputs.Disabled.text,
-                ),
-            placeholder = {
-                Text(
-                    text = state.message.getValue(),
-                    style = ZashiTypography.textSm,
-                    color = ZashiColors.Utility.Gray.utilityGray700
-                )
-            },
-            leadingIcon = {
-                Image(
-                    painter = painterResource(state.icon),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(ZashiColors.Utility.Gray.utilityGray500)
-                )
-            }
         )
     }
 }
@@ -616,11 +579,7 @@ private fun TransparentPreview() =
                                 title = stringRes("Fee"),
                                 amount = ZatoshiFixture.new()
                             ),
-                            MessagePlaceholderState(
-                                title = stringRes("Message"),
-                                message = stringRes(co.electriccoin.zcash.ui.R.string.send_info_memo),
-                                icon = co.electriccoin.zcash.ui.R.drawable.ic_confirmation_message_info,
-                            )
+                            PublicPaymentNotice(postQuantum = false)
                         ),
                     primaryButton =
                         ButtonState(

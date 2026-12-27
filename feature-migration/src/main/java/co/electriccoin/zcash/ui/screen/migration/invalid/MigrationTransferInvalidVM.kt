@@ -6,10 +6,11 @@ import cash.z.ecc.android.sdk.MigrationRestartOutcome
 import cash.z.ecc.android.sdk.MigrationState
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LceState
+import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
-import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
+import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.model.migration.affectedTransferIndices
 import co.electriccoin.zcash.ui.common.model.migration.toMigrationRangeText
 import co.electriccoin.zcash.ui.common.model.migration.toUiKind
@@ -28,6 +29,10 @@ import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import co.electriccoin.zcash.ui.common.model.LceContent
+import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlin.time.Clock
 
 class MigrationTransferInvalidVM(
@@ -43,66 +48,63 @@ class MigrationTransferInvalidVM(
     private val restartLce = mutableLce<Unit>()
     private var awaitingTransport: MigrationWriteOwner? = null
 
-    // Populated once at load from the SDK's actual MigrationState.RequiresAttention.reason — the
-    // real distinction between spec §6.2 (InvalidTransfer) and §6.3 (TransferExpired), replacing
-    // the old hasInvalidTransfers()-only boolean that could never tell the two apart. The live
-    // snapshot is read alongside it (same load pass) so affectedTransferIndices() correlates by
-    // the transfer's stable engine id.
     private data class RecoveryInfo(
-        val owner: MigrationWriteOwner?,
-        val reason: AttentionReason?,
-        val snapshot: LiveMigrationSnapshot?
+        val owner: MigrationWriteOwner,
+        val reason: AttentionReason,
+        val snapshot: LiveMigrationSnapshot,
+        val affected: List<Int>,
     )
 
-    private val recoveryInfo = MutableStateFlow(RecoveryInfo(null, null, null))
+    private val original = writes.captureSelected()
+    private val recoveryInfo = MutableStateFlow<RecoveryInfo?>(null)
 
     init {
         loadLce.execute {
-            val owner = writes.captureSelected() ?: return@execute
-            val sdk = getOrchardMigrationSdk(owner.accountKey) ?: return@execute
-            // getMigrationStateUnreconciled(), not getMigrationState(): this screen only reads,
-            // never mutates (2026-08-07 read/write-separation design), and RequiresAttention's
-            // reason doesn't depend on the mark-mined promotion pass — this screen is only
-            // reachable after the state was already observed as RequiresAttention elsewhere.
-            val reason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-            val snapshot = getMigrationSnapshot(owner.accountKey)
-            if (writes.currentAccount(owner) != null) {
-                recoveryInfo.value = RecoveryInfo(owner, reason, snapshot)
+            val owner = checkNotNull(original)
+            checkNotNull(writes.currentAccount(owner))
+            val sdk = checkNotNull(getOrchardMigrationSdk(owner.accountKey))
+            val state = sdk.getMigrationStateUnreconciled()
+            val reason = checkNotNull((state as? MigrationState.RequiresAttention)?.reason)
+            val snapshot = checkNotNull(getMigrationSnapshot(owner.accountKey))
+            val affected = reason.affectedTransferIndices(snapshot, Clock.System.now())
+            check(snapshot.totalCount > 0 && writes.currentAccount(owner) != null)
+            when (reason) {
+                is AttentionReason.InvalidTransfer ->
+                    check(affected.isNotEmpty() || snapshot.preparations.any { it.id == reason.transferId })
+                AttentionReason.SyncRequiredBeforeNext -> error("Migration sync required")
+                AttentionReason.TransferExpired -> Unit // SDK failure can lack a specific transfer.
             }
+            recoveryInfo.value = RecoveryInfo(owner, reason, snapshot, affected)
         }
     }
 
     val state: StateFlow<LceState<MigrationTransferInvalidState>> =
         recoveryInfo
-            .map { info -> buildState(info) }
-            .withLce(groupLce(loadLce, restartLce), errorStateMapper::mapToState)
+            .map { info -> info?.let(::buildState) }
+            .withLce(groupLce(loadLce, restartLce)) { error ->
+                errorStateMapper.mapToState(error.exitOnLoadFailure(loadLce, ::onBack))
+            }
+            .combine(original?.let { writes.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
+                if (current) screen else changedPlan()
+            }
             .stateIn(this)
 
+    private fun changedPlan(): LceState<MigrationTransferInvalidState> {
+        val error = LceContent.Error(IllegalStateException("Migration changed"), ::onBack, ::onBack)
+        return LceState(
+            content = null,
+            isLoading = false,
+            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.restartMigration_expired)),
+        )
+    }
+
     private fun buildState(info: RecoveryInfo): MigrationTransferInvalidState {
-        val snapshot = info.snapshot
-        val completed = snapshot?.completedCount ?: 0
-        val total = snapshot?.totalCount ?: 0
-        val reason = info.reason
-        val kind = reason?.toUiKind() ?: MigrationAttentionKind.TRANSFER_EXPIRED
-        val affectedIndices =
-            if (snapshot != null && reason != null) {
-                reason.affectedTransferIndices(snapshot, Clock.System.now())
-            } else {
-                emptyList()
-            }
-        // Falls back to the old "everything after the last completed transfer" guess only when the
-        // real affected set couldn't be determined (reason not yet loaded) — never silently blank.
-        val rangeText =
-            affectedIndices.toMigrationRangeText() ?: run {
-                val firstInvalid = completed + 1
-                if (total > firstInvalid) "$firstInvalid–$total" else "$firstInvalid"
-            }
         return MigrationTransferInvalidState(
-            kind = kind,
-            completedCount = completed,
-            totalCount = total,
-            remainingCount = affectedIndices.size.takeIf { it > 0 } ?: (total - completed),
-            invalidRange = stringRes(rangeText),
+            kind = if (info.affected.isEmpty()) MigrationAttentionKind.PLAN_UPDATE else info.reason.toUiKind(),
+            completedCount = info.snapshot.completedCount,
+            totalCount = info.snapshot.totalCount,
+            remainingCount = info.affected.size,
+            invalidRange = info.affected.toMigrationRangeText()?.let { stringRes(it) },
             onContinue = { onContinue(info) },
             onBack = ::onBack,
         )
@@ -110,8 +112,8 @@ class MigrationTransferInvalidVM(
 
     private fun onContinue(info: RecoveryInfo) =
         restartLce.execute {
-            val owner = info.owner ?: return@execute
-            val reason = info.reason ?: return@execute
+            val owner = info.owner
+            val reason = info.reason
             if (info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
             if (awaitingTransport == owner) return@execute openReplannedSchedule(owner)

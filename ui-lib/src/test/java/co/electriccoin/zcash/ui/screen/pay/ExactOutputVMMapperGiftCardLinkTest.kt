@@ -11,8 +11,11 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.TextSelection
+import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldParser
+import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
+import co.electriccoin.zcash.ui.design.util.withStyle
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -51,6 +54,16 @@ class ExactOutputVMMapperGiftCardLinkTest {
     @AfterTest
     fun tearDown() {
         unmockkObject(FiatCurrency.USD)
+    }
+
+    @Test
+    fun addressBookStillOpensWithValidOrIncompleteInput() {
+        var picks = 0
+        val actions = callbacks.copy(onAddressBookClick = { picks++ })
+        for (address in listOf("0xde709f2102306220921060314715629080e2fb77", "0xde")) {
+            mapper.createState(internalState(address = address), actions).abButton.onClick()
+        }
+        assertEquals(2, picks)
     }
 
     @Test
@@ -146,6 +159,20 @@ class ExactOutputVMMapperGiftCardLinkTest {
     }
 
     @Test
+    fun deletingFractionalDigitsKeepsTheThousandsInBothPayInputs() {
+        val amount = NumberTextFieldInnerState.fromAmount(BigDecimal("1234.56"))
+        val asset = SwapCatalogTestFixture.externalAssets.single { it.assetId == "nep141:wrap.near" }
+            .copy(usdPrice = BigDecimal.ONE)
+        val fiat = mapper.createFiatAmountInnerState(amount, NumberTextFieldInnerState(), asset)
+        for (field in listOf(amount, fiat)) {
+            val text = field.innerTextFieldState.value.getString(mockk<android.content.Context>(), java.util.Locale.US)
+            assertEquals("1234.56", text)
+            val edited = ZashiNumberTextFieldParser.normalizeInput(text.dropLast(2))
+            assertEquals(BigDecimal("1234"), ZashiNumberTextFieldParser.toBigDecimalOrNull(edited))
+        }
+    }
+
+    @Test
     fun movingTheDerivedFiatCursorPreservesTheReviewedTokenAmount() {
         val token = BigDecimal("1.123456789012345678901234")
         val price = BigDecimal("5.123456789010")
@@ -167,6 +194,9 @@ class ExactOutputVMMapperGiftCardLinkTest {
         val before = draft.fiatAmount
         assertEquals(recomputed.amount, before.amount)
 
+        // The periodic catalog refresh keeps both fields. Moving the cursor must not reprice the draft.
+        val refreshed = asset.copy(usdPrice = price.multiply(BigDecimal("2")))
+        draft = draft.copy(asset = refreshed, swapAssets = SwapAssetTestFixture.assetsData(data = listOf(refreshed)))
         val selectionOnly = before.copy(innerTextFieldState =
             before.innerTextFieldState.copy(selection = TextSelection.Start))
         mapper.createState(draft, controls).amountFiat.onValueChange(selectionOnly)
@@ -198,12 +228,43 @@ class ExactOutputVMMapperGiftCardLinkTest {
         assertNull(assertNotNull(updated).amount)
     }
 
+    @Test
+    fun cachedAssetPreservesFiatUntilItsPriceArrives() {
+        val live = SwapAssetTestFixture.asset(usdPrice = BigDecimal("2"))
+        val cached = SwapAssetTestFixture.asset(usdPrice = null)
+        val input = internalState("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu").copy(asset = cached)
+        val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("50"))
+        val waiting = input.copy(amount = mapper.createAmountInnerState(fiat, input.amount, cached), fiatAmount = fiat)
+        val display = mapper.createState(waiting, callbacks)
+        val missing = stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+        assertEquals(missing.withStyle(), display.zecAmount)
+        assertFalse(assertNotNull(display.primaryButton).isEnabled)
+        val recovered = waiting.copy(
+            amount = mapper.createAmountInnerState(fiat, waiting.amount, live),
+            asset = live,
+            swapAssets = SwapAssetTestFixture.assetsData(data = listOf(live)),
+        )
+        assertEquals(0, BigDecimal("25").compareTo(recovered.amount.amount))
+        assertTrue(mapper.createState(recovered, callbacks).zecAmount != missing.withStyle())
+    }
+
+    @Test
+    fun aZeroZecPriceCannotCrashCrossPayOrEnableReview() {
+        val zero = SwapAssetTestFixture.asset("zec", "zec", usdPrice = BigDecimal("0.00"))
+        val input = internalState("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu")
+        val state = input.copy(swapAssets = SwapAssetTestFixture.assetsData(zecAsset = zero))
+        val missing = stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+        val display = mapper.createState(state, callbacks)
+        assertEquals(missing.withStyle(), display.zecAmount)
+        assertFalse(assertNotNull(display.primaryButton).isEnabled)
+        assertTrue(mapper.createState(input, callbacks).zecAmount != missing.withStyle())
+    }
+
     private fun internalState(
         address: String,
         selectedABContact: EnhancedABContact? = null,
     ) = InternalStateImpl(
         address = address,
-        isABHintVisible = false,
         selectedABContact = selectedABContact,
         asset = SwapAssetTestFixture.asset(),
         amount = NumberTextFieldInnerState.fromAmount(BigDecimal("1")),

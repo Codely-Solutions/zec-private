@@ -49,6 +49,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.R as DesignR
+import co.electriccoin.zcash.ui.design.component.ZashiButton
+import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
+import co.electriccoin.zcash.ui.common.usecase.MIN_TEXT_FILTER_LENGTH
+import androidx.compose.ui.platform.LocalFocusManager
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.HeaderBlurIntensityStops
@@ -162,12 +167,7 @@ fun ActivityHistoryView(
                 }
 
                 is ActivityHistoryState.Empty -> {
-                    CommonEmptyScreen(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(top = paddingValues.calculateTopPadding())
-                    )
+                    EmptyActivity(state, search.value.getValue(), Modifier.fillMaxSize().padding(paddingValues))
                 }
 
                 is ActivityHistoryState.Loading -> {
@@ -179,6 +179,29 @@ fun ActivityHistoryView(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
+    val filtered = state.filterButton.badge != null || query.trim().length >= MIN_TEXT_FILTER_LENGTH
+    val focus = LocalFocusManager.current
+    CommonEmptyScreen(
+        modifier = modifier,
+        title = stringResource(if (filtered) DesignR.string.common_empty_screen_title else R.string.activity_empty),
+        subtitle = stringResource(if (filtered) R.string.activity_no_matches else R.string.activity_empty_hint),
+    ) {
+        if (filtered) {
+            Spacer(Modifier.height(20.dp))
+            ZashiButton(
+                text = stringResource(R.string.activity_clear_filters),
+                colors = ZashiButtonDefaults.secondaryColors(),
+                onClick = {
+                    focus.clearFocus()
+                    state.onClear()
+                },
+            )
         }
     }
 }
@@ -475,6 +498,7 @@ private fun EmptyPreview() =
         ActivityHistoryView(
             state =
                 ActivityHistoryState.Empty(
+                    onClear = {},
                     onBack = {},
                     filterButton =
                         IconButtonState(

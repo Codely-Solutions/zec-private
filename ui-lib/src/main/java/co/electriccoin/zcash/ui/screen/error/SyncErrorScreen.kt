@@ -6,22 +6,25 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
-import org.koin.compose.koinInject
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.toRoute
 import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SyncErrorScreen() {
-    val navigateToErrorUseCase = koinInject<NavigateToErrorUseCase>()
-    val vm =
-        koinViewModel<SyncErrorVM> {
-            parametersOf(navigateToErrorUseCase.requireCurrentArgs() as ErrorArgs.SyncError)
-        }
+internal fun SyncErrorScreen(entry: NavBackStackEntry) {
+    val args = errorForEntry(entry, entry.toRoute<SyncErrorArgs>()) as? ErrorArgs.SyncError ?: return
+    val vm = koinViewModel<SyncErrorVM> { parametersOf(args, entry.id) }
+    LifecycleResumeEffect(vm, lifecycleOwner = entry) {
+        vm.beginVisit()
+        onPauseOrDispose { vm.endVisit() }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
-    SyncErrorView(state = state)
+    ResumedErrorSheet(entry) { SyncErrorView(state = state) }
 }
 
 @Serializable
-data object SyncErrorArgs
+data class SyncErrorArgs(val token: String = "")

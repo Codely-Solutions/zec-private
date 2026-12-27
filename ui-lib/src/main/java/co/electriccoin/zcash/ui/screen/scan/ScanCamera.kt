@@ -20,7 +20,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.camera.core.Preview
+import androidx.lifecycle.LifecycleOwner
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +44,10 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionState
 import com.google.accompanist.permissions.isGranted
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.flow.Flow
 
@@ -115,7 +118,6 @@ internal fun ScanFrame(modifier: Modifier = Modifier) {
 }
 
 @OptIn(ExperimentalPermissionsApi::class)
-@Suppress("LongMethod")
 @Composable
 internal fun ScanCameraView(
     framePosition: FramePosition,
@@ -128,26 +130,14 @@ internal fun ScanCameraView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // We check the permission first, as the ProcessCameraProvider's emit won't be called again after
-    // recomposition with the permission granted
-    val cameraProviderFlow =
-        if (permissionState.status.isGranted) {
-            remember {
-                flow<ProcessCameraProvider> { emit(ProcessCameraProvider.getInstance(context).await()) }
-            }
-        } else {
-            null
-        }
+    if (!permissionState.status.isGranted) return
+    var provider by remember(context) { mutableStateOf<ProcessCameraProvider?>(null) }
+    LaunchedEffect(context) {
+        provider = loadScanCamera(setScanState) { ProcessCameraProvider.getInstance(context).await() }
+    }
 
-    val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
-
-    val cameraController = remember { mutableStateOf<CameraControl?>(null) }
     var boundPreview by remember { mutableStateOf<PreviewView?>(null) }
-    cameraController.value?.enableTorch(isTorchOn)
-
-    if (null == collectedCameraProvider) {
-        // Show loading indicator
-    } else {
+    provider?.let { collectedCameraProvider ->
         val contentDescription = stringResource(id = R.string.scan_preview_content_description)
 
         val imageAnalysis = remember {
@@ -157,6 +147,7 @@ internal fun ScanCameraView(
                 .build()
         }
 
+        val preview = remember { Preview.Builder().build() }
         AndroidView(
             factory = { factoryContext ->
                 val previewView =
@@ -169,32 +160,7 @@ internal fun ScanCameraView(
                             )
                     }
                 previewView.contentDescription = contentDescription
-                val selector =
-                    CameraSelector
-                        .Builder()
-                        .requireLensFacing(CameraSelector.LENS_FACING_BACK)
-                        .build()
-                val preview =
-                    androidx.camera.core.Preview.Builder().build().apply {
-                        surfaceProvider = previewView.surfaceProvider
-                    }
-
-                runCatching {
-                    // We must unbind the use-cases before rebinding them
-                    collectedCameraProvider.unbindAll()
-                    cameraController.value =
-                        collectedCameraProvider
-                            .bindToLifecycle(
-                                lifecycleOwner,
-                                selector,
-                                preview,
-                                imageAnalysis
-                            ).cameraControl
-                }.onFailure {
-                    Twig.error { "Scan QR failed in bind phase with: ${it.message}" }
-                    setScanState(ScanScreenState.Failed)
-                }
-
+                preview.surfaceProvider = previewView.surfaceProvider
                 boundPreview = previewView
                 previewView
             },
@@ -204,12 +170,49 @@ internal fun ScanCameraView(
                     .testTag(ScanTag.CAMERA_VIEW)
         )
 
+        BindScanCamera(collectedCameraProvider, lifecycleOwner, preview, imageAnalysis, isTorchOn, setScanState)
+
         val onFrame by rememberUpdatedState(onScan)
         val frames = imageAnalysis.qrCodeFlow(framePosition) { boundPreview?.sensorToViewTransform }
         LaunchedEffect(frames, lifecycleOwner, deliveries) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 deliveries(frames).collect { onFrame(it) }
             }
+        }
+    }
+}
+
+internal suspend fun loadScanCamera(
+    setScanState: (ScanScreenState) -> Unit,
+    load: suspend () -> ProcessCameraProvider,
+): ProcessCameraProvider? = runCatchingRecoverable { load() }.getOrElse {
+    currentCoroutineContext().ensureActive()
+    setScanState(ScanScreenState.Failed)
+    null
+}
+
+@Composable
+internal fun BindScanCamera(
+    provider: ProcessCameraProvider,
+    owner: LifecycleOwner,
+    preview: Preview,
+    analysis: ImageAnalysis,
+    torch: Boolean,
+    setScanState: (ScanScreenState) -> Unit,
+) {
+    var control by remember(provider, owner, preview, analysis) { mutableStateOf<CameraControl?>(null) }
+    DisposableEffect(provider, owner, preview, analysis) {
+        runCatchingRecoverable {
+            val camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            control = camera.cameraControl
+        }.onFailure { setScanState(ScanScreenState.Failed) }
+        onDispose { provider.unbind(preview, analysis) }
+    }
+    val activeControl = control
+    LaunchedEffect(owner, activeControl, torch) {
+        // CameraX resets the torch when the owner stops, even if this screen stays composed.
+        if (activeControl != null) {
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { activeControl.enableTorch(torch) }
         }
     }
 }

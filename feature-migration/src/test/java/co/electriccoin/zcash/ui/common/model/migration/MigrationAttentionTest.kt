@@ -86,6 +86,13 @@ class MigrationAttentionTest {
     }
 
     @Test
+    fun explicitExpiryAppliesEvenWhenTheClockEstimateIsLater() {
+        val expired = transfer(0, 10L, expiryAtEpochSeconds = 2_000L).copy(blocker = MigrationTransferBlocker.EXPIRED)
+        val indices = AttentionReason.TransferExpired.affectedTransferIndices(snapshot(listOf(expired)), now)
+        assertEquals(listOf(0), indices)
+    }
+
+    @Test
     fun transferExpiredExcludesNeverExpiringTransfers() {
         // expiryAt == null means the engine reports "never expires" (ZIP 203 height 0).
         val snapshot =
@@ -120,5 +127,6 @@ class MigrationAttentionTest {
     @Test
     fun rangeTextIsAContiguousDashRangeForMultipleTransfers() {
         assertEquals("3–5", listOf(4, 2, 3).toMigrationRangeText())
+        assertEquals("1, 3–4, 6", listOf(3, 2, 0, 5).toMigrationRangeText())
     }
 }

@@ -18,6 +18,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 interface SelectedAccountUUIDProvider {
     val uuid: Flow<AccountUuid?>
     val revision: Long get() = 0
+    val revisions: Flow<Long> get() = kotlinx.coroutines.flow.flowOf(revision)
 
     val selectionWritePending: Boolean get() = false
 
@@ -27,7 +28,7 @@ interface SelectedAccountUUIDProvider {
 
     suspend fun setUUIDIfAllowed(uuid: AccountUuid, canCommit: () -> Boolean): Long? = null
 
-    suspend fun clearUUID()
+    suspend fun clearIfSelected(deleted: AccountUuid)
 }
 
 class SelectedAccountUUIDProviderImpl(
@@ -37,6 +38,7 @@ class SelectedAccountUUIDProviderImpl(
     private val changes = MutableStateFlow(0L)
     private val selectionWrites = Mutex()
     override val revision get() = changes.value
+    override val revisions: Flow<Long> get() = changes
     override val selectionWritePending get() = revision % 2L != 0L
 
     override val uuid: Flow<AccountUuid?> =
@@ -66,9 +68,10 @@ class SelectedAccountUUIDProviderImpl(
             revision.takeIf { committed }
         }
 
-    override suspend fun clearUUID() = writeSelection(null)
+    override suspend fun clearIfSelected(deleted: AccountUuid) = writeSelection(null, expected = deleted)
 
-    private suspend fun writeSelection(uuid: AccountUuid?): Unit = selectionWrites.withLock {
+    private suspend fun writeSelection(uuid: AccountUuid?, expected: AccountUuid? = null) = selectionWrites.withLock {
+        if (expected != null && getUUID() != expected) return@withLock
         changes.update { it + 1 }
         try {
             default.putValue(encryptedPreferenceProvider(), uuid)

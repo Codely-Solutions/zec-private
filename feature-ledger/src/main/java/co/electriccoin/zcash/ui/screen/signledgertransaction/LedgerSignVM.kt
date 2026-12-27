@@ -14,13 +14,9 @@ import co.electriccoin.zcash.ui.common.model.LedgerIssue
 import co.electriccoin.zcash.ui.common.model.LedgerIssueKind
 import co.electriccoin.zcash.ui.common.model.LedgerIssueRetry
 import co.electriccoin.zcash.ui.common.model.LedgerSigningState
-import co.electriccoin.zcash.ui.common.usecase.CancelLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToLedgerRepairUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveLedgerSigningStateUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.RetryLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectLedgerSigningDeviceUseCase
-import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitLedgerProposalUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -28,14 +24,13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceItemState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
 import co.electriccoin.zcash.ui.util.SettingsUtil
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -54,23 +49,19 @@ import kotlinx.coroutines.launch
  * nothing. A sheet that goes away any other way stops the session it leaves behind.
  *
  * An empty repository at start means the process was recreated under the sheet: there is nothing
- * left to sign, so the wallet root is shown instead.
+ * left to sign, so the stale sheet closes.
  */
 @Suppress("TooManyFunctions")
 class LedgerSignVM(
     application: Application,
     private val observeLedgerSigningState: ObserveLedgerSigningStateUseCase,
-    private val observeProposal: ObserveProposalUseCase,
-    private val startLedgerSigning: StartLedgerSigningUseCase,
     private val selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase,
-    private val retryLedgerSigning: RetryLedgerSigningUseCase,
-    private val cancelLedgerSigning: CancelLedgerSigningUseCase,
     private val submitLedgerProposal: SubmitLedgerProposalUseCase,
     private val navigateToLedgerRepair: NavigateToLedgerRepairUseCase,
     private val navigationRouter: NavigationRouter,
-    private val ledger: LedgerProposalRepository? = null,
-    private val approvalId: String = "",
-    private val entryId: String = "",
+    private val ledger: LedgerProposalRepository,
+    private val approvalId: String,
+    private val entryId: String,
 ) : AndroidViewModel(application) {
     private val permissionDenial = MutableStateFlow<PermissionDenial?>(null)
 
@@ -78,9 +69,10 @@ class LedgerSignVM(
 
     private val enableBluetoothRequestNonce = MutableStateFlow(0)
 
-    private val hasProposal = CompletableDeferred<Boolean>()
 
-    private fun approval() = approvalId.takeIf { it.isNotEmpty() }?.let { ledger?.hardwarePayments?.find(it) }
+    private fun approval() = approvalId.takeIf { it.isNotBlank() }?.let { ledger.hardwarePayments.find(it) }
+
+    internal fun canRequestBluetooth() = approval()?.quoteAllowsSigning() == true
 
     private var repairJob: Job? = null
     private val visit = MutableStateFlow<Any?>(null)
@@ -88,7 +80,16 @@ class LedgerSignVM(
     internal fun beginVisit(): () -> Unit {
         val token = Any()
         visit.value = token
+        val expiry = viewModelScope.launch {
+            val active = approval() ?: return@launch
+            if (active.reviewedQuote == null) return@launch
+            while (visit.value === token && approval() === active && active.quoteAllowsSigning()) {
+                delay(QUOTE_CHECK_MILLIS)
+            }
+            if (visit.value === token) cancelSigning { visit.value === token }
+        }
         return {
+            expiry.cancel()
             if (visit.compareAndSet(token, null)) {
                 repairJob?.cancel()
                 repairJob = null
@@ -128,24 +129,15 @@ class LedgerSignVM(
 
     init {
         viewModelScope.launch {
-            val isPresent = if (approvalId.isEmpty()) observeProposal.observeNullable().first() != null
-            else approval() != null
-            hasProposal.complete(isPresent)
-            if (!isPresent) {
-                if (approvalId.isEmpty()) navigationRouter.backToRoot()
-                else navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
+            val approved = approval()
+            if (approved == null) {
+                navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
+                return@launch
             }
-        }
-        viewModelScope.launch {
-            if (approvalId.isEmpty()) {
-                observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
-                submitLedgerProposal()
-            } else {
-                val approved = approval() ?: return@launch
-                observeLedgerSigningState().first { it == LedgerSigningState.Signed &&
-                    ledger?.ownsSigningSession(approved.id) == true }
-                submitLedgerProposal.submitApproved(approved, entryId)
+            observeLedgerSigningState().first {
+                it == LedgerSigningState.Signed && ledger.ownsSigningSession(approved.id)
             }
+            submitLedgerProposal.submitApproved(approved, entryId)
         }
     }
 
@@ -156,7 +148,7 @@ class LedgerSignVM(
     fun onPermissionsGranted() {
         permissionDenial.update { null }
         viewModelScope.launch {
-            if (!hasProposal.await()) return@launch
+            if (!canRequestBluetooth()) return@launch
             when (val signingState = observeLedgerSigningState().value) {
                 null -> {
                     startSigning()
@@ -181,23 +173,19 @@ class LedgerSignVM(
     fun onBluetoothEnabled() = retrySigning()
 
     private fun startSigning() {
-        if (approvalId.isEmpty()) startLedgerSigning()
-        else approval()?.let { ledger?.startApprovedSigning(it) }
+        approval()?.takeIf { it.quoteAllowsSigning() }?.let { ledger.startApprovedSigning(it) }
     }
 
     private fun retrySigning() {
-        if (approvalId.isEmpty()) retryLedgerSigning()
-        else approval()?.let { ledger?.retryApprovedSigning(it) }
+        approval()?.takeIf { it.quoteAllowsSigning() }?.let { ledger.retryApprovedSigning(it) }
     }
 
     private fun cancelSigning(current: () -> Boolean) {
-        if (approvalId.isEmpty()) {
-            cancelLedgerSigning()
-        } else {
-            navigationRouter.navigateFromVisit(entryId, current) {
-                ledger?.stopApprovedSigning(approvalId)
-                NavigationCommand.Back
-            }
+        navigationRouter.navigateFromVisit(entryId, current) {
+            if (observeLedgerSigningState().value == LedgerSigningState.Signed) return@navigateFromVisit null
+            if (!ledger.hardwarePayments.cancelLedgerApproval(approvalId)) return@navigateFromVisit null
+            ledger.stopApprovedSigning(approvalId)
+            NavigationCommand.Back
         }
     }
 
@@ -307,8 +295,7 @@ class LedgerSignVM(
             },
     )
 
-    private fun ownsDeviceSession() = approvalId.isEmpty() ||
-        (approval() != null && ledger?.ownsSigningSession(approvalId) == true)
+    private fun ownsDeviceSession() = approval() != null && ledger.ownsSigningSession(approvalId)
 
     private fun issueContent(
         issue: LedgerIssue,
@@ -398,8 +385,7 @@ class LedgerSignVM(
 
     override fun onCleared() {
         visit.value = null
-        if (approvalId.isEmpty()) cancelLedgerSigning.stopSession()
-        else ledger?.stopApprovedSigning(approvalId)
+        ledger.stopApprovedSigning(approvalId)
         super.onCleared()
     }
 
@@ -410,15 +396,16 @@ class LedgerSignVM(
      */
     private fun onPairLedgerClick(current: () -> Boolean) {
         if (repairJob?.isActive == true) return
-        val expected = approval()
-        if (approvalId.isNotEmpty() && expected == null) return
+        val expected = approval() ?: return
         repairJob = viewModelScope.launch {
-            navigateToLedgerRepair(entryId, expected?.account) {
-                current() && (expected == null || approval() === expected)
+            navigateToLedgerRepair(entryId, expected) {
+                current() && approval() === expected
             }
         }
     }
 }
+
+private const val QUOTE_CHECK_MILLIS = 1_000L
 
 private data class PermissionDenial(
     val canRequestAgain: Boolean,

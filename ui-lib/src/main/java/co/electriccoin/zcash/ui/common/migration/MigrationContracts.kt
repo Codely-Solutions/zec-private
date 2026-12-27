@@ -22,9 +22,9 @@ interface MigrationHomeMessageSource {
     fun createMessageState(data: MigrationHomeMessage): HomeMessageState
 }
 
-/** True while a migration plan is active — the daily background [SyncWorker] yields to Lane A. */
+/** Daily sync yields if any account is migrating or the wallet-wide check is inconclusive. */
 interface MigrationGate {
-    suspend fun isMigrationActive(): Boolean
+    suspend fun runDailySyncIfIdle(sync: suspend () -> Unit)
 
     /**
      * True when the selected account has a migration that can be restarted — engine state
@@ -47,7 +47,7 @@ interface MigrationGate {
 
 /**
  * Foreground SYNCED hook (prove + reconcile + lane revival). Fired by SynchronizerProviderImpl on
- * every SYNCED transition; the implementation no-ops when no migration plan is active.
+ * every SYNCED transition. Only active or uncertain plans require a durable sync stamp.
  */
 interface MigrationSyncedHook {
     suspend fun onSynced(isCurrentEngine: () -> Boolean)
@@ -55,11 +55,8 @@ interface MigrationSyncedHook {
 
 /** App-shell entry points (MainActivity, RootNavGraph, DebugVM). */
 interface MigrationAppHooks {
-    /**
-     * Handles migration intent extras (notification deep links, the debug E2E driver). Returns
-     * true when the intent was recognized and handled.
-     */
-    fun handleIntent(intent: Intent, scope: CoroutineScope): Boolean
+    /** Only a fresh notification tap can select an account or reschedule an approved transfer. */
+    fun handleIntent(intent: Intent, scope: CoroutineScope, isRedelivery: Boolean): Boolean
 
     val notificationChanges: Flow<Unit>
 
@@ -93,13 +90,7 @@ interface MigrationNavContributor {
     fun contribute(navGraphBuilder: NavGraphBuilder)
 }
 
-/**
- * Send-pipeline nav seam: the IMMEDIATE-mode Keystone cancel path pops back to Migration Review
- * (Send was never on that back stack — see CancelProposalFlowUseCase).
- */
 interface MigrationNavigator {
-    fun backToMigrationReview()
-
     /** Opens the Restart Migration screen (Advanced settings entry point). */
     fun forwardToRestartMigration()
 }

@@ -163,7 +163,7 @@ private fun ZashiListLeadingItem(
 
 @Composable
 private fun ZashiListTrailingItem(
-    contentDescription: String,
+    contentDescription: String?,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -276,7 +276,7 @@ object ZashiListItemDefaults {
 
     @Composable
     fun TrailingItem(
-        contentDescription: String,
+        contentDescription: String?,
         modifier: Modifier = Modifier
     ) = ZashiListTrailingItem(contentDescription, modifier)
 

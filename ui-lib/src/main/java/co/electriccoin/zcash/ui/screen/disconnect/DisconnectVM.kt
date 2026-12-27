@@ -68,12 +68,26 @@ class DisconnectVM(
      * showing the disconnected account while it is deleted, the selection moves to the software
      * wallet and the navigation unwinds it.
      */
-    private val hwAccount: Flow<HWWalletAccount> =
+    private val target: Flow<WalletAccount?> =
         if (accountKeyId == null) {
             observeSelectedWalletAccount()
         } else {
             getWalletAccounts.observe().map { it?.findByKeyId(accountKeyId) }
-        }.mapNotNull { it as? HWWalletAccount }
+        }
+
+    private var current: HWWalletAccount? = null
+    private val hwAccount = target.mapNotNull { row ->
+        val next = row as? HWWalletAccount
+        if (current?.matches(next) != true) {
+            confirmationDialogFlow.value = null
+            disconnectLce.state.value.error?.dismiss?.invoke()
+        }
+        current = next
+        next
+    }
+
+    private fun HWWalletAccount.matches(row: WalletAccount?): Boolean =
+        row is HWWalletAccount && row::class == this::class && row.sdkAccount.accountUuid == sdkAccount.accountUuid
 
     private val screenStateFlow =
         combine(hwAccount, confirmationDialogFlow, disconnectLce.state) { hwAccount, confirmationDialog, lce ->
@@ -159,24 +173,28 @@ class DisconnectVM(
     private fun onBack() = navigationRouter.back()
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
-        confirmationDialogFlow.value = createConfirmationState(hwAccount)
-    }
-
-    private fun createConfirmationState(hwAccount: HWWalletAccount): ZashiConfirmationState =
-        ZashiConfirmationState.destructive(
+        if (!hwAccount.matches(current) || disconnectLce.state.value.loading) return
+        lateinit var sheet: ZashiConfirmationState
+        sheet = ZashiConfirmationState.destructive(
             title = stringRes(R.string.deleteWallet_sheet_title),
             message = stringRes(R.string.disconnectHWWallet_sheetDesc),
             primaryText = stringRes(R.string.disconnectHWWallet_button),
             secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
-            onPrimary = { onConfirmDisconnect(hwAccount) },
-            onBack = ::onCancelConfirmation,
+            onPrimary = {
+                if (confirmationDialogFlow.compareAndSet(sheet, null)) onConfirmDisconnect(hwAccount)
+            },
+            onBack = { confirmationDialogFlow.compareAndSet(sheet, null) },
             primaryStyle = ButtonStyle.DESTRUCTIVE1,
             icon = R.drawable.ic_disconnect_sheet_info,
         )
 
+        confirmationDialogFlow.value = sheet
+    }
+
     private fun onConfirmDisconnect(hwAccount: HWWalletAccount) {
-        confirmationDialogFlow.value = null
         disconnectLce.execute {
+            // Retry also passes through here. Revalidate before opening a system prompt.
+            if (!hwAccount.matches(target.first())) return@execute
             disconnect(hwAccount)
             if (accountKeyId == null) {
                 navigationRouter.backToRoot()
@@ -184,9 +202,5 @@ class DisconnectVM(
                 navigationRouter.backTo(AccountListArgs::class)
             }
         }
-    }
-
-    private fun onCancelConfirmation() {
-        confirmationDialogFlow.value = null
     }
 }

@@ -85,7 +85,7 @@ class NearSwapDataSourceGiftCardLinkTest {
     fun ordinaryAddressesStillReachTheApi() =
         runBlocking {
             GiftCardSecretFixture.ordinaryAddresses.forEachIndexed { index, address ->
-                assertFailsWith<QuoteLowAmountException>(address) {
+                assertFailsWith<ResponseWithNearErrorException>(address) {
                     requestQuote(refundAddress = ORDINARY_ADDRESS, destinationAddress = address)
                 }
 
@@ -129,7 +129,7 @@ class NearSwapDataSourceGiftCardLinkTest {
 
     /**
      * Counts every call of every endpoint. A quote request answers with "No quotes found", which the data source
-     * maps to [QuoteLowAmountException], so an accepted request ends without a quote to parse.
+     * propagates as [ResponseWithNearErrorException], so an accepted request ends without a quote to parse.
      */
     private class RecordingNearApiProvider : NearApiProvider {
         var calls = 0

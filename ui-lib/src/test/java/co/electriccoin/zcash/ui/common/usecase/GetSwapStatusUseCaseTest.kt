@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.provider.QuoteAdmission
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.datasource.AssetNotFoundException
@@ -126,6 +127,18 @@ class GetSwapStatusUseCaseTest {
             assertNull(result.status)
             coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
         }
+
+    @Test
+    fun failedAccountConfirmationDoesNotStartAPublicLookup() = runTest {
+        val metadata = mockk<MetadataRepository> {
+            coEvery { trackedSwap("deposit") } throws IllegalStateException("SDK read")
+        }
+        val swaps = mockk<SwapRepository>()
+        val result = GetSwapStatusUseCase(metadata, swaps).invoke("deposit")
+        assertFalse(result.isLoading)
+        assertIs<IllegalStateException>(result.error)
+        coVerify(exactly = 0) { swaps.checkSwapStatus(any()) }
+    }
 
     @Test
     fun surfacesErrorAndSkipsStatusLookupWhenNoStoredMetadata() =
@@ -258,6 +271,32 @@ class GetSwapStatusUseCaseTest {
         assertIs<IllegalStateException>(states.last().error)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun completedSwapClearsOnAccountChangeWithoutAnotherPoll() = runTest {
+        var current = true
+        val checks = MutableSharedFlow<Unit>()
+        val tracked = TrackedSwap(mockk(), mockk(), 0L, ownershipChecks = checks) { current }
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } returns tracked
+        }
+        val result = swapStatusResult()
+        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(tracked.saved) } returns result }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        assertSame(result, states.last().status)
+        current = false
+        checks.emit(Unit)
+        runCurrent()
+        assertNull(states.last().status)
+        assertNull(states.last().savedMetadata)
+        assertIs<IllegalStateException>(states.last().error)
+        coVerify(exactly = 1) { remote.checkSwapStatus(any()) }
+    }
+
     @Test
     fun changedSelectionDropsTheLateProviderResponse() = runTest {
         var current = true
@@ -267,8 +306,11 @@ class GetSwapStatusUseCaseTest {
         }
         val remote = swapStatusResult()
         val swaps = mockk<SwapRepository> {
-            coEvery { checkSwapStatus(tracked.saved) } answers {
+            coEvery { checkSwapStatus(tracked.saved) } coAnswers {
+                val admission = checkNotNull(kotlinx.coroutines.currentCoroutineContext()[QuoteAdmission])
+                admission.requireCurrent()
                 current = false
+                assertFalse(admission.permits())
                 remote
             }
         }

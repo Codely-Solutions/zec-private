@@ -1,9 +1,21 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+
+/** A null lookup is pending. Only a completed lookup can establish that an address is new. */
+internal data class ContactLookup(val match: EnhancedABContact?)
+
+internal fun AddressBookRepository.lookupContact(address: String) =
+    contacts.map { rows ->
+        rows?.let { ContactLookup(it.firstOrNull { entry -> entry.address == address }) }
+    }.onStart { emit(null) }.distinctUntilChanged()
 
 class ObserveContactByAddressUseCase(
     private val addressBookRepository: AddressBookRepository
 ) {
-    operator fun invoke(address: String) = addressBookRepository.observeContactByAddress(address)
+    internal operator fun invoke(address: String) = addressBookRepository.lookupContact(address)
 }

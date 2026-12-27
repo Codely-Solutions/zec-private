@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.chooseserver
 
 import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.usecase.PersistServerSelectionUseCase
 import io.mockk.coVerify
@@ -83,6 +84,31 @@ class ChooseServerRouteTest {
         assertTrue(save.isEnabled)
         save.onClick()
         coVerify(exactly = 1) { persist.persistManual(bundled) }
+    }
+
+    @Test
+    fun automaticToCustomRequiresAValidNonRelayAddressEvenForRetainedSaveClicks() = runTest {
+        every { WalletRelay.available() } returns relay
+        val vm = wallet(bundled, automatic = true)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        fun state() = assertNotNull(vm.state.value)
+        fun custom() = state().other.servers.filterIsInstance<ServerState.Custom>().single()
+        state().connectionMode.manual.onClick()
+        val retained = state().saveButton
+        assertTrue(retained.isEnabled)
+        custom().radioButtonState.onClick()
+        assertFalse(state().saveButton.isEnabled)
+        retained.onClick()
+        custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(relay))
+        assertFalse(state().saveButton.isEnabled)
+        assertNotNull(custom().newServerTextFieldState.explicitError)
+        retained.onClick()
+        coVerify(exactly = 0) { persist.persistManual(any()) }
+        val customHost = LightWalletEndpoint("custom.example", 443, true)
+        custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(customHost))
+        assertTrue(state().saveButton.isEnabled)
+        state().saveButton.onClick()
+        coVerify(exactly = 1) { persist.persistManual(customHost) }
     }
 
     private fun wallet(endpoint: LightWalletEndpoint, automatic: Boolean) =

@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
 import co.electriccoin.zcash.ui.common.usecase.GetGiftCardDestinationAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -45,6 +46,7 @@ class RedeemGiftVM(
     private val getDestinationAddress: GetGiftCardDestinationAddressUseCase,
     private val navigationRouter: NavigationRouter,
     getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
+    private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
     /**
      * The session, collected eagerly in [viewModelScope] so that it stays observed for this view model's whole
@@ -119,6 +121,8 @@ class RedeemGiftVM(
                     ticker = stringRes(CURRENCY_TICKER),
                     message = session.summary?.message?.takeIf { it.isNotBlank() },
                     walletName = account?.name,
+                    viewOnlyDisclaimer =
+                        account?.takeUnless { it.isSpendable }?.let { viewOnlyContent.giftDestination(it.name) },
                     onRedeem = { actions.redeem(account) },
                     onBack = actions::back
                 )

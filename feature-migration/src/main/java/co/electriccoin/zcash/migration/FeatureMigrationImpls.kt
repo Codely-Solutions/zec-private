@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.MainActivity
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.migration.MigrationDebugActions
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
@@ -24,15 +25,12 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
-import co.electriccoin.zcash.ui.common.usecase.DebugStartMigrationE2EUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
 import co.electriccoin.zcash.ui.common.usecase.RestartMigrationUseCase
 import co.electriccoin.zcash.ui.dialogComposable
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryScreen
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
@@ -75,6 +73,8 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -84,35 +84,48 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Duration
 
 class MigrationGateImpl(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val gateBypassStorage: MigrationGateBypassStorageProvider,
+    private val accounts: AccountDataSource,
+    private val drive: MigrationDriveOnce,
 ) : MigrationGate {
-    // Engine state IS the gate now — no app-side plan marker exists. Selected-account scoped
-    // (matches the sync it gates).
-    // TODO [#0]: see post-adoption task C2 for the any-account variant.
-    //
-    // Both methods guard their state read (2026-08-07 Fable review): this had been unguarded, and
-    // isRestartAvailable() is called from AdvancedSettingsVM's bare `viewModelScope.launch` (no
-    // LCE, no try/catch of its own) — a "database is locked" throw there would crash the app
-    // straight from the Settings screen. isMigrationActive() is called from SyncWorker.doWork()
-    // every scheduled background-sync run; a throw there would just fail that one worker run
-    // (WorkManager retries), but is guarded the same way for consistency and to avoid a spurious
-    // retry loop on a transient DB-lock read.
-    //
-    // getMigrationStateUnreconciled(), not getMigrationState(): a gate never mutates (2026-08-07
-    // read/write-separation design) — a just-mined final transfer this account hasn't reconciled
-    // yet keeps the gate conservative for at most one drive-loop publish cycle, which fails safe
-    // (sync stays gated slightly longer, never the reverse).
-    override suspend fun isMigrationActive(): Boolean =
-        runCatching {
-            getOrchardMigrationSdk().getMigrationStateUnreconciled() is cash.z.ecc.android.sdk.MigrationState.InProgress
-        }.getOrDefault(false)
+    override suspend fun runDailySyncIfIdle(sync: suspend () -> Unit) {
+        drive.runDailySync {
+            if (!isMigrationActive()) sync()
+        }
+    }
+
+    // Sync covers the wallet. Only the restart action below follows the selected account.
+    // If startup or a database read stalls, skip this daily run rather than racing a migration.
+    @Suppress("TooGenericExceptionCaught")
+    internal suspend fun isMigrationActive(): Boolean =
+        try {
+            withTimeoutOrNull(ACCOUNT_CHECK_TIMEOUT) {
+                val rows = accounts.getAllAccounts()
+                rows.isEmpty() || rows.any { account ->
+                    if (!account.isSpendable) return@any false
+                    val key = account.sdkAccount.accountUuid.toStorageKeyId()
+                    val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key) ?: return@any true
+                    sdk.getMigrationStateUnreconciled() is cash.z.ecc.android.sdk.MigrationState.InProgress ||
+                        sdk.isSyncBlocked().first()
+                }
+            } ?: true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            migrationLog("Background sync deferred because migration status is unavailable.")
+            true
+        }
+
+    private companion object {
+        val ACCOUNT_CHECK_TIMEOUT = 30.seconds
+    }
 
     /** Persisted: GetOrchardMigrationSdkUseCase applies the stored value to every SDK instance it builds. */
     override suspend fun isNetworkUpgradeGateBypassEnabled(): Boolean = gateBypassStorage.isEnabled()
@@ -139,15 +152,16 @@ class MigrationSyncedHookImpl(
     private val accountDataSource: AccountDataSource,
 ) : MigrationSyncedHook {
     override suspend fun onSynced(isCurrentEngine: () -> Boolean) {
-        val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
-            ?.takeIf { isCurrentEngine() } ?: return
-        onMigrationSyncCompleted(selected.sdkAccount.accountUuid.toStorageKeyId(), isCurrentEngine)
+        val accounts = accountDataSource.allAccounts.value.orEmpty()
+        val keys = accounts.filter { it.isSpendable }.map { it.sdkAccount.accountUuid.toStorageKeyId() }
+        if (isCurrentEngine() && (accounts.isEmpty() || keys.isNotEmpty())) {
+            onMigrationSyncCompleted(keys, isCurrentEngine)
+        }
     }
 }
 
 class MigrationAppHooksImpl(
     private val checkMigrationRecovery: CheckMigrationRecoveryUseCase,
-    private val debugStartMigrationE2E: DebugStartMigrationE2EUseCase,
     private val accountDataSource: AccountDataSource,
     private val migrationNotifier: MigrationNotifier,
     private val context: Context,
@@ -157,25 +171,20 @@ class MigrationAppHooksImpl(
     private val walletWriteAccess: WalletWriteAccess,
     private val pendingSchedule: PendingMigrationScheduleRepository,
     private val pendingSignatures: PendingKeystoneMigrationPcztsRepository,
-    private val pendingTorDecision: PendingMigrationTorFailureDecisionRepository,
 ) : MigrationAppHooks {
     private val pendingNotification = MutableStateFlow<MigrationNotification?>(null)
     private val notificationDelivery = Mutex()
-    override val notificationChanges = combine(pendingNotification, accountDataSource.allAccounts) { _, _ -> Unit }
+    override val notificationChanges = combine(
+        pendingNotification, accountDataSource.allAccounts, accountDataSource.selectionChecks
+    ) { _, _, _ -> Unit }
 
     override fun handleIntent(
         intent: Intent,
-        scope: CoroutineScope
+        scope: CoroutineScope,
+        isRedelivery: Boolean,
     ): Boolean =
         when {
-            BuildConfig.DEBUG &&
-                intent.getBooleanExtra(DebugStartMigrationE2EUseCase.EXTRA_START_MIGRATION, false) -> {
-                // Debug-only E2E driver: reset + commit a fresh AUTOMATIC plan from adb, no UI taps.
-                scope.launch { debugStartMigrationE2E() }
-                true
-            }
-
-            !addressedToMainActivity(intent) -> false
+            isRedelivery || !addressedToMainActivity(intent) -> false
             intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> enqueueNotification(intent, scope)
             intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) -> enqueueNotification(intent)
             else -> false
@@ -188,30 +197,12 @@ class MigrationAppHooksImpl(
     private fun enqueueNotification(intent: Intent, workerScope: CoroutineScope? = null): Boolean {
         val key = intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID)
             ?.takeIf { ACCOUNT_KEY.matches(it) && !resetProgress.isPending.value } ?: return false
-        val request = MigrationNotification(key, walletWriteAccess.token())
+        val request = MigrationNotification(key, walletWriteAccess.token(), accountDataSource.selectionRevision)
         pendingNotification.value = request
-        workerScope?.launch { kickScheduledTransfer(request) }
+        // A reminder can outlive its scheduled transfer. Run the same recovery as onStart
+        // for warm launches too. Only the authenticated presentation path may switch accounts.
+        workerScope?.launch { repairScheduledWork() }
         return true
-    }
-
-    @Suppress("TooGenericExceptionCaught") // WorkManager and SDK reads can fail independently of opening the app.
-    private suspend fun kickScheduledTransfer(request: MigrationNotification) {
-        try {
-            val accountPresent = accountDataSource.getAllAccounts().any {
-                it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
-            }
-            if (accountPresent) walletWriteAccess.write(request.walletGeneration) {
-                MigrationScheduler.whileWalletWorkAvailable(context) {
-                    if (MigrationWorkerHeartbeat.wakeId(context, request.accountKey) != null) {
-                        MigrationScheduler(context).schedule(request.accountKey, Duration.ZERO)
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            migrationLog("Migration notification could not schedule work (${e.javaClass.simpleName}).")
-        }
     }
 
     @Suppress("TooGenericExceptionCaught") // A storage or navigation failure must leave the wallet usable.
@@ -222,28 +213,25 @@ class MigrationAppHooksImpl(
         val request = pendingNotification.value ?: return@withLock
         val accounts = accountDataSource.allAccounts.value ?: return@withLock
         val target = accounts.firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey }
-        if (target == null || !ownsWallet(request)) {
+        if (target == null || !stillPending(request)) {
             pendingNotification.compareAndSet(request, null)
             return@withLock
         }
         val stillPresent = {
-            canPresent() && pendingNotification.value === request && ownsWallet(request)
+            canPresent() && stillPending(request)
         }
         if (!stillPresent()) return@withLock
         try {
             if (target.isSelected) {
-                val canOpen = {
-                    stillPresent() && accountDataSource.allAccounts.value.orEmpty().any {
-                        it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
-                    }
-                }
+                val confirmed = accountDataSource.confirmSelection(target) ?: return@withLock
+                val canOpen = { stillPresent() && confirmed.canOperate() }
                 val progress = MigrationAccountProgressArgs(request.accountKey)
-                val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, progress))
+                val command = NavigationCommand.ReplaceAll(listOf(progress))
                 if (navigate(command, canOpen)) {
                     pendingNotification.compareAndSet(request, null)
                 }
             } else {
-                accountDataSource.selectAccount(target)
+                request.selectOnce(accountDataSource, target) { stillPending(request) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -253,8 +241,9 @@ class MigrationAppHooksImpl(
         }
     }
 
-    private fun ownsWallet(request: MigrationNotification): Boolean =
-        request.walletGeneration == walletWriteAccess.token() && !resetProgress.isPending.value
+    private fun stillPending(request: MigrationNotification): Boolean =
+        pendingNotification.value === request && request.walletGeneration == walletWriteAccess.token() &&
+            !resetProgress.isPending.value && !request.superseded(accountDataSource.selectionRevision)
 
     override suspend fun checkRecovery(
         canPresent: () -> Boolean,
@@ -271,7 +260,7 @@ class MigrationAppHooksImpl(
                     it.isSelected && it.sdkAccount.accountUuid.toStorageKeyId() == owner
                 }
             }
-            val command = NavigationCommand.ReplaceAll(listOf(HomeArgs, MigrationAccountProgressArgs(owner)))
+            val command = NavigationCommand.ReplaceAll(listOf(MigrationAccountProgressArgs(owner)))
             canOpen() && navigate(command, canOpen)
         }
     }
@@ -293,11 +282,9 @@ class MigrationAppHooksImpl(
     override suspend fun removeAccount(accountKeyId: String, delete: suspend () -> Unit) {
         val generation = walletWriteAccess.token()
         val removed = migrationDriveOnce.withExclusiveAccess {
-            currentCoroutineContext().ensureActive()
-            check(walletWriteAccess.permits(generation)) { "Wallet unavailable" }
             val known = accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() }
-            delete()
-            withContext(NonCancellable) {
+            check(accountKeyId in known) { "Account unavailable" }
+            walletWriteAccess.commitAccountRemoval(generation, delete) {
                 migrationLiveDriver.stop(accountKeyId)
                 cancelMigrationWork(accountKeyId)
                 if (canRetireLegacyReminder(accountKeyId, known, MigrationWorkerHeartbeat.accountKeyIds(context))) {
@@ -322,7 +309,6 @@ class MigrationAppHooksImpl(
             migrationDriveOnce.awaitIdle()
             pendingSchedule.clear()
             pendingSignatures.clear()
-            pendingTorDecision.clear()
         }
         val keys = accountKeyId?.let(::listOf) ?: (
             accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() } +
@@ -341,7 +327,33 @@ class MigrationAppHooksImpl(
         migrationLog("AppHooks: cancelled migration work (accounts=${keys.size}, sweep=${accountKeyId == null})")
     }
 
-    private class MigrationNotification(val accountKey: String, val walletGeneration: Long)
+    private class MigrationNotification(
+        val accountKey: String,
+        val walletGeneration: Long,
+        private val atTap: Long,
+    ) {
+        // Only accessed under notificationDelivery. Wait for account rows to reflect a completed write.
+        private var savedRevision: Long? = null
+
+        suspend fun selectOnce(accounts: AccountDataSource, target: WalletAccount, pending: () -> Boolean) {
+            if (savedRevision != null) return
+            // The preference write runs off Main. Keep navigator reads on Main.
+            val delivery = currentCoroutineContext().job
+            // A pause can cancel delivery while storage is committing. Keep the receipt for resume,
+            // but never admit a new write after the originating delivery is cancelled.
+            withContext(NonCancellable) {
+                savedRevision = accounts.selectAccountIfAllowed(target, walletGeneration) {
+                    delivery.isActive && pending()
+                }
+            }
+        }
+
+        fun superseded(revision: Long): Boolean {
+            // An odd revision marks a preference write already admitted when the user tapped.
+            val committed = savedRevision ?: return revision != atTap && revision != atTap + atTap % 2L
+            return revision != committed
+        }
+    }
 
     private companion object {
         val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
@@ -351,8 +363,6 @@ class MigrationAppHooksImpl(
 class MigrationNavigatorImpl(
     private val navigationRouter: NavigationRouter,
 ) : MigrationNavigator {
-    override fun backToMigrationReview() = navigationRouter.backTo(MigrationReviewArgs::class)
-
     override fun forwardToRestartMigration() = navigationRouter.forward(MigrationRestartArgs)
 }
 
@@ -377,7 +387,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
             composable<MigrationProgressArgs> { MigrationProgressScreen() }
             composable<MigrationAccountProgressArgs> { MigrationProgressScreen(it.toRoute()) }
             composable<MigrationTransferInvalidArgs> { MigrationTransferInvalidScreen() }
-            composable<MigrationRestartArgs> { MigrationRestartScreen() }
+            composable<MigrationRestartArgs> { MigrationRestartScreen(it.id) }
         }
     }
 }
@@ -410,4 +420,22 @@ class MigrationDebugActionsImpl(
         migrationNotifier.notifyMigrationTorFailure(accountKeyId)
         return "Pending Tor failure flag set. Open Home or tap the notification to check migration progress."
     }
+}
+
+// Stay cancellable while waiting. Once deletion starts, drain the SDK write and local cleanup
+// together, even if observing the missing account closes the screen that requested it.
+internal suspend fun WalletWriteAccess.commitAccountRemoval(
+    generation: Long,
+    delete: suspend () -> Unit,
+    retire: suspend () -> Unit,
+) {
+    val committed = write(generation) {
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            delete()
+            retire()
+        }
+        true
+    }
+    check(committed == true) { "Wallet unavailable" }
 }

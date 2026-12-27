@@ -26,6 +26,5 @@ internal data class PayState(
     val infoFooter: StringResource?,
     val errorFooter: SwapErrorFooterState?,
     val primaryButton: ButtonState?,
-    val isABHintVisible: Boolean,
     val onBack: () -> Unit,
 )

@@ -283,7 +283,7 @@ class ImportVKVMTest {
             val vm = vm()
             collect(vm)
             val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
-            vm.onClipRead(owner)
+            vm.fieldPaste.onRead(owner)
             type(vm, TYPED)
 
             vm.state.value.continueButton
@@ -299,13 +299,33 @@ class ImportVKVMTest {
             val vm = vm()
             collect(vm)
             val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
-            vm.onClipRead(owner)
+            vm.fieldPaste.onRead(owner)
             type(vm, TYPED)
 
             vm.state.value.onBack()
 
             verify(exactly = 1) { clearClipboard(owner) }
         }
+
+    @Test
+    fun unrelatedPasteSurvivesBackButRejectedViewingKeysAreStillCleared() = runTest {
+        val vm = vm()
+        collect(vm)
+        val unrelated = "You view 1 item"
+        vm.fieldPaste.onRead(mockk<PasteOwner> { every { matchesText(unrelated) } returns true })
+        type(vm, unrelated)
+        vm.state.value.onBack()
+        verify(exactly = 0) { clearClipboard(any()) }
+
+        val other = this@ImportVKVMTest.vm()
+        collect(other)
+        val key = " UVI\u200BEWTEST1fixture"
+        val owner = mockk<PasteOwner> { every { matchesText(key) } returns true }
+        other.fieldPaste.onRead(owner)
+        type(other, key)
+        other.state.value.onBack()
+        verify(exactly = 1) { clearClipboard(owner) }
+    }
 
     @Test
     fun aLargeKeyboardEditDoesNotImplyAPaste() = runTest {

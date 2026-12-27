@@ -25,6 +25,7 @@ sealed interface AddressBookItem : Itemizable {
     }
 
     data class Contact(
+        val fullAddress: String,
         val state: ContactListItemState
     ) : AddressBookItem {
         override val contentType = "Contact"
@@ -34,5 +35,29 @@ sealed interface AddressBookItem : Itemizable {
     data object Empty : AddressBookItem {
         override val contentType = "Empty"
         override val key = contentType
+    }
+}
+
+internal fun List<AddressBookItem>.matchingRecipients(
+    query: String,
+    name: (AddressBookItem.Contact) -> String,
+): List<AddressBookItem> {
+    val term = query.trim()
+    if (term.isEmpty()) return this
+    return buildList {
+        var heading: AddressBookItem.Title? = null
+        for (item in this@matchingRecipients) {
+            when (item) {
+                is AddressBookItem.Title -> heading = item
+                AddressBookItem.Empty -> heading = null
+                is AddressBookItem.Contact -> {
+                    if (item.fullAddress.contains(term) || name(item).contains(term, ignoreCase = true)) {
+                        heading?.let { add(it) }
+                        heading = null
+                        add(item)
+                    }
+                }
+            }
+        }
     }
 }

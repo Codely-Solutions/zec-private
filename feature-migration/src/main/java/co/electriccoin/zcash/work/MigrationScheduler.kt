@@ -40,10 +40,16 @@ class MigrationScheduler(
     private val migrationDueAlarmScheduler = MigrationDueAlarmScheduler(context)
 
     internal fun recoveryFor(key: String): () -> Unit {
-        val owner = synchronized(walletWorkGate) {
-            MigrationWakeOwner(key, walletWakeVersion, accountWakeVersions[key] ?: walletWakeVersion)
+        val (owner, wake) = synchronized(walletWorkGate) {
+            val owner = MigrationWakeOwner(key, walletWakeVersion, accountWakeVersions[key] ?: walletWakeVersion)
+            owner to MigrationWorkerHeartbeat.wakeId(context, key)
         }
-        return { whileWalletWorkAvailable(context, owner) { schedule(key, Duration.ZERO) } }
+        return {
+            whileWalletWorkAvailable(context, owner) {
+                // A live driver can rearm work while recovery is querying WorkManager.
+                if (wake == MigrationWorkerHeartbeat.wakeId(context, key)) schedule(key, Duration.ZERO)
+            }
+        }
     }
 
     fun schedule(accountKeyId: String, delay: Duration) {
@@ -57,14 +63,14 @@ class MigrationScheduler(
 
     private fun enqueue(accountKeyId: String, delay: Duration): Operation? = synchronized(walletWorkGate) {
         if (ResetProgressStore.hasPendingMarker(context)) return@synchronized null
-        migrationLog("MigrationScheduler: scheduling next migration transfer for $accountKeyId in $delay")
+        migrationLog("MigrationScheduler: scheduling next migration transfer")
         val request = newWorkRequest(accountKeyId, delay)
         val operation = WorkManager.getInstance(context)
             .enqueueUniqueWork(workId(accountKeyId), ExistingWorkPolicy.REPLACE, request)
         // Dead-man's switch: record when this run is EXPECTED, and arm the fallback alarm a late
         // margin past it — the alarm firing means the worker had its chance and did not run
         // (Doze/OEM kill/background restriction); MigrationTransferDueReceiver then raises the
-        // step-due notification whose tap re-kicks the worker through the app.
+        // step-due notification whose tap opens the app for normal recovery.
         MigrationWorkerHeartbeat.stampScheduled(
             context,
             accountKeyId,
@@ -77,7 +83,7 @@ class MigrationScheduler(
 
     fun cancel(accountKeyId: String) = synchronized(walletWorkGate) {
         accountWakeVersions[accountKeyId] = ++wakeClock
-        migrationLog("MigrationScheduler: cancelling the migration work chain for $accountKeyId")
+        migrationLog("MigrationScheduler: cancelling the migration work chain")
         WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
         migrationDueAlarmScheduler.cancel(accountKeyId)
         MigrationWorkerHeartbeat.clear(context, accountKeyId)

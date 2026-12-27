@@ -6,11 +6,12 @@ import cash.z.ecc.sdk.type.ZcashCurrency
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.QrState
 import co.electriccoin.zcash.ui.design.util.ImageResource
-import co.electriccoin.zcash.ui.design.util.QrCodeColors
 import co.electriccoin.zcash.ui.design.util.StringResource
 
 internal sealed class RequestState {
     data object Loading : RequestState()
+
+    data object Unavailable : RequestState()
 
     sealed class Prepared(
         open val onBack: () -> Unit
@@ -42,7 +43,8 @@ internal sealed class RequestState {
         val icon: Int,
         val request: Request,
         val walletAddress: WalletAddress,
-        val onQrCodeShare: (colors: QrCodeColors, pixels: Int, uri: String) -> Unit,
+        val onQrCodeShare: () -> Unit,
+        val onCopyPaymentLink: () -> Unit,
         override val onBack: () -> Unit,
         val onClose: () -> Unit,
         val zcashCurrency: ZcashCurrency,

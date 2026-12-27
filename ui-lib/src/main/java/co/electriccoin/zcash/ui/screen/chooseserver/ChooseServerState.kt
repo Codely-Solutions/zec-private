@@ -68,6 +68,5 @@ sealed interface ServerDialogState {
 
     data class Validation(
         override val state: AlertDialogState,
-        val reason: StringResource?
     ) : ServerDialogState
 }

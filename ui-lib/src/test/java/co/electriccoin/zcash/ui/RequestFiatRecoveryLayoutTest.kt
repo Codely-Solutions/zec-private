@@ -1,12 +1,29 @@
 package co.electriccoin.zcash.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import co.electriccoin.zcash.ui.screen.request.view.RequestQrCodeView
+import cash.z.ecc.android.sdk.model.WalletAddress
+import kotlin.test.assertFalse
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import co.electriccoin.zcash.ui.screen.exchangerate.widget.StyledExchangeBalance
+import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import cash.z.ecc.sdk.type.ZcashCurrency
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
 import co.electriccoin.zcash.ui.screen.request.model.QrCodeState
@@ -28,6 +45,110 @@ class RequestFiatRecoveryLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun longConversionsKeepTheNamedSwitchAndUnavailableRatesRemoveIt() {
+        val currency = mutableStateOf(RequestCurrency.ZEC)
+        val rate = FiatCurrencyConversion(kotlin.time.Clock.System.now(), 100.0, FiatCurrency.USD)
+        val available = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                ZcashTheme {
+                    RequestAmountView(
+                        RequestState.Amount(
+                            request = Request(
+                                AmountState("20999999", currency.value, true, FiatCurrency.USD),
+                                MemoState.Valid("", 0, "0"),
+                                QrCodeState("", "0", ""),
+                            ),
+                            exchangeRateState = ExchangeRateState.Data(
+                                isLoading = false, currencyConversion = rate.takeIf { available.value }, onRefresh = {}
+                            ),
+                            zcashCurrency = ZcashCurrency.ZEC,
+                            onAmount = {},
+                            onSwitch = { currency.value = it },
+                            onBack = {},
+                            onDone = {},
+                        )
+                    )
+                }
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        fun switch(code: String) = compose.onNodeWithContentDescription(
+            app.getString(R.string.request_switch_currency, code)
+        )
+        switch("USD").assertIsDisplayed().performClick()
+        val converted = "209999.99".toBigDecimal().formatRequestZec(app)
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(converted, substring = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().hasVisualOverflow)
+        switch("ZEC").assertIsDisplayed().performClick()
+        compose.runOnIdle { available.value = false }
+        switch("USD").assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.request_fiat_rate_unavailable)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun longRequestShowsEveryDigitAndWarnsAboutTheSharedMemo() {
+        val amount = "20999999.99999999"
+        val address = io.mockk.mockk<WalletAddress.Unified>()
+        var copies = 0
+        val state = RequestState.QrCode(
+            icon = R.drawable.ic_zec_qr_shielded,
+            request = Request(
+                AmountState(amount, RequestCurrency.ZEC, true),
+                MemoState.new("Lunch", amount),
+                QrCodeState("synthetic-payment", amount, "Lunch"),
+            ),
+            walletAddress = address,
+            onQrCodeShare = {},
+            onCopyPaymentLink = { copies++ },
+            onBack = {},
+            onClose = {},
+            zcashCurrency = ZcashCurrency.ZEC,
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                ZcashTheme { RequestQrCodeView(state) }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(amount, substring = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().hasVisualOverflow)
+        val app = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).assertIsDisplayed()
+        compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
+            .performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, copies)
+        assertFalse(app.getString(R.string.qr_code_share_chooser_text, "ZEC").contains("https://"))
+    }
+
+    @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    fun unavailableBalanceOffersAnAccessibleRetry() {
+        var retries = 0
+        compose.setContent {
+            ZcashTheme {
+                StyledExchangeBalance(
+                    zatoshi = Zatoshi(0),
+                    state = ExchangeRateState.Data(isLoading = false, onRefresh = { retries++ }),
+                )
+            }
+        }
+        val context = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(context.getString(R.string.tooltip_exchangeRate_title)).assertIsDisplayed()
+        val label = context.getString(co.electriccoin.zcash.ui.design.R.string.currencyConversion_refreshAction)
+        compose.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test
     fun unavailableRateKeepsTheFiatDraftAndShowsAnExplicitZecAction() {
         var actions = 0
         compose.setContent {
@@ -35,7 +156,7 @@ class RequestFiatRecoveryLayoutTest {
                 RequestAmountView(
                     RequestState.Amount(
                         request = Request(
-                            amountState = AmountState("25", RequestCurrency.FIAT, true),
+                            amountState = AmountState("1000.00", RequestCurrency.FIAT, true),
                             memoState = MemoState.Valid("", 0, "0"),
                             qrCodeState = QrCodeState("", "0", memo = ""),
                         ),
@@ -53,7 +174,7 @@ class RequestFiatRecoveryLayoutTest {
         }
 
         val context = RuntimeEnvironment.getApplication()
-        compose.onNodeWithText("25", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1000.00", substring = true).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.request_fiat_rate_unavailable)).assertIsDisplayed()
         val startInZec = compose.onNodeWithText(context.getString(R.string.request_start_new_zec_amount))
         startInZec.assertIsDisplayed().performClick()

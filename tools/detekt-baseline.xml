@@ -3,7 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>ComplexCondition:KeystoneBatchRoundSlice.kt$preps == 0 &amp;&amp; transfers == 0 &amp;&amp; (prepsLeft &gt; 0 || transfersLeft &gt; 0)</ID>
-    <ID>ComplexCondition:MigrationSendingVM.kt$MigrationSendingVM$( outcome == null || outcome is TransferAttemptOutcome.NothingDue || outcome is TransferAttemptOutcome.AwaitingProof ) &amp;&amp; attempt &lt; SEND_MAX_ATTEMPTS</ID>
     <ID>ComplexCondition:TransactionRepository.kt$(transaction.sentNoteCount == 0 &amp;&amp; transaction.receivedNoteCount == 0) || ( transaction.raw == null &amp;&amp; transaction.minedHeight == null &amp;&amp; (transaction.zip318Kind == Zip318Kind.PREPARATION || transaction.zip318Kind == Zip318Kind.TRANSFER) )</ID>
     <ID>CyclomaticComplexMethod:MigrationDriveOnce.kt$MigrationDriveOnce$@Suppress("ReturnCount") private suspend fun handleExecuted( sdk: OrchardMigrationSdk, accountKeyId: String, result: TransferResult, snapshotBefore: LiveMigrationSnapshot?, sentWasPrep: Boolean, ): DriveOnceResult</ID>
     <ID>CyclomaticComplexMethod:MigrationKeystoneScanVM.kt$MigrationKeystoneScanVM$fun onScanned(result: String)</ID>
@@ -35,7 +34,6 @@
     <ID>NestedBlockDepth:MigrationLiveDriver.kt$MigrationLiveDriverImpl$private suspend fun loop(accountKeyId: String)</ID>
     <ID>RethrowCaughtException:SubmitVotesUseCase.kt$SubmitVotesUseCase$throw exception</ID>
     <ID>ReturnCount:ChainDto.kt$private fun String.decodeBinaryField(): ByteArray</ID>
-    <ID>ReturnCount:DebugStartMigrationE2EUseCase.kt$DebugStartMigrationE2EUseCase$suspend operator fun invoke()</ID>
     <ID>ReturnCount:FakeOrchardMigrationSdk.kt$FakeOrchardMigrationSdk$override suspend fun estimateMigrationRunCount(): Int?</ID>
     <ID>ReturnCount:FakeOrchardMigrationSdk.kt$FakeOrchardMigrationSdk$override suspend fun executeNextPendingTransfer( options: NetworkPrivacyOptions, useEstimatedTip: Boolean, ): TransferAttemptOutcome</ID>
     <ID>ReturnCount:FakeOrchardMigrationSdk.kt$FakeOrchardMigrationSdk$override suspend fun nextStep(): MigrationAdvanceResult?</ID>
@@ -76,7 +74,6 @@
     <ID>ThrowsCount:SubmitVotesUseCase.kt$SubmitVotesUseCase$private suspend fun delegateSharesWithRetry(payloads: List&lt;SharePayload&gt;): List&lt;DelegatedShareInfo&gt;</ID>
     <ID>ThrowsCount:VotingServerFailoverException.kt$internal suspend fun &lt;T&gt; withVoteServerFailover( path: String, serverUrls: List&lt;String&gt;, shouldTryNext: (Throwable) -&gt; Boolean = ::shouldTryNextVoteServer, operation: suspend (String) -&gt; T ): T</ID>
     <ID>ThrowsCount:VotingServiceConfig.kt$VotingServiceConfig$fun validate()</ID>
-    <ID>TooGenericExceptionCaught:DebugStartMigrationE2EUseCase.kt$DebugStartMigrationE2EUseCase$e: RuntimeException</ID>
     <ID>TooGenericExceptionCaught:MigrationKeystoneScanVM.kt$MigrationKeystoneScanVM$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:MigrationLiveDriver.kt$MigrationLiveDriverImpl$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:MigrationReviewVM.kt$MigrationReviewVM$e: RuntimeException</ID>

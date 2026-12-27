@@ -6,6 +6,37 @@ import kotlin.test.assertEquals
 
 class RecoveryCopyGuardTest {
     @Test
+    fun hiddenStatePreservesTheGridWithoutAnyRecoveryWords() {
+        val words = listOf("synthetic", "example", "only")
+        assertEquals("* * *", recoveryText(words, false))
+        assertEquals("synthetic example only", recoveryText(words, true))
+    }
+
+    @Test
+    fun biometricPausePreservesOnlyThePromptAndDismissalRevokesIt() {
+        val access = AppAccessSession().apply { unlock() }
+        val reveal = BackupReveal(access.grant)
+        val grant = checkNotNull(access.grant.value)
+        val request = checkNotNull(reveal.begin())
+        assertEquals(null, reveal.begin())
+        reveal.hide()
+        reveal.complete(request, grant)
+        val previous = checkNotNull(reveal.owner.value)
+        assertEquals(true, reveal.permits(grant, previous))
+        reveal.hide()
+        assertEquals(false, reveal.permits(grant, previous))
+
+        val expired = checkNotNull(reveal.begin())
+        reveal.dismiss()
+        val fresh = checkNotNull(reveal.begin())
+        reveal.complete(expired, grant)
+        assertEquals(false, reveal.permits(grant))
+        reveal.complete(fresh, grant)
+        assertEquals(true, reveal.permits(grant))
+        assertEquals(false, reveal.permits(grant, previous))
+    }
+
+    @Test
     fun hiddenBirthdayNeverReadsPlaintext() {
         assertEquals("•••••••", birthdayText(false) { error("hidden") })
         assertEquals("1234567", birthdayText(true) { "1234567" })
@@ -18,15 +49,15 @@ class RecoveryCopyGuardTest {
         val reveal = BackupReveal(access.grant)
         access.unlock()
         val first = requireNotNull(access.grant.value)
-        reveal.authorize(first)
+        reveal.complete(checkNotNull(reveal.begin()), first)
         assertEquals(true, reveal.permits(first))
         access.lock()
         assertEquals(false, reveal.permits(first))
         access.unlock()
         val second = requireNotNull(access.grant.value)
-        reveal.authorize(first)
+        reveal.complete(checkNotNull(reveal.begin()), first)
         assertEquals(false, reveal.permits(second))
-        reveal.authorize(second)
+        reveal.complete(checkNotNull(reveal.begin()), second)
         assertEquals(false, reveal.permits(first))
         assertEquals(true, reveal.permits(second))
         reveal.hide()

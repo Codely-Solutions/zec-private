@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.screen.redeemgift.GallerySession
 import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import androidx.lifecycle.viewModelScope
@@ -44,8 +47,9 @@ internal class ScanGenericAddressVM(
                         onGiftCardScanned(result)
                         return@withLock
                     }
-                    runCatching {
+                    runCatchingRecoverable {
                         val zip321Result = parseZip321(result)
+                        currentCoroutineContext().ensureActive()
                         if (!visit.current()) return@withLock
                         when (zip321Result) {
                             is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result, result)
@@ -76,9 +80,8 @@ internal class ScanGenericAddressVM(
         accepted(navigateToScanAddress.onScanned(result.address, null, args, rawInput = raw))
 
     private fun onZip321Scanned(result: Zip321ParseUriValidation.Valid, raw: String) {
-        val payment = result.payment.payments[0]
-        val amount = payment.nonNegativeAmount?.toZecValueString()?.toBigDecimal() ?: BigDecimal.ZERO
-        accepted(navigateToScanAddress.onScanned(payment.recipientAddress.value, amount, args, rawInput = raw))
+        val amount = result.amount ?: BigDecimal.ZERO
+        accepted(navigateToScanAddress.onScanned(result.recipient, amount, args, rawInput = raw))
     }
 
     private fun onInvalidImage(result: ImageToQrCodeResult, visit: PickerVisit) =

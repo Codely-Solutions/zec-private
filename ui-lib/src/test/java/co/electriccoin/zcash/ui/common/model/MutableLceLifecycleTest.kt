@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -17,6 +18,30 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MutableLceLifecycleTest {
+    @Test
+    fun anIdleSiblingCannotClearALoadFailureWhenCollectionStartsLate() = runTest {
+        val load = MutableLce<Unit>(backgroundScope)
+        val action = MutableLce<Unit>(backgroundScope)
+        load.execute { error("initial") }
+        runCurrent()
+        val errors = groupLce(load, action).error
+        var exits = 0
+        val first = assertNotNull(errors.first()).exitOnLoadFailure(load) { exits++ }
+        first.restart()
+        runCurrent()
+        first.dismiss()
+        assertEquals(0, exits)
+        val latest = assertNotNull(errors.first()).exitOnLoadFailure(load) { exits++ }
+        latest.dismiss()
+        latest.dismiss()
+        assertEquals(1, exits)
+        action.execute { error("action") }
+        runCurrent()
+        assertNotNull(errors.first()).exitOnLoadFailure(load) { exits++ }.dismiss()
+        assertNull(errors.first())
+        assertEquals(1, exits)
+    }
+
     @Test
     fun theVisibleErrorCanStartOneRetryAndCannotClearItsResult() = runTest {
         val lce = MutableLce<Int>(backgroundScope)

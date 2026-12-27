@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -154,7 +155,7 @@ internal fun VKDetailView(state: VKDetailState) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(16.dp)
-                ContentBlock(
+                ViewingKeyContent(
                     content = state.content,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -196,7 +197,7 @@ private fun Footer(
 }
 
 @Composable
-private fun ContentBlock(
+internal fun ViewingKeyContent(
     content: VKContentState,
     modifier: Modifier = Modifier
 ) {
@@ -205,22 +206,25 @@ private fun ContentBlock(
         shape = CONTENT_BLOCK_SHAPE,
         color = ZashiColors.Surfaces.bgSecondary
     ) {
-        AnimatedContent(
-            targetState = content,
-            contentKey = { it::class },
-            transitionSpec = {
-                if (!AndroidApiVersion.isAtLeastS && !initialState.isRevealed && !targetState.isRevealed) {
-                    EnterTransition.None togetherWith ExitTransition.None using SizeTransform { _, _ -> snap() }
-                } else {
-                    fadeIn() togetherWith fadeOut()
+        // Concealment must dispose outgoing text and QR images even during a tab transition.
+        key(content.isRevealed) {
+            AnimatedContent(
+                targetState = content,
+                contentKey = { it::class },
+                transitionSpec = {
+                    if (!AndroidApiVersion.isAtLeastS && !initialState.isRevealed && !targetState.isRevealed) {
+                        EnterTransition.None togetherWith ExitTransition.None using SizeTransform { _, _ -> snap() }
+                    } else {
+                        fadeIn() togetherWith fadeOut()
+                    }
+                },
+                contentAlignment = Alignment.Center,
+                label = "vkContent"
+            ) { target ->
+                when (target) {
+                    is VKContentState.Qr -> QrContent(content = target)
+                    is VKContentState.Key -> KeyContent(content = target)
                 }
-            },
-            contentAlignment = Alignment.Center,
-            label = "vkContent"
-        ) { target ->
-            when (target) {
-                is VKContentState.Qr -> QrContent(content = target)
-                is VKContentState.Key -> KeyContent(content = target)
             }
         }
     }

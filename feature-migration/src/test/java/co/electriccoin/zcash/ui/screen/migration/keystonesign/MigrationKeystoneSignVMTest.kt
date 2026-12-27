@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.screen.migration.keystonesign
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.fixture.AccountFixture
@@ -16,20 +18,29 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneScanArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.UUID
+import kotlin.reflect.KClass
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
@@ -40,15 +51,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import java.util.UUID
-import kotlin.reflect.KClass
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 /**
@@ -89,6 +91,22 @@ class MigrationKeystoneSignVMTest {
     // -------------------------------------------------------------------------
     // Happy path: simple single-round batch (no note-split, single transfer)
     // -------------------------------------------------------------------------
+
+    @Test
+    fun changedCommitAfterReviewCannotGenerateSigningQr() = runTest {
+        val sdk = fakeSdk()
+        coEvery { sdk.getMigrationStateUnreconciled() } returns mockk<MigrationState.InProgress>()
+        coEvery { sdk.getMigrationTransferStates() } returns
+            MigrationTransferStates(transfers = emptyList(), tipHeight = 100L)
+        val pending = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val vm = vm(sdk, pending, rounds, FakeNavigationRouter())
+        advanceUntilIdle()
+        assertNotNull(vm.failureSheet.value)
+        assertNull(rounds.get(testAccountKeyId))
+        coVerify(exactly = 0) { sdk.createUnsignedTransferPczts(any()) }
+        coVerify(exactly = 0) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
+    }
 
     @Test
     fun successfulBuildPopulatesQrPartsAndState() =

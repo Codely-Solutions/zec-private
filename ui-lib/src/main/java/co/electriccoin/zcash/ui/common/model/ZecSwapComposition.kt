@@ -23,8 +23,8 @@ object ZecSwapComposition {
     fun validate(quote: SwapQuote, now: Instant = Instant.now()) {
         val funding = funding(quote.mode)
         require(
-            if (funding == FundingCapability.LOCAL_TRANSACTION) quote.originAsset.isZCashAsset
-            else quote.destinationAsset.isZCashAsset && !quote.originAsset.isZCashAsset
+            if (funding == FundingCapability.LOCAL_TRANSACTION) quote.originAsset.hasNativeZecUnits
+            else quote.destinationAsset.hasNativeZecUnits && !quote.originAsset.isZCashAsset
         ) { "Quote does not match the selected product flow" }
         val asset = quote.originAsset.foundationId()
         val instructions =

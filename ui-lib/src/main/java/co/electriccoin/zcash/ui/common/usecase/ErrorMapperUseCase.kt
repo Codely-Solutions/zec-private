@@ -14,10 +14,6 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * A scheduled migration was asked for before the NU7 activation. The SDK refuses it, and the
@@ -37,8 +33,6 @@ class ErrorMapperUseCase(
     private val sendEmail: SendEmailUseCase,
     private val viewOnlyContent: ViewOnlyContent,
 ) {
-    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
-
     /**
      * An [AccountOperationUnsupportedException] carries its own copy and overrides whatever title
      * and message the call site passed — the caller cannot know a Ledger or view-only account was
@@ -118,6 +112,14 @@ class ErrorMapperUseCase(
         @DrawableRes icon: Int?,
         blankSupportAllowed: (() -> Boolean)?,
     ) = LceError.BottomSheet(
+        share = { current ->
+            if (blankSupportAllowed != null) {
+                sendEmail.sendBlankSupport { current() && blankSupportAllowed() }
+            } else {
+                sendEmail(error.cause as? Exception ?: Exception(error.cause), current)
+            }
+        }
+    ) { support, cancel ->
         ZashiConfirmationState.error(
             title = title,
             message = message,
@@ -125,17 +127,15 @@ class ErrorMapperUseCase(
             secondaryStyle = secondaryStyle ?: ButtonStyle.PRIMARY,
             isSecondaryFirst = isSupportFirst,
             icon = icon ?: R.drawable.ic_reset_zashi_warning,
-            onPrimary = error.restart,
-            onBack = error.dismiss,
-            onSecondary = {
-                error.dismiss()
-                when {
-                    blankSupportAllowed != null -> sendEmail.sendBlankSupport(blankSupportAllowed)
-                    else -> scope.launch {
-                        sendEmail(error.cause as? Exception ?: Exception(error.cause.message, error.cause))
-                    }
-                }
+            onPrimary = {
+                cancel()
+                error.restart()
             },
+            onBack = {
+                cancel()
+                error.dismiss()
+            },
+            onSecondary = support,
         )
-    )
+    }
 }

@@ -13,7 +13,6 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataEncryptorImpl
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
@@ -66,11 +65,6 @@ class MetadataDataSourceFileTest {
             directorySync = {}
         )
     private val swapAssets = mutableMapOf<String, SimpleSwapAsset>()
-    private val simpleSwapAssetProvider =
-        mockk<SimpleSwapAssetProvider> {
-            every { get(any(), any()) } answers { swapAsset(firstArg(), secondArg()) }
-        }
-
     @AfterTest
     fun deleteTempDir() {
         filesDir.deleteRecursively()
@@ -227,9 +221,16 @@ class MetadataDataSourceFileTest {
         runTest {
             val dataSource = dataSource()
 
-            (0..10).forEach { dataSource.addSwapAssetToHistory("token$it", "chain", key) }
-            dataSource.addSwapAssetToHistory("token5", "chain", key)
-
+            ((0..10).toList() + 5).forEachIndexed { index, token ->
+                assertTrue(markSwap(
+                    dataSource, "test", SwapMode.EXACT_INPUT, "reservation-$index",
+                    deposit = "deposit-$index", destination = swapAsset("token$token", "chain")
+                ))
+            }
+            assertFalse(markSwap(
+                dataSource, "test", SwapMode.EXACT_INPUT, "duplicate",
+                deposit = "deposit-0", destination = swapAsset("ignored", "chain")
+            ))
             val expected = listOf(5, 10, 9, 8, 7, 6, 4, 3, 2, 1).map { "token$it:chain" }
             assertEquals(expected, storedSwaps().lastUsedAssetHistory.toList())
         }
@@ -265,7 +266,6 @@ class MetadataDataSourceFileTest {
         MetadataDataSourceImpl(
             metadataStorageProvider = storageProvider,
             metadataProvider = metadataProvider,
-            simpleSwapAssetProvider = simpleSwapAssetProvider,
             ioDispatcher = StandardTestDispatcher(testScheduler)
         )
 
@@ -302,8 +302,11 @@ class MetadataDataSourceFileTest {
         assertTrue(report(SwapStatus.PROCESSING, SwapMode.EXACT_OUTPUT))
         assertFalse(report(SwapStatus.SUCCESS, SwapMode.EXACT_INPUT))
         assertEquals(SwapStatus.PROCESSING, storedSwaps().swapIds.single().status)
+        assertTrue(report(SwapStatus.FAILED, SwapMode.EXACT_OUTPUT))
         assertTrue(report(SwapStatus.REFUNDED, SwapMode.EXACT_INPUT))
         assertFalse(report(SwapStatus.PROCESSING, SwapMode.EXACT_OUTPUT))
+        assertFalse(report(SwapStatus.EXPIRED, SwapMode.EXACT_OUTPUT))
+        assertFalse(report(SwapStatus.FAILED, SwapMode.EXACT_OUTPUT))
         assertEquals(SwapStatus.REFUNDED, storedSwaps().swapIds.single().status)
     }
 
@@ -339,6 +342,8 @@ class MetadataDataSourceFileTest {
         assertEquals(refund, storedSwaps().swapIds.single().refund)
         assertTrue(report(SwapStatus.SUCCESS, "2", null))
         assertFalse(report(SwapStatus.PROCESSING, "1.5", refund))
+        assertFalse(report(SwapStatus.EXPIRED, "0", null))
+        assertFalse(report(SwapStatus.FAILED, "0", null))
         assertTrue(storedSwaps().swapIds.single().outputVerified)
         assertEquals(SwapStatus.SUCCESS, storedSwaps().swapIds.single().status)
     }
@@ -384,12 +389,14 @@ class MetadataDataSourceFileTest {
         provider: String,
         mode: SwapMode,
         reservation: String? = null,
+        deposit: String = "deposit",
+        destination: SimpleSwapAsset = swapAsset("usdc", "near"),
     ) =
         dataSource.markTxAsSwap(
-            depositAddress = "deposit",
+            depositAddress = deposit,
             provider = provider,
             origin = swapAsset("zec", "zec"),
-            destination = swapAsset("usdc", "near"),
+            destination = destination,
             totalFees = Zatoshi(1),
             totalFeesUsd = BigDecimal.ONE,
             mode = mode,

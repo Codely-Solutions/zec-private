@@ -21,14 +21,10 @@ data class HWNewOrActiveState(
         val previewKeystone =
             HWNewOrActiveState(
                 logo = co.electriccoin.zcash.ui.design.R.drawable.image_keystone,
-                subtitle = stringRes("New or Active Device ?"),
-                message =
-                    stringRes(
-                        "Connecting to a hardware wallet that was previously connected to Zodl " +
-                            "will require synchronization to discover your transaction history."
-                    ),
-                newDevice = ButtonState(stringRes("Connect new device")) {},
-                activeDevice = ButtonState(stringRes("Connect active device")) {},
+                subtitle = stringRes(R.string.keystone_addHWWallet_deviceQuestion),
+                message = stringRes(R.string.keystone_addHWWallet_deviceDesc),
+                newDevice = ButtonState(stringRes(R.string.keystone_addHWWallet_connectNew)) {},
+                activeDevice = ButtonState(stringRes(R.string.keystone_addHWWallet_connectActive)) {},
                 newDeviceTestTag = HWWalletEnrollmentTag.KEYSTONE_NEW_DEVICE,
                 activeDeviceTestTag = HWWalletEnrollmentTag.KEYSTONE_ACTIVE_DEVICE,
                 onBack = {},

@@ -20,7 +20,6 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
-import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -43,7 +42,7 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyView
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressState
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressTransferState
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressView
-import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartState
+import co.electriccoin.zcash.ui.screen.migration.restart.previewRestartState
 import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartView
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewState
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewTransferState
@@ -51,14 +50,10 @@ import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewView
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledState
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledView
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationSchedulingView
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingState
-import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingView
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupState
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupView
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessState
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessView
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureState
-import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureView
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionState
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionView
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.ZashiAccountInfoListItemState
@@ -102,25 +97,6 @@ private fun PrivacyFlowPreview() =
     }
 
 @Preview(
-    name = "Migration – Manual Resume (routine confirm)",
-    widthDp = 1400,
-    heightDp = 950,
-    showBackground = true,
-    backgroundColor = 0xFFDDDDDDL
-)
-@Composable
-private fun ManualResumeFlowPreview() =
-    ZcashTheme {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            FlowStep("2 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
-        }
-    }
-
-@Preview(
     name = "Migration – Scheduled Recovery (overdue, catch-up)",
     widthDp = 1400,
     heightDp = 950,
@@ -135,8 +111,7 @@ private fun ScheduledRecoveryFlowPreview() =
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             FlowStep("1 · Progress (in progress)") { MigrationProgressView(previewProgressStateInProgress()) }
-            FlowStep("2 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
+            FlowStep("2 · Success") { MigrationSuccessView(previewSuccessState()) }
         }
     }
 
@@ -175,9 +150,8 @@ private fun ImmediateFlowPreview() =
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             FlowStep("1 · Setup") { MigrationSetupView(previewSetupState(MigrationMode.IMMEDIATE)) }
-            FlowStep("3 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
-            FlowStep("4 · Sending") { MigrationSendingView(MigrationSendingState(failureSheet = null)) }
-            FlowStep("5 · Success") { MigrationSuccessView(previewSuccessState()) }
+            FlowStep("2 · Review") { MigrationReviewView(previewReviewStateImmediate()) }
+            FlowStep("3 · Success") { MigrationSuccessView(previewSuccessState()) }
         }
     }
 
@@ -198,7 +172,6 @@ private fun AdditionalScreensPreview() =
         ) {
             FlowStep("Privacy: Enable Tor") { MigrationPrivacyView(previewPrivacyState()) }
             FlowStep("Privacy: Custom Server / Tor") { MigrationCustomServerTorView(previewCustomServerTorState()) }
-            FlowStep("Privacy: Tor Failure") { MigrationTorFailureView(previewTorFailureState()) }
             FlowStep("Lock Balance Explainer") { MigrationLockExplainerView(previewLockExplainerState()) }
             FlowStep("Restart Migration") { MigrationRestartView(previewRestartState(confirming = false)) }
             FlowStep("Restart Migration — confirm sheet open") {
@@ -227,10 +200,6 @@ private fun SpecialStatesPreview() =
             FlowStep("Transfer Invalid: plan update (invalid transfer)") {
                 MigrationTransferInvalidView(previewTransferInvalidState(kind = MigrationAttentionKind.PLAN_UPDATE))
             }
-//            FlowStep("Sending: failure sheet") { MigrationSendingView(previewSendingStateWithFailure()) }
-//            FlowStep("Failure bottom sheet (standalone)") {
-//                MigrationFailureBottomSheet(previewTransferFailureState())
-//            }
 //            FlowStep("Progress: preparation details sheet") {
 //                MigrationPreparationDetailsBottomSheet(previewPreparationDetails())
 //            }
@@ -395,7 +364,6 @@ private fun previewKeystoneSignState() =
         badgeText = stringRes("Hardware"),
         generateNextQrCode = {},
         qrData = "zodl-migration-schedule",
-        secondaryButton = null,
         positiveButton = ButtonState(stringRes("Get Signature")),
         negativeButton = ButtonState(stringRes("Reject")),
         onBack = {},
@@ -405,11 +373,11 @@ private fun previewCompleteStateWithDust() =
     MigrationCompleteState(
         totalTransferred = stringRes("12.458 ZEC"),
         remainingDust = stringRes("0.00031 ZEC"),
-        isDustLocked = false,
+        hasLockRecord = false,
         transfersProgress = stringRes("5 of 5 sent"),
         duration = stringRes("~24 hours"),
         onDone = {},
-        onMigrateAnyway = {},
+        onReviewRemainder = {},
     )
 
 private fun previewProgressStateInProgress(): MigrationProgressState {
@@ -502,35 +470,10 @@ private fun previewCustomServerTorState() =
         onBack = {},
     )
 
-private fun previewTorFailureState() =
-    MigrationTorFailureState(
-        onContinueWithoutTor = {},
-        onTryAgain = {},
-        onBack = {},
-    )
-
 private fun previewLockExplainerState() =
     MigrationLockExplainerState(
         onGotIt = {},
         onBack = {},
-    )
-
-private fun previewRestartState(confirming: Boolean) =
-    MigrationRestartState(
-        onBack = {},
-        body =
-            stringRes(
-                "If your migration looks stuck, you can restart it safely. This creates a new plan for your " +
-                    "remaining funds."
-            ),
-        migratedLabel = stringRes("Migrated"),
-        migratedValue = stringRes("1 of 9 transfers"),
-        remainingLabel = stringRes("Remaining balance"),
-        remainingValue = stringRes("4.99905 ZEC"),
-        warning = stringRes("This cancels the current migration plan. It cannot be undone once confirmed."),
-        support = stringRes("If restarting doesn't resolve the issue, please reach out to support."),
-        nextButton = ButtonState(text = stringRes("Next"), onClick = {}),
-        confirmationDialog = if (confirming) ZashiConfirmationState.preview else null,
     )
 
 private fun previewProgressStateComplete() =
@@ -545,5 +488,5 @@ private fun previewProgressStateComplete() =
 
 private fun previewCompleteStateDustLocked() =
     previewCompleteStateWithDust().copy(
-        isDustLocked = true,
+        hasLockRecord = true,
     )

@@ -64,43 +64,41 @@ fun ZashiNumberTextField(
     colors: ZashiTextFieldColors = ZashiTextFieldDefaults.defaultColors()
 ) {
     val textFieldState = createTextFieldState(state)
-    WithoutPersonalizedLearning {
-        ZashiTextField(
-            state = textFieldState,
-            modifier = modifier,
-            innerModifier = innerModifier,
-            textStyle = textStyle,
-            placeholder = placeholder,
-            leadingIcon = leadingIcon,
-            trailingIcon = null,
-            prefix = prefix,
-            suffix = suffix,
-            visualTransformation = visualTransformation,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            singleLine = true,
-            maxLines = 1,
-            minLines = 1,
-            interactionSource = interactionSource,
-            shape = shape,
-            contentPadding = contentPadding,
-            colors = colors,
-        )
-    }
+    ZashiTextField(
+        state = textFieldState,
+        modifier = modifier,
+        innerModifier = innerModifier,
+        textStyle = textStyle,
+        placeholder = placeholder,
+        leadingIcon = leadingIcon,
+        trailingIcon = null,
+        prefix = prefix,
+        suffix = suffix,
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        singleLine = true,
+        maxLines = 1,
+        minLines = 1,
+        interactionSource = interactionSource,
+        shape = shape,
+        contentPadding = contentPadding,
+        colors = colors,
+    )
 }
 
 @Composable
 private fun createTextFieldState(state: NumberTextFieldState): EnhancedTextFieldState {
     val context = LocalContext.current
-    val text =
-        state.innerState.innerTextFieldState.value
-            .getValue()
-            .replace(" ", "")
+    val text = state.innerState.innerTextFieldState.value.getValue()
     val selection =
         when (val selection = state.innerState.innerTextFieldState.selection) {
             is TextSelection.ByTextRange -> {
                 TextSelection.ByTextRange(
-                    TextRange(selection.range.start, selection.range.end.coerceAtMost(text.length))
+                    TextRange(
+                        selection.range.start.coerceAtMost(text.length),
+                        selection.range.end.coerceAtMost(text.length)
+                    )
                 )
             }
 
@@ -123,32 +121,9 @@ private fun createTextFieldState(state: NumberTextFieldState): EnhancedTextField
             isEnabled = state.isEnabled,
             error = state.explicitError ?: state.defaultNumberError.takeIf { state.innerState.isError },
             onValueChange = { innerState ->
-                val newText = innerState.value.getString(context).replace(" ", "")
-                val normalized: String
-                val amount: BigDecimal?
-                val lastValidAmount: BigDecimal?
-
-                if (newText != text) {
-                    normalized = ZashiNumberTextFieldParser.normalizeInput(innerState.value.getString(context))
-                    amount = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
-                    lastValidAmount = amount ?: state.innerState.lastValidAmount
-                } else {
-                    normalized = text
-                    amount = state.innerState.amount
-                    lastValidAmount = state.innerState.lastValidAmount
-                }
-
-                val new =
-                    state.innerState.copy(
-                        innerTextFieldState =
-                            state.innerState.innerTextFieldState.copy(
-                                value = stringRes(normalized),
-                                selection = innerState.selection
-                            ),
-                        amount = amount,
-                        lastValidAmount = lastValidAmount
-                    )
-                state.onValueChange(new)
+                state.onValueChange(
+                    state.innerState.edited(text, innerState.value.getString(context), innerState.selection)
+                )
             }
         )
     return textFieldState
@@ -175,12 +150,25 @@ data class NumberTextFieldInnerState(
 ) {
     val isError = amount == null && !innerTextFieldState.value.isEmpty()
 
+    internal fun edited(displayed: String, input: String, selection: TextSelection): NumberTextFieldInnerState {
+        // A rounded preview can represent a more precise amount. Padding and cursor moves preserve it.
+        val trimmed = input.trim(' ', '\u00A0', '\u202F')
+        if (trimmed == displayed) return copy(innerTextFieldState = innerTextFieldState.copy(selection = selection))
+        val normalized = ZashiNumberTextFieldParser.normalizeInput(trimmed)
+        val parsed = ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized)
+        return copy(
+            innerTextFieldState = innerTextFieldState.copy(value = stringRes(normalized), selection = selection),
+            amount = parsed,
+            lastValidAmount = parsed ?: lastValidAmount,
+        )
+    }
+
     companion object {
         fun fromAmount(amount: BigDecimal) =
             NumberTextFieldInnerState(
                 innerTextFieldState =
                     InnerTextFieldState(
-                        value = stringResByNumber(amount),
+                        value = stringResByNumber(amount, includeGroupingSeparator = false),
                         selection = TextSelection.Start
                     ),
                 amount = amount,
@@ -216,19 +204,8 @@ object ZashiNumberTextFieldDefaults {
 
 object ZashiNumberTextFieldParser {
     /**
-     * Sanitize raw user [input] into a string the parser can read. Whitespace grouping is stripped, and
-     * mixed separators (e.g. a pasted "1,234.56" or the European "1.234,56") keep only the LAST separator
-     * as the decimal point while the earlier ones are treated as grouping and removed — both become
-     * "1234.56".
-     *
-     * When every separator is the same character (e.g. "1,234,567" or "1.234.567") they are all treated
-     * as grouping and dropped, yielding "1234567".
-     *
-     * A separator at the very end is handled specially. If the rest already resolves to a value with a
-     * decimal point (e.g. "1.234" or "1,234", where the single separator is the decimal), the trailing
-     * separator is redundant and dropped, keeping "1.234" — typing another separator does not reset an
-     * amount that already has a decimal. If the rest is a plain integer / grouped value (e.g. "1234" or
-     * "1,234,567"), the trailing separator starts the decimal part, yielding "1234." / "1234567.".
+     * A single comma or period is decimal. For pasted amounts, validate every grouping before
+     * removing separators. Leave malformed input visible and unparseable so it can be corrected.
      */
     @Suppress("ReturnCount")
     fun normalizeInput(input: String): String {
@@ -236,18 +213,14 @@ object ZashiNumberTextFieldParser {
         val decimalSeparator = symbols.decimalSeparator
         val separators = setOf(decimalSeparator, symbols.groupingSeparator)
 
-        val cleaned =
-            input
-                .replace("\u00A0", "") // NO-BREAK SPACE
-                .replace("\u202F", "") // NARROW NO-BREAK SPACE
-                .replace("\u0020", "") // REGULAR SPACE
-
+        val cleaned = normalizeSpaces(input, separators)
+        if (' ' in cleaned) return cleaned
         val lastSeparatorIndex = cleaned.indexOfLast { it in separators }
         if (lastSeparatorIndex < 0) return cleaned
 
         if (lastSeparatorIndex == cleaned.lastIndex) {
             // Trailing separator: only the decimal point when the rest isn't already a decimal.
-            val normalizedHead = normalizeInput(cleaned.substring(0, lastSeparatorIndex))
+            val normalizedHead = normalizeInput(cleaned.trimEnd { it in separators })
             return if (normalizedHead.contains(decimalSeparator)) {
                 normalizedHead
             } else {
@@ -255,16 +228,40 @@ object ZashiNumberTextFieldParser {
             }
         }
 
-        val presentSeparators = cleaned.filter { it in separators }
-        if (presentSeparators.length > 1 && presentSeparators.toSet().size == 1) {
-            // All separators are identical → pure grouping (e.g. "1,234,567"); drop them all.
-            return cleaned.filterNot { it in separators }
+        val marks = cleaned.filter { it in separators }
+        val repeated = marks.length > 1 && marks.all { it == marks.first() }
+        val whole = if (repeated) cleaned else cleaned.take(lastSeparatorIndex)
+        if (marks.length > 1) {
+            val decimal = cleaned[lastSeparatorIndex]
+            if (!repeated && decimal in whole) return cleaned
+            if (!validGroups(whole.split(marks.first()))) return cleaned
         }
+        val integer = whole.filterNot { it in separators }
+        return if (repeated) integer else "$integer$decimalSeparator" + cleaned.substring(lastSeparatorIndex + 1)
+    }
 
-        // Otherwise the last separator is the decimal point; earlier separators are grouping.
-        val integerPart = cleaned.substring(0, lastSeparatorIndex).filterNot { it in separators }
-        val fractionPart = cleaned.substring(lastSeparatorIndex + 1)
-        return "$integerPart$decimalSeparator$fractionPart"
+    private fun normalizeSpaces(input: String, separators: Set<Char>): String {
+        val spaced = input.replace('\u00A0', ' ').replace('\u202F', ' ').trim(' ')
+        return if (' ' in spaced) {
+            val whole = spaced.takeWhile { it !in separators }
+            val suffix = spaced.drop(whole.length)
+            if (!validGroups(whole.split(' ')) || ' ' in suffix || suffix.count { it in separators } > 1) {
+                return spaced
+            }
+            whole.replace(" ", "") + suffix
+        } else {
+            spaced
+        }
+    }
+
+    @Suppress("MagicNumber")
+    private fun validGroups(groups: List<String>): Boolean {
+        val leading = groups.first()
+        val middle = groups.drop(1).dropLast(1)
+        val western = leading.length in 1..3 && middle.all { it.length == 3 }
+        val indian = leading.length in 1..2 && middle.all { it.length == 2 }
+        return leading.isNotEmpty() && leading.first() in '1'..'9' &&
+            groups.last().length == 3 && (western || indian)
     }
 
     /**

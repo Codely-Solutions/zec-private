@@ -28,15 +28,6 @@ class QueueReviewedPaymentUseCase(
         account: WalletAccount,
         quote: SwapQuoteData.Success?,
         permits: () -> Boolean,
-        submit: suspend (PaymentSubmissionAdmission) -> SubmitResult,
-    ): BoundTransactionProgressArgs? = queue(proposal, account, quote, permits, {}, submit)
-
-    @Suppress("LongParameterList")
-    fun queue(
-        proposal: TransactionProposal,
-        account: WalletAccount,
-        quote: SwapQuoteData.Success?,
-        permits: () -> Boolean,
         onFinished: () -> Unit,
         submit: suspend (PaymentSubmissionAdmission) -> SubmitResult,
     ): BoundTransactionProgressArgs? {

@@ -43,7 +43,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -59,7 +59,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -79,7 +79,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -98,7 +98,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             givenPczt(ledgerAccount())
             runCurrent()
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(LEDGER_SCAN_TIMEOUT + 1.seconds)
             runCurrent()
@@ -117,7 +117,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.connect(any(), any()) } coAnswers { awaitCancellation() }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -147,7 +147,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -163,7 +163,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
             every { ledgerDeviceDataSource.isLocationOffForScan() } returns true
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             assertEquals(LedgerSigningState.Failed(LedgerIssue.locationOff), repository.signingState.value)
@@ -178,7 +178,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(500.milliseconds)
             devices.value = emptyList()
@@ -203,7 +203,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA:11"), device("BB:22"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -212,7 +212,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             repository.cancelSigning()
             runCurrent()
             devices.value = listOf(device("AA:11"), device("BB:22"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -243,7 +243,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -252,7 +252,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             assertTrue(failed is LedgerSigningState.Failed)
             assertEquals(LedgerIssueKind.WRONG_DEVICE, failed.issue.kind)
 
-            repository.retry()
+            repository.retryApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -268,9 +268,13 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
             coVerify(exactly = 2) { ledgerSigningDataSource.connect(any(), any()) }
 
-            repository.cancelSigning()
+            // The second device scan represents a fresh confirmation, never a second signature on one approval.
+            assertTrue(repository.hardwarePayments.hasSignature(reviewed))
+            repository.refusedApprovedSubmission(reviewed)
+            repository.stopApprovedSigning(reviewed.id)
+            reviewed = repository.hardwarePayments.approve(reviewed.proposal, reviewed.account, null) { true }
             runCurrent()
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -286,7 +290,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -318,7 +322,7 @@ class LedgerProposalRepositoryScanTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()

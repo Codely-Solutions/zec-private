@@ -27,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,6 +60,33 @@ class RecoveryClipboardIntegrationTest {
         scheduler.runCurrent()
         clipboard.clearPrimaryClip()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun explicitPasteUsesOneLocalItemAndRetainsGiftLinkOwnership() {
+        val context = RuntimeEnvironment.getApplication()
+        val reader = ReadClipboardTextUseCase(context)
+        val plain = ClipData.newPlainText("", "synthetic text")
+        clipboard.setPrimaryClip(plain)
+        assertEquals("synthetic text", reader()?.text)
+        plain.addItem(ClipData.Item("other"))
+        clipboard.setPrimaryClip(plain)
+        assertNull(reader())
+
+        fun raw(value: String) = ClipData.newRawUri("", android.net.Uri.parse(value))
+        clipboard.setPrimaryClip(raw("content://fixture/phrase"))
+        assertNull(reader())
+        clipboard.setPrimaryClip(ClipData.newIntent("", android.content.Intent("fixture")))
+        assertNull(reader())
+        val gift = "https://gift.zodl.com/#synthetic"
+        advanceTime(1)
+        clipboard.setPrimaryClip(raw(gift))
+        val pasted = assertNotNull(reader())
+        assertEquals(gift, pasted.text)
+        val owner = assertNotNull(pasted.owner)
+        assertTrue(owner.matches(requireNotNull(clipboard.primaryClip)))
+        clipboard.setPrimaryClip(raw("https://gift.zodl.com/#replacement"))
+        assertFalse(owner.matches(requireNotNull(clipboard.primaryClip)))
     }
 
     @Test

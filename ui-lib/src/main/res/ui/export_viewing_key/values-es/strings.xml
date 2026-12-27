@@ -33,4 +33,5 @@
     <string name="exportViewingKey_share_picker_title">Compartir clave de visualización</string>
     <string name="exportViewingKey_auth_use_case">Función de Exportar clave de visualización</string>
     <string name="exportViewingKey_hidden_content_description">Clave de visualización oculta</string>
+    <string name="exportViewingKey_share_failed">No se pudo compartir la clave de visualización. Vuelve a intentarlo.</string>
 </resources>

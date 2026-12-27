@@ -63,6 +63,8 @@ interface ViewOnlyAccountImporter {
  * resources, so none of this copy lives in ui-lib or ui-design-lib.
  */
 interface ViewOnlyContent {
+    fun giftDestination(walletName: StringResource): StringResource
+
     /**
      * The eye of the account's icon, padding built in, drawn over a circle in the account's colour or
      * the default avatar circle.
@@ -103,9 +105,6 @@ interface ViewOnlyContent {
 
     /** Why the integrations are disabled while a view-only account is selected. */
     val integrationsDisabledInfo: StringResource
-
-    /** The prefix of the tax export file name, which is not translated. */
-    val taxExportFileNamePrefix: String
 
     /**
      * The logo, copy and test tags of the shared birthday screens while they take a view-only

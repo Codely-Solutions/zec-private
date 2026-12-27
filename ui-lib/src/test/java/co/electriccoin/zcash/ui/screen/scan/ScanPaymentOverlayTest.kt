@@ -1,6 +1,19 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionArgs
+import kotlinx.coroutines.flow.first
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
@@ -57,6 +70,93 @@ class ScanPaymentOverlayTest {
 
     @AfterTest
     fun reset() = Dispatchers.resetMain()
+
+    private fun paymentParser() = mockk<Zip321ParseUriValidationUseCase> {
+        coEvery { this@mockk.invoke(PAYMENT) } returns Zip321ParseUriValidation.Valid(
+            PAYMENT,
+            mockk { every { payments } returns listOf(mockk()) },
+        )
+    }
+
+    @Test
+    fun pastedLinkOpensTheBoundReviewAndPrefillsTheOriginalSendFormOnce() = runTest(dispatcher) {
+        val owner = EditAccountFixtures.zodl()
+        val accounts = mockk<AccountDataSource> {
+            coEvery { confirmSelection(owner) } returns ConfirmedAccountSelection { true }
+            every { allAccounts } returns MutableStateFlow(listOf(owner))
+            every { selectionRevision } returns 1L
+        }
+        val access = AppAccessSession().apply { unlock() }
+        val wallet = WalletWriteAccess()
+        val store = ReviewedPaymentStore(accounts, access, wallet)
+        val drafts = PrefillSendUseCase(accounts, access, wallet)
+        val proposal = Zip321TransactionProposal(
+            mockk { every { address } returns "recipient" }, Zatoshi(57L), Memo("coffee"), mockk()
+        )
+        val software = mockk<ZashiProposalRepository> {
+            every { transactionProposal } returns MutableStateFlow<TransactionProposal?>(proposal)
+            coEvery { preparePayment(PaymentDraft.Zip321(PAYMENT), any()) } returns proposal
+        }
+        val review = PreparePaymentReviewUseCase(navigation, software, mockk(), mockk(), store)
+        val scanner = ScanZashiAddressVM(
+            ScanArgs(ScanFlow.SEND, sendEntryId = "send"), mockk(), paymentParser(), mockk(),
+            OnZip321ScannedUseCase(review, navigation, drafts, NavigateToErrorUseCase(navigation)),
+            navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
+        )
+        val from = PaymentReviewOrigin(SCANNER, owner, original::isCurrent)
+        scanner.pastePayment(from, original, { PAYMENT }) { error("valid request") }
+        runCurrent()
+        assertNull(store.current.value)
+        val delivery = assertIs<NavigationCommand.Replace>(pendingDelivery().resolve(scannerEntry))
+        runCurrent()
+        original.end()
+        val reviewed = requireNotNull(store.current.value)
+        assertEquals(reviewed.id, assertIs<ReviewTransactionArgs>(delivery.routes.single()).reviewId)
+        kotlin.test.assertSame(proposal, reviewed.proposal)
+        kotlin.test.assertSame(owner, reviewed.owner.account)
+        assertEquals(true, store.permits(reviewed))
+        val draft = drafts.observe("send", null).first()
+        assertEquals(PrefillSendData.All(Zatoshi(57L), "recipient", null, listOf("coffee")), draft.data)
+        assertEquals(true, draft.consume())
+        assertEquals(false, draft.consume())
+    }
+
+    @Test
+    fun pasteRequiresAnActivePaymentRouteAndPreservesTheSameReview() = runTest(dispatcher) {
+        assertEquals(false, ScanArgs(ScanFlow.ADDRESS_BOOK).acceptsPaymentLink)
+        assertEquals(false, ScanArgs(ScanFlow.SEND, false, "send").acceptsPaymentLink)
+        assertEquals(false, ScanArgs(ScanFlow.SEND).acceptsPaymentLink)
+        assertEquals(true, ScanArgs(ScanFlow.SEND, true, "send").acceptsPaymentLink)
+        val scanner = scannerShowingWrongImage(TexUnsupportedOnKSException())
+        var reads = 0
+        var invalid = 0
+        fun paste(text: String?) = scanner.pastePayment(
+            origin(original), original,
+            readLink = {
+                reads++
+                text
+            },
+            onInvalid = { invalid++ },
+        )
+
+        paste(null)
+        runCurrent()
+        assertEquals(1, invalid)
+        paste(PAYMENT)
+        paste(PAYMENT)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(
+            NavigationCommand.Forward(listOf(TEXUnsupportedArgs(isLedger = false))),
+            pendingDelivery().resolve(scannerEntry)
+        )
+        runCurrent()
+        assertEquals(ScanValidationState.VALID, scanner.state.value)
+        original.end()
+        paste(PAYMENT)
+        runCurrent()
+        assertEquals(2, reads)
+    }
 
     @Test
     fun refusedOverlayKeepsPreviousFeedbackWhenTheScannerReturns() = runTest(dispatcher) {
@@ -198,17 +298,11 @@ class ScanPaymentOverlayTest {
     }
 
     private fun TestScope.scannerShowingWrongImage(failure: Exception): ScanZashiAddressVM {
-        val parser = mockk<Zip321ParseUriValidationUseCase> {
-            coEvery { this@mockk.invoke(PAYMENT) } returns Zip321ParseUriValidation.Valid(
-                PAYMENT,
-                mockk { every { payments } returns listOf(mockk()) },
-            )
-        }
         val review = mockk<PreparePaymentReviewUseCase> {
             coEvery { open(any(), any(), any()) } throws failure
         }
         val scanner = ScanZashiAddressVM(
-            ScanArgs(ScanFlow.HOMEPAGE), mockk(), parser, mockk(),
+            ScanArgs(ScanFlow.HOMEPAGE), mockk(), paymentParser(), mockk(),
             OnZip321ScannedUseCase(review, navigation, mockk(), NavigateToErrorUseCase(navigation)),
             navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
         )

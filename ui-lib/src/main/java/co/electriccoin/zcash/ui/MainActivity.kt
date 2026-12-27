@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import co.electriccoin.zcash.ui.common.compose.hideWalletInRecents
 import android.os.SystemClock
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.VisibleForTesting
@@ -87,6 +88,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(restorableNavigationState(savedInstanceState))
+        hideWalletInRecents()
         Twig.debug { "Activity state: Create" }
 
         setAllowedScreenOrientation()
@@ -98,8 +100,7 @@ class MainActivity : FragmentActivity() {
         monitorForBackgroundSync()
 
         externalPaymentScan.restore(savedInstanceState?.getBoolean(PENDING_PAYMENT_SCAN) == true)
-        handleViewIntent(intent, isRecreated = savedInstanceState != null)
-        handleMigrationIntent(intent)
+        handleLaunchIntent(intent, isRecreated = savedInstanceState != null)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -111,8 +112,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
 
-        handleViewIntent(intent, isRecreated = false)
-        handleMigrationIntent(intent)
+        handleLaunchIntent(intent, isRecreated = false)
     }
 
     /**
@@ -120,20 +120,16 @@ class MainActivity : FragmentActivity() {
      * card app links to the gift card scanner, both asking the user to scan the code with the app instead.
      * Drop the recognized URI from the intent after keeping only the scanner request.
      */
-    private fun handleViewIntent(
-        intent: Intent,
-        isRecreated: Boolean
-    ) {
-        if (intent.action != Intent.ACTION_VIEW) return
-        val data = intent.data ?: return
-        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        val consumed = handleExternalLink(data.scheme, data.host, isRedelivery = isRecreated || isFromHistory)
-        if (consumed) {
-            intent.data = null
+    private fun handleLaunchIntent(intent: Intent, isRecreated: Boolean) {
+        val redelivery = isRecreated || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action == Intent.ACTION_VIEW) {
+            val data = intent.data
+            if (data != null && handleExternalLink(data.scheme, data.host, isRedelivery = redelivery)) {
+                intent.data = null
+            }
         }
+        migrationAppHooks.handleIntent(intent, lifecycleScope, isRedelivery = redelivery)
     }
-
-    private fun handleMigrationIntent(intent: Intent): Boolean = migrationAppHooks.handleIntent(intent, lifecycleScope)
 
     override fun onStart() {
         Twig.debug { "Activity state: Start" }
@@ -339,7 +335,8 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
         private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
-        private const val NAVIGATION_STATE_VERSION = 3
+        // Error destinations now include an opaque token, which changes their Navigation IDs.
+        private const val NAVIGATION_STATE_VERSION = 4
 
         internal fun stampNavigationState(state: Bundle) {
             state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)

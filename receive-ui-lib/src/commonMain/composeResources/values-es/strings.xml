@@ -1,4 +1,5 @@
 <resources>
     <string name="receive_warning">Para mayor privacidad, usa siempre una dirección protegida.</string>
+    <string name="receive_public_notice">Cualquiera puede ver esta dirección y los importes que recibe.</string>
     <string name="receive_qr">Código QR</string>
 </resources>

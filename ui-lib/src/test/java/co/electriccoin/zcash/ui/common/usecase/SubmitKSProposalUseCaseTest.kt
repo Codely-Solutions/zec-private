@@ -1,119 +1,71 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
-import co.electriccoin.zcash.ui.common.model.SubmitResult
-import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
+import io.mockk.verifyOrder
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
-import co.electriccoin.zcash.ui.common.repository.SwapRepository
-import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
-import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 
-/**
- * [SubmitKSProposalUseCase] submits an already-prepared Keystone proposal: it clears swap state,
- * submits off-thread, and navigates to the progress screen. A swap proposal additionally kicks off
- * [ProcessSwapTransactionUseCase] on a successful submit, and the off-thread submit always clears the
- * send prefill (even when it throws).
- */
-@OptIn(ExperimentalCoroutinesApi::class)
 class SubmitKSProposalUseCaseTest {
     @Test
-    fun swapProposalClearsSubmitsProcessesAndNavigates() =
-        runTest {
-            val fx = useCase()
-            val proposal = swapProposal()
-            val submitResult = mockk<SubmitResult>(relaxed = true)
-            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns proposal
-            coEvery { fx.keystoneProposalRepository.submit() } returns submitResult
-
-            fx.useCase()
-
-            verify(exactly = 1) { fx.swapRepository.clear() }
-            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit() }
-            coVerify(exactly = 1) { fx.processSwapTransaction(proposal, submitResult) }
-            verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
-            verify(exactly = 1) { fx.prefillSend.clear() }
-            // Swap state is cleared before submitting, and navigation happens after submit is kicked off.
-            coVerifyOrder {
-                fx.swapRepository.clear()
-                fx.keystoneProposalRepository.submit()
-                fx.navigationRouter.replace(TransactionProgressArgs)
-            }
-        }
-
-    @Test
-    fun nonSwapProposalSubmitsWithoutProcessingSwap() =
-        runTest {
-            val fx = useCase()
-            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns mockk<TransactionProposal>()
-            coEvery { fx.keystoneProposalRepository.submit() } returns mockk(relaxed = true)
-
-            fx.useCase()
-
-            verify(exactly = 1) { fx.swapRepository.clear() }
-            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit() }
-            coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
-            verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
-            verify(exactly = 1) { fx.prefillSend.clear() }
-        }
-
-    @Test
-    fun submitFailureStillClearsPrefillAndStillNavigates() =
-        runTest {
-            val fx = useCase()
-            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns swapProposal()
-            coEvery { fx.keystoneProposalRepository.submit() } throws RuntimeException("boom")
-
-            fx.useCase()
-
-            // The submit failure is swallowed: no swap processing, but the prefill is still cleared
-            // (finally) and navigation to progress happens regardless of the async outcome.
-            coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
-            verify(exactly = 1) { fx.prefillSend.clear() }
-            verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
-        }
-
-    private fun swapProposal(): SwapTransactionProposal =
-        mockk {
-            every { quote } returns
-                mockk {
-                    every { destinationAsset } returns
-                        SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
-                }
-        }
-
-    /** Builds the use case with the off-thread submit scope pinned to the test scheduler. */
-    private fun TestScope.useCase(): Fixtures {
+    fun reviewedTransferRetiresOnlyTheApprovedPrefill() = runTest {
         val fx = Fixtures()
-        fx.useCase.scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
-        return fx
+        val approval = mockk<HardwarePaymentApproval>(relaxed = true)
+        val hardware = fx.keystoneProposalRepository.hardwarePayments
+        every { hardware.hasSignature(approval) } returns true
+        val entry = mockk<NavBackStackEntry> { every { id } returns "scanner" }
+        val progress = co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs("payment")
+        val proposal = approval.proposal
+        val account = approval.account
+        val quote = approval.reviewedQuote
+        every { fx.payments.queue(proposal, account, quote, any(), any(), any()) } returns progress
+        every { fx.navigationRouter.custom(any()) } answers {
+            val navigate = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            val route = assertIs<NavigationCommand.FromEntry>(navigate(entry)).resolve(entry)
+            assertEquals(NavigationCommand.Replace(listOf(progress)), route)
+        }
+        assertEquals(true, fx.useCase.submitApproved(approval, "scanner") { true })
+        verify(exactly = 1) { approval.retirePrefillAfterHandoff() }
+        verify(exactly = 0) { hardware.releaseSignature(any()) }
+    }
+
+    @Test
+    fun expiredScanReleasesTheSignatureBeforeDiscardingItsUnsignedProposal() = runTest {
+        val fx = Fixtures()
+        val hardware = fx.keystoneProposalRepository.hardwarePayments
+        val approval = mockk<HardwarePaymentApproval>(relaxed = true)
+        every { approval.quoteAllowsSigning() } returns false
+        every { approval.id } returns "expired"
+        every { hardware.hasSignature(approval) } returns true
+        val entry = mockk<NavBackStackEntry> { every { id } returns "scanner" }
+        every { fx.navigationRouter.custom(any()) } answers {
+            val navigate = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            assertEquals(NavigationCommand.Back, assertIs<NavigationCommand.FromEntry>(navigate(entry)).resolve(entry))
+        }
+        assertFalse(fx.useCase.submitApproved(approval, "scanner") { true })
+        verifyOrder {
+            hardware.releaseSignature(approval)
+            fx.keystoneProposalRepository.discardUnsigned("expired")
+        }
+        coVerify(exactly = 0) { fx.keystoneProposalRepository.submitHardwarePayment(any(), any()) }
     }
 
     private class Fixtures {
         val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
-        val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-        val swapRepository = mockk<SwapRepository>(relaxed = true)
-        val processSwapTransaction = mockk<ProcessSwapTransactionUseCase>(relaxed = true)
-        val prefillSend = mockk<PrefillSendUseCase>(relaxed = true)
-        val useCase =
-            SubmitKSProposalUseCase(
-                keystoneProposalRepository = keystoneProposalRepository,
-                navigationRouter = navigationRouter,
-                swapRepository = swapRepository,
-                processSwapTransaction = processSwapTransaction,
-                prefillSend = prefillSend
-            )
+        val navigationRouter = mockk<NavigationRouter>()
+        val payments = mockk<QueueReviewedPaymentUseCase> {
+            every { queue(any(), any(), any(), any(), any(), any()) } returns null
+        }
+        val useCase = SubmitKSProposalUseCase(keystoneProposalRepository, navigationRouter, payments)
     }
 }

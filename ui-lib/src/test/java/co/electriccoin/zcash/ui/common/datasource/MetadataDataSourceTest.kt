@@ -18,7 +18,6 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.serialization.UnknownEncryptionVersionException
 import co.electriccoin.zcash.ui.common.serialization.metadata.DecryptionException
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
@@ -929,7 +928,6 @@ class MetadataDataSourceTest {
                 MetadataDataSourceImpl(
                     metadataStorageProvider = metadataStorageProvider,
                     metadataProvider = metadataProvider,
-                    simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
                     ioDispatcher = Dispatchers.Unconfined
                 )
             val colors = mutableListOf<Color?>()
@@ -1225,7 +1223,6 @@ class MetadataDataSourceTest {
         MetadataDataSourceImpl(
             metadataStorageProvider = metadataStorageProvider,
             metadataProvider = metadataProvider,
-            simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
             ioDispatcher = StandardTestDispatcher(testScheduler)
         )
 

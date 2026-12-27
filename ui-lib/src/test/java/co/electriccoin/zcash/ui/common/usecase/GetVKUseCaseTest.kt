@@ -101,6 +101,6 @@ class GetVKUseCaseTest {
             mockk<AccountDataSource> {
                 every { selectedAccount } returns MutableStateFlow<WalletAccount?>(account)
             }
-        return GetVKUseCase(ObserveSelectedWalletAccountUseCase(accountDataSource))
+        return GetVKUseCase(accountDataSource)
     }
 }

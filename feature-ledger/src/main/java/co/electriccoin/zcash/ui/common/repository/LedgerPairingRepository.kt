@@ -1,10 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Holds the pairing a Ledger just produced while the user answers the birthday question, and
@@ -12,23 +9,30 @@ import kotlinx.coroutines.flow.update
  * that read it fall back to the wallet root when process death empties it.
  */
 interface LedgerPairingRepository {
-    val pairing: StateFlow<LedgerAccountPairing?>
+    fun set(pairing: LedgerAccountPairing): String
 
-    fun set(pairing: LedgerAccountPairing)
-
-    fun get(): LedgerAccountPairing?
+    fun get(id: String): LedgerAccountPairing?
 
     fun clear()
+
+    fun clearIfCurrent(id: String): Boolean
 }
 
 class LedgerPairingRepositoryImpl : LedgerPairingRepository {
-    private val mutablePairing = MutableStateFlow<LedgerAccountPairing?>(null)
+    private class Pending(val pairing: LedgerAccountPairing, val id: String = java.util.UUID.randomUUID().toString())
 
-    override val pairing: StateFlow<LedgerAccountPairing?> = mutablePairing.asStateFlow()
+    private val pending = AtomicReference<Pending?>()
 
-    override fun set(pairing: LedgerAccountPairing) = mutablePairing.update { pairing }
+    override fun set(pairing: LedgerAccountPairing) = Pending(pairing).also { pending.set(it) }.id
 
-    override fun get(): LedgerAccountPairing? = mutablePairing.value
+    override fun get(id: String) = pending.get()?.takeIf { it.id == id }?.pairing
 
-    override fun clear() = mutablePairing.update { null }
+    internal val pendingId: String? get() = pending.get()?.id
+
+    override fun clear() = pending.set(null)
+
+    override fun clearIfCurrent(id: String): Boolean {
+        val current = pending.get() ?: return false
+        return current.id == id && pending.compareAndSet(current, null)
+    }
 }

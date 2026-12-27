@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -59,6 +60,7 @@ class ImportViewOnlyAccountUseCaseTest {
     private val accountDataSource =
         mockk<AccountDataSource>(relaxed = true) {
             coEvery { importViewOnlyAccount(any(), any(), any()) } returns created
+            coEvery { selectImportedAccount(any(), any()) } returns true
         }
 
     private val synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true)
@@ -77,6 +79,24 @@ class ImportViewOnlyAccountUseCaseTest {
         )
 
     @Test
+    fun replacementAtSelectionTimeDoesNotChangeAccountsOrOpenTheOldResult() = runTest {
+        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED))
+        val next = pending.copy()
+        repository.set(pending)
+        coEvery { accountDataSource.selectImportedAccount(created, any()) } coAnswers {
+            repository.set(next)
+            secondArg<() -> Boolean>().invoke().also { kotlin.test.assertFalse(it) }
+        }
+
+        useCase(pending)
+
+        kotlin.test.assertSame(next, repository.get())
+        coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
     fun finishingAnImportCannotClearOrAdvanceAReplacement() = runTest {
         val first = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
         val replacement = first.copy()
@@ -89,7 +109,37 @@ class ImportViewOnlyAccountUseCaseTest {
         useCase(first)
         useCase(first)
         kotlin.test.assertSame(replacement, repository.get())
+        coVerify(exactly = 0) { accountDataSource.selectImportedAccount(created, any()) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
         coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
+    fun selectionWriteFailureAfterImportRetiresTheKeyAndReportsTheExistingAccount() = runTest {
+        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
+        repository.set(pending)
+        coEvery { accountDataSource.selectImportedAccount(created, any()) } throws IOException()
+
+        useCase(pending)
+        useCase(pending)
+
+        assertNull(repository.get())
+        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
+        verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
+        verify(exactly = 0) { navigationRouter.forward(ImportedVKArgs) }
+    }
+
+    @Test
+    fun aNewEmptyFlowDuringRestartDoesNotReceiveTheOldSuccessScreen() = runTest {
+        repository.set(PendingViewOnlyImport(ufvk = UFVK, name = "Savings"))
+        every { synchronizerProvider.resetSynchronizer() } answers {
+            repository.begin()
+        }
+
+        useCase()
+
         verify(exactly = 0) { navigationRouter.forward(any()) }
     }
 
@@ -101,7 +151,7 @@ class ImportViewOnlyAccountUseCaseTest {
             useCase()
 
             coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(UFVK, "Savings", null) }
-            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
+            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
             verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
             verify(exactly = 1) { navigationRouter.forward(ImportedVKArgs) }
             assertNull(repository.get())
@@ -118,7 +168,7 @@ class ImportViewOnlyAccountUseCaseTest {
             useCase()
 
             coVerifyOrder {
-                accountDataSource.selectAccount(created)
+                accountDataSource.selectImportedAccount(created, any())
                 metadataRepository.setAccountColor(account, Color(PICKED))
                 synchronizerProvider.resetSynchronizer()
             }
@@ -150,7 +200,7 @@ class ImportViewOnlyAccountUseCaseTest {
             useCase()
 
             coVerify(exactly = 1) { metadataRepository.setAccountColor(account, Color(PICKED)) }
-            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
+            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
             verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
             verify(exactly = 1) { navigationRouter.forward(ImportedVKArgs) }
             assertNull(repository.get())
@@ -180,7 +230,7 @@ class ImportViewOnlyAccountUseCaseTest {
             useCase()
 
             verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
-            coVerify(exactly = 0) { accountDataSource.selectAccount(any<Account>()) }
+            coVerify(exactly = 0) { accountDataSource.selectImportedAccount(any<Account>(), any()) }
             verify(exactly = 0) { synchronizerProvider.resetSynchronizer() }
             assertNull(repository.get())
         }
@@ -215,7 +265,7 @@ class ImportViewOnlyAccountUseCaseTest {
             second.await()
 
             coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
-            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
+            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
             verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
             verify(exactly = 1) { navigationRouter.forward(ImportedVKArgs) }
             verify(exactly = 0) { navigationRouter.forward(AlreadyImportedVKArgs) }
@@ -235,7 +285,7 @@ class ImportViewOnlyAccountUseCaseTest {
             imported.complete(created)
             caller.join()
 
-            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
+            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
             verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
             assertNull(repository.get())
             verify(exactly = 0) { navigationRouter.forward(any()) }

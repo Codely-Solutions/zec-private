@@ -6,10 +6,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.prepareRequest
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpStatusCode
-import io.ktor.utils.io.readBuffer
-import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -37,9 +34,7 @@ internal suspend fun HttpClient.readMarketBody(
         HttpStatusCode.TooManyRequests -> throw MarketDataFailure("rate limited")
         else -> throw MarketDataFailure("HTTP ${response.status.value}")
     }
-    val bytes = response.bodyAsChannel().readBuffer(maxBytes.toLong() + 1L).readByteArray()
-    require(bytes.size <= maxBytes)
-    Json.parseToJsonElement(bytes.decodeToString())
+    Json.parseToJsonElement(response.readBoundedBytes(maxBytes).decodeToString())
 }
 
 internal fun marketDecimal(value: String): BigDecimal = value.toBigDecimal().also {

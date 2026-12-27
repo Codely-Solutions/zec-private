@@ -10,11 +10,20 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
  * Unlike [IsKeepScreenOnDuringRestoreProvider], which remembers the answer itself, this flag is cleared
  * once that sync completes, so a later routine sync does not keep the screen on.
  */
-interface KeepScreenOnSyncSessionProvider : NullableBooleanStorageProvider
+interface KeepScreenOnSyncSessionProvider : NullableBooleanStorageProvider {
+    suspend fun saveChoice(enabled: Boolean)
+}
 
 class KeepScreenOnSyncSessionProviderImpl(
     override val preferenceHolder: StandardPreferenceProvider,
 ) : BaseNullableBooleanStorageProvider(
         key = PreferenceKey("keep_screen_on_sync_session"),
     ),
-    KeepScreenOnSyncSessionProvider
+    KeepScreenOnSyncSessionProvider {
+    override suspend fun saveChoice(enabled: Boolean) {
+        val value = enabled.toString()
+        preferenceHolder().putStringsWithRollback(
+            mapOf(IsKeepScreenOnDuringRestoreProvider.choiceKey to value, default.key to value)
+        )
+    }
+}

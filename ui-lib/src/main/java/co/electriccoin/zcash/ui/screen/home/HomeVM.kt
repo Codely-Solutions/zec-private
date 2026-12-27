@@ -4,7 +4,6 @@ import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -90,11 +89,8 @@ class HomeVM(
     private var hasRecoveredPendingVotingRoute = false
     private var hasResumedShareTracking = false
 
-    // NOTE: no checkMigrationRecovery() here. HomeVM is lazily created on Home's FIRST
-    // composition — with replaceAll(Home, Progress) that moment is exactly when the user backs
-    // out of the Progress screen, so an init-time recovery check re-redirected them straight
-    // back (visible as "back closes Progress and it immediately reopens", plus stacked Home
-    // entries). MainActivity.onStart and RootNavGraph's unlock redirect cover the real cases.
+    // RootNavGraph checks recovery when Home is resumed. Running it at first composition
+    // can reopen Progress just as the user returns from it.
 
     private val messageData =
         getHomeMessage
@@ -136,13 +132,12 @@ class HomeVM(
                 initialValue = null
             )
 
-    // Mirrors iOS's SmartBannerStore.isSyncComplete — SYNCED is the SDK's sole "caught up
-    // with the chain tip" status, independent of any banner (e.g. Migration Required) that
-    // may still be showing on top of a fully-synced wallet.
+    // SYNCED can precede the wallet summary. Keep optional prompts out of a pending scan.
     private val isSyncComplete: Flow<Boolean> =
         walletSnapshotDataSource
             .observe()
-            .map { it?.status == Synchronizer.Status.SYNCED }
+            .map { it?.isFullySynced == true }
+            .distinctUntilChanged()
 
     /**
      * Whether the selected account can spend, by its type; spendable until the account has loaded,

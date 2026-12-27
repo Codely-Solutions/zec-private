@@ -12,7 +12,7 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.usecase.ActivityData
 import co.electriccoin.zcash.ui.common.usecase.GetActivitiesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestShieldedUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToReceiveUseCase
 import co.electriccoin.zcash.ui.common.usecase.UpdateSwapActivityMetadataUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -31,7 +31,7 @@ class ActivityWidgetVM(
     private val activityMapper: ActivityMapper,
     private val navigationRouter: NavigationRouter,
     private val restoreTimestampDataSource: RestoreTimestampDataSource,
-    private val navigateToRequestShielded: NavigateToRequestShieldedUseCase,
+    private val navigateToReceive: NavigateToReceiveUseCase,
     private val updateSwapActivityMetadata: UpdateSwapActivityMetadataUseCase
 ) : ViewModel() {
     val state =
@@ -60,6 +60,7 @@ class ActivityWidgetVM(
                 }
 
                 else -> {
+                    val restored = restoreTimestampDataSource.getOrCreate()
                     ActivityWidgetState.Data(
                         header =
                             TransactionHistoryWidgetHeaderState(
@@ -78,7 +79,7 @@ class ActivityWidgetVM(
                                 .map { transaction ->
                                     activityMapper.createTransactionState(
                                         data = transaction,
-                                        restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
+                                        restoreTimestamp = restored,
                                         onTransactionClick = ::onTransactionClick,
                                         onSwapClick = ::onSwapClick,
                                         onDisplayed = ::onActivityDisplayed
@@ -105,7 +106,7 @@ class ActivityWidgetVM(
         navigationRouter.forward(ActivityHistoryArgs)
     }
 
-    private fun onRequestZecClick() = viewModelScope.launch { navigateToRequestShielded() }
+    private fun onRequestZecClick() = viewModelScope.launch { navigateToReceive.requestShielded() }
 }
 
 private const val MAX_TRANSACTION_COUNT = 5

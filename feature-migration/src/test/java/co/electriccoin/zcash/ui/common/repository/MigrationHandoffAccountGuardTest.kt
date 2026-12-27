@@ -4,7 +4,6 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -125,18 +124,5 @@ class MigrationHandoffAccountGuardTest {
         assertNull(repo.peek("accountB"))
         // … but must NOT clear the stored value — the right account can still retrieve it
         assertSame(schedule, repo.get("accountA"))
-    }
-
-    // ---- TorFailure partial-guard documentation test ----
-
-    @Test
-    fun torFailureDecisionIsNotAccountFilteredYet_knownPartialGuard() {
-        val repo = PendingMigrationTorFailureDecisionRepositoryImpl()
-        repo.set("accountA", false)
-        assertEquals(false, repo.decision.value)
-        // Known limitation (see repo KDoc): `decision` is NOT account-filtered — a different
-        // account's set overwrites the observable value. Documented here so the gap is tracked.
-        repo.set("accountB", true)
-        assertEquals(true, repo.decision.value)
     }
 }

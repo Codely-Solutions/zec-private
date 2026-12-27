@@ -93,13 +93,9 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
                         .verticalScroll(rememberScrollState())
                         .scaffoldPadding(padding),
             ) {
-                // Same layout for both causes (spec §6.2/§6.3), only the title/body/first step differ:
-                // PLAN_UPDATE (§6.2) explains notes spent outside the migration flow invalidated the
-                // plan; TRANSFER_EXPIRED (§6.3) explains transfer(s) expired without executing (the app
-                // wasn't opened in time), naming the specific affected range.
                 val (title, body, firstStep) =
-                    when (state.kind) {
-                        MigrationAttentionKind.PLAN_UPDATE -> {
+                    when {
+                        state.kind == MigrationAttentionKind.PLAN_UPDATE || state.invalidRange == null -> {
                             Triple(
                                 stringRes(DesignR.string.migrationTransferInvalid_planUpdateTitle).getValue(),
                                 stringRes(DesignR.string.migrationTransferInvalid_planUpdateBody).getValue(),
@@ -107,7 +103,7 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
                             )
                         }
 
-                        MigrationAttentionKind.TRANSFER_EXPIRED -> {
+                        else -> {
                             val isPlural = state.remainingCount > 1
                             Triple(
                                 stringRes(DesignR.string.migrationTransferInvalid_transferExpiredTitle).getValue(),

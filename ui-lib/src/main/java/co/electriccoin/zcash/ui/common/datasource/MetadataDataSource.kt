@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.serialization.UnknownEncryptionVersionException
 import co.electriccoin.zcash.ui.common.serialization.metadata.DecryptionException
@@ -100,14 +99,6 @@ interface MetadataDataSource {
         refund: BigDecimal? = null,
     ): Boolean
 
-    // suspend fun deleteSwap(depositAddress: String, key: MetadataKey)
-
-    suspend fun addSwapAssetToHistory(
-        tokenTicker: String,
-        chainTicker: String,
-        key: MetadataKey
-    ): Boolean
-
     /** Stores [color] as the account's icon colour. */
     suspend fun setAccountColor(color: Color, key: MetadataKey): Boolean
 
@@ -125,7 +116,6 @@ interface MetadataDataSource {
 class MetadataDataSourceImpl(
     private val metadataStorageProvider: MetadataStorageProvider,
     private val metadataProvider: MetadataProvider,
-    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : MetadataDataSource {
@@ -264,7 +254,9 @@ class MetadataDataSourceImpl(
                                 metadata.swaps.lastUsedAssetHistory
                             } else {
                                 val ticker = "${destination.tokenTicker}:${destination.chainTicker}"
-                                metadata.swaps.lastUsedAssetHistory + ticker
+                                (setOf(ticker) + metadata.swaps.lastUsedAssetHistory)
+                                    .take(MAX_SWAP_ASSETS_IN_HISTORY)
+                                    .toSet()
                             },
                             swapIds =
                                 metadata.swaps.swapIds
@@ -335,8 +327,8 @@ class MetadataDataSourceImpl(
                     val current = metadata.swaps.swapIds.singleOrNull { it.depositAddress == depositAddress }
                     val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
                     if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
-                    // An older poll must not roll a settled deposit back to an in-flight state.
-                    if (current.blocksInterimReport(status, mode)) return@updateMetadata null
+                    // A late poll can report expiry or failure even after a payment or refund settled.
+                    if (current.blocksStaleReport(status, mode)) return@updateMetadata null
                     metadata.copy(
                         swaps =
                             metadata.swaps.copy(
@@ -373,37 +365,6 @@ class MetadataDataSourceImpl(
                 }
             )
         }
-
-    // override suspend fun deleteSwap(depositAddress: String, key: MetadataKey) {
-    //     updateMetadata(
-    //         key = key,
-    //         transform = { metadata ->
-    //             metadata.copy(
-    //                 swaps =
-    //                     metadata.swaps.copy(
-    //                         swapIds =
-    //                             metadata.swaps.swapIds
-    //                                 .toMutableList()
-    //                                 .apply {
-    //                                     removeIf { it.depositAddress == depositAddress }
-    //                                 }.toList()
-    //                     ),
-    //             )
-    //         }
-    //     )
-    // }
-
-    override suspend fun addSwapAssetToHistory(
-        tokenTicker: String,
-        chainTicker: String,
-        key: MetadataKey
-    ) = mutex.withLock {
-        prependSwapAssetToHistory(
-            tokenTicker = tokenTicker,
-            chainTicker = chainTicker,
-            key = key
-        )
-    }
 
     override suspend fun setAccountColor(color: Color, key: MetadataKey) =
         mutex.withLock {
@@ -707,31 +668,6 @@ class MetadataDataSourceImpl(
         }
     )
 
-    private suspend fun prependSwapAssetToHistory(
-        tokenTicker: String,
-        chainTicker: String,
-        key: MetadataKey
-    ) = updateMetadata(key) { metadata ->
-        val current = metadata.swaps.lastUsedAssetHistory.toSimpleAssetSet()
-        val newAsset = simpleSwapAssetProvider.get(tokenTicker = tokenTicker, chainTicker = chainTicker)
-
-        val newList = current.toMutableList()
-        if (newList.contains(newAsset)) newList.remove(newAsset)
-        newList.add(0, newAsset)
-        val finalSet =
-            newList
-                .take(MAX_SWAP_ASSETS_IN_HISTORY)
-                .map { asset -> "${asset.tokenTicker}:${asset.chainTicker}" }
-                .toSet()
-
-        metadata.copy(
-            swaps =
-                metadata.swaps.copy(
-                    lastUsedAssetHistory = finalSet
-                )
-        )
-    }
-
     private suspend fun updateMetadata(
         key: MetadataKey,
         transform: (AccountMetadataV3) -> AccountMetadataV3?
@@ -774,12 +710,6 @@ class MetadataDataSourceImpl(
             accountMetadata = defaultAccountMetadata(),
         )
 
-    private fun Set<String>.toSimpleAssetSet() =
-        this
-            .map {
-                val data = it.split(":")
-                simpleSwapAssetProvider.get(data[0], data[1])
-            }.toSet()
 }
 
 /**

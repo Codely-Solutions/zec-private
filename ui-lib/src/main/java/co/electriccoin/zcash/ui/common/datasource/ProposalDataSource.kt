@@ -8,6 +8,10 @@ import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.CreatedTransaction
 import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.android.sdk.model.MemoContent
+import cash.z.ecc.android.sdk.model.RecipientAddress
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import kotlinx.coroutines.CancellationException
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
@@ -15,7 +19,6 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.model.proposeSend
-import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 import cash.z.ecc.sdk.model.WalletRelay
@@ -25,6 +28,8 @@ import co.electriccoin.zcash.ui.common.model.NetworkDimension
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.paymentRecipient
+import co.electriccoin.zcash.ui.common.model.plainPqPayment
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
@@ -47,6 +52,8 @@ import org.zecdev.zip321.ZIP321
 import org.zecdev.zip321.parser.ParserContext
 
 interface ProposalDataSource : TransactionSubmissionDataSource {
+    suspend fun createShieldedMax(account: ZodlAccount, draft: PaymentDraft.ShieldedMax): RegularTransactionProposal
+
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal
 
@@ -90,10 +97,6 @@ interface ProposalDataSource : TransactionSubmissionDataSource {
 }
 
 interface TransactionSubmissionDataSource {
-    suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult
-
-    suspend fun submitTransaction(proposal: Proposal, signer: PaymentSigner): SubmitResult
-
     suspend fun submitApprovedTransaction(
         payment: ApprovedSdkPayment,
         admission: PaymentSubmissionAdmission,
@@ -138,12 +141,34 @@ class ProposalDataSourceImpl(
     private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : ProposalDataSource {
+    override suspend fun createShieldedMax(
+        account: ZodlAccount,
+        draft: PaymentDraft.ShieldedMax,
+    ): RegularTransactionProposal = withContext(Dispatchers.IO) {
+        val available = checkNotNull(account.requireSpendable().spendableShieldedBalance)
+        require(available.value > 0 && draft.address != DonationPolicy.recipient())
+        getOrThrow { sdk ->
+            val recipient = RecipientAddress.new(draft.address, sdk.network)
+            val memo = draft.memo.takeIf { it.isNotEmpty() }?.let { MemoContent.fromString(it) }
+            val proposal = sdk.proposeSendMax(account.sdkAccount, recipient, memo, draft.sizeBound)
+                .requireCompatibleSaplingInputs()
+            currentCoroutineContext().ensureActive()
+            val amount = proposal.totalPaymentAmount()
+            proposal.requireShieldedMax(available, amount)
+            val checked = sdk.paymentRecipient(draft.address, account, amount, memo != null)
+            RegularTransactionProposal(checked, amount, Memo(draft.memo), proposal, isShieldedMax = true)
+        }
+    }
+
     override suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal =
         withContext(Dispatchers.IO) {
             account.requireSpendable()
             getOrThrow { synchronizer ->
+                val checked = synchronizer.paymentRecipient(
+                    send.destination.address, account, send.amount, send.memo.value.isNotEmpty()
+                )
                 RegularTransactionProposal(
-                    destination = send.destination,
+                    destination = checked,
                     amount = send.amount,
                     memo = send.memo,
                     proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
@@ -160,6 +185,17 @@ class ProposalDataSourceImpl(
         withContext(Dispatchers.IO) {
             account.requireSpendable()
             getOrThrow { synchronizer ->
+                synchronizer.plainPqPayment(zip321Uri)?.let { request ->
+                    val amount = request.zatoshi
+                    val destination = synchronizer.paymentRecipient(request.address, account, amount, hasMemo = false)
+                    require(destination is WalletAddress.TPQ && destination.address != DonationPolicy.recipient())
+                    val send = ZecSend(destination = destination, amount = amount, memo = Memo(""), proposal = null)
+                    return@getOrThrow Zip321TransactionProposal(
+                        destination, amount, send.memo,
+                        synchronizer.proposeSend(account = account.sdkAccount, send = send)
+                            .requireCompatibleSaplingInputs()
+                    )
+                }
                 val payment =
                     when (
                         val request =
@@ -191,21 +227,16 @@ class ProposalDataSourceImpl(
                     throw TransactionProposalNotCreatedException(IllegalArgumentException("Null amount"))
                 }
 
-                val destination =
-                    synchronizer
-                        .validateAddress(payment.recipientAddress.value)
-                        .toWalletAddress(payment.recipientAddress.value)
+                val amount = payment.nonNegativeAmount?.toZecValueString()?.toBigDecimal().convertZecToZatoshi()
+                val destination = synchronizer.paymentRecipient(
+                    payment.recipientAddress.value, account, amount, payment.memo != null
+                )
 
                 Zip321TransactionProposal(
                     destination = destination,
-                    amount =
-                        payment.nonNegativeAmount
-                            ?.toZecValueString()
-                            ?.toBigDecimal()
-                            .convertZecToZatoshi(),
+                    amount = amount,
                     memo = Memo(payment.memo?.data?.decodeToString() ?: ""),
-                    proposal = synchronizer
-                        .proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
+                    proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
                         .requireCompatibleSaplingInputs(),
                 ).also { reviewed ->
                     if (reviewed.destination.address == DonationPolicy.recipient()) {
@@ -289,19 +320,6 @@ class ProposalDataSourceImpl(
                 .addProofsToPczt(pczt)
         }
 
-    override suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult =
-        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) { sync, _ ->
-            sync.broadcaster.createTransactionFromPczt(
-                pcztWithProofs = pcztWithProofs,
-                pcztWithSignatures = pcztWithSignatures,
-            )
-        }
-
-    override suspend fun submitTransaction(proposal: Proposal, signer: PaymentSigner): SubmitResult =
-        submitTransactionInternal(MULTI_SUBMIT_TAG) { sync, admit ->
-            signer.create(sync.broadcaster, proposal, admit)
-        }
-
     override suspend fun submitApprovedTransaction(
         payment: ApprovedSdkPayment,
         admission: PaymentSubmissionAdmission,
@@ -331,7 +349,7 @@ class ProposalDataSourceImpl(
     @Suppress("CyclomaticComplexMethod", "TooGenericExceptionCaught")
     private suspend fun submitTransactionInternal(
         logTag: String,
-        admission: PaymentSubmissionAdmission? = null,
+        admission: PaymentSubmissionAdmission,
         block: suspend (Synchronizer, () -> Unit) -> List<CreatedTransaction>
     ): SubmitResult =
         withContext(Dispatchers.IO) {
@@ -340,23 +358,19 @@ class ProposalDataSourceImpl(
                     walletTransport.awaitWalletEngine { synchronizerProvider.getSynchronizer() }
                 }) { "Wallet synchronizer is unavailable" }
                 check(getSubmissionEndpoints().isNotEmpty()) { "No submission endpoint is available" }
-                if (admission != null) {
-                    check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
-                    currentCoroutineContext().ensureActive()
-                }
+                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                currentCoroutineContext().ensureActive()
                 var entered = false
                 val context = currentCoroutineContext()
                 val transactions = runCatchingRecoverable {
                     block(synchronizer) {
                         context.ensureActive()
-                        if (admission != null) {
-                            check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
-                            admission.beforeCreation()
-                        }
+                        check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                        admission.beforeCreation()
                         entered = true
                     }
                 }.getOrElse {
-                    if (!entered || admission == null || it is TransactionEncoderException.AnchorNotFoundException) {
+                    if (!entered || it is TransactionEncoderException.AnchorNotFoundException) {
                         throw it
                     }
                     return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
@@ -372,23 +386,20 @@ class ProposalDataSourceImpl(
 
                 val result = runCatchingRecoverable {
                     val endpoints = getSubmissionEndpoints()
-                    if (admission != null) check(endpoints.isNotEmpty())
+                    check(endpoints.isNotEmpty())
                     submitCreatedTransactions(
                         synchronizer = synchronizer,
                         transactions = transactions,
                         endpoints = endpoints,
                         logTag = logTag,
                         beforeFirstSubmission = {
-                            if (admission != null) {
-                                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
-                                admission.beforeFirstSubmission()
-                            }
+                            check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
+                            admission.beforeFirstSubmission()
                         },
                         lease = lease,
-                        onBroadcastAttempt = admission?.onBroadcastAttempt ?: {},
+                        onBroadcastAttempt = admission.onBroadcastAttempt,
                     ).toSubmitResult()
                 }.getOrElse {
-                    if (admission == null) throw it
                     // Created transactions can remain pending until expiry even when access was revoked
                     // before broadcast. Refresh Activity and balances only on the owning engine.
                     val uncertain = transactions.uncertainSdkSubmission()
@@ -401,7 +412,6 @@ class ProposalDataSourceImpl(
                         synchronizer.refreshTransactions()
                         synchronizer.refreshAllBalances()
                     }.onFailure {
-                        if (admission == null) throw it
                         Twig.warn { "Could not refresh wallet after submission" }
                     }
                 }
@@ -463,6 +473,8 @@ class ProposalDataSourceImpl(
         try {
             val synchronizer = synchronizerProvider.getSynchronizer()
             block(synchronizer)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: TransactionEncoderException.InsufficientFundsException) {
             throw InsufficientFundsException(e)
         } catch (e: TransactionProposalNotCreatedException) {
@@ -471,15 +483,6 @@ class ProposalDataSourceImpl(
             throw e
         } catch (e: Exception) {
             throw TransactionProposalNotCreatedException(e)
-        }
-
-    private suspend fun AddressType.toWalletAddress(value: String) =
-        when (this) {
-            AddressType.Unified -> WalletAddress.Unified.new(value)
-            AddressType.Shielded -> WalletAddress.Sapling.new(value)
-            AddressType.Transparent -> WalletAddress.Transparent.new(value)
-            AddressType.Tex -> WalletAddress.Tex.new(value)
-            is AddressType.Invalid -> error("Invalid address type")
         }
 }
 
@@ -580,6 +583,12 @@ sealed interface SendTransactionProposal : TransactionProposal {
     val memo: Memo
 }
 
+// Payment outputs alone determine recipient visibility. Inputs and change belong to the sender.
+internal fun Proposal.hasTransparentPayment(): Boolean =
+    ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList.any { step ->
+        step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
+    }
+
 sealed interface SwapTransactionProposal : SendTransactionProposal {
     val quote: SwapQuote
 
@@ -600,6 +609,7 @@ data class RegularTransactionProposal(
     override val memo: Memo,
     override val proposal: Proposal,
     val isDonation: Boolean = false,
+    val isShieldedMax: Boolean = false,
 ) : SendTransactionProposal
 
 data class Zip321TransactionProposal(
@@ -663,4 +673,19 @@ private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
         }
     }
     return this
+}
+
+// Never expand a tap to include a later deposit or substitute public coins for shielded funds.
+internal fun Proposal.requireShieldedMax(available: Zatoshi, amount: Zatoshi) {
+    require(amount.value > 0 && amount + totalFeeRequired() == available)
+    val steps = ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList
+    require(steps.sumOf { it.paymentOutputPoolsCount } == 1)
+    val inputs = steps.flatMap { it.inputsList }.filter { it.hasReceivedOutput() }
+    require(inputs.isNotEmpty() && inputs.all {
+        when (it.receivedOutput.valuePool) {
+            ValuePool.Sapling, ValuePool.Orchard, ValuePool.Ironwood -> true
+            else -> false
+        }
+    })
+    require(inputs.fold(0L) { sum, input -> Math.addExact(sum, input.receivedOutput.value) } == available.value)
 }

@@ -106,10 +106,8 @@ fun MigrationPrivacyView(
                     style = ZashiTypography.textSm,
                     color = ZashiColors.Text.textTertiary,
                 )
-                innerState.checkbox?.let { checkbox ->
-                    Spacer(32.dp)
-                    TorToggleCard(checkbox)
-                }
+                Spacer(32.dp)
+                TorToggleCard(innerState.checkbox)
                 Spacer(36.dp)
                 ZashiButton(
                     state =
@@ -136,7 +134,7 @@ fun MigrationPrivacyView(
                         )
                         Spacer(16.dp)
                         Text(
-                            text = innerState.heading.getValue(),
+                            text = innerState.checkbox.title.getValue(),
                             style = ZashiTypography.textXl,
                             fontWeight = FontWeight.SemiBold,
                             color = ZashiColors.Text.textPrimary,

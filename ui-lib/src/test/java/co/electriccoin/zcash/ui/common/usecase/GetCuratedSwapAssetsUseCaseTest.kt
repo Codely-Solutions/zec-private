@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
+import co.electriccoin.zcash.ui.common.repository.SwapAssetsUnavailableException
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 /**
  * MOB-1473: swap/pay selection surfaces must only ever offer curated assets. This use case is the
@@ -33,6 +36,24 @@ class GetCuratedSwapAssetsUseCaseTest {
         }
 
     private val useCase = GetCuratedSwapAssetsUseCase(swapRepository, simpleSwapAssetProvider)
+
+    @Test
+    fun onlyUnlistedTokensOfferRetryAfterLoading() = runTest {
+        val assets = MutableStateFlow(SwapAssetsData())
+        every { swapRepository.assets } returns assets
+        assertNull(useCase().error)
+        assets.value = SwapAssetTestFixture.assetsData(data = listOf(doge), isLoading = true)
+        assertNull(useCase().error)
+        assets.value = assets.value.copy(isLoading = false)
+        val unavailable = useCase.observe().first()
+        assertIs<SwapAssetsUnavailableException>(unavailable.error)
+        assertNull(unavailable.data)
+        val failure = IllegalStateException()
+        assets.value = assets.value.copy(error = failure)
+        assertEquals(failure, useCase().error)
+        assets.value = SwapAssetTestFixture.assetsData()
+        assertNull(useCase().error)
+    }
 
     @Test
     fun invokeKeepsOnlyCuratedAssets() {

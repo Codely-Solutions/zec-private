@@ -52,20 +52,23 @@ fun SendShielded(
         )
         Spacer(Modifier.height(8.dp))
 
+        val hasRecipient = state.address != null || state.contact != null
         TransactionDetailInfoContainer {
-            CompositionLocalProvider(
-                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
-            ) {
-                TransactionDetailInfoRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    state =
-                        TransactionDetailInfoRowState(
-                            title = stringRes(R.string.transactionHistory_sentTo),
-                            message = state.contact?.withStyle() ?: state.address,
-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = state.onTransactionAddressClick
-                        ),
-                )
+            if (hasRecipient) {
+                CompositionLocalProvider(
+                    LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
+                ) {
+                    TransactionDetailInfoRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        state =
+                            TransactionDetailInfoRowState(
+                                title = stringRes(R.string.transactionHistory_sentTo),
+                                message = state.contact?.withStyle() ?: state.address,
+                                trailingIcon = state.address?.let { R.drawable.ic_transaction_detail_info_copy },
+                                onClick = state.onTransactionAddressClick
+                            ),
+                    )
+                }
             }
             AnimatedVisibility(
                 visible = isExpanded,
@@ -73,7 +76,7 @@ fun SendShielded(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
-                    ZashiHorizontalDivider(thickness = 2.dp)
+                    if (hasRecipient) ZashiHorizontalDivider(thickness = 2.dp)
                     TransactionDetailInfoRow(
                         modifier = Modifier.fillMaxWidth(),
                         state =
@@ -115,7 +118,7 @@ fun SendShielded(
                 }
             }
             if (state.note != null) {
-                ZashiHorizontalDivider(thickness = 2.dp)
+                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
                 TransactionDetailInfoColumn(
                     modifier = Modifier.fillMaxWidth(),
                     state =

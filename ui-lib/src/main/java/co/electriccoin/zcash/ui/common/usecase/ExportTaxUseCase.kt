@@ -13,19 +13,15 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.currentCoroutineContext
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-import co.electriccoin.zcash.ui.common.model.KeystoneAccount
-import co.electriccoin.zcash.ui.common.model.LedgerAccount
-import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
-import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+import co.electriccoin.zcash.ui.common.repository.Transaction
+import co.electriccoin.zcash.ui.common.repository.isPending
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
-import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.util.FileShareUtil
-import co.electriccoin.zcash.ui.util.FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedWriter
@@ -34,7 +30,25 @@ import java.time.Year
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-internal class MissingExportFee : IllegalStateException("An external payment fee is unavailable")
+internal class MissingExportFee : IllegalStateException("A transaction fee is unavailable")
+
+internal class MissingExportDate : IllegalStateException("A mined transaction has no date")
+
+private const val FIRST_ZCASH_YEAR = 2016
+internal val exportYears get() = FIRST_ZCASH_YEAR..Year.now(ZoneOffset.UTC).value
+
+private val csvDate = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss").withZone(ZoneOffset.UTC)
+
+private fun Transaction.exportDate(year: Int): String? =
+    when {
+        this is SendTransaction.Failed || this is ReceiveTransaction.Failed || this is ShieldTransaction.Failed -> null
+        // Pending includes mined payments still awaiting confirmations at the UTC year boundary.
+        isPending && overview.minedHeight == null -> null
+        else -> {
+            val date = timestamp?.atZone(ZoneOffset.UTC) ?: throw MissingExportDate()
+            date.takeIf { it.year == year }?.let(csvDate::format)
+        }
+    }
 
 class ExportTaxUseCase(
     private val transactionRepository: TransactionRepository,
@@ -42,43 +56,37 @@ class ExportTaxUseCase(
     private val versionInfoProvider: GetVersionInfoProvider,
     private val context: Context,
     private val walletAccess: WalletWriteAccess,
-    private val viewOnlyContent: ViewOnlyContent,
 ) {
     suspend operator fun invoke(
         account: WalletAccount,
         onShared: () -> Unit = {},
+        year: Int = exportYears.last - 1,
         ownsVisit: () -> Boolean,
     ): Boolean {
+        require(year in exportYears)
         val token = walletAccess.token()
         if (!ownsVisit() || !walletAccess.permits(token)) return false
         val selection = accountDataSource.confirmSelection(account)
         val allowed = { selection?.canOperate() == true && walletAccess.permits(token) && ownsVisit() }
         return allowed() && withContext(Dispatchers.IO) {
-            val year = Year.now(ZoneOffset.UTC).minusYears(1).value
             val rows = getCsvEntries(account.sdkAccount.accountUuid, year)
             ensureActive()
-            allowed() && share(account, year, rows, token, allowed, onShared)
+            allowed() && share(year, rows, token, allowed, onShared)
         }
     }
 
     private suspend fun share(
-        account: WalletAccount,
         year: Int,
         rows: List<CsvEntry>,
         token: Long,
         allowed: () -> Boolean,
         onShared: () -> Unit,
     ): Boolean {
-        val prefix = when (account) {
-            is KeystoneAccount -> "Keystone"
-            is LedgerAccount -> "Ledger"
-            is ViewOnlyAccount -> viewOnlyContent.taxExportFileNamePrefix
-            is ZodlAccount -> "Zodl"
-        }
         val root = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
         check(Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        val folder = File(root, "tax-" + java.util.UUID.randomUUID())
-        val output = File(folder, "${prefix}_Transaction_History_$year.csv")
+        val id = java.util.UUID.randomUUID().toString()
+        val folder = File(root, "tax-$id")
+        val output = File(folder, "Transaction_History_${year}_${id.substringBefore('-')}.csv")
         // WorkManager admission must not hold the wallet reset lock or leave untracked data.
         runInterruptible { DeleteDiagnosticExportWorker.scheduleTax(context, output) }
         return walletAccess.write(token) {
@@ -91,10 +99,9 @@ class ExportTaxUseCase(
                 val intent = FileShareUtil.newShareContentIntent(
                     context = context,
                     file = output,
-                    shareText = context.getString(R.string.taxExport_taxFile),
                     sharePickerText = context.getString(R.string.taxExport_taxFile),
                     versionInfo = versionInfoProvider(),
-                    fileType = ZASHI_INTERNAL_DATA_MIME_TYPE
+                    fileType = "text/csv"
                 )
                 withContext(Dispatchers.Main.immediate) {
                     ensureActive()
@@ -149,23 +156,11 @@ class ExportTaxUseCase(
         }
     }
 
-    private suspend fun getCsvEntries(accountUuid: AccountUuid, previousYear: Int) =
+    private suspend fun getCsvEntries(accountUuid: AccountUuid, year: Int) =
         transactionRepository
             .getTaxTransactions(accountUuid)
             .mapNotNull { transaction ->
-                val date = transaction.timestamp?.atZone(ZoneOffset.UTC) ?: return@mapNotNull null
-                if (date.year != previousYear) return@mapNotNull null
-
-                val dateString =
-                    date.let {
-                        val formatter =
-                            DateTimeFormatter
-                                .ofPattern("MM/dd/yyyy HH:mm:ss")
-                                .withZone(ZoneOffset.UTC)
-
-                        formatter.format(date)
-                    } ?: return@mapNotNull null
-
+                val dateString = transaction.exportDate(year) ?: return@mapNotNull null
                 when (transaction) {
                     is SendTransaction.Success,
                     is SendTransaction.Pending -> {
@@ -210,7 +205,9 @@ class ExportTaxUseCase(
                         null
                     }
 
-                    is ShieldTransaction.Success -> transaction.fee?.let { fee ->
+                    is ShieldTransaction.Pending,
+                    is ShieldTransaction.Success -> {
+                        val fee = transaction.fee ?: throw MissingExportFee()
                         CsvEntry(
                             date = dateString,
                             receivedQuantity = "",
@@ -223,7 +220,6 @@ class ExportTaxUseCase(
                         )
                     }
 
-                    is ShieldTransaction.Pending,
                     is ShieldTransaction.Failed -> {
                         null
                     }

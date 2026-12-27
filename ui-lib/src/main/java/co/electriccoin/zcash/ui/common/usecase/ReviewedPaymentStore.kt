@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import java.util.UUID
 
 /** Binds the prepared payment to the account, engine and wallet that owned the initiating action. */
@@ -20,6 +21,13 @@ class ReviewedPaymentStore(
 ) {
     private val review = MutableStateFlow<ReviewedPayment?>(null)
     internal val current = review.asStateFlow()
+    internal val active
+        get() = combine(
+            current,
+            appAccess.grantChanges(),
+            walletWriteAccess.admissionChanges,
+            accounts.selectionChecks,
+        ) { value, _, _, _ -> value?.takeIf(::permits) }
 
     internal suspend fun capture(
         displayed: WalletAccount,

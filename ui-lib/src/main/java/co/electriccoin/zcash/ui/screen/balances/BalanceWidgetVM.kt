@@ -2,12 +2,12 @@ package co.electriccoin.zcash.ui.screen.balances
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.ownedTotal
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.BalancePools
 import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 
 class BalanceWidgetVM(
@@ -31,14 +30,8 @@ class BalanceWidgetVM(
 ) : ViewModel() {
     val state: StateFlow<BalanceWidgetState> =
         combine(
-            accountDataSource.selectedAccount.filterNotNull(),
+            accountDataSource.selectedAccount,
             exchangeRateRepository.state,
-            // The headline total must include locked value (see WalletBalance.locked's kdoc and
-            // GetBalancePoolsUseCase) the same way the Balance Breakdown sheet's total does —
-            // account.totalBalance's raw sum deliberately excludes it. Everything else in this
-            // state (spendability, the expand-balance button) stays on the RAW account figures on
-            // purpose: that logic answers "what can the user actually spend right now", which
-            // locked value is not.
             getBalancePools.observe(),
         ) { account, exchangeRateUsd, pools ->
             createState(account, exchangeRateUsd, pools)
@@ -58,7 +51,7 @@ class BalanceWidgetVM(
         exchangeRate: ExchangeRateState,
         pools: BalancePools?,
     ) = BalanceWidgetState(
-        totalBalance = pools?.total ?: account?.totalBalance,
+        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.total ?: account?.ownedTotal(),
         exchangeRate = if (args.isExchangeRateButtonEnabled) exchangeRate else null,
         button =
             when {
@@ -71,52 +64,14 @@ class BalanceWidgetVM(
             if (args.isBalanceBreakdownEnabled && account != null) ::onBalanceClick else null
     )
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun createBalanceButtonState(account: WalletAccount): BalanceButtonState? {
-        val isAllShielded = account.isAllShielded ?: return null
-        if (isAllShielded) return null
-
-        val b = account.loadedBalances ?: return null
-
-        return when {
-            b.totalBalance > b.spendableShieldedBalance &&
-                b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = null,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            b.totalBalance > b.spendableShieldedBalance &&
-                !b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) &&
-                b.totalTransparentBalance == Zatoshi(0) -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = null,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            b.totalBalance > b.spendableShieldedBalance -> {
-                BalanceButtonState(
-                    icon = R.drawable.ic_balances_expand,
-                    text = stringRes(R.string.widget_balances_button_spendable),
-                    amount = b.spendableShieldedBalance,
-                    onClick = ::onBalanceButtonClick
-                )
-            }
-
-            else -> {
-                null
-            }
-        }
+        val balances = account.loadedBalances?.takeUnless { it.isAllShielded } ?: return null
+        return BalanceButtonState(
+            icon = R.drawable.ic_balances_expand,
+            text = stringRes(R.string.widget_balances_button_spendable),
+            amount = balances.paymentBalance.takeUnless { balances.waitingForFunds },
+            onClick = ::onBalanceButtonClick
+        )
     }
 
     private fun onBalanceButtonClick() = navigationRouter.forward(SpendableBalanceArgs)

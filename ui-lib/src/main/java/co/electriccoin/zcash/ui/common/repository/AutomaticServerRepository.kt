@@ -142,7 +142,7 @@ class AutomaticServerRepositoryImpl(
     @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observeSwitchCandidates(foregroundEdges: Flow<Unit>): Flow<LightWalletEndpoint> =
         foregroundEdges
-            .catch { Twig.error(it) { "Automatic server: the foreground signal failed" } }
+            .catch { Twig.error { "Automatic server: the foreground signal failed" } }
             .filter { evaluationInterval.hasElapsed() }
             .mapLatest {
                 guarded("evaluate a server switch") {
@@ -154,7 +154,7 @@ class AutomaticServerRepositoryImpl(
             }
             .filterNotNull()
             .map { (wallet, version, candidate) ->
-                guarded("switch to ${candidate.host}:${candidate.port}") {
+                guarded("apply a server switch") {
                     applyServerSwitch(wallet, version, candidate)
                 }
                 candidate
@@ -167,7 +167,7 @@ class AutomaticServerRepositoryImpl(
         runCatching { block() }
             .getOrElse {
                 if (it is CancellationException) throw it
-                Twig.error(it) { "Automatic server: failed to $what" }
+                Twig.error { "Automatic server: failed to $what" }
                 null
             }
 
@@ -182,8 +182,7 @@ class AutomaticServerRepositoryImpl(
         val balances = withTimeoutOrNull(BALANCE_SNAPSHOT_TIMEOUT) { walletBalances.filterNotNull().first() }
         if (balances == null) {
             Twig.warn {
-                "Automatic server: no local balance snapshot within $BALANCE_SNAPSHOT_TIMEOUT, applying the " +
-                    "switch to ${candidate.host}:${candidate.port} anyway"
+                "Automatic server: no balance snapshot within $BALANCE_SNAPSHOT_TIMEOUT, checking failover"
             }
         } else {
             Twig.info { "Automatic server: local balance snapshot present, applying the switch" }
@@ -193,12 +192,17 @@ class AutomaticServerRepositoryImpl(
 
     @Suppress("ReturnCount")
     internal suspend fun evaluateServerSwitch(endpoint: LightWalletEndpoint? = null): LightWalletEndpoint? {
+        val version = persistableWalletProvider.writeVersion
         if (!isServerAutomatic() || isAppInTransactionState) return null
         val current = endpoint ?: persistableWalletProvider.getPersistableWallet()?.endpoint ?: return null
         if (WalletRelay.isRelay(current)) return null
         val candidates = lightWalletEndpointProvider.getEndpoints()
         if (candidates.isEmpty()) return null
         val synchronizer = synchronizerProvider.getSynchronizerOrNull() ?: return null
+        // Engine startup may have suspended across a switch to Manual, wallet reset or payment approval.
+        if (current != persistableWalletProvider.getPersistableWallet()?.endpoint || !isServerAutomatic()) return null
+        if (version != persistableWalletProvider.writeVersion || isAppInTransactionState) return null
+        if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return null
         return try {
             synchronizer.evaluateServerSwitch(
                 current = current,

@@ -32,7 +32,10 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.viewingkey.R
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -76,6 +79,8 @@ class RemoveVKAccountVMTest {
             collect(vm)
 
             val state = assertNotNull(vm.state.value)
+            assertEquals(stringRes(R.string.view_only_remove_named_title, stringRes("Zodl Vault")), state.title)
+            assertFalse(state.toString().contains("Zodl Vault"))
             assertTrue(state.removeButton.isEnabled)
             assertFalse(state.removeButton.isLoading)
             assertTrue(state.cancelButton.isEnabled)
@@ -191,6 +196,19 @@ class RemoveVKAccountVMTest {
             verify(exactly = 1) { navigationRouter.back() }
             coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
         }
+
+    @Test
+    fun noRemovalBeforeTheNamedAccountLoads() = runTest {
+        accounts.value = null
+        val vm = vm()
+        collect(vm)
+        val state = assertNotNull(vm.state.value)
+        assertFalse(state.removeButton.isEnabled)
+        assertTrue(state.cancelButton.isEnabled)
+        state.removeButton.onClick()
+        runCurrent()
+        coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
+    }
 
     @Test
     fun aMissingAccountGoesBack() =

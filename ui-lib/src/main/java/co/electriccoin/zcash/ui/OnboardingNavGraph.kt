@@ -107,8 +107,8 @@ fun NavGraphBuilder.onboardingNavGraph(
         }
         restoreScreens({ walletViewModel.secretState.value }, hasAppAccess)
         composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = false) }
-        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
-        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
+        dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
+        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
     }
 }
 

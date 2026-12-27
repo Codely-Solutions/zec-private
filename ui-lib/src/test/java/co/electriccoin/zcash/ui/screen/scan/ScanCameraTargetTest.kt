@@ -1,10 +1,22 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import android.graphics.Matrix
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.camera.core.CameraControl
 import android.graphics.Rect
 import androidx.camera.core.ImageInfo
 import androidx.camera.core.ImageProxy
 import io.mockk.every
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.core.Preview
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.CameraSelector
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import org.junit.Rule
+import kotlin.test.assertFailsWith
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
@@ -22,6 +34,46 @@ import kotlin.test.assertNull
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScanCameraTargetTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun providerFailureOffersFallbackWhileCancellationPropagates() = runTest {
+        val states = mutableListOf<ScanScreenState>()
+        assertNull(loadScanCamera({ states += it }) { throw IllegalStateException() })
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            loadScanCamera({ states += it }) { throw kotlinx.coroutines.CancellationException() }
+        }
+        assertEquals(listOf(ScanScreenState.Failed), states)
+    }
+
+    @Test
+    fun leavingTheScannerReleasesOnlyItsOwnUseCases() {
+        val provider = mockk<ProcessCameraProvider>(relaxed = true)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        val control = mockk<CameraControl>(relaxed = true)
+        every {
+            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, any<Preview>(), any<ImageAnalysis>())
+        } returns mockk { every { cameraControl } returns control }
+        val preview = mockk<Preview>()
+        val analysis = mockk<ImageAnalysis>()
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            if (visible.value) BindScanCamera(provider, owner, preview, analysis, true) { error("unexpected failure") }
+        }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.runOnIdle { verify(exactly = 1) { control.enableTorch(true) } }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.runOnIdle { verify(exactly = 2) { control.enableTorch(true) } }
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        verify(exactly = 1) { provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis) }
+        verify(exactly = 1) { provider.unbind(preview, analysis) }
+        verify(exactly = 0) { provider.unbindAll() }
+    }
+
     @Test
     fun stationaryPaymentCodeNeedsToLeaveTheFrameBeforeRepeating() = runTest {
         val frames = flowOf("a", "a", null, "a", "b", "b")

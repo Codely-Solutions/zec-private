@@ -98,7 +98,7 @@ class ORSwapConfirmationVMTest {
                             stringRes("BTC"),
                             CURRENCY_TICKER
                         ),
-                    sharePickerText = stringRes("Swap Deposit Address"),
+                    sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
                     filenamePrefix = "swap_deposit_address_",
                     centerIcon = null,
                     isAllowed = any(),

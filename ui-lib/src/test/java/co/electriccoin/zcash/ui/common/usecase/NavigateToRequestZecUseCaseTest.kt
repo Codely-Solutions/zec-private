@@ -1,6 +1,14 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationOrigin
+import co.electriccoin.zcash.ui.NavigationOrigins
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -26,6 +34,45 @@ import kotlin.test.assertEquals
  * definitive error state (MOB-1124).
  */
 class NavigateToRequestZecUseCaseTest {
+    @Test
+    fun homeActionsRequireTheSameVisitAndAccountThroughDelivery() = runTest {
+        val router = RequestFakeNavigationRouter()
+        val repo = RequestFakeExchangeRateRepository(
+            requestDataState(ExchangeRateError.CMC_SERVER_CONNECTION_ERROR, FiatCurrency("EUR"))
+        )
+        var revision = 0L
+        var resumed = true
+        var leaveDuringRotation = false
+        val entry = mockk<NavBackStackEntry> { every { id } returns "home" }
+        router.origins.bindOrigin { NavigationOrigin(entry.id) { resumed } }
+        val accounts = mockk<AccountDataSource> {
+            every { selectionRevision } answers { revision }
+            coEvery { requestNextShieldedAddress() } answers {
+                if (leaveDuringRotation) resumed = false
+                "address"
+            }
+        }
+        val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo))
+        receive()
+        val receiveCommand = router.queued?.invoke(entry) as NavigationCommand.FromEntry
+        assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs)), receiveCommand.resolve(entry))
+        revision += 2
+        assertEquals(null, receiveCommand.resolve(entry))
+
+        receive.requestShielded()
+        val request = router.queued?.invoke(entry) as NavigationCommand.FromEntry
+        val routes = listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs)
+        assertEquals(NavigationCommand.Forward(routes), request.resolve(entry))
+        resumed = false
+        assertEquals(null, request.resolve(entry))
+
+        router.queued = null
+        resumed = true
+        leaveDuringRotation = true
+        receive()
+        assertEquals(null, router.queued)
+    }
+
     @Test
     fun forwardsRequestWithErrorSheetWhenNonUsdRateErrored() {
         val router = RequestFakeNavigationRouter()
@@ -82,6 +129,8 @@ private class RequestFakeExchangeRateRepository(
 }
 
 private class RequestFakeNavigationRouter : NavigationRouter {
+    override val origins = NavigationOrigins()
+    var queued: ((NavBackStackEntry?) -> NavigationCommand?)? = null
     val forwardedRoutes = mutableListOf<Any>()
 
     override fun forward(vararg routes: Any) {
@@ -98,7 +147,9 @@ private class RequestFakeNavigationRouter : NavigationRouter {
 
     override fun backTo(route: KClass<*>) = Unit
 
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        queued = block
+    }
 
     override fun backToRoot() = Unit
 

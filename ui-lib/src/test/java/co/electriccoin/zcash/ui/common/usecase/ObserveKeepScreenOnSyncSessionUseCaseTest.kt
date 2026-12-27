@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -35,13 +36,39 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
         }
 
     private val synchronizerProvider =
-        mockk<SynchronizerProvider> { every { synchronizer } returns synchronizerFlow }
+        mockk<SynchronizerProvider> {
+            every { synchronizer } returns synchronizerFlow
+            every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === synchronizerFlow.value }
+        }
 
     private val useCase =
         ObserveKeepScreenOnSyncSessionUseCase(
             synchronizerProvider = synchronizerProvider,
             keepScreenOnSyncSessionProvider = sessionProvider,
         )
+
+    @Test
+    fun retiredEngineAndFailedClearDoNotEndObservation() = runTest {
+        var attempts = 0
+        coEvery { sessionProvider.clear() } answers {
+            if (++attempts == 1) throw IOException()
+            syncSession.value = null
+        }
+        var current = false
+        every { synchronizerProvider.isCurrentSynchronizer(any()) } answers { current }
+        syncSession.value = true
+        backgroundScope.launch { useCase() }
+        runCurrent()
+        repeat(3) { attempt ->
+            current = attempt > 0
+            statusFlow.value = Synchronizer.Status.SYNCING
+            runCurrent()
+            statusFlow.value = Synchronizer.Status.SYNCED
+            runCurrent()
+            assertEquals(attempt, attempts)
+            assertEquals(if (attempt == 2) null else true, syncSession.value)
+        }
+    }
 
     @Test
     fun sessionEndsWhenTheSyncFinishes() =

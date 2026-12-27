@@ -20,6 +20,7 @@ internal sealed interface SwapQuoteState : ModalBottomSheetState {
         override val onBack: () -> Unit,
         val priceCheck: PriceCheckNoticeState? = null,
         val minimumDeposit: SwapQuoteInfoItem? = null,
+        val publicDeposit: Boolean = false,
     ) : SwapQuoteState
 
     data class Error(

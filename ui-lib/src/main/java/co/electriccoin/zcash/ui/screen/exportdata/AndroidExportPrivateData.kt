@@ -4,132 +4,133 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
-import co.electriccoin.zcash.di.koinActivityViewModel
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.VersionInfo
-import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
 import co.electriccoin.zcash.ui.util.FileShareUtil
 import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
-internal fun WrapExportPrivateData() {
-    val walletViewModel = koinActivityViewModel<WalletViewModel>()
-    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
-    val navigationRouter = koinInject<NavigationRouter>()
-    WrapExportPrivateData(
-        goBack = { navigationRouter.back() },
-        onShare = { navigationRouter.back() },
-        synchronizer = synchronizer,
-    )
+internal fun WrapExportPrivateData(entry: NavBackStackEntry) {
+    ExportGate(entry, ExportKind.PRIVATE_DATA) { valid -> ApprovedDataExport(entry, valid) }
 }
 
 @Composable
-internal fun WrapExportPrivateData(
-    goBack: () -> Unit,
-    onShare: () -> Unit,
-    synchronizer: Synchronizer?,
-) {
-    val activity = LocalActivity.current
+private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean) {
+    val engines = koinInject<SynchronizerProvider>()
+    val engine by engines.synchronizer.collectAsStateWithLifecycle()
+    val accounts = koinInject<AccountDataSource>()
+    val selected by remember(accounts) { accounts.selectedAccount }.collectAsStateWithLifecycle(null)
+    val visit = rememberScreenVisit(entry)
+    val router = koinInject<NavigationRouter>()
+    val current = { visit?.isCurrent() == true && valid() }
+    val back = { router.navigateFromVisit(entry.id, current) { NavigationCommand.Back } }
+    BackHandler { back() }
 
-    BackHandler {
-        goBack()
-    }
-
-    if (synchronizer == null) {
-        // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
-        // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
-        // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
+    val owner = selected
+    val sync = engine
+    if (owner == null || sync == null) {
         CircularScreenProgressIndicator()
+    } else if (!owner.isSpendable) {
+        androidx.compose.runtime.LaunchedEffect(visit, valid) { back() }
     } else {
-        val snackbarHostState = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
+        key(visit, valid, sync, owner.sdkAccount.accountUuid) {
+            ExportConsent(sync, back) {
+                val selection = accounts.confirmSelection(owner)
+                val valid = { current() && engines.isCurrentSynchronizer(sync) && selection?.canOperate() == true }
+                valid
+            }
+        }
+    }
+}
 
-        ExportPrivateData(
-            snackbarHostState = snackbarHostState,
-            onBack = goBack,
-            onAgree = {
-                // Needed for UI testing only
-            },
-            onConfirm = {
+@Composable
+private fun ExportConsent(
+    engine: Synchronizer,
+    back: () -> Unit,
+    confirm: suspend () -> (() -> Boolean),
+) {
+    val context = LocalActivity.current.applicationContext
+    val wallet = koinInject<WalletWriteAccess>()
+    val token = remember { wallet.token() }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val busy = remember { AtomicBoolean() }
+    val consent = remember { java.util.concurrent.atomic.AtomicReference<Any?>() }
+    val cancel = {
+        consent.set(null)
+        back()
+    }
+    BackHandler { cancel() }
+    ExportPrivateData(
+        snackbarHostState = snackbar,
+        onBack = cancel,
+        onAgree = { consent.set(if (it) Any() else null) },
+        onConfirm = {
+            val agreed = consent.get()
+            if (agreed != null && busy.compareAndSet(false, true)) {
                 scope.launch {
-                    shareData(
-                        context = activity.applicationContext,
-                        synchronizer = synchronizer,
-                        snackbarHostState = snackbarHostState,
-                    ).collect { shareResult ->
-                        if (shareResult) {
-                            onShare()
+                    val sent = runCatchingRecoverable {
+                        val valid = confirm()
+                        shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
+                    }.getOrDefault(false)
+                    if (sent) {
+                        back()
+                    } else {
+                        busy.set(false)
+                        if (consent.get() === agreed) {
+                            snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
                         }
                     }
                 }
-            },
-        )
-    }
+            }
+        },
+    )
 }
 
-fun shareData(
+private suspend fun shareData(
     context: Context,
     synchronizer: Synchronizer,
-    snackbarHostState: SnackbarHostState,
-): Flow<Boolean> =
-    callbackFlow {
-        var exportFile: File? = null
-        runCatching {
-            val preparedFile = withContext(Dispatchers.IO) {
-                val source = File(
-                    synchronizer.getExistingDataDbFilePath(
-                        context = context,
-                        network = ZcashNetwork.fromResources(context)
-                    )
-                )
-                val directory = File(context.cacheDir, DeleteDiagnosticExportWorker.DIRECTORY).apply { mkdirs() }
-                directory.listFiles()?.forEach { check(it.delete()) }
-                File(directory, "${UUID.randomUUID()}_${source.name}").also {
-                    exportFile = it
-                    // Register cleanup before writing so process death cannot leave an unscheduled sensitive copy.
-                    DeleteDiagnosticExportWorker.schedule(context, it).result.get()
-                    source.copyTo(it, overwrite = true)
-                }
-            }
-            val shareIntent = FileShareUtil.newShareContentIntent(
-                context = context,
-                file = preparedFile,
-                fileType = FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE,
-                sharePickerText = context.getString(R.string.export_data_export_data_chooser_title),
-                versionInfo = VersionInfo.new(context.applicationContext)
-            )
-            context.startActivity(shareIntent)
-            trySend(true)
-        }.onFailure {
-            withContext(NonCancellable + Dispatchers.IO) { exportFile?.delete() }
-            if (it is CancellationException) throw it
-            snackbarHostState.showSnackbar(
-                message = context.getString(R.string.export_data_unable_to_share)
-            )
-            trySend(false)
-        }
-        awaitClose {
-            // No resources to release
-        }
+    wallet: WalletWriteAccess,
+    token: Long,
+    current: () -> Boolean,
+): Boolean {
+    val export = PrivateDataExport(wallet, File(context.cacheDir, DeleteDiagnosticExportWorker.DIRECTORY)) {
+        DeleteDiagnosticExportWorker.schedule(context, it)
     }
+    return export.share(token, current, source = {
+        File(synchronizer.getExistingDataDbFilePath(context = context, network = ZcashNetwork.fromResources(context)))
+    }) { file ->
+        val intent = FileShareUtil.newShareContentIntent(
+            context = context,
+            file = file,
+            sharePickerText = context.getString(R.string.export_data_export_data_chooser_title),
+            versionInfo = VersionInfo.new(context)
+        )
+        val launch = { context.startActivity(intent) }
+        launch
+    }
+}

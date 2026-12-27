@@ -16,6 +16,8 @@ import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,6 +74,33 @@ internal class ScanZashiAddressVM(
             }
         }
 
+    internal fun pastePayment(
+        origin: PaymentReviewOrigin,
+        visit: ScreenVisit,
+        readLink: () -> String?,
+        onInvalid: () -> Unit,
+    ) = viewModelScope.launch {
+        // A queued tap must not read a later clipboard or compete with another delivery.
+        if (!args.acceptsPaymentLink || !mutex.tryLock()) return@launch
+        try {
+            if (acceptsScan(visit) && origin.isCurrent()) {
+                val link = readLink()
+                val payment = link?.let { runCatchingRecoverable { zip321ParseUriValidationUseCase(it) }.getOrNull() }
+                currentCoroutineContext().ensureActive()
+                if (visit.isCurrent() && origin.isCurrent()) {
+                    if (payment is Zip321ParseUriValidation.Valid) {
+                        runCatchingRecoverable { onZip321Scanned(payment, origin, visit) }
+                            .onFailure { if (origin.isCurrent()) onInvalid() }
+                    } else {
+                        onInvalid()
+                    }
+                }
+            }
+        } finally {
+            mutex.unlock()
+        }
+    }
+
     private suspend fun handleScan(
         result: String,
         origin: PaymentReviewOrigin?,
@@ -88,6 +117,7 @@ internal class ScanZashiAddressVM(
         runCatchingRecoverable {
             if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingRecoverable
             val validation = zip321ParseUriValidationUseCase(result)
+            currentCoroutineContext().ensureActive()
             if (!isCurrent()) return@runCatchingRecoverable
             when (validation) {
                 is Zip321ParseUriValidation.Valid -> onZip321Scanned(validation, origin, visit)
@@ -108,6 +138,7 @@ internal class ScanZashiAddressVM(
 
     private suspend fun validateAddress(address: String, origin: PaymentReviewOrigin?, isCurrent: () -> Boolean) {
         val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
+        currentCoroutineContext().ensureActive()
         if (!isCurrent()) return
         if (validation is AddressType.Valid) {
             if (onAddressScanned(address, validation, args, origin)) {

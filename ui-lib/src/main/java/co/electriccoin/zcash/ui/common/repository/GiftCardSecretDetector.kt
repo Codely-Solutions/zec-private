@@ -47,6 +47,26 @@ internal object GiftCardSecretDetector {
 
     private const val CASE_OFFSET = 'a' - 'A'
 
+    // Forwarding rejects ambiguous text. Clipboard removal requires a key token or a
+    // recognized link fragment, not just a host name or a phrase such as "quiz gift 1".
+    private val pastedKey = Regex("""(?<![\p{L}\p{N}])zgift(?:regtest|test)?1""", RegexOption.IGNORE_CASE)
+    private val pastedLink = Regex(
+        """(?<![\p{L}\p{N}.-])(?:gift\.zodl\.com/?|link\.vizor\.cash/payment-links/open)#""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun containsPastedGift(text: String): Boolean {
+        var candidate = Normalizer.normalize(text, Normalizer.Form.NFKD)
+        for (round in 0..MAX_DECODE_ROUNDS) {
+            val visible = candidate.filterNot { it.category == CharCategory.FORMAT }
+            if (pastedKey.containsMatchIn(visible) || pastedLink.containsMatchIn(visible)) return true
+            val decoded = visible.percentDecoded()
+            if (round == MAX_DECODE_ROUNDS || decoded == visible) break
+            candidate = decoded
+        }
+        return false
+    }
+
     /**
      * Whether [text] contains, or may contain, a gift card link or a gift card key anywhere in it.
      */

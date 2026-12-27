@@ -186,6 +186,38 @@ class DisconnectVMTest {
         }
 
     @Test
+    fun aDismissedOrReplacedConfirmationCannotStartOrRestartDisconnect() = runTest {
+        val first = keystone(isSelected = true)
+        val second = ledger(isSelected = true).copy(sdkAccount = Account.new(otherUuid))
+        val selected = MutableStateFlow<WalletAccount?>(first)
+        val disconnect = mockk<DisconnectUseCase>(relaxed = true)
+        val vm = vm(selected, disconnect)
+        collect(vm)
+        fun open(): co.electriccoin.zcash.ui.design.component.ZashiConfirmationState {
+            assertNotNull(vm.state.value.content).disconnectButton.onClick()
+            runCurrent()
+            return assertNotNull(vm.state.value.content?.confirmationDialog)
+        }
+        val cancelled = open()
+        cancelled.onBack()
+        runCurrent()
+        val replaced = open()
+        cancelled.primaryAction.onClick()
+        selected.value = second
+        runCurrent()
+        assertNull(vm.state.value.content?.confirmationDialog)
+        val active = open()
+        replaced.onBack()
+        replaced.primaryAction.onClick()
+        runCurrent()
+        coVerify(exactly = 0) { disconnect.invoke(any()) }
+        active.primaryAction.onClick()
+        active.primaryAction.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { disconnect.invoke(second) }
+    }
+
+    @Test
     fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
         runTest {
             val account = ledger(isSelected = true)
@@ -281,54 +313,16 @@ class DisconnectVMTest {
         }
 
     @Test
-    fun theDisconnectUseCaseDeletesTheSelectedAccountAndSelectsTheSoftwareWallet() =
+    fun disconnectLeavesSelectionToTheDataSourceEvenForASelectedSnapshot() =
         runTest {
             val account = ledger(isSelected = true).copy(sdkAccount = Account.new(otherUuid))
-            val zodl = zodl()
-            val accountDataSource =
-                mockk<AccountDataSource>(relaxed = true) {
-                    coEvery { getAllAccounts() } returns listOf(zodl, account)
-                    coEvery { getZashiAccount() } returns zodl
-                }
-
-            disconnectUseCase(accountDataSource)(account)
-
-            coVerify(exactly = 1) { accountDataSource.deleteAccount(account) }
-            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
-        }
-
-    @Test
-    fun disconnectingAnUnselectedAccountLeavesTheSelectionAlone() =
-        runTest {
-            val account = ledger(isSelected = false).copy(sdkAccount = Account.new(otherUuid))
-            val zodl = zodl(isSelected = true)
-            val accountDataSource =
-                mockk<AccountDataSource>(relaxed = true) {
-                    coEvery { getAllAccounts() } returns listOf(zodl, account)
-                    coEvery { getZashiAccount() } returns zodl
-                }
+            val accountDataSource = mockk<AccountDataSource>(relaxed = true)
 
             disconnectUseCase(accountDataSource)(account)
 
             coVerify(exactly = 1) { accountDataSource.deleteAccount(account) }
             coVerify(exactly = 0) { accountDataSource.selectAccount(any<WalletAccount>()) }
             coVerify(exactly = 0) { accountDataSource.selectAccount(any<Account>()) }
-        }
-
-    @Test
-    fun theSelectionIsReadAgainRatherThanTakenFromTheStaleAccount() =
-        runTest {
-            val stale = ledger(isSelected = false).copy(sdkAccount = Account.new(otherUuid))
-            val zodl = zodl()
-            val accountDataSource =
-                mockk<AccountDataSource>(relaxed = true) {
-                    coEvery { getAllAccounts() } returns listOf(zodl, stale.copy(isSelected = true))
-                    coEvery { getZashiAccount() } returns zodl
-                }
-
-            disconnectUseCase(accountDataSource)(stale)
-
-            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
         }
 
     private fun disconnectUseCase(accountDataSource: AccountDataSource) =

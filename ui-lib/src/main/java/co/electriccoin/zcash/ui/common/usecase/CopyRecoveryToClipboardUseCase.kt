@@ -5,10 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import android.os.SystemClock
-import android.widget.Toast
 import co.electriccoin.zcash.spackle.AndroidApiVersion
 import co.electriccoin.zcash.spackle.getSystemService
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -51,16 +49,9 @@ class CopyRecoveryToClipboardUseCase(
 
     operator fun invoke(value: String) {
         val owner = UUID.randomUUID().toString()
-        val copied = copyRecoverySafely(
-            write = {
-                copyToClipboard.copyWithMetadata(
-                    value,
-                    PersistableBundle().apply { putString(OWNER_KEY, owner) }
-                )
-            },
-            onDenied = {
-                Toast.makeText(applicationContext, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
-            }
+        val copied = copyToClipboard.copyWithMetadata(
+            value,
+            PersistableBundle().apply { putString(OWNER_KEY, owner) }
         )
         if (!copied) return
         lease.start(owner, SystemClock.elapsedRealtime())
@@ -127,12 +118,3 @@ internal fun clearRecoveryClipboard(clipboard: ClipboardManager) {
         clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
     }
 }
-
-internal fun copyRecoverySafely(write: () -> Unit, onDenied: () -> Unit): Boolean =
-    try {
-        write()
-        true
-    } catch (_: SecurityException) {
-        onDenied()
-        false
-    }

@@ -15,8 +15,7 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApprovalRepository
-import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
-import kotlinx.coroutines.flow.StateFlow
+import co.electriccoin.zcash.ui.common.repository.ProposalStateSource
 
 /**
  * The Ledger side of the send pipeline: the proposal of a Ledger account, created by the shared
@@ -33,11 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
  * fail-fast AccountOperationUnsupportedException arms of spend paths a Ledger cannot sign yet; the
  * device transport, pairing, signing session and the Ledger screens live behind these contracts.
  */
-interface LedgerProposalPipeline : HardwarePaymentApprovalRepository {
-    val transactionProposal: StateFlow<TransactionProposal?>
-
-    val submitState: StateFlow<SubmitProposalState?>
-
+interface LedgerProposalPipeline : HardwarePaymentApprovalRepository, ProposalStateSource {
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend)
 
@@ -74,7 +69,7 @@ interface LedgerAccountImporter {
     /**
      * False after process death emptied the in-memory pairing; the screens then return to the root.
      */
-    fun hasPendingPairing(): Boolean
+    fun hasPendingPairing(pairingId: String): Boolean
 
     /**
      * Imports and selects the paired account at [birthday], then moves on to the connected screen.
@@ -87,14 +82,11 @@ interface LedgerAccountImporter {
         InitializeException.ImportAccountException::class,
         InitializeException.ImportAccountCollisionException::class,
     )
-    suspend fun importAccount(birthday: BlockHeight?)
+    suspend fun importAccount(pairingId: String, birthday: BlockHeight?)
 }
 
 /** Routes from the shared flows into the Ledger screens. */
 interface LedgerNavigator {
-    /** Opens the Ledger sign sheet over the current screen for the pending proposal. */
-    fun forwardToSign()
-
     fun approvedSignRoute(approvalId: String): Any
 
     /** Starts connecting a Ledger (the Choose Hardware Wallet entry point). */

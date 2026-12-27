@@ -14,7 +14,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.core.net.toUri
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.design.component.EnhancedTextFieldState
 import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
@@ -162,7 +161,7 @@ data class EndpointTextFieldInnerState(
             EndpointTextFieldInnerState(
                 innerTextFieldState =
                     InnerTextFieldState(
-                        value = stringRes("${endpoint.host}:${endpoint.port}"),
+                        value = stringRes(ZashiEndpointTextFieldParser.format(endpoint)),
                         selection = TextSelection.Start
                     ),
                 endpoint = endpoint,
@@ -172,49 +171,22 @@ data class EndpointTextFieldInnerState(
 }
 
 object ZashiEndpointTextFieldParser {
-    /**
-     * Convert user's [input] to a [LightWalletEndpoint]. The input may include a protocol scheme
-     * (e.g. `https://host:port`) or omit it (`host:port`). Returns `null` if the input is not a
-     * well-formed endpoint.
-     */
-    @Suppress("ComplexCondition", "TooGenericExceptionCaught", "ReturnCount", "MagicNumber")
+    // Parse the displayed host literally. URI decoding can turn user info or escapes into a different host.
+    private val address = Regex("""(?:(https?|grpcs?)://)?([\p{L}\p{N}._-]+):([1-9][0-9]{0,4})""")
+    private const val MAX_PORT = 65535
+
     fun toEndpointOrNull(input: String): LightWalletEndpoint? {
-        return try {
-            if (!ENDPOINT_REGEX.toRegex().matches(input)) return null
-
-            val uri =
-                if (input.contains("://")) {
-                    input.toUri()
-                } else {
-                    "https://$input".toUri()
-                }
-
-            val host = uri.host
-            val port = uri.port
-
-            if (host.isNullOrBlank() ||
-                host.startsWith(".") ||
-                host.endsWith(".") ||
-                host.contains("..")
-            ) {
-                return null
-            }
-
-            if (port !in 1..65535) {
-                return null
-            }
-
-            // .onion addresses use Tor for transport encryption; TLS is not needed
-            // (and no public CA issues certs for .onion hosts). Any other host
-            // keeps isSecure=true. Explicit grpc:// scheme also opts out of TLS.
-            val isSecure = !host.endsWith(".onion") && uri.scheme != "grpc"
-            LightWalletEndpoint(host, port, isSecure)
-        } catch (_: Exception) {
+        val (scheme, host, digits) = address.matchEntire(input)?.destructured ?: return null
+        val port = digits.toInt()
+        return if (port > MAX_PORT || host.split('.').any { it.isEmpty() }) {
             null
+        } else {
+            LightWalletEndpoint(host, port, scheme != "grpc" && !host.endsWith(".onion"))
         }
     }
 
-    @Suppress("MaxLineLength", "ktlint:standard:max-line-length")
-    private const val ENDPOINT_REGEX =
-        "^(([^:/?#\\s]+)://)?([^:/?#\\s.][^:/?#\\s]*[^:/?#\\s.]):([1-9]|[1-9][0-9]{1,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$"
+    fun format(endpoint: LightWalletEndpoint): String {
+        val prefix = if (!endpoint.isSecure && !endpoint.host.endsWith(".onion")) "grpc://" else ""
+        return "$prefix${endpoint.host}:${endpoint.port}"
+    }
 }

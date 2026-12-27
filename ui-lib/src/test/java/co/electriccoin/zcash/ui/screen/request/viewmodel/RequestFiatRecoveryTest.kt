@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.request.viewmodel
 
 import androidx.lifecycle.ViewModelStore
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -18,6 +21,9 @@ import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -49,6 +55,95 @@ import kotlin.time.Clock
 @Config(sdk = [34])
 class RequestFiatRecoveryTest {
     @Test
+    fun switchingToZecUsesTheSameAmountAsTheFiatRequestPreview() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
+            rates.value = ExchangeRateState.Data(
+                isLoading = false,
+                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 3.0, FiatCurrency.USD),
+                onRefresh = {},
+            )
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onSwitch(RequestCurrency.ZEC)
+            assertEquals("0.3333", amount(vm).request.amountState.amount)
+            amount(vm).onDone()
+            verify(exactly = 1) {
+                builder.invoke(any(), match { it.compareTo(BigDecimal("0.3333")) == 0 }, "")
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheCurrentQrSharesItsDisplayedUriAfterReentry() = runTest {
+        val share = mockk<ShareQRUseCase>(relaxed = true)
+        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+        fixture(ReceiveAddressType.Unified, share = share, copy = copy) { vm, _, _ ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onDone()
+            assertIs<RequestState.Memo>(vm.state.value).onDone()
+            val old = assertIs<RequestState.QrCode>(vm.state.value)
+            old.onBack()
+            assertIs<RequestState.Memo>(vm.state.value).onDone()
+            old.onQrCodeShare()
+            old.onCopyPaymentLink()
+            verify(exactly = 0) { copy(any()) }
+            coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
+            val current = assertIs<RequestState.QrCode>(vm.state.value)
+            current.onQrCodeShare()
+            current.onCopyPaymentLink()
+            vm.visit.value = null
+            current.onCopyPaymentLink()
+            verify(exactly = 1) { copy(current.toQrState().qrData) }
+            coVerify(exactly = 1) { share(current.toQrState().qrData, any(), any(), any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun halfCentConversionUsesTheDecimalRateDisplayedToTheUser() = runTest {
+        fixture(ReceiveAddressType.Unified) { vm, rates, _ ->
+            rates.value = ExchangeRateState.Data(
+                isLoading = false,
+                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 1.015, FiatCurrency.USD),
+                onRefresh = {},
+            )
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            assertEquals("1.02", amount(vm).request.amountState.amount)
+        }
+    }
+
+    @Test
+    fun anUnavailableRateDoesNotTrapALargeFiatDraft() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
+            val draft = amount(vm)
+            repeat(2) { draft.onAmount(OnAmount.Number(2)) }
+            repeat(4) { draft.onAmount(OnAmount.Number(0)) }
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            assertEquals("22000000.00", amount(vm).request.amountState.amount)
+            rates.value = ExchangeRateState.OptedOut
+            amount(vm).onAmount(OnAmount.Delete)
+            assertEquals("22000000.0", amount(vm).request.amountState.amount)
+            assertFalse(amount(vm).canContinue)
+            amount(vm).onDone()
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun editingConvertedThousandsKeepsDisplayedDigitsAndInvoiceInAgreement() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, _, builder ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onAmount(OnAmount.Number(0))
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            assertEquals("1000.00", amount(vm).request.amountState.amount)
+            repeat(4) { amount(vm).onAmount(OnAmount.Delete) }
+            assertEquals("100", amount(vm).request.amountState.amount)
+            amount(vm).onDone()
+            verify(exactly = 1) { builder.invoke(any(), match { it.compareTo(BigDecimal.ONE) == 0 }, "") }
+        }
+    }
+
+    @Test
     fun rapidEditsBeforeRecompositionKeepEveryDigitAndMemoChangeButRejectOldConfirmation() = runTest {
         fixture(ReceiveAddressType.Unified) { vm, _, builder ->
             val first = amount(vm)
@@ -62,6 +157,45 @@ class RequestFiatRecoveryTest {
             memo.onMemo(MemoState.Valid("ab", 2, zec))
             memo.onDone()
             assertEquals("ab", assertIs<RequestState.Memo>(vm.state.value).request.memoState.text)
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun editingAmountRetainsMemoButRevokesThePreviousSteps() = runTest {
+        fixture(ReceiveAddressType.Unified) { vm, _, builder ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onDone()
+            fun memo() = assertIs<RequestState.Memo>(vm.state.value)
+            memo().onMemo(MemoState.new("Lunch", "1"))
+            val old = memo()
+            old.onBack()
+            amount(vm).onDone()
+            old.onMemo(MemoState.new("stale", "1"))
+            old.onDone()
+            assertEquals("Lunch", memo().request.memoState.text)
+            memo().onBack()
+            amount(vm).onAmount(OnAmount.Number(2))
+            amount(vm).onDone()
+            assertEquals(MemoState.new("Lunch", "12"), memo().request.memoState)
+            memo().onDone()
+            verify(exactly = 1) { builder.invoke(any(), BigDecimal("12"), "Lunch") }
+        }
+    }
+
+    @Test
+    fun oversizedMemoRemainsEditableAfterAmountCorrection() = runTest {
+        fixture(ReceiveAddressType.Sapling) { vm, _, builder ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onDone()
+            fun memo() = assertIs<RequestState.Memo>(vm.state.value)
+            val text = "é".repeat(257)
+            memo().onMemo(MemoState.new(text, "1"))
+            memo().onBack()
+            amount(vm).onAmount(OnAmount.Number(2))
+            amount(vm).onDone()
+            memo().onDone()
+            assertEquals(text, memo().request.memoState.text)
             verify(exactly = 0) { builder.invoke(any(), any(), any()) }
         }
     }
@@ -210,6 +344,46 @@ class RequestFiatRecoveryTest {
         }
     }
 
+    @Test
+    fun missingReceiverClearsTheAmountAndRecoversWhenAvailable() = runTest {
+        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(EditAccountFixtures.zodl()))
+        fixture(ReceiveAddressType.Transparent, selected) { vm, _, builder ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            val previous = amount(vm)
+            selected.value = listOf(EditAccountFixtures.viewOnly().copy(isSelected = true, transparentAddress = null))
+            assertIs<RequestState.Unavailable>(vm.state.value)
+            previous.onDone()
+            selected.value = listOf(EditAccountFixtures.zodl())
+            assertFalse(amount(vm).canContinue)
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun unknownRestoredReceiverCannotStartARequest() = runTest {
+        fixture(ReceiveAddressType.Unified, ordinal = -1) { vm, _, _ ->
+            assertIs<RequestState.Unavailable>(vm.state.value)
+        }
+    }
+
+    @Test
+    fun unavailableBackCannotPopTheNextVisitAfterKeyboardDismissal() = runTest {
+        val pending = io.mockk.slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter> { every { custom(capture(pending)) } returns Unit }
+        val entry = mockk<NavBackStackEntry> { every { id } returns "request" }
+        fixture(ReceiveAddressType.Transparent, ordinal = -1, router = router) { vm, _, _ ->
+            assertIs<RequestState.Unavailable>(vm.state.value)
+            vm.onBack()
+            val command = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+            vm.visit.value?.end()
+            vm.visit.value = ScreenVisit()
+            assertNull(command.resolve(entry))
+            vm.onBack()
+            val current = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+            assertEquals(NavigationCommand.Back, current.resolve(entry))
+        }
+    }
+
     private fun enterFiat(vm: RequestVM) {
         amount(vm).onSwitch(RequestCurrency.FIAT)
         amount(vm).onAmount(OnAmount.Number(2))
@@ -221,6 +395,10 @@ class RequestFiatRecoveryTest {
     private fun TestScope.fixture(
         type: ReceiveAddressType,
         selection: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(listOf(EditAccountFixtures.zodl())),
+        share: ShareQRUseCase = mockk(relaxed = true),
+        copy: CopyToClipboardUseCase = mockk(relaxed = true),
+        ordinal: Int = type.ordinal,
+        router: NavigationRouter = mockk(relaxed = true),
         block: (RequestVM, MutableStateFlow<ExchangeRateState>, Zip321BuildUriUseCase) -> Unit,
     ) {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
@@ -236,7 +414,7 @@ class RequestFiatRecoveryTest {
             every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "synthetic-request-uri"
         }
         val vm = RequestVM(
-            addressTypeOrdinal = type.ordinal,
+            addressTypeOrdinal = ordinal,
             application = RuntimeEnvironment.getApplication(),
             exchangeRateRepository = mockk<ExchangeRateRepository> { every { state } returns rates },
             getZcashCurrency = mockk(relaxed = true),
@@ -247,8 +425,10 @@ class RequestFiatRecoveryTest {
             },
             access = AppAccessSession().apply { unlock() },
             writes = WalletWriteAccess(),
-            navigationRouter = mockk(relaxed = true),
-            shareQR = mockk(relaxed = true),
+            navigationRouter = router,
+            entryId = "request",
+            shareQR = share,
+            copyToClipboard = copy,
             observeAccountIcon = AccountIconFixtures.useCase(),
         )
         vm.visit.value = ScreenVisit()

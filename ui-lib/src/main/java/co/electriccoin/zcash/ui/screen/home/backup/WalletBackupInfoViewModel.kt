@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.home.backup
 
+import co.electriccoin.zcash.ui.common.usecase.WalletBackupDecisionUseCase.Decision.CONSENT_AND_POSTPONE
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -8,7 +9,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
-import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
+import co.electriccoin.zcash.ui.common.usecase.WalletBackupDecisionUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -30,7 +31,7 @@ class WalletBackupInfoViewModel(
     walletBackupMessageUseCase: WalletBackupMessageUseCase,
     walletBackupConsentStorageProvider: WalletBackupConsentStorageProvider,
     private val navigationRouter: NavigationRouter,
-    private val remindWalletBackupLater: RemindWalletBackupLaterUseCase,
+    private val saveDecision: WalletBackupDecisionUseCase,
 ) : ViewModel() {
     private var consentSequence = 0L
     private val checkedConsent = MutableStateFlow<Long?>(null)
@@ -85,7 +86,7 @@ class WalletBackupInfoViewModel(
 
     private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
 
-    internal val backupGrant = remindWalletBackupLater.grant
+    internal val backupGrant = saveDecision.grant
 
     internal fun postponeBackup(
         entryId: String,
@@ -94,7 +95,7 @@ class WalletBackupInfoViewModel(
         requiresConsent: Boolean,
         consentToken: Long?,
     ) = viewModelScope.launch {
-        remindWalletBackupLater(entryId, visit, grant, persistConsent = true) {
+        saveDecision(entryId, visit, grant, CONSENT_AND_POSTPONE) {
             !requiresConsent || (consentToken != null && checkedConsent.value == consentToken)
         }
     }

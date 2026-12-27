@@ -1,86 +1,38 @@
 package co.electriccoin.zcash.ui.common.component
 
-import android.net.Uri
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * Custom-server validation (MOB-1144): a manual endpoint typed by the user is parsed into a
- * [LightWalletEndpoint] only when it is well formed - a valid host and a port in 1..65535, with or
- * without a scheme - otherwise it is rejected (null). Malformed input is rejected by the format
- * regex before any URI parsing.
- */
 class ZashiEndpointTextFieldParserTest {
-    @BeforeTest
-    fun setUp() {
-        mockkStatic(Uri::class)
-        // The androidx String.toUri() extension is inline and delegates to Uri.parse, so stubbing
-        // Uri.parse covers the host/port extraction for well-formed inputs.
-        every { Uri.parse(any()) } answers {
-            val input = firstArg<String>()
-            val raw = input.substringAfter("://")
-            mockk<Uri> {
-                every { scheme } returns input.substringBefore("://")
-                every { host } returns raw.substringBeforeLast(":")
-                every { port } returns raw.substringAfterLast(":").toInt()
-            }
+    @Test
+    fun validEndpointsRetainHostPortAndSecurityWhenReopened() {
+        val onion = "zodllo6te2kegjkrqtluiucuymyrpqxrrz37afuzi6f7jcy6rxlpgzqd.onion"
+        listOf(
+            "https://zec.rocks:443" to LightWalletEndpoint("zec.rocks", 443, true),
+            "http://mainnet.lightwalletd.com:9067" to LightWalletEndpoint("mainnet.lightwalletd.com", 9067, true),
+            "grpcs://example.com:65535" to LightWalletEndpoint("example.com", 65535, true),
+            "grpc://example.com:9067" to LightWalletEndpoint("example.com", 9067, false),
+            "api.mainnet.lightwalletd.com:8" to LightWalletEndpoint("api.mainnet.lightwalletd.com", 8, true),
+            "münchen.example:443" to LightWalletEndpoint("münchen.example", 443, true),
+            "localhost:9067" to LightWalletEndpoint("localhost", 9067, true),
+            "127.0.0.1:9067" to LightWalletEndpoint("127.0.0.1", 9067, true),
+            "$onion:9067" to LightWalletEndpoint(onion, 9067, false)
+        ).forEach { (text, endpoint) ->
+            assertEquals(endpoint, ZashiEndpointTextFieldParser.toEndpointOrNull(text), text)
+            val reopened = ZashiEndpointTextFieldParser.format(endpoint)
+            assertEquals(endpoint, ZashiEndpointTextFieldParser.toEndpointOrNull(reopened), reopened)
         }
     }
 
-    @AfterTest
-    fun tearDown() = unmockkStatic(Uri::class)
-
     @Test
-    fun parsesHostAndPortWithoutScheme() {
-        assertEquals(
-            LightWalletEndpoint("host.example.com", 443, true),
-            ZashiEndpointTextFieldParser.toEndpointOrNull("host.example.com:443")
-        )
-    }
-
-    @Test
-    fun parsesHostAndPortWithScheme() {
-        assertEquals(
-            LightWalletEndpoint("host.example.com", 9067, true),
-            ZashiEndpointTextFieldParser.toEndpointOrNull("https://host.example.com:9067")
-        )
-    }
-
-    @Test
-    fun rejectsInputWithoutPort() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull("host.example.com"))
-    }
-
-    @Test
-    fun rejectsEmptyInput() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull(""))
-    }
-
-    @Test
-    fun rejectsPortZero() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull("host.example.com:0"))
-    }
-
-    @Test
-    fun rejectsPortAboveMax() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull("host.example.com:70000"))
-    }
-
-    @Test
-    fun rejectsHostStartingWithDot() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull(".host.example.com:443"))
-    }
-
-    @Test
-    fun rejectsHostWithConsecutiveDots() {
-        assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull("host..example.com:443"))
+    fun rejectsMalformedAndAmbiguousAddresses() {
+        listOf(
+            "", "host", ":9067", ".host:1", "host.:1", "host..example:1",
+            "host:0", "host:-1", "host:01", "host:65536", "host:9999999999", "host:abc", "host:80a",
+            "host:80:80", "host:80/path", "host:80?query", "host:80#fragment", "host name:80",
+            "https://host@other:443", "host%2eexample:443", "host\\other:443", "ftp://host:443"
+        ).forEach { assertNull(ZashiEndpointTextFieldParser.toEndpointOrNull(it), it) }
     }
 }

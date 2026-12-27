@@ -11,13 +11,7 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Called on every foreground Status.SYNCED transition while a migration plan is active.
- * Finalizes any transfers whose funding note became witnessed since the last sync, then
- * checks for invalidations — if any, notifies the user and cancels the background worker
- * chain. Always stamps the last-network-activity timestamp so the worker's privacy-buffer gap
- * calculation is accurate — even on invalidation, the sync itself still happened.
- */
+/** Record the foreground sync before a migration broadcast can use an older quiet gap. */
 class OnMigrationSyncCompletedUseCase(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val lastNetworkActivity: LastNetworkActivityStorageProvider,
@@ -27,20 +21,62 @@ class OnMigrationSyncCompletedUseCase(
     private val drive: MigrationDriveOnce,
     private val walletWriteAccess: WalletWriteAccess,
 ) {
-    suspend operator fun invoke(accountKeyId: String, isCurrentEngine: () -> Boolean = { true }) {
+    suspend operator fun invoke(accountKeys: List<String>, isCurrentEngine: () -> Boolean = { true }) {
         val owner = walletWriteAccess.token()
         val permits = { isCurrentEngine() && !drive.isResetPending() && walletWriteAccess.permits(owner) }
+        if (!permits()) return
+        lastNetworkActivity.rememberSync()
+        var stamped = false
+        suspend fun persistOnce() {
+            if (!stamped && permits()) {
+                stamped = true
+                stampSync()
+            }
+        }
+        // A worker must not enter between an idle account and a later account's active plan.
         drive.withIdleDrive {
-            walletWriteAccess.write(owner) {
-                if (permits()) reconcileAfterSync(accountKeyId, permits)
+            if (accountKeys.isEmpty()) walletWriteAccess.write(owner) { persistOnce() }
+            for (key in accountKeys) {
+                if (!permits()) break
+                walletWriteAccess.write(owner) {
+                    if (permits()) reconcileAccount(key, permits, ::persistOnce)
+                }
             }
         }
     }
 
-    private suspend fun reconcileAfterSync(accountKeyId: String, stillOwns: () -> Boolean) {
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)?.takeIf {
-            stillOwns() && it.getMigrationStateUnreconciled() is MigrationState.InProgress && stillOwns()
-        } ?: return
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reconcileAccount(
+        key: String,
+        permits: () -> Boolean,
+        persistOnce: suspend () -> Unit,
+    ) {
+        try {
+            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key)
+            if (!permits()) return
+            if (sdk == null) return persistOnce()
+            if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress) {
+                persistOnce()
+                if (permits()) finalizePlan(sdk, key, permits)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            persistOnce()
+            migrationLog("Migration sync reconciliation failed for one account.")
+        }
+    }
+
+    private suspend fun stampSync() {
+        try {
+            lastNetworkActivity.stampNow()
+        } catch (_: java.io.IOException) {
+            // The provider also remembers the sync in memory. Local recovery can still proceed.
+            migrationLog("Failed to persist migration sync time.")
+        }
+    }
+
+    private suspend fun finalizePlan(sdk: OrchardMigrationSdk, accountKeyId: String, stillOwns: () -> Boolean) {
         val proved = sdk.finalizeReadyTransfers()
         if (!stillOwns()) return
         val invalidated = sdk.reconcileInvalidations()
@@ -52,7 +88,6 @@ class OnMigrationSyncCompletedUseCase(
             } else {
                 reconcileWorkerWake(sdk, accountKeyId, stillOwns)
             }
-            if (stillOwns()) lastNetworkActivity.stampNow()
         }
     }
 

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.swap
 
 import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
@@ -8,6 +9,8 @@ import co.electriccoin.zcash.ui.common.model.SwapDirection
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.DEFAULT_SLIPPAGE
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -46,6 +49,17 @@ class SwapVMMapperChangeModeTest {
 
         val button = assertNotNull(state.changeModeButton)
         assertEquals(R.drawable.ic_swap_change_mode, button.icon)
+        assertEquals(stringRes(R.string.swap_send_zec), button.contentDescription)
+        assertEquals(stringRes(R.string.swap_help_action), state.swapInfoButton.contentDescription)
+        assertTrue(state.amountTextField.enterFiat)
+
+        val other = internalState(account(isSpendable = true)).copy(
+            swapDirection = SwapDirection.SWAP_FROM_ZEC,
+            currencyType = CurrencyType.FIAT,
+        )
+        val next = mapper.createState(other, callbacks)
+        assertEquals(stringRes(R.string.swap_receive_zec), assertNotNull(next.changeModeButton).contentDescription)
+        assertFalse(next.amountTextField.enterFiat)
     }
 
     @Test
@@ -115,6 +129,47 @@ class SwapVMMapperChangeModeTest {
             assertEquals(token, requested)
             fiatView.amountTextField.onSwapChange()
             assertEquals(token, switchedAmount)
+        }
+    }
+
+    @Test
+    fun absentDollarPriceFallsBackToTheMaskedSpendableZecBalance() {
+        val spendable = Zatoshi(100_000_000)
+        val wallet = account(isSpendable = true)
+        val balances = mockk<co.electriccoin.zcash.ui.common.model.LoadedAccountBalances> {
+            every { waitingForFunds } returns false
+            every { paymentBalance } returns spendable
+        }
+        every { wallet.loadedBalances } returns balances
+        val input = internalState(wallet).copy(
+            currencyType = CurrencyType.FIAT,
+            swapDirection = SwapDirection.SWAP_FROM_ZEC,
+            swapAssets = SwapAssetTestFixture.assetsData(zecAsset = null),
+        )
+        val label = assertNotNull(mapper.createState(input, callbacks).amountTextField.max).text
+        assertEquals(stringRes(R.string.swapAndPay_max, stringRes(spendable).asPrivacySensitive()), label)
+    }
+
+    @Test
+    fun unavailablePricesCannotEraseAnEnteredAmountWhenSwitchingUnits() {
+        val missing = stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+        val controls = callbacks.copy(onSwapCurrencyTypeClick = { error("Draft lost") })
+        for (direction in SwapDirection.entries) {
+            for (unit in CurrencyType.entries) {
+                val input = internalState(account(isSpendable = true)).copy(
+                    swapDirection = direction,
+                    currencyType = unit,
+                    swapAsset = SwapAssetTestFixture.asset(usdPrice = null),
+                    swapAssets = SwapAssetTestFixture.assetsData(zecAsset = null),
+                )
+                val display = mapper.createState(input, controls)
+                assertFalse(display.amountTextField.isSwapChangeEnabled)
+                display.amountTextField.onSwapChange()
+                assertEquals(missing, display.amountTextField.secondaryText)
+                assertEquals(missing, display.amountText.text)
+                val blank = input.copy(amountTextState = NumberTextFieldInnerState())
+                assertTrue(mapper.createState(blank, controls).amountTextField.isSwapChangeEnabled)
+            }
         }
     }
 

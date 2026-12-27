@@ -233,7 +233,7 @@ class ORSwapConfirmationVM(
                     quote.originAsset.chainName,
                     CURRENCY_TICKER
                 ),
-            sharePickerText = stringRes("Swap Deposit Address"),
+            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
             filenamePrefix = "swap_deposit_address_",
             isAllowed = canShare,
         )

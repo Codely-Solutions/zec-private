@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
 import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
+import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
 import androidx.lifecycle.SavedStateHandle
 import cash.z.ecc.android.sdk.model.AccountUuid
 import androidx.lifecycle.viewModelScope
@@ -27,13 +30,52 @@ import kotlin.test.assertFalse
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaxExportViewModelTest {
     @Test
+    fun yearSelectionPersistsAndOnlyTheVisibleYearCanBeShared() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val selected = mockk<ZodlAccount>()
+        val export = mockk<ExportTaxUseCase>()
+        val saved = SavedStateHandle()
+        fun create() = TaxExportViewModel(
+            mockk { every { observe() } returns flowOf(selected) }, saved, export, mockk(relaxed = true)
+        )
+        val vm = create()
+        try {
+            val before = vm.createState(selected, vm.progress.value, "tax") { { true } }
+            val current = before.years().last
+            assertEquals(current - 1, before.year)
+            before.onYear(current + 1)
+            assertEquals(before.year, vm.selectedYear.value)
+            before.onYear(current)
+            before.exportButton.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { export(selected, any(), any(), any()) }
+            val restored = create()
+            try {
+                val now = restored.createState(selected, restored.progress.value, "tax") { { true } }
+                assertEquals(current, now.year)
+                coEvery { export(selected, any(), current, any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+                now.exportButton.onClick()
+                now.onYear(before.year)
+                runCurrent()
+                assertEquals(current, restored.selectedYear.value)
+                coVerify(exactly = 1) { export(selected, any(), current, any()) }
+            } finally {
+                restored.viewModelScope.cancel()
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun oneApprovalAllowsOnlyOneHandoffEvenAfterRecreation() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val selected = mockk<ZodlAccount>()
         val export = mockk<ExportTaxUseCase>()
         val ready = CompletableDeferred<Unit>()
         val saved = SavedStateHandle()
-        coEvery { export(selected, any(), any()) } coAnswers {
+        coEvery { export(selected, any(), any(), any()) } coAnswers {
             ready.await()
             secondArg<() -> Unit>().invoke()
             true
@@ -57,7 +99,7 @@ class TaxExportViewModelTest {
                 assertFalse(state.exportButton.isEnabled)
                 state.exportButton.onClick()
                 runCurrent()
-                coVerify(exactly = 1) { export(selected, any(), any()) }
+                coVerify(exactly = 1) { export(selected, any(), any(), any()) }
             } finally {
                 restored.viewModelScope.cancel()
             }
@@ -75,7 +117,7 @@ class TaxExportViewModelTest {
         }
         val selected = account(1)
         val export = mockk<ExportTaxUseCase>()
-        coEvery { export(selected, any(), any()) } throws MissingExportFee()
+        coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
         val vm = TaxExportViewModel(
             mockk { every { observe() } returns flowOf(selected) }, SavedStateHandle(), export, mockk()
         )
@@ -83,8 +125,13 @@ class TaxExportViewModelTest {
             fun state(wallet: ZodlAccount) = vm.createState(wallet, vm.progress.value, "tax") { { true } }
             state(selected).exportButton.onClick()
             runCurrent()
-            assertEquals(true, state(selected).missingFee)
-            assertFalse(state(account(2)).missingFee)
+            assertEquals(stringRes(R.string.taxExport_missingFee), state(selected).error)
+            assertEquals(null, state(account(2)).error)
+            coEvery { export(selected, any(), any(), any()) } throws MissingExportDate()
+            state(selected).exportButton.onClick()
+            runCurrent()
+            assertEquals(stringRes(R.string.taxExport_missingDate), state(selected).error)
+            assertEquals(null, state(account(2)).error)
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()
@@ -96,7 +143,7 @@ class TaxExportViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val selected = mockk<ZodlAccount>()
         val export = mockk<ExportTaxUseCase>()
-        coEvery { export(selected, any(), any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        coEvery { export(selected, any(), any(), any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
         val vm = TaxExportViewModel(
             mockk { every { observe() } returns flowOf(selected) },
             SavedStateHandle(), export, mockk(relaxed = true)
@@ -112,7 +159,7 @@ class TaxExportViewModelTest {
             current = false
             state.exportButton.onClick()
             runCurrent()
-            coVerify(exactly = 1) { export(selected, any(), any()) }
+            coVerify(exactly = 1) { export(selected, any(), any(), any()) }
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()

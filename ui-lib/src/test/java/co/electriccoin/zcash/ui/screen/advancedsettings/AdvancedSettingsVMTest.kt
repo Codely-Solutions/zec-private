@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
@@ -106,9 +107,13 @@ class AdvancedSettingsVMTest {
             mockk<GetWalletRestoringStateUseCase> {
                 every { observe() } returns MutableStateFlow(walletRestoringState)
             }
+        val account = mockk<ZodlAccount> {
+            every { isSelected } returns true
+            every { isSpendable } returns true
+        }
         val getWalletAccounts =
             mockk<GetWalletAccountsUseCase> {
-                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(emptyList())
+                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
             }
         val getVersionInfo =
             mockk<GetVersionInfoProvider> {
@@ -119,11 +124,9 @@ class AdvancedSettingsVMTest {
                 getWalletRestoringState = getWalletRestoringState,
                 getWalletAccounts = getWalletAccounts,
                 navigationRouter = router,
-                navigateToTaxExport = mockk(relaxed = true),
                 navigateToWalletBackup = mockk(relaxed = true),
                 getVersionInfo = getVersionInfo,
                 navigateToResetWallet = mockk(relaxed = true),
-                navigateToExportPrivateData = mockk(relaxed = true),
                 migrationGate = mockk<MigrationGate> { coEvery { isRestartAvailable() } returns false },
                 migrationNavigator = mockk(relaxed = true),
             )

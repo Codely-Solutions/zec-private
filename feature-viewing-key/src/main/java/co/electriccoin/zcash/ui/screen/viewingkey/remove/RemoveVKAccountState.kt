@@ -25,6 +25,8 @@ internal data class RemoveVKAccountState(
     val isDismissable: Boolean,
     override val onBack: () -> Unit,
 ) : ModalBottomSheetState {
+    override fun toString() = "RemoveVKAccountState(isDismissable=$isDismissable)"
+
     companion object {
         val preview: RemoveVKAccountState = preview(isRemoving = false)
 
@@ -34,21 +36,23 @@ internal data class RemoveVKAccountState(
          * While [isRemoving], Remove Account shows its progress and neither button reacts.
          */
         fun create(
+            accountName: StringResource?,
             isRemoving: Boolean,
             onRemoveClick: () -> Unit,
             onCancelClick: () -> Unit,
             onBack: () -> Unit,
         ) = RemoveVKAccountState(
             icon = ImageResource.ByDrawable(R.drawable.view_only_ic_remove),
-            title = stringRes(R.string.view_only_remove_title),
+            title = accountName?.let { stringRes(R.string.view_only_remove_named_title, it) }
+                ?: stringRes(R.string.view_only_remove_title),
             message = stringRes(R.string.view_only_remove_message),
             removeButton =
                 ButtonState(
                     text = stringRes(R.string.view_only_remove_account),
                     style = ButtonStyle.DESTRUCTIVE1,
-                    isEnabled = !isRemoving,
+                    isEnabled = !isRemoving && accountName != null,
                     isLoading = isRemoving,
-                    onClick = onRemoveClick,
+                    onClick = { if (accountName != null && !isRemoving) onRemoveClick() },
                 ),
             cancelButton =
                 ButtonState(
@@ -63,6 +67,7 @@ internal data class RemoveVKAccountState(
 
         private fun preview(isRemoving: Boolean) =
             create(
+                accountName = stringRes("Savings"),
                 isRemoving = isRemoving,
                 onRemoveClick = {},
                 onCancelClick = {},

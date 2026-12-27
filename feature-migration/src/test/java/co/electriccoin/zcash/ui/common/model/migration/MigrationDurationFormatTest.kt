@@ -57,15 +57,15 @@ class MigrationDurationFormatTest {
 
     @Test
     fun formatMigrationDuration_uses_coarse_hours_when_not_fine_grained() {
-        assertEquals("~1 hour", formatMigrationDuration(totalSeconds = 4_500L, fineGrained = false))
-        assertEquals("~2 hours", formatMigrationDuration(totalSeconds = 8_000L, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(totalSeconds = 4_500L, fineGrained = false))
+        assertEquals("~2 h", formatMigrationDuration(totalSeconds = 8_000L, fineGrained = false))
     }
 
     @Test
     fun formatMigrationDuration_shows_minutes_below_an_hour_only_when_fine_grained() {
         assertEquals("~15 min", formatMigrationDuration(totalSeconds = 900L, fineGrained = true))
         // Not fine-grained (mainnet): floored at 1 hour, so a 15-minute span never surfaces as minutes.
-        assertEquals("~1 hour", formatMigrationDuration(totalSeconds = 900L, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(totalSeconds = 900L, fineGrained = false))
     }
 
     @Test
@@ -76,9 +76,9 @@ class MigrationDurationFormatTest {
         assertEquals("~10 min", formatMigrationDuration(totalSeconds = 1L, fineGrained = true))
         assertEquals("~10 min", formatMigrationDuration(totalSeconds = 599L, fineGrained = true))
         assertEquals("~10 min", formatMigrationDuration(totalSeconds = 600L, fineGrained = true))
-        assertEquals("~1 hour", formatMigrationDuration(totalSeconds = 1L, fineGrained = false))
-        assertEquals("~1 hour", formatMigrationDuration(totalSeconds = 3_599L, fineGrained = false))
-        assertEquals("~1 hour", formatMigrationDuration(totalSeconds = 3_600L, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(totalSeconds = 1L, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(totalSeconds = 3_599L, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(totalSeconds = 3_600L, fineGrained = false))
     }
 
     @Test
@@ -102,7 +102,7 @@ class MigrationDurationFormatTest {
     @Test
     fun formatMigrationDuration_distinguishes_75min_from_119min_when_fine_grained() {
         // Issue 2: the progress screen's old inline branch bucketed to coarse integer hours and
-        // dropped the minutes, so 75 min and 119 min both rendered "~1 hours". The shared formatter
+        // dropped the minutes, so 75 min and 119 min both rendered "~1 h". The shared formatter
         // the progress screen now calls keeps them distinct (and matches the Review screen).
         assertEquals("~1 h 15 min", formatMigrationDuration(totalSeconds = 75L * 60L, fineGrained = true))
         assertEquals("~1 h 59 min", formatMigrationDuration(totalSeconds = 119L * 60L, fineGrained = true))
@@ -147,7 +147,7 @@ class MigrationDurationFormatTest {
                 secondsPerBlock = 75L,
             )
         assertEquals(24L * 3600L, seconds)
-        assertEquals("~24 hours", formatMigrationDuration(seconds, fineGrained = false))
+        assertEquals("~24 h", formatMigrationDuration(seconds, fineGrained = false))
         assertEquals("~24 h", formatMigrationDuration(seconds, fineGrained = true))
     }
 
@@ -156,7 +156,7 @@ class MigrationDurationFormatTest {
         // NU7: revisit - spans activation once helper is height-aware
         val seconds = estimatedSecondsBetweenHeights(fromHeight = 0L, toHeight = 3_456L, secondsPerBlock = 75L)
         assertEquals(3L * 24L * 3600L, seconds)
-        assertEquals("~72 hours", formatMigrationDuration(seconds, fineGrained = false))
+        assertEquals("~72 h", formatMigrationDuration(seconds, fineGrained = false))
     }
 
     @Test
@@ -165,11 +165,11 @@ class MigrationDurationFormatTest {
         val fiveBlocks = estimatedSecondsBetweenHeights(fromHeight = 100L, toHeight = 105L, secondsPerBlock = 75L)
         assertEquals(375L, fiveBlocks)
         assertEquals("~10 min", formatMigrationDuration(fiveBlocks, fineGrained = true))
-        assertEquals("~1 hour", formatMigrationDuration(fiveBlocks, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(fiveBlocks, fineGrained = false))
         // 48 blocks = 3600 s = exactly the mainnet floor boundary.
         val fortyEightBlocks = estimatedSecondsBetweenHeights(fromHeight = 100L, toHeight = 148L, secondsPerBlock = 75L)
         assertEquals(3_600L, fortyEightBlocks)
-        assertEquals("~1 hour", formatMigrationDuration(fortyEightBlocks, fineGrained = false))
+        assertEquals("~1 h", formatMigrationDuration(fortyEightBlocks, fineGrained = false))
     }
 
     // ── NU7 (MOB-2287): height ranges that span the activation height are converted in two segments. ──

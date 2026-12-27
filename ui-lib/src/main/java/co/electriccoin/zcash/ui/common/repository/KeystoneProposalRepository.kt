@@ -19,12 +19,10 @@ import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.datasource.preparePayment
 import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
 import co.electriccoin.zcash.ui.common.datasource.requireOwnedPaymentSlot
-import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwarePolicy
@@ -34,30 +32,22 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
 import co.electriccoin.zcash.ui.common.model.readKeystoneFwStamp
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKException
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.UREncoder
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 @Suppress("TooManyFunctions")
-interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
-    val transactionProposal: StateFlow<TransactionProposal?>
-
-    val submitState: StateFlow<SubmitProposalState?>
-
+interface KeystoneProposalRepository : HardwarePaymentApprovalRepository, MigrationSweepRepository {
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend)
 
@@ -69,13 +59,6 @@ interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createZip321Proposal(zip321Uri: String): Zip321TransactionProposal
-
-    /**
-     * Adopts an already-built migration send-max [Proposal] (see
-     * [cash.z.ecc.android.sdk.OrchardMigrationSdk.proposeImmediateMigration]) so [createPCZTFromProposal]
-     * can build a Keystone PCZT from it exactly as it would from any other proposal.
-     */
-    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 
     /**
      * The SDK rejects any multi-step proposal for PCZT generation. That rejection is surfaced as
@@ -93,7 +76,7 @@ interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
     suspend fun createPCZTFromProposal()
 
     @Throws(IllegalStateException::class)
-    suspend fun createPCZTEncoder(approval: HardwarePaymentApproval? = null): UREncoder
+    suspend fun createPCZTEncoder(approval: HardwarePaymentApproval): UREncoder
 
     /**
      * Parses a Keystone-signed PCZT and enforces the firmware minimum-version gate (MOB-1510).
@@ -105,17 +88,16 @@ interface KeystoneProposalRepository : HardwarePaymentApprovalRepository {
     @Throws(ParsePCZTException::class)
     suspend fun parsePCZT(
         ur: UR,
-        approval: HardwarePaymentApproval? = null,
-        permits: () -> Boolean = { true },
+        approval: HardwarePaymentApproval,
+        permits: () -> Boolean,
     )
 
-    suspend fun submit(): SubmitResult
+    fun discardUnsigned(id: String)
 
     fun clear()
 
     suspend fun getTransactionProposal(): TransactionProposal
 
-    fun getProposalPCZT(): Pczt?
 }
 
 class ParsePCZTException : Exception()
@@ -153,12 +135,8 @@ class KeystoneProposalRepositoryImpl(
     override val transactionProposal = MutableStateFlow<TransactionProposal?>(null)
 
     override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-    override val hardwarePayments = HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites) {
-        transactionProposal.value
-    }
-
-    private var pcztWithSignatures: Pczt? = null
-
+    override val hardwarePayments =
+        HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites, transactionProposal)
 
     override suspend fun createProposal(zecSend: ZecSend) {
         createProposalInternal {
@@ -218,7 +196,7 @@ class KeystoneProposalRepositoryImpl(
         transactionProposal.requireOwnedPaymentSlot(owner, previous)
         val pczt = createReviewPczt(prepared, owner.account)
         transactionProposal.publishOwnedPayment(owner, previous, prepared) {
-            installPczt(prepared, owner.account, pczt)
+            installPczt(prepared, owner.account, pczt, reviewOwned = true)
         }
         return prepared
     }
@@ -240,21 +218,23 @@ class KeystoneProposalRepositoryImpl(
             if (proposal.paysTexAddress()) throw TexUnsupportedOnKSException() else throw error
         }
 
-    private fun installPczt(proposal: TransactionProposal, account: WalletAccount, result: Pczt) {
-        hardwarePayments.prepare(proposal, account, result)
-        pcztWithSignatures = null
+    private fun installPczt(
+        proposal: TransactionProposal,
+        account: WalletAccount,
+        result: Pczt,
+        reviewOwned: Boolean = false,
+    ) {
+        hardwarePayments.prepare(proposal, account, result, reviewOwned)
     }
 
     private fun TransactionProposal.paysTexAddress(): Boolean =
         this is SendTransactionProposal && destination is WalletAddress.Tex
 
     @Suppress("UseCheckOrError")
-    override suspend fun createPCZTEncoder(approval: HardwarePaymentApproval?): UREncoder =
+    override suspend fun createPCZTEncoder(approval: HardwarePaymentApproval): UREncoder =
         withContext(Dispatchers.IO) {
-            if (approval != null) {
-                check(hardwarePayments.find(approval.id) === approval) { "The hardware payment approval expired." }
-            }
-            val pczt = checkNotNull(approval?.proposalPczt ?: getProposalPCZT()) { "Proposal not created" }
+            check(hardwarePayments.find(approval.id) === approval) { "The hardware payment approval expired." }
+            val pczt = approval.proposalPczt
             val redactedPczt = proposalDataSource.redactPcztForSigner(pczt.clonePczt())
             try {
                 keystoneSDKProvider.generatePczt(pczt = redactedPczt.toByteArray())
@@ -265,10 +245,10 @@ class KeystoneProposalRepositoryImpl(
 
     override suspend fun parsePCZT(
         ur: UR,
-        approval: HardwarePaymentApproval?,
+        approval: HardwarePaymentApproval,
         permits: () -> Boolean,
-    ) =
-        withContext(Dispatchers.IO) {
+    ) {
+        val signature = withContext(Dispatchers.IO) {
             val parsed =
                 try {
                     keystoneSDKProvider.parsePczt(ur)
@@ -279,92 +259,29 @@ class KeystoneProposalRepositoryImpl(
             val stamp = parsed.readKeystoneFwStamp()
             val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
             val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
-            val logMessage = {
-                "Keystone firmware on signed PCZT: raw stamp ${stamp ?: "absent"}, normalized " +
-                    "${detected ?: "unknown"} (required ${KeystoneFirmwareVersion.MINIMUM_SUPPORTED}) -> $outcome"
-            }
             if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
-                Twig.warn(logMessage)
                 throw KeystoneFirmwareBelowMinimumException(detected)
-            } else {
-                Twig.info(logMessage)
             }
 
-            if (approval == null) {
-                pcztWithSignatures = Pczt(parsed)
-            } else {
-                check(permits() && hardwarePayments.acceptSignature(approval, Pczt(parsed))) {
-                    "The hardware payment approval expired."
-                }
-            }
+            Pczt(parsed)
         }
-
-    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
-    override suspend fun submit(): SubmitResult =
-        scope
-            .async {
-                val transactionProposal = transactionProposal.value
-                val pcztWithSignatures = pcztWithSignatures
-
-                if (transactionProposal == null || pcztWithSignatures == null) {
-                    val cause = IllegalStateException("Transaction proposal is null")
-                    submitState.update { SubmitProposalState.Result(SubmitResult.Error(cause)) }
-                    throw cause
-                } else {
-                    submitState.update { SubmitProposalState.Submitting }
-                    try {
-                        val prepared = checkNotNull(hardwarePayments.preparedPayment()) {
-                            "The payment has no signing preparation."
-                        }
-                        val pcztWithProofs = prepared.awaitProofs()
-                        check(prepared.proposal === transactionProposal &&
-                            hardwarePayments.preparedPayment() === prepared) {
-                            "The prepared payment changed."
-                        }
-                        if (transactionProposal is SwapTransactionProposal) {
-                            ZecSwapComposition.validate(transactionProposal.quote)
-                        }
-                        val result =
-                            proposalDataSource.submitTransaction(
-                                pcztWithProofs = pcztWithProofs,
-                                pcztWithSignatures = pcztWithSignatures
-                            )
-                        submitState.update { SubmitProposalState.Result(result) }
-                        result
-                    } catch (e: Exception) {
-                        val result = SubmitResult.Error(e)
-                        submitState.update { SubmitProposalState.Result(result) }
-                        throw e
-                    }
-                }
-            }.await()
-
-    @Suppress("TooGenericExceptionCaught")
-    override suspend fun submitHardwarePayment(
-        approval: HardwarePaymentApproval,
-        admission: PaymentSubmissionAdmission,
-    ): SubmitResult {
-        check(hardwarePayments.hasSignature(approval)) { "The approved payment has no signature." }
-        submitState.value = SubmitProposalState.Submitting
-        return try {
-            hardwarePayments.submit(approval, admission).also {
-                if (transactionProposal.value === approval.proposal) submitState.value = SubmitProposalState.Result(it)
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (transactionProposal.value === approval.proposal) {
-                submitState.value = SubmitProposalState.Result(SubmitResult.Error(error))
-            }
-            throw error
-        } finally {
-            hardwarePayments.finish(approval)
+        // Cancellation on return from IO must leave this approval available for a retry.
+        check(permits() && hardwarePayments.acceptSignature(approval, signature)) {
+            "The hardware payment approval expired."
         }
     }
 
     override suspend fun getTransactionProposal(): TransactionProposal = transactionProposal.filterNotNull().first()
 
-    override fun getProposalPCZT(): Pczt? = hardwarePayments.preparedPayment()?.pczt
+    override fun discardUnsigned(id: String) {
+        synchronized(transactionProposal) {
+            synchronized(hardwarePayments) {
+                if (id.isNotBlank() && hardwarePayments.unsignedApprovalId == id) {
+                    clearCurrent()
+                }
+            }
+        }
+    }
 
     override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
         if (transactionProposal.value === expected) clearCurrent()
@@ -376,7 +293,6 @@ class KeystoneProposalRepositoryImpl(
         hardwarePayments.clear()
         transactionProposal.update { null }
         submitState.update { null }
-        pcztWithSignatures = null
     }
 
     private fun replaceProposal(replacement: TransactionProposal?) = synchronized(transactionProposal) {
@@ -389,11 +305,11 @@ class KeystoneProposalRepositoryImpl(
             try {
                 block()
             } catch (e: TransactionProposalNotCreatedException) {
-                Twig.error(e) { "Unable to create proposal" }
+                Twig.error { "Unable to create proposal" }
                 replaceProposal(null)
                 throw e
             } catch (e: InsufficientFundsException) {
-                Twig.error(e) { "Insufficient funds" }
+                Twig.error { "Insufficient funds" }
                 replaceProposal(null)
                 throw e
             }

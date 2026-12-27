@@ -49,7 +49,6 @@ import co.electriccoin.zcash.ui.design.util.scaffoldPadding
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.LceRenderer
 import co.electriccoin.zcash.ui.screen.common.PrivacyDisclaimerCard
-import co.electriccoin.zcash.ui.screen.migration.component.MigrationFailureBottomSheet
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -58,13 +57,12 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 data class MigrationCompleteState(
     val totalTransferred: StringResource,
     val remainingDust: StringResource?,
-    val isDustLocked: Boolean,
+    val hasLockRecord: Boolean,
     val transfersProgress: StringResource,
     val duration: StringResource,
     val onDone: () -> Unit,
-    val onMigrateAnyway: () -> Unit,
-    val isMigrating: Boolean = false,
-    val failureSheet: co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState? = null,
+    val onReviewRemainder: () -> Unit,
+    val isOpeningReview: Boolean = false,
     // MOB-1750: true for a small leftover Orchard balance not tied to an unseen in-app migration
     // celebration ("You've moved to Ironwood" copy, no Transfers/Duration rows) — false for the
     // original post-migration celebration variant ("Migration Complete"), unchanged.
@@ -169,7 +167,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                         )
                     }
 
-                    state.isDustLocked -> {
+                    state.hasLockRecord -> {
                         Spacer(Modifier.height(20.dp))
                         LockedDisclaimer(dustAmount = state.remainingDust.getValue())
                         Spacer(Modifier.height(24.dp))
@@ -201,17 +199,10 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                         ZashiButton(
                             state =
                                 ButtonState(
-                                    text =
-                                        stringRes(
-                                            if (state.isMigrating) {
-                                                DesignR.string.migrationComplete_migrating
-                                            } else {
-                                                DesignR.string.migrationComplete_migrateAnyway
-                                            }
-                                        ),
-                                    onClick = state.onMigrateAnyway,
-                                    isEnabled = !state.isMigrating,
-                                    isLoading = state.isMigrating,
+                                    text = stringRes(DesignR.string.migrationComplete_reviewRemainder),
+                                    onClick = state.onReviewRemainder,
+                                    isEnabled = !state.isOpeningReview,
+                                    isLoading = state.isOpeningReview,
                                 ),
                             modifier = Modifier.fillMaxWidth(),
                             defaultPrimaryColors =
@@ -225,7 +216,7 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
                             state = ButtonState(
                                 text = stringRes(DesignR.string.migration_common_gotIt),
                                 onClick = state.onDone,
-                                isEnabled = !state.isMigrating,
+                                isEnabled = !state.isOpeningReview,
                             ),
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -234,7 +225,6 @@ fun MigrationCompleteView(state: MigrationCompleteState) {
             }
         }
     }
-    MigrationFailureBottomSheet(state.failureSheet)
 }
 
 @Composable
@@ -349,11 +339,11 @@ private fun PreviewWithDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = stringRes("0.00031 ZEC"),
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
-                    onMigrateAnyway = {},
+                    onReviewRemainder = {},
                 )
         )
     }
@@ -367,11 +357,11 @@ private fun PreviewWithLockedDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = stringRes("0.00031 ZEC"),
-                    isDustLocked = true,
+                    hasLockRecord = true,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
-                    onMigrateAnyway = {},
+                    onReviewRemainder = {},
                 )
         )
     }
@@ -385,11 +375,11 @@ private fun PreviewNoDust() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.458 ZEC"),
                     remainingDust = null,
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("5 of 5 sent"),
                     duration = stringRes("~24 hours"),
                     onDone = {},
-                    onMigrateAnyway = {},
+                    onReviewRemainder = {},
                 )
         )
     }
@@ -403,12 +393,12 @@ private fun PreviewResidueOnly() =
                 MigrationCompleteState(
                     totalTransferred = stringRes("12.45 ZEC"),
                     remainingDust = stringRes("0.008 ZEC"),
-                    isDustLocked = false,
+                    hasLockRecord = false,
                     transfersProgress = stringRes("0 of 0 sent"),
                     duration = stringRes("~0 hours"),
                     isResidueOnly = true,
                     onDone = {},
-                    onMigrateAnyway = {},
+                    onReviewRemainder = {},
                 )
         )
     }

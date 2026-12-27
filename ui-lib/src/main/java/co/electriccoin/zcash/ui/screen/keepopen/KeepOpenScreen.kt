@@ -1,7 +1,10 @@
 package co.electriccoin.zcash.ui.screen.keepopen
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.screen.common.KeepOpenView
 import kotlinx.serialization.Serializable
@@ -11,6 +14,8 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun KeepOpenScreen(args: KeepOpenArgs) {
     val viewModel = koinViewModel<KeepOpenVM> { parametersOf(args.flow) }
+    val visit = rememberScreenVisit(LocalLifecycleOwner.current)
+    SideEffect { viewModel.onVisit(visit) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     KeepOpenView(state)
 }

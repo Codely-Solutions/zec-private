@@ -28,8 +28,8 @@ import kotlin.test.assertNull
  * 2. In-flight IMMEDIATE staleness — while a send-max IMMEDIATE sweep is in flight (broadcast but
  *    not yet confirmed) the banner still reads "Migrate required" because [migrationMessageFor] sees
  *    the pre-confirmation orchardBalance (still ≥ MIGRATION_RESIDUAL_MIN_ZATOSHI) combined with
- *    no-run, and fires the REQUIRED branch. The reactive [getOrchardBalance.observe()] fix
- *    (committed in the observeMigrationMessage() comment) only removes the *one-shot* problem;
+ *    no-run, and fires the REQUIRED branch. Observing the selected account’s live Orchard balance
+ *    only removes the one-shot problem.
  *    it does not remove the gap that exists between broadcast and first confirmation, during which
  *    balance is non-zero and the IMMEDIATE is invisible to [migrationMessageFor] (it bypasses the
  *    migration engine entirely — no MigrationState row, no plan row). These tests pin the current
@@ -181,7 +181,7 @@ class MigrationBannerStateTest {
      *   - sdkState == null (or NotStarted), no-run.
      *   - → [migrationMessageFor] fires the "orchardBalance >= min && no-run" branch: "Migrate required".
      *
-     * The reactive [getOrchardBalance.observe()] fix (see observeMigrationMessage()) eliminated the
+     * Observing the selected account’s live Orchard balance eliminated the
      * one-shot stale problem where the balance was read once and never updated. But it does NOT
      * eliminate this gap: for the entire duration between broadcast and first confirmation, the balance
      * is non-zero (unconfirmed funds are still counted as part of orchardBalance until the tx mines),
@@ -315,7 +315,10 @@ class MigrationBannerStateTest {
                 attentionRangeText = "1",
             )
         // Must be a plain InProgress banner with no attention fields.
-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
         assertNull(result?.attentionKind)
         assertNull(result?.attentionRangeText)
     }
@@ -352,7 +355,10 @@ class MigrationBannerStateTest {
         // Still the InProgress branch (isRunActive flips false, but completedCount/totalCount are
         // still populated from the snapshot) — NOT the bare "Migrate now" no-run branches further
         // down, which never fire because `when` returns on the first match.
-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 
     /**
@@ -389,7 +395,10 @@ class MigrationBannerStateTest {
             )
         // Full equality also asserts isReadyToSend == false (the data class default) — the
         // ready-to-send branch must not have fired despite its other preconditions being met.
-        assertEquals(MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = false, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 
     // ─── §5 Per-note dust gate (Kris Nuttycombe's formula) ────────────────────
@@ -607,6 +616,9 @@ class MigrationBannerStateTest {
                 hasSeenComplete = false,
                 orchardBalanceZatoshi = null,
             )
-        assertEquals(MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2), result)
+        assertEquals(
+            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 2, confirmedCount = 1),
+            result,
+        )
     }
 }

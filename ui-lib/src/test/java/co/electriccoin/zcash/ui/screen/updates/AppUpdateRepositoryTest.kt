@@ -304,6 +304,21 @@ class AppUpdateRepositoryTest {
         assertEquals(200, recreated.currentOffer()?.versionCode)
     }
 
+    @Test
+    fun oversizedUtf8ReleaseIsRefusedAndManualRetryCanRecover(): Unit = runBlocking {
+        val notes = "é".repeat(600_000)
+        val large = releaseMetadata(200).dropLast(1) + ""","notes":"$notes"}"""
+        assertEquals(200, UpdatePolicy.parse(large).versionCode)
+        val provider = UpdateTestClientProvider { large }
+        val repository = AppUpdateRepository(context, provider)
+        repository.check()
+        assertIs<AppUpdateState.Failed>(repository.state.value)
+        assertNull(repository.currentOffer())
+        provider.reply = { releaseMetadata(200) }
+        repository.check(manual = true)
+        assertEquals(200, repository.currentOffer()?.versionCode)
+    }
+
     private fun installVersion(code: Long) {
         val info = PackageInfo().apply {
             packageName = PRODUCTION_PACKAGE

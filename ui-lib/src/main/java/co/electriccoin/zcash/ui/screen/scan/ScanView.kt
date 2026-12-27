@@ -79,6 +79,7 @@ fun ScanView(
     invalidQrText: String? = null,
     infoText: String? = null,
     cameraVisitKey: Any? = Unit,
+    cameraAvailable: Boolean = true,
     onPickImage: (() -> ((ImageToQrCodeResult?) -> Unit)?)? = null,
     onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)? = { null },
 ) = ZcashTheme(appearanceMode = AppearanceMode.DARK) {
@@ -99,7 +100,7 @@ fun ScanView(
             )
         }
 
-    val (scanState, setScanState) =
+    val (cameraState, setScanState) =
         if (LocalInspectionMode.current) {
             remember {
                 mutableStateOf(ScanScreenState.Scanning)
@@ -116,6 +117,7 @@ fun ScanView(
             }
         }
 
+    val scanState = if (cameraAvailable) cameraState else ScanScreenState.Failed
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { _ ->
@@ -133,6 +135,7 @@ fun ScanView(
                 invalidQrText = invalidQrText,
                 infoText = infoText,
                 permissionState = permissionState,
+                cameraAvailable = cameraAvailable,
                 scanState = scanState,
                 setScanState = setScanState,
                 cameraVisitKey = cameraVisitKey,
@@ -196,6 +199,7 @@ private fun ScanMainContent(
     invalidQrText: String?,
     infoText: String?,
     permissionState: PermissionState,
+    cameraAvailable: Boolean,
     scanState: ScanScreenState,
     setScanState: (ScanScreenState) -> Unit,
     cameraVisitKey: Any?,
@@ -204,6 +208,7 @@ private fun ScanMainContent(
     onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)?,
 ) {
     when {
+        !cameraAvailable -> Unit
         (!permissionState.status.isGranted) -> {
             setScanState(ScanScreenState.Permission)
             if (permissionState.status.shouldShowRationale) {
@@ -261,6 +266,19 @@ private fun ScanMainContent(
                 }
             }
         )
+
+    val openGallery: () -> Unit = {
+        val handler = onPickImage?.invoke()
+        if (onPickImage == null || handler != null) {
+            launchGalleryPicker(imageHandler, handler, { galleryLauncher.launch("image/*") }) {
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.gallery_unavailable,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     ConstraintLayout(modifier = modifier) {
         val cutoutWidth by remember {
@@ -358,18 +376,7 @@ private fun ScanMainContent(
                     ScanImageButton(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
-                        onClick = {
-                            val handler = onPickImage?.invoke()
-                            if (onPickImage == null || handler != null) {
-                                launchGalleryPicker(imageHandler, handler, { galleryLauncher.launch("image/*") }) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        R.string.gallery_unavailable,
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        }
+                        onClick = openGallery,
                     )
 
                     Spacer(modifier = Modifier.width(16.dp))
@@ -409,7 +416,7 @@ private fun ScanMainContent(
                     }
         )
 
-        Box(
+        if (cameraAvailable) Box(
             modifier =
                 Modifier
                     .constrainAs(frame) {
@@ -447,6 +454,8 @@ private fun ScanMainContent(
                 onOpenSettings = onOpenSettings,
                 scanState = scanState,
                 onPaste = onPaste,
+                onImport = openGallery.takeIf { onPickImage != null && scanState != ScanScreenState.Scanning },
+                cameraAvailable = cameraAvailable,
                 invalidQrText = invalidQrText,
                 infoText = infoText,
                 modifier =

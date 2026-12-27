@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.setup
 
+import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import cash.z.ecc.android.sdk.MigrationAvailability
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -71,11 +72,13 @@ class MigrationSetupVMGateTest {
     private val router = mockk<NavigationRouter>(relaxed = true)
     private val route = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>(relaxed = true)
     private val selected = MutableStateFlow<WalletAccount?>(spendable)
+    private val notice = mockk<MigrationUpgradeNoticeStorageProvider>(relaxed = true)
     private var current = true
     private val writes = mockk<MigrationWalletWrites> {
         every { captureSelected() } returns owner
         every { currentAccount(owner) } answers { if (current) spendable else null }
         coEvery { capturePermit(owner) } returns { current }
+        coEvery { updateForOwner(owner, any()) } coAnswers { current && secondArg<suspend () -> Boolean>()() }
     }
 
     private fun vm(gateInfo: suspend () -> MigrationGateInfo) =
@@ -103,7 +106,7 @@ class MigrationSetupVMGateTest {
                 mockk<GetMigrationGateInfoUseCase> {
                     coEvery { this@mockk() } coAnswers { gateInfo() }
                 },
-            migrationUpgradeNotice = mockk(relaxed = true),
+            migrationUpgradeNotice = notice,
         )
 
     @Test
@@ -113,6 +116,7 @@ class MigrationSetupVMGateTest {
             val answer = CompletableDeferred<Any>()
             coEvery { route(MigrationMode.IMMEDIATE, owner.accountKey) } coAnswers { answer.await() }
             val vm = vm { open }
+            io.mockk.coVerify(exactly = 1) { notice.clear(owner.accountKey) }
             backgroundScope.launch(UnconfinedTestDispatcher(scheduler)) { vm.state.collect { } }
             assertNotNull(vm.state.value.content).onModeChange(MigrationMode.IMMEDIATE)
             assertNotNull(vm.state.value.content).onConfirm()

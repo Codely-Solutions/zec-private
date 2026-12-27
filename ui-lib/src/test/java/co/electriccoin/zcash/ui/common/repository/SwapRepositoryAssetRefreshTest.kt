@@ -16,15 +16,83 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import co.electriccoin.zcash.ui.common.model.SwapMode
+import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import java.math.BigDecimal
+import io.mockk.every
+import kotlin.test.assertIs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SwapRepositoryAssetRefreshTest {
     private val zec = SwapAssetTestFixture.zecAsset()
     private val btc = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
+
+    private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
+        every { provider } returns "near"
+        every { mode } returns SwapMode.FLEX_INPUT
+        every { depositAddress } returns "deposit"
+        every { origin } returns SwapAssetTestFixture.simpleAsset()
+        every { destination } returns SwapAssetTestFixture.zecSimpleAsset()
+    }
+
+    @Test
+    fun existingDepositRecoversOnlyAfterNativeUnitsAreCorrected() = runTest {
+        val invalid = SwapAssetTestFixture.asset("zec", "zec", decimals = 9)
+        val cached = SwapAssetTestFixture.asset("zec", "zec", usdPrice = null, decimals = 9)
+        val cache = mockk<SwapAssetCacheProvider>(relaxed = true) {
+            coEvery { get() } returns listOf(cached, SwapAssetTestFixture.asset(usdPrice = null))
+        }
+        val status = mockk<SwapQuoteStatus> {
+            every { originAsset } returns btc
+            every { destinationAsset } returns zec
+        }
+        val live = CompletableDeferred<List<SwapAsset>>()
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } coAnswers { live.await() }
+            coEvery { checkSwapStatus("deposit", listOf(btc, zec)) } returns status
+        }
+        val repository = repository(source, cache)
+        val metadata = incomingDeposit()
+        val loading = backgroundScope.async { repository.requestRefreshAssetsOnce() }
+        runCurrent()
+        assertNull(repository.assets.value.statusAssets())
+        live.complete(listOf(invalid, btc))
+        loading.await()
+        assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }
+        coVerify(exactly = 0) { source.checkSwapStatus(any(), any()) }
+
+        coEvery { source.getSupportedTokens() } returns listOf(zec, btc)
+        assertEquals(status, repository.checkSwapStatus(metadata))
+        assertNull(repository.assets.value.error)
+        coVerify(exactly = 1) { source.checkSwapStatus(any(), any()) }
+    }
+
+    @Test
+    fun missingPricesBlockTradingButKeepExistingDepositsTrackable() = runTest {
+        val unpriced = SwapAssetTestFixture.asset(usdPrice = BigDecimal("0.00"))
+        val negative = SwapAssetTestFixture.asset("eth", "eth", usdPrice = BigDecimal("-1"))
+        val status = mockk<SwapQuoteStatus> {
+            every { originAsset } returns unpriced
+            every { destinationAsset } returns zec
+        }
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } returns listOf(zec, unpriced, negative)
+            coEvery { checkSwapStatus("deposit", listOf(unpriced, negative, zec)) } returns status
+        }
+        val repository = repository(source)
+        repository.assets.value = SwapAssetTestFixture.assetsData(data = emptyList())
+        val metadata = incomingDeposit()
+        assertEquals(status, repository.checkSwapStatus(metadata))
+        assertEquals(emptyList(), repository.assets.value.data)
+        assertIs<SwapAssetsUnavailableException>(repository.assets.value.error)
+        assertEquals(status, repository.checkSwapStatus(metadata))
+        coVerify(exactly = 1) { source.getSupportedTokens() }
+    }
 
     @Test
     fun clearDuringSharedRefreshLetsOneShotCallerRetry() =

@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.DebugDBArgs
-import co.electriccoin.zcash.ui.screen.advancedsettings.debug.orchardbalance.DebugOrchardBalanceArgs
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.text.DebugTextArgs
 import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixArgs
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,36 +58,24 @@ class DebugVM(
     private fun items(isBypassEnabled: Boolean) =
         listOf(
             ListItemState(
-                // bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                // smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
                 title = stringRes("Get Current Ephemeral Address"),
                 onClick = ::onGetEphemeralAddressClick
             ),
             ListItemState(
-                // bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                // smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
                 title = stringRes("Generate an Ephemeral Address"),
                 onClick = ::onGenerateEphemeralAddressClick
             ),
             ListItemState(
-                // bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                // smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
                 title = stringRes("Discover Funds"),
                 onClick = ::onDiscoverFundsClick
             ),
             ListItemState(
-                // bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                // smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
                 title = stringRes("Query Database"),
                 onClick = ::onQueryDatabaseClick
             ),
             ListItemState(
                 title = stringRes("Current Shield Addresses"),
                 onClick = ::onCurrentShieldAddressesClick
-            ),
-            ListItemState(
-                title = stringRes("Set Mock Orchard Balance (Migration)"),
-                onClick = ::onSetMockOrchardBalanceClick
             ),
             ListItemState(
                 title = stringRes("Migration restart"),
@@ -194,8 +181,6 @@ class DebugVM(
     private fun onDiscoverFundsClick() = navigationRouter.forward(EphemeralHotfixArgs(null))
 
     private fun onQueryDatabaseClick() = navigationRouter.forward(DebugDBArgs)
-
-    private fun onSetMockOrchardBalanceClick() = navigationRouter.forward(DebugOrchardBalanceArgs)
 
     /**
      * Wipes the current account's in-progress migration entirely — the engine's own run (see

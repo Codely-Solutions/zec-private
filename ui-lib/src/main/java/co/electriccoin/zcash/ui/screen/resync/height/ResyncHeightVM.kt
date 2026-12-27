@@ -6,7 +6,7 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
-import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -15,9 +15,10 @@ import co.electriccoin.zcash.ui.common.usecase.ResyncErrorMapperUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
-import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
+import co.electriccoin.zcash.ui.screen.common.heightField
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+import co.electriccoin.zcash.ui.screen.common.birthdayHeight
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,11 +43,7 @@ class ResyncHeightVM(
         blockHeight: NumberTextFieldInnerState,
         isConfirming: Boolean,
     ): BlockHeightState {
-        val isHigherThanSaplingActivationHeight =
-            blockHeight.amount
-                ?.let { it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value }
-                ?: false
-        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
+        val height = blockHeight.birthdayHeight()
 
         return BlockHeightState(
             title = stringRes(R.string.resyncWallet_title),
@@ -60,26 +57,33 @@ class ResyncHeightVM(
             primaryButton =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
-                    onClick = ::onConfirmClick,
-                    isEnabled = isValid && !isConfirming,
+                    onClick = { onConfirmClick(height) },
+                    isEnabled = height != null && !isConfirming,
                     isLoading = isConfirming,
                     hapticFeedbackType = HapticFeedbackType.Confirm,
                 ),
             secondaryButton = null,
-            blockHeight = NumberTextFieldState(innerState = blockHeight, onValueChange = ::onValueChanged),
+            blockHeight = blockHeight.heightField(
+                isEnabled = !isConfirming,
+                onValueChange = ::onValueChanged,
+            ),
         )
     }
 
-    private fun onConfirmClick() {
-        val heightValue = blockHeightText.value.amount?.toLong() ?: return
-        confirmLce.execute {
-            confirmResync(BlockHeight.new(heightValue))
+    private fun onConfirmClick(height: Long?) {
+        if (height == null || blockHeightText.value.birthdayHeight() != height) return
+        confirmLce.guardLoading {
+            confirmLce.execute {
+                if (blockHeightText.value.birthdayHeight() == height) check(confirmResync(BlockHeight.new(height)))
+            }
         }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
 
-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
+    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
 
-    private fun onValueChanged(state: NumberTextFieldInnerState) = blockHeightText.update { state }
+    private fun onValueChanged(state: NumberTextFieldInnerState) = confirmLce.guardLoading {
+        blockHeightText.update { state }
+    }
 }

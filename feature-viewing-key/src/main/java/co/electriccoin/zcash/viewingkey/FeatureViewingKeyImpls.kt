@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavContributor
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.dialogComposable
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletBranding
@@ -33,6 +34,9 @@ import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKScreen
  * The module's own copy and images for everything ui-lib shows about a view-only account.
  */
 internal class ViewOnlyContentImpl : ViewOnlyContent {
+    override fun giftDestination(walletName: StringResource) =
+        stringRes(R.string.view_only_gift_destination, walletName)
+
     override val accountIcon: Int = R.drawable.view_only_ic_avatar_eye
 
     override val defaultAccountName = stringRes(R.string.view_only_account_default_name)
@@ -56,8 +60,6 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
     override val receiveTransparentTitle = stringRes(R.string.view_only_receive_transparent_title)
 
     override val integrationsDisabledInfo = stringRes(R.string.view_only_integrations_disabled_info)
-
-    override val taxExportFileNamePrefix = "View_Only"
 
     override val enrollmentBranding =
         HWWalletBranding(

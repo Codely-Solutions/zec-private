@@ -70,6 +70,26 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun fieldPasteClearsOnlyTheValidatedWholePhraseFromTheObservedClip() = runVmTest {
+        val vm = vm()
+        val field = vm.state.first { it != null }!!.seed.values.first()
+        val value = words.joinToString(" ")
+        val owner = PasteOwner(11L, value)
+        vm.fieldPaste.onRead(PasteOwner(10L, "invalid input"))
+        field.onValueChange(SeedWordInnerTextFieldState("invalid input"))
+        vm.fieldPaste.onRead(owner)
+        field.onValueChange(SeedWordInnerTextFieldState("manual"))
+        field.onValueChange(SeedWordInnerTextFieldState(value))
+        verify(exactly = 0) { clearClipboard(any()) }
+
+        vm.fieldPaste.onRead(owner)
+        field.onValueChange(SeedWordInnerTextFieldState(value))
+        field.onValueChange(SeedWordInnerTextFieldState(value))
+        verify(exactly = 1) { clearClipboard(owner) }
+        verify(exactly = 0) { readClipboard() }
+    }
+
+    @Test
     fun explicitPasteNormalizesWhitespaceAndCaseThenClearsUnchangedClip() = runVmTest {
         val pasted = " \n" + words.joinToString("\t\n\u00a0") { it.uppercase() } + " \r\n"
         every { readClipboard() } returns paste(pasted)
@@ -139,6 +159,41 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun individualWordsUseTheSameCaseRulesAsAPastedPhrase() = runVmTest {
+        val vm = vm()
+        val fields = vm.state.first { it != null }!!.seed.values
+        fields.forEach { it.onValueChange(SeedWordInnerTextFieldState("  FIXTURE ")) }
+        assertTrue(vm.state.first { it?.nextButton != null }!!.seed.values.all { it.innerState.value == "fixture" })
+    }
+
+    @Test
+    fun failedReplacementRevokesSessionAndSelectionCannotReenableTheOldPhrase() = runVmTest {
+        val route = slot<RestoreHeight>()
+        every { navigation.forward(capture(route)) } returns Unit
+        every { readClipboard() } returns paste(words.joinToString(" "))
+        val vm = vm()
+        vm.state.first { it != null }!!.pasteButton!!.onClick()
+        val ready = vm.state.first { it?.nextButton != null }!!
+        ready.nextButton!!.onClick()
+        advanceUntilIdle()
+        val session = route.captured.sessionId
+        val field = ready.seed.values.first()
+        field.onValueChange(SeedWordInnerTextFieldState("not a valid replacement"))
+        assertNull(vm.restoreSession.resolve(session))
+        val rejected = vm.state.first { it?.isPasteError == true }!!
+        field.onValueChange(field.innerState.copy(selection = TextSelection.End))
+        val moved = vm.state.first { it?.seed?.values?.first()?.innerState?.selection == TextSelection.End }!!
+        assertTrue(moved.isPasteError)
+        assertNull(moved.nextButton)
+        ready.nextButton.onClick()
+        advanceUntilIdle()
+        verify(exactly = 1) { navigation.forward(any()) }
+        rejected.pasteButton!!.onClick()
+        vm.state.first { it?.nextButton != null }
+        assertNull(vm.restoreSession.resolve(session))
+    }
+
+    @Test
     fun selectionOnlyChangesPreserveTheAcceptedRestoreSession() = runVmTest {
         val route = slot<RestoreHeight>()
         every { navigation.forward(capture(route)) } returns Unit
@@ -167,11 +222,21 @@ class RestoreSeedPasteTest {
         vm.state.first { it != null }!!.pasteButton!!.onClick()
         val accepted = vm.state.first { it?.nextButton != null }!!
         assertTrue(accepted.seed.values.map { it.innerState.value } == generated)
+        val last = accepted.seed.values.last()
+        last.onValueChange(SeedWordInnerTextFieldState(generated.first()))
+        val invalid = vm.state.first { it?.isPhraseError == true }!!
+        assertNull(invalid.nextButton)
+        assertFalse(invalid.isPasteError)
+        last.onValueChange(SeedWordInnerTextFieldState(""))
+        assertFalse(vm.state.first { it?.seed?.values?.last()?.innerState?.value == "" }!!.isPhraseError)
+        last.onValueChange(last.innerState)
+        assertFalse(vm.state.first { it?.nextButton != null }!!.isPhraseError)
         every { readClipboard() } returns paste(List(24) { generated.first() }.joinToString(" "))
         accepted.pasteButton!!.onClick()
         val rejected = vm.state.first { it?.isPasteError == true }!!
         assertTrue(rejected.seed.values.map { it.innerState.value } == generated)
         assertNull(rejected.nextButton)
+        assertFalse(rejected.isPhraseError)
     }
 
     private fun runVmTest(block: suspend TestScope.() -> Unit) = runTest {

@@ -24,6 +24,39 @@ class TaxExportViewTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    fun chooseYearToDateBeforeSharing() {
+        val app = RuntimeEnvironment.getApplication()
+        val selected = androidx.compose.runtime.mutableIntStateOf(2025)
+        var shared: Int? = null
+        var currentYear = 2025
+        compose.setContent {
+            val year = selected.intValue
+            ZcashTheme {
+                TaxExportView(
+                    TaxExportState(
+                        text = stringRes(R.string.taxExport_desc, app.getString(R.string.accounts_zashi)),
+                        exportButton = ButtonState(text = stringRes(R.string.taxExport_download)) { shared = year },
+                        onBack = {},
+                        years = { 2016..currentYear },
+                        year = year,
+                        onYear = { selected.intValue = it },
+                    )
+                )
+            }
+        }
+        val previous = app.getString(R.string.taxExport_ytd, "2025")
+        compose.runOnIdle { currentYear++ }
+        compose.onNodeWithText(app.getString(R.string.taxExport_year, previous)).performClick()
+        compose.onNodeWithText("2025").assertIsDisplayed()
+        val ytd = app.getString(R.string.taxExport_ytd, "2026")
+        compose.onNodeWithText(ytd).assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.taxExport_year, ytd)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.taxExport_download)).performClick()
+        compose.runOnIdle { assertEquals(2026, shared) }
+    }
+
+    @Test
     fun failureLeavesExplanationAndRetryVisible() {
         val app = RuntimeEnvironment.getApplication()
         var retries = 0
@@ -31,7 +64,7 @@ class TaxExportViewTest {
             text = stringRes(R.string.taxExport_desc, app.getString(R.string.accounts_zashi)),
             exportButton = ButtonState(text = stringRes(R.string.taxExport_download), onClick = { retries++ }),
             onBack = {},
-            failed = true
+            error = stringRes(R.string.taxExport_failed)
         )
         compose.setContent { ZcashTheme { TaxExportView(state) } }
         compose.onNodeWithText(app.getString(R.string.taxExport_failed)).assertIsDisplayed()
@@ -46,9 +79,12 @@ class TaxExportViewTest {
             text = stringRes(R.string.taxExport_desc, app.getString(R.string.accounts_zashi)),
             exportButton = ButtonState(text = stringRes(R.string.taxExport_download), onClick = {}),
             onBack = {},
-            missingFee = true
+            error = stringRes(R.string.taxExport_missingFee)
         )
-        compose.setContent { ZcashTheme { TaxExportView(state) } }
+        val current = androidx.compose.runtime.mutableStateOf(state)
+        compose.setContent { ZcashTheme { TaxExportView(current.value) } }
         compose.onNodeWithText(app.getString(R.string.taxExport_missingFee)).assertIsDisplayed()
+        compose.runOnIdle { current.value = state.copy(error = stringRes(R.string.taxExport_missingDate)) }
+        compose.onNodeWithText(app.getString(R.string.taxExport_missingDate)).assertIsDisplayed()
     }
 }

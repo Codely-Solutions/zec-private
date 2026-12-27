@@ -19,7 +19,6 @@ internal fun ReportableException.Companion.new(
 
     return ReportableException(
         throwable.javaClass.name,
-        throwable.stackTraceToString(),
         versionName,
         isUncaught,
         clock.now()
@@ -28,10 +27,7 @@ internal fun ReportableException.Companion.new(
 
 internal fun ReportableException.toBundle() =
     Bundle().apply {
-        // Although Exception is Serializable, some Kotlin Coroutines exception classes break this
-        // API contract.  Therefore we have to convert to a string here.
-        putSerializable(ReportableException.EXTRA_STRING_CLASS_NAME, exceptionClass)
-        putSerializable(ReportableException.EXTRA_STRING_TRACE, exceptionTrace)
+        putString(ReportableException.EXTRA_STRING_CLASS_NAME, exceptionClass)
         putString(ReportableException.EXTRA_STRING_APP_VERSION, appVersion)
         putBoolean(ReportableException.EXTRA_BOOLEAN_IS_UNCAUGHT, isUncaught)
         putLong(ReportableException.EXTRA_LONG_WALLTIME_MILLIS, time.toEpochMilliseconds())
@@ -39,19 +35,15 @@ internal fun ReportableException.toBundle() =
 
 internal fun ReportableException.Companion.fromBundle(bundle: Bundle): ReportableException {
     val className = bundle.getString(EXTRA_STRING_CLASS_NAME)!!
-    val trace = bundle.getString(EXTRA_STRING_TRACE)!!
     val appVersion = bundle.getString(EXTRA_STRING_APP_VERSION)!!
     val isUncaught = bundle.getBoolean(EXTRA_BOOLEAN_IS_UNCAUGHT, false)
     val time = Instant.fromEpochMilliseconds(bundle.getLong(EXTRA_LONG_WALLTIME_MILLIS, 0))
 
-    return ReportableException(className, trace, appVersion, isUncaught, time)
+    return ReportableException(className, appVersion, isUncaught, time)
 }
 
 private val ReportableException.Companion.EXTRA_STRING_CLASS_NAME
     get() = "co.electriccoin.zcash.crash.extra.STRING_CLASS_NAME" // $NON-NLS-1$
-
-private val ReportableException.Companion.EXTRA_STRING_TRACE
-    get() = "co.electriccoin.zcash.crash.extra.STRING_TRACE" // $NON-NLS-1$
 
 private val ReportableException.Companion.EXTRA_STRING_APP_VERSION: String
     get() = "co.electriccoin.zcash.crash.extra.STRING_APP_VERSION" // $NON-NLS-1$

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ class UpdateSwapActivityMetadataUseCase(
     private val accounts: AccountDataSource,
     private val metadata: MetadataRepository,
     private val getSwapStatus: GetSwapStatusUseCase,
+    private val wallet: WalletWriteAccess,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val polling = SwapActivityPolling(scope)
@@ -43,14 +45,16 @@ class UpdateSwapActivityMetadataUseCase(
             is ActivityData.BySwap -> activity.swap
             is ActivityData.ByTransaction -> activity.metadata.swapMetadata
         }
-        if (swap == null || swap.status.isTerminal) return
+        if (swap == null || !swap.needsBackgroundRefresh) return
+        val version = wallet.token()
         val id = selectedId() ?: return
         val revision = accounts.selectionRevision
         val deposit = swap.depositAddress
-        polling.start(id, revision, deposit) {
+        val current = { wallet.permits(version) && accounts.selectionRevision == revision && selectedId() == id }
+        polling.start(id, revision, deposit, current) {
             val tracked = metadata.trackedSwap(deposit) ?: return@start false
-            val sameAccount = tracked.account.sdkAccount.accountUuid == id && accounts.selectionRevision == revision
-            if (!sameAccount || !tracked.current() || tracked.saved.status.isTerminal) {
+            val sameAccount = tracked.account.sdkAccount.accountUuid == id && current()
+            if (!sameAccount || !tracked.current() || !tracked.saved.needsBackgroundRefresh) {
                 false
             } else {
                 getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()
@@ -73,11 +77,19 @@ internal class SwapActivityPolling(private val scope: CoroutineScope) {
         stale.forEach { it.cancel() }
     }
 
-    fun start(account: AccountUuid, revision: Long, deposit: String, poll: suspend () -> Boolean) {
+    fun start(
+        account: AccountUuid,
+        revision: Long,
+        deposit: String,
+        current: () -> Boolean = { true },
+        poll: suspend () -> Boolean,
+    ) {
         val key = Key(account, revision, deposit)
         val job = synchronized(jobs) {
             if (jobs[key]?.isCompleted == false) return
-            scope.launch(start = CoroutineStart.LAZY) { repeatUntilSettled(poll) }.also { jobs[key] = it }
+            scope.launch(start = CoroutineStart.LAZY) {
+                repeatUntilSettled { current() && poll() }
+            }.also { jobs[key] = it }
         }
         job.invokeOnCompletion { synchronized(jobs) { jobs.remove(key, job) } }
         job.start()

@@ -38,7 +38,7 @@ class ResponseWithNearErrorException(
     override val cause: ResponseException
 ) : ResponseException(
         response = cause.response,
-        cachedResponseText = "Code: ${cause.response.status}, message: ${error.message}"
+        cachedResponseText = "Quote service error"
     )
 
 class KtorNearApiProvider(
@@ -75,7 +75,10 @@ class KtorNearApiProvider(
 
     override suspend fun checkSwapStatus(depositAddress: String): SwapStatusResponseDto =
         execute {
+            val admission = kotlinx.coroutines.currentCoroutineContext()[QuoteAdmission]
+            admission?.requireCurrent()
             get("https://1click.chaindefuser.com/v0/status") {
+                admission?.let { attributes.put(QuoteAdmission.attribute, it) }
                 contentType(ContentType.Application.Json)
                 parameter("depositAddress", depositAddress)
             }.body()
@@ -95,7 +98,7 @@ class KtorNearApiProvider(
                     block(client)
                 } catch (e: ResponseException) {
                     val response = e.response
-                    val error: ErrorDto? = runCatching { response.body<ErrorDto?>() }.getOrNull()
+                    val error: ErrorDto? = runCatchingRecoverable { response.body<ErrorDto?>() }.getOrNull()
                     if (error != null) {
                         throw ResponseWithNearErrorException(error = error, cause = e)
                     } else {

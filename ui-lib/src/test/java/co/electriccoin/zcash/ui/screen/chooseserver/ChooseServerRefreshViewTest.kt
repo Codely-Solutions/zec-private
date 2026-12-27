@@ -7,6 +7,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
+import co.electriccoin.zcash.ui.common.component.EndpointTextFieldState
+import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.RadioButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -26,6 +29,34 @@ class ChooseServerRefreshViewTest {
     val compose = createComposeRule()
 
     private val refreshLabel get() = RuntimeEnvironment.getApplication().getString(R.string.serverSetup_refresh)
+
+    @Test
+    fun malformedCustomServerShowsHowToCorrectTheAddress() {
+        val initial = emptyBenchmark(manual = true) {}
+        val field = EndpointTextFieldState(
+            innerState = EndpointTextFieldInnerState(
+                innerTextFieldState = InnerTextFieldState(value = stringRes("example.com:")),
+            ),
+            defaultEndpointError = stringRes(R.string.server_address_format),
+            onValueChange = {},
+        )
+        val custom = ServerState.Custom(
+            key = "custom",
+            radioButtonState = RadioButtonState(stringRes("custom"), isChecked = true, onClick = {}),
+            newServerTextFieldState = field,
+            badge = null,
+            isExpanded = true,
+        )
+        val state = initial.copy(
+            fastest = initial.fastest.copy(visible = false),
+            other = initial.other.copy(servers = listOf(custom)),
+            saveButton = initial.saveButton.copy(isEnabled = false),
+        )
+        compose.setContent { ZcashTheme { ChooseServerView(state) } }
+        val message = RuntimeEnvironment.getApplication().getString(R.string.server_address_format)
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+    }
 
     @Test
     fun emptyManualBenchmarkCanBeRefreshed() {
@@ -50,6 +81,9 @@ class ChooseServerRefreshViewTest {
             ),
         )
         compose.setContent { ZcashTheme { ChooseServerView(state.copy(connectionMode = modes)) } }
+        val notice = RuntimeEnvironment.getApplication().getString(R.string.choose_server_multi_server_info)
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsDisplayed()
         compose.onNodeWithText(title).assertIsDisplayed().performClick()
         compose.onNodeWithText(refreshLabel).assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, clicks) }

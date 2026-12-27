@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -209,10 +208,6 @@ private fun ConnectionOption(option: RadioButtonState, badge: StringResource? = 
 
 @Composable
 private fun ErrorDialog(dialogState: ServerDialogState) {
-    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
-    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
-    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
-
     when (dialogState) {
         is ServerDialogState.Validation -> {
             AppAlertDialog(
@@ -222,15 +217,6 @@ private fun ErrorDialog(dialogState: ServerDialogState) {
                         Modifier.verticalScroll(rememberScrollState())
                     ) {
                         Text(dialogState.state.text.getValue())
-
-                        if (dialogState.reason != null) {
-                            Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
-
-                            Text(
-                                text = dialogState.reason.getValue(),
-                                fontStyle = FontStyle.Italic
-                            )
-                        }
                     }
                 },
                 confirmButtonText =
@@ -632,7 +618,6 @@ private fun ChooseServerPreviewValidationDialog() =
                             title = stringRes("title"),
                             text = stringRes("text"),
                         ),
-                    reason = stringRes("reason")
                 )
         )
     }

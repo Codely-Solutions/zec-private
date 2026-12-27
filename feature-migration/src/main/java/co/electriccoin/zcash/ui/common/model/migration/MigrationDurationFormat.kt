@@ -40,8 +40,7 @@ fun formatMigrationDuration(
     val minutesPastHour = (seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
     return when {
         seconds < SECONDS_PER_HOUR -> "~${seconds / SECONDS_PER_MINUTE} min"
-        !fineGrained -> "~$hours ${if (hours == 1L) "hour" else "hours"}"
-        minutesPastHour == 0L -> "~$hours h"
+        !fineGrained || minutesPastHour == 0L -> "~$hours h"
         else -> "~$hours h $minutesPastHour min"
     }
 }

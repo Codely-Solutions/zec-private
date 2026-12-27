@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.stateIn
+import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
 import co.electriccoin.zcash.ui.common.usecase.PasteOwner
@@ -28,6 +30,7 @@ class PasteGiftCardLinkVM(
     /** The field's text as entered. */
     private val text = MutableStateFlow("")
 
+    internal val fieldPaste = FieldPaste()
     private var pasteOwner: PasteOwner? = null
 
     private var hasContinued = false
@@ -61,24 +64,26 @@ class PasteGiftCardLinkVM(
     }
 
     private fun onValueChange(value: String) {
-        if (text.value == value) return
+        val owner = fieldPaste.take(value)?.takeIf { containsGift(value) }
+        if (text.value == value && owner == null) return
+        if (owner != null) pasteOwner = owner
         editVersion++
         text.value = value
     }
 
+    // A pasted message can include a gift even when the user still needs to remove surrounding text.
+    private fun containsGift(value: String) = GiftCardSecretDetector.containsPastedGift(value)
+
     private fun onPasteClick() {
+        fieldPaste.onRead(null)
         val pasted = readClipboardText() ?: return
         // Another copy can have identical text and still invalidate a queued exit.
         editVersion++
-        pasteOwner = pasted.owner
+        pasteOwner = pasted.owner?.takeIf { containsGift(pasted.text) }
         text.value = pasted.text.trim()
     }
 
-    /**
-     * Opens the redeem screen in place of this one, and clears the clipboard when anything was pasted from it on this
-     * screen, so that the secret does not stay there even when the pasted text was edited afterwards. The field's text
-     * is cleared too, so that the link does not linger in this view model's memory.
-     */
+    /** Clear the originally pasted gift even if the user corrected it before continuing. */
     private fun onContinueClick(origin: GiftScreenOrigin) {
         if (hasContinued || !origin.permits()) return
         val link = linkIn(text.value) ?: return
@@ -91,10 +96,6 @@ class PasteGiftCardLinkVM(
         }
     }
 
-    /**
-     * Leaves without redeeming. The clipboard is cleared when anything was pasted from it on this screen, as on
-     * Continue, so that backing out does not leave the secret there either.
-     */
     private fun onBack(origin: GiftScreenOrigin) {
         if (!origin.permits()) return
         val version = ++editVersion

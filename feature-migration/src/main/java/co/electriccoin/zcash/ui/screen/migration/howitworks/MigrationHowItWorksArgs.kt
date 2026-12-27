@@ -112,8 +112,8 @@ fun MigrationHowItWorksView(state: MigrationHowItWorksState) {
                 Spacer(Modifier.height(16.dp))
                 HowItWorksStep(
                     icon = co.electriccoin.zcash.migration.R.drawable.ic_migration_check_square_broken,
-                    title = stringRes(DesignR.string.migrationHowItWorks_approveOnceTitle).getValue(),
-                    description = stringRes(DesignR.string.migrationHowItWorks_approveOnceDescription).getValue(),
+                    title = stringRes(DesignR.string.migrationHowItWorks_approvePlanTitle).getValue(),
+                    description = stringRes(DesignR.string.migrationHowItWorks_approvePlanDescription).getValue(),
                 )
                 Spacer(Modifier.height(16.dp))
                 HowItWorksStep(

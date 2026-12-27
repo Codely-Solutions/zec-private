@@ -18,11 +18,12 @@ class GetAutomaticEndpointUseCase(
             persisted = getSelectedEndpoint()
         )
 
-    // Picks the endpoint for Automatic mode: prefer the freshly benchmarked fastest; otherwise keep the
-    // persisted endpoint only while it is still bundled; otherwise fall back to the default. A persisted
-    // custom (non-bundled) endpoint is intentionally dropped so Automatic never pins to a private server.
-    operator fun invoke(fastest: LightWalletEndpoint?, persisted: LightWalletEndpoint?) =
-        fastest?.takeUnless { persisted != null && WalletRelay.isRelay(persisted) }
-            ?: persisted?.takeIf { lightWalletEndpointProvider.getEndpoints().contains(it) }
-            ?: lightWalletEndpointProvider.getDefaultEndpoint()
+    // A custom server or relay has no current benchmark. Ignore cached results from a previous route.
+    operator fun invoke(fastest: LightWalletEndpoint?, persisted: LightWalletEndpoint?): LightWalletEndpoint {
+        val bundled = lightWalletEndpointProvider.getEndpoints()
+        if (persisted == null || persisted !in bundled || WalletRelay.isRelay(persisted)) {
+            return lightWalletEndpointProvider.getDefaultEndpoint()
+        }
+        return fastest?.takeIf { it in bundled } ?: persisted
+    }
 }

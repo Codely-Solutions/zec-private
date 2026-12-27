@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.compose
 
+import android.app.Activity
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -9,6 +11,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+
+/** Keep task previews private without changing the foreground screenshot policy. */
+internal fun Activity.hideWalletInRecents() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        setRecentsScreenshotEnabled(false)
+    }
+}
 
 class ScreenSecurity {
     private val mutableReferenceCount: MutableStateFlow<Int> = MutableStateFlow(0)

@@ -6,6 +6,6 @@ internal enum class ReceiveAddressType {
     Transparent;
 
     companion object {
-        fun fromOrdinal(ordinal: Int) = entries[ordinal]
+        fun fromOrdinal(ordinal: Int) = entries.getOrNull(ordinal)
     }
 }

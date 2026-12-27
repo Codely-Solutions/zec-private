@@ -209,6 +209,12 @@ private fun Success(
                     color = ZashiColors.Surfaces.bgPrimary
                 )
             }
+            if (state.publicDeposit) {
+                Spacer(8.dp)
+                co.electriccoin.zcash.ui.screen.common.PrivacyDisclaimerCard(
+                    body = stringResource(R.string.private_public_deposit)
+                )
+            }
             state.priceCheck?.takeIf { it.showInline }?.let {
                 Spacer(8.dp)
                 PriceCheckNotice(it)

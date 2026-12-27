@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
+import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
@@ -53,7 +54,7 @@ internal class ImportVKVM(
 
     private val isInvalidKeySheetVisible = MutableStateFlow(false)
 
-    private var pendingRead: PasteOwner? = null
+    internal val fieldPaste = FieldPaste()
     private var pasteOwner: PasteOwner? = null
 
     private var submitJob: Job? = null
@@ -97,14 +98,10 @@ internal class ImportVKVM(
         onBack = ::onBack,
     )
 
-    fun onClipRead(owner: PasteOwner?) {
-        pendingRead = owner
-    }
-
     private fun onValueChange(value: String) {
-        val read = pendingRead
-        pendingRead = null
-        if (read?.matchesText(value) == true) pasteOwner = read
+        fieldPaste.take(value)?.let { owner ->
+            pasteOwner = owner.takeIf { ValidateUfvkUseCase.resemblesViewingKey(value) }
+        }
         text.update { value }
     }
 
@@ -177,7 +174,7 @@ internal class ImportVKVM(
     }
 
     private fun clearPasted() {
-        pendingRead = null
+        fieldPaste.onRead(null)
         val owner = pasteOwner ?: return
         pasteOwner = null
         clearClipboard(owner)

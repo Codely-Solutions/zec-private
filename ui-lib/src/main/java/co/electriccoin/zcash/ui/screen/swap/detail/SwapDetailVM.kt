@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -34,6 +36,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
@@ -73,14 +76,17 @@ class SwapDetailVM(
                             ),
                             status = swapData.status?.status ?: swapData.savedMetadata?.status,
                             mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
-                            pendingLabel = swapData.fundingNotSentLabel(),
+                            pendingLabel = swapData.savedPendingLabel(),
                         ),
-                    depositTo = TransactionDetailInfoRowState(
-                            title = stringRes(R.string.swapToZec_depositTo),
-                            message = stringResByAddress(args.depositAddress),
-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = ::onCopyDepositAddressClick
-                        ).takeUnless { swapData.isOutgoingAttempt() },
+                    depositTo = swapData.savedMetadata?.takeIf {
+                        it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
+                            it.depositAddress == args.depositAddress
+                    }?.let { saved ->
+                        TransactionDetailInfoRowState(
+                            title = stringRes(R.string.private_past_deposit),
+                            message = stringResByAddress(saved.depositAddress),
+                        )
+                    },
                     recipient = createRecipientState(swapData),
                     totalFees = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
@@ -165,12 +171,7 @@ class SwapDetailVM(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-            onClick =
-                if (destinationAddress != null) {
-                    { onCopyRecipientAddressClick(destinationAddress) }
-                } else {
-                    null
-                }
+            onClick = destinationAddress?.let { address -> copyRecipient(address) }
         )
     }
 
@@ -248,7 +249,7 @@ class SwapDetailVM(
     private fun createHeaderTitle(swapData: SwapData): StringResource? =
         when (swapData.status?.status ?: swapData.savedMetadata?.status) {
             EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
-            PENDING -> swapData.fundingNotSentLabel() ?: stringRes(
+            PENDING -> swapData.savedPendingLabel() ?: stringRes(
                 if (swapData.isOutgoingAttempt()) R.string.swapAndPay_status_pending
                 else R.string.swapAndPay_status_pendingDeposit
             )
@@ -271,15 +272,24 @@ class SwapDetailVM(
 
     private fun onBack() = navigationRouter.back()
 
-    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
+    internal var captureDetailVisit: HistoryVisit? = null
 
-    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
+    private fun copyRecipient(address: String): () -> Unit = object : () -> Unit {
+        override fun invoke() {
+            val current = state.value ?: return
+            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
+            if (viewModelScope.isActive && current.recipient.onClick === this) copyToClipboard(address)
+        }
+    }
 }
 
 private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation == true
 
-private fun SwapData.fundingNotSentLabel() =
-    if (savedMetadata?.fundingNotSubmitted == true) stringRes(R.string.private_swap_funding_not_sent) else null
+private fun SwapData.savedPendingLabel() = when {
+    status == null && savedMetadata?.unverifiedPayment == true -> stringRes(R.string.private_payment_unverified)
+    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
+    else -> null
+}
 
 private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
     val amount = data.refund

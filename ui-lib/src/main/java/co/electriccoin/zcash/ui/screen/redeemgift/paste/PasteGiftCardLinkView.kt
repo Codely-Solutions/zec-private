@@ -26,7 +26,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
-import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
@@ -136,43 +135,41 @@ private fun LinkField(state: PasteGiftCardLinkState) {
             color = ZashiColors.Inputs.Default.label
         )
         Spacer(Modifier.height(ZashiDimensions.Spacing.spacingSm))
-        WithoutPersonalizedLearning {
-            ZashiTextField(
-                state = state.field,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag(PasteGiftCardLinkTag.FIELD),
-                innerModifier =
-                    if (invalidHint == null) {
-                        ZashiTextFieldDefaults.innerModifier
-                    } else {
-                        ZashiTextFieldDefaults.innerModifier.semantics { error(invalidHint) }
-                    },
-                singleLine = true,
-                placeholder = { ZashiTextFieldPlaceholder(state.placeholder) },
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Done,
-                        autoCorrectEnabled = false
-                    ),
-                keyboardActions =
-                    KeyboardActions(
-                        onDone = { if (state.continueButton.isEnabled) state.continueButton.onClick() }
-                    ),
-                trailingIcon = {
-                    ZashiButton(
-                        state = state.fieldButton,
-                        modifier = Modifier.testTag(PasteGiftCardLinkTag.FIELD_BUTTON),
-                        style = ZashiTypography.textSm,
-                        contentPadding = PaddingValues(horizontal = ZashiDimensions.Spacing.spacingXl),
-                        defaultSecondaryColors =
-                            ZashiButtonDefaults.secondaryColors(containerColor = Color.Transparent),
-                    )
-                }
-            )
-        }
+        ZashiTextField(
+            state = state.field,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag(PasteGiftCardLinkTag.FIELD),
+            innerModifier =
+                if (invalidHint == null) {
+                    ZashiTextFieldDefaults.innerModifier
+                } else {
+                    ZashiTextFieldDefaults.innerModifier.semantics { error(invalidHint) }
+                },
+            singleLine = true,
+            placeholder = { ZashiTextFieldPlaceholder(state.placeholder) },
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                    autoCorrectEnabled = false
+                ),
+            keyboardActions =
+                KeyboardActions(
+                    onDone = { if (state.continueButton.isEnabled) state.continueButton.onClick() }
+                ),
+            trailingIcon = {
+                ZashiButton(
+                    state = state.fieldButton,
+                    modifier = Modifier.testTag(PasteGiftCardLinkTag.FIELD_BUTTON),
+                    style = ZashiTypography.textSm,
+                    contentPadding = PaddingValues(horizontal = ZashiDimensions.Spacing.spacingXl),
+                    defaultSecondaryColors =
+                        ZashiButtonDefaults.secondaryColors(containerColor = Color.Transparent),
+                )
+            }
+        )
         if (invalidHint != null) {
             Spacer(Modifier.height(ZashiDimensions.Spacing.spacingSm))
             Text(

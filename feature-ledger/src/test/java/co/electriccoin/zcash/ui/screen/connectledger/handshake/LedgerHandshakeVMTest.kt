@@ -2,17 +2,12 @@ package co.electriccoin.zcash.ui.screen.connectledger.handshake
 
 import android.app.Application
 import cash.z.ecc.android.sdk.exception.LedgerException
-import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
-import cash.z.ecc.android.sdk.ledger.LedgerDeviceModel
-import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
-import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
-import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
@@ -26,21 +21,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -58,44 +45,22 @@ import kotlin.test.assertTrue
  * instances rather than building them.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class LedgerHandshakeVMTest {
-    private val dispatcher = StandardTestDispatcher()
-
-    private val device =
-        LedgerBluetoothDevice(
-            model = LedgerDeviceModel.NANO_X,
-            name = "Ledger Device",
-            identifier = "AA",
-            rssi = -40,
-        )
-
-    private val account = Zip32AccountIndex.new(3)
-
-    @BeforeTest
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-    }
-
-    @AfterTest
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
+class LedgerHandshakeVMTest : LedgerHandshakeFixture() {
     @Test
     fun theHandshakeStartsOnItsOwnAndAFreshPairingReplacesTheScreenWithNewOrActive() =
         runTest(dispatcher) {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.Paired
+                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.Paired("pair")
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
             collect(vm)
             runCurrent()
 
             coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
-            verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
-            verify(exactly = 0) { navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
+            verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger("pair"))) }
+            verify(exactly = 0) { navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Ledger("pair"))) }
         }
 
     @Test
@@ -300,7 +265,7 @@ class LedgerHandshakeVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.replace(LedgerConnectedArgs) }
-            verify(exactly = 0) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
+            verify(exactly = 0) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger("pair"))) }
             assertNull(vm.state.value.errorSheet)
         }
 
@@ -340,7 +305,7 @@ class LedgerHandshakeVMTest {
                         if (attempts == 1) {
                             throw mockk<LedgerException.WrongApp>(relaxed = true)
                         }
-                        PairLedgerDeviceResult.Paired
+                        PairLedgerDeviceResult.Paired("pair")
                     }
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
@@ -353,7 +318,7 @@ class LedgerHandshakeVMTest {
             runCurrent()
 
             coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
-            verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
+            verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger("pair"))) }
         }
 
     @Test
@@ -401,36 +366,6 @@ class LedgerHandshakeVMTest {
                 vm.state.value.primaryButton.text
                     .resourceId()
             )
-        }
-
-    @Test
-    fun goToAccountSelectsTheExistingAccountAndUnwindsToTheRoot() =
-        runTest(dispatcher) {
-            val existing = mockk<WalletAccount>(relaxed = true)
-            val selectWalletAccount = mockk<SelectWalletAccountUseCase>(relaxed = true)
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-            val pairLedgerDevice =
-                mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
-                }
-            val vm =
-                vm(
-                    pairLedgerDevice = pairLedgerDevice,
-                    selectWalletAccount = selectWalletAccount,
-                    navigationRouter = navigationRouter,
-                )
-            collect(vm)
-            runCurrent()
-
-            assertNotNull(
-                vm.state.value.errorSheet
-                    ?.primary
-            ).onClick()
-            runCurrent()
-
-            coVerify(exactly = 1) { selectWalletAccount.invoke(existing, false) }
-            verify(exactly = 0) { navigationRouter.back() }
-            verify(exactly = 1) { navigationRouter.backToRoot() }
         }
 
     @Test
@@ -661,7 +596,7 @@ class LedgerHandshakeVMTest {
 
             vm.state.value.onBack()
             runCurrent()
-            pending.complete(PairLedgerDeviceResult.Paired)
+            pending.complete(PairLedgerDeviceResult.Paired("pair"))
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
@@ -721,29 +656,6 @@ class LedgerHandshakeVMTest {
             .apply { isAccessible = true }
             .invoke(this)
     }
-
-    private fun TestScope.collect(vm: LedgerHandshakeVM) {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-    }
-
-    private fun vm(
-        pairLedgerDevice: PairLedgerDeviceUseCase = mockk(relaxed = true),
-        selectWalletAccount: SelectWalletAccountUseCase = mockk(relaxed = true),
-        navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
-        navigationRouter: NavigationRouter = mockk(relaxed = true),
-        selectedDevice: LedgerBluetoothDevice? = device,
-    ) = LedgerHandshakeVM(
-        application = mockk<Application>(relaxed = true),
-        pairLedgerDevice = pairLedgerDevice,
-        selectWalletAccount = selectWalletAccount,
-        ledgerSelectedDeviceRepository =
-            mockk<LedgerSelectedDeviceRepository>(relaxed = true) {
-                every { get() } returns selectedDevice
-                every { getZip32AccountIndex() } returns account.takeIf { selectedDevice != null }
-            },
-        navigateToError = navigateToError,
-        navigationRouter = navigationRouter,
-    )
 }
 
 private const val WRONG_APP_STATUS = 0x6E00

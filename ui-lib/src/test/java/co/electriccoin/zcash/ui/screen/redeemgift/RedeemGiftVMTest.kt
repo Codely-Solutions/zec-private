@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.GiftCardException
 import co.electriccoin.zcash.ui.common.model.GiftCardRedemption
 import co.electriccoin.zcash.ui.common.model.GiftCardStatus
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
@@ -118,6 +119,36 @@ class RedeemGiftVMTest {
                 state.disclaimer
             )
         }
+
+    @Test
+    fun viewOnlyDestinationExplainsSpendingBeforeRedemptionAndUpdatesOnSwitch() = runTest(dispatcher) {
+        val wallet = zashiAccount()
+        val viewing = ViewOnlyAccount(
+            sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 3 })),
+            unifiedAddress = "viewing",
+            transparentAddress = null,
+            orchardBalance = null,
+            saplingBalance = null,
+            ironwoodBalance = null,
+            transparentBalance = null,
+            isSelected = true,
+            name = stringRes("Savings"),
+            customName = "Savings",
+            icon = wallet.icon,
+        )
+        val env = Env(this, account = viewing)
+        val vm = env.startedVm()
+        val ready = assertIs<RedeemGiftState.Ready>(vm.state.value)
+        assertEquals(VIEWING_NOTICE, ready.disclaimer)
+        assertTrue(ready.redeemButton.isEnabled)
+        env.accounts.value = wallet
+        runCurrent()
+        val changed = assertIs<RedeemGiftState.Ready>(vm.state.value)
+        assertEquals(stringRes(R.string.redeemGift_ready_disclaimer, wallet.name), changed.disclaimer)
+        ready.redeemButton.onClick()
+        runCurrent()
+        assertTrue(env.dataSource.redeemedTo.isEmpty())
+    }
 
     @Test
     fun theDisclaimerNamesNoWalletUntilTheSelectedAccountIsKnown() =
@@ -817,6 +848,9 @@ class RedeemGiftVMTest {
                 getDestinationAddress = getDestinationAddress,
                 navigationRouter = router,
                 getSelectedWalletAccount = getSelectedWalletAccount,
+                viewOnlyContent = mockk {
+                    every { giftDestination(stringRes("Savings")) } returns VIEWING_NOTICE
+                },
             ).also { it.display(GiftScreenOrigin(router.entryId) { true }) }
         }
     }
@@ -835,6 +869,8 @@ class RedeemGiftVMTest {
         )
 
     private companion object {
+        val VIEWING_NOTICE = stringRes(R.string.redeemGift_ready_title, stringRes("Savings"))
+
         const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"
         const val ORCHARD_ADDRESS = "u1orchardonly"
     }

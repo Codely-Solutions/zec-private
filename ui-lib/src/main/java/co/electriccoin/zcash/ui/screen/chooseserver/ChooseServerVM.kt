@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldState
+import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextFieldParser
 import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
@@ -57,23 +58,25 @@ class ChooseServerVM(
     private val innerState =
         MutableStateFlow(InnerState(availableServers = lightWalletEndpointProvider.getManualEndpoints()))
 
+    private val noBenchmarks = FastestServersState(servers = null, isLoading = false, isAvailable = false)
     private val innerStateSafe = innerState.filter { it.local != null && it.persisted != null }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val benchmarks = innerStateSafe.map { WalletRelay.isRelay(it.requirePersisted().endpoint) }
+    private val benchmarks = innerStateSafe.map { it.requirePersisted().allowBenchmarks }
         .distinctUntilChanged()
-        .flatMapLatest { relay ->
-            if (relay) {
-                flowOf(FastestServersState(servers = null, isLoading = false, isAvailable = false))
+        .flatMapLatest { allowed ->
+            if (!allowed) {
+                flowOf(noBenchmarks)
             } else {
                 observeFastestServers()
             }
         }
 
     val state =
-        combine(benchmarks, innerStateSafe) { fastestServers, inner ->
+        combine(benchmarks, innerStateSafe) { measured, inner ->
             val local = inner.requireLocal()
             val persisted = inner.requirePersisted()
+            val fastestServers = if (persisted.allowBenchmarks) measured else noBenchmarks
             ChooseServerState(
                 connectionMode = createConnectionMode(local, persisted, fastestServers, inner.availableServers),
                 fastest = createFastest(local, persisted, fastestServers),
@@ -167,7 +170,7 @@ class ChooseServerVM(
                         )
                     }.orEmpty(),
             isLoading = fastestServers.isLoading,
-            visible = !WalletRelay.isRelay(persisted.endpoint),
+            visible = persisted.allowBenchmarks,
             retryButton =
                 ButtonState(
                     text = stringRes(R.string.serverSetup_refresh),
@@ -267,20 +270,11 @@ class ChooseServerVM(
     }
 
     private fun hasUnsavedChanges(local: InnerState.Local, persisted: InnerState.Persisted): Boolean =
-        when {
-            local.isAutomatic != persisted.isAutomatic -> {
-                true
-            }
-
-            local.isAutomatic -> {
-                false
-            }
-
-            else -> {
-                val effectiveEndpoint =
-                    if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
-                effectiveEndpoint != null && effectiveEndpoint != persisted.endpoint
-            }
+        if (local.isAutomatic) {
+            !persisted.isAutomatic
+        } else {
+            val endpoint = local.manualEndpoint
+            endpoint != null && (persisted.isAutomatic || endpoint != persisted.endpoint)
         }
 
     private fun onBack() {
@@ -299,11 +293,7 @@ class ChooseServerVM(
                 RadioButtonState(
                     text =
                         if (isPersistedEndpointCustom) {
-                            stringRes(
-                                R.string.choose_server_full_server_name,
-                                persisted.endpoint.host,
-                                persisted.endpoint.port,
-                            )
+                            stringRes(ZashiEndpointTextFieldParser.format(persisted.endpoint))
                         } else {
                             stringRes(R.string.serverSetup_custom)
                         },
@@ -314,6 +304,10 @@ class ChooseServerVM(
             newServerTextFieldState =
                 EndpointTextFieldState(
                     innerState = local.customEndpoint,
+                    defaultEndpointError = stringRes(R.string.server_address_format),
+                    explicitError = local.customEndpoint.endpoint?.takeIf(WalletRelay::isRelay)?.let {
+                        stringRes(R.string.server_address_relay)
+                    },
                     isEnabled = isEnabled,
                     onValueChange = ::onCustomEndpointInnerStateChanged,
                 ),
@@ -358,7 +352,7 @@ class ChooseServerVM(
         }
 
     private fun onRefreshClicked() {
-        if (!canUpdateSelection()) return
+        if (!canUpdateSelection() || !innerState.value.requirePersisted().allowBenchmarks) return
         refreshFastestServersUseCase()
     }
 
@@ -436,21 +430,16 @@ class ChooseServerVM(
     private fun onSaveButtonClicked() =
         viewModelScope.launch {
             val local = innerState.value.requireLocal()
-            if (local.isSaveInProgress) return@launch
+            if (local.isSaveInProgress || !hasUnsavedChanges(local, innerState.value.requirePersisted())) return@launch
             innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
             try {
                 if (local.isAutomatic) {
                     persistServerSelection.persistAutomatic()
                 } else {
-                    val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
-                    if (ep == null || (local.isCustomSelected && WalletRelay.isRelay(ep))) {
-                        showValidationErrorDialog()
-                        return@launch
-                    }
-                    persistServerSelection.persistManual(ep)
+                    persistServerSelection.persistManual(checkNotNull(local.manualEndpoint))
                 }
-            } catch (e: PersistEndpointException) {
-                showValidationErrorDialog(e.message)
+            } catch (_: PersistEndpointException) {
+                showValidationErrorDialog()
             } finally {
                 innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = false)) }
             }
@@ -458,7 +447,7 @@ class ChooseServerVM(
 
     private fun onConfirmDialogButtonClicked() = innerState.update { it.copy(dialogState = null) }
 
-    private fun showValidationErrorDialog(reason: String? = null) {
+    private fun showValidationErrorDialog() {
         innerState.update {
             it.copy(
                 dialogState =
@@ -472,7 +461,6 @@ class ChooseServerVM(
                                     onClick = ::onConfirmDialogButtonClicked
                                 ),
                         ),
-                        reason = reason?.let { stringRes(it) }
                     )
             )
         }
@@ -502,11 +490,20 @@ private data class InnerState(
         val isCustomSelected: Boolean,
         val isSaveInProgress: Boolean,
         val customEndpoint: EndpointTextFieldInnerState,
-    )
+    ) {
+        val manualEndpoint: LightWalletEndpoint?
+            get() = if (isCustomSelected) {
+                customEndpoint.endpoint?.takeUnless(WalletRelay::isRelay)
+            } else {
+                selectedEndpoint
+            }
+    }
 
     data class Persisted(
         val endpoint: LightWalletEndpoint,
         val isAutomatic: Boolean,
         val isCustomEndpoint: Boolean,
-    )
+    ) {
+        val allowBenchmarks get() = !isCustomEndpoint && !WalletRelay.isRelay(endpoint)
+    }
 }

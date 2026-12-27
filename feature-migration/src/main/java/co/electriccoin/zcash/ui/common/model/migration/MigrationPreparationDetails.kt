@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.model.migration
 
+import co.electriccoin.zcash.ui.design.R as DesignR
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 
@@ -39,7 +40,8 @@ data class MigrationPreparationStepDetail(
 // resource-backed pattern used everywhere else in this module.
 
 /** "Transaction N of M" — shared so both screens render identical copy. */
-fun preparationStepTitle(number: Int, stepCount: Int): StringResource = stringRes("Transaction $number of $stepCount")
+fun preparationStepTitle(number: Int, stepCount: Int): StringResource =
+    stringRes(DesignR.string.migrationTimeline_stepTitle, number, stepCount)
 
 /**
  * The sheet's per-step time column always reads "in ~X" — unlike the collapsed main-timeline row
@@ -57,7 +59,8 @@ fun preparationStepTitle(number: Int, stepCount: Int): StringResource = stringRe
 fun preparationStepTimeLabel(
     secondsUntil: Long,
     fineGrained: Boolean = isTestnetBuildFlavor(),
-): StringResource = stringRes("in ${formatMigrationDuration(secondsUntil, fineGrained = fineGrained)}")
+): StringResource =
+    stringRes(DesignR.string.migrationTimeline_inTime, formatMigrationDuration(secondsUntil, fineGrained))
 
 /**
  * The Figma-matched status word for one preparation step, derived purely from its own
@@ -81,28 +84,29 @@ fun preparationStepStatus(
 ): StringResource =
     when {
         isSent -> {
-            stringRes("Done")
+            stringRes(DesignR.string.migrationTimeline_done)
         }
 
         isAwaitingSignature -> {
-            stringRes("Awaiting signature")
+            stringRes(DesignR.string.migrationTimeline_signature)
         }
 
         dependsOnNumbers.isNotEmpty() -> {
-            stringRes(waitsOnStepsCopy(dependsOnNumbers))
+            waitsOnStepsCopy(dependsOnNumbers)
         }
 
         isDueNow -> {
-            stringRes("Ready to send")
+            stringRes(DesignR.string.migrationTimeline_readyToSend)
         }
 
         else -> {
-            stringRes("Preparing")
+            stringRes(DesignR.string.migrationTimeline_preparing)
         }
     }
 
-private fun waitsOnStepsCopy(numbers: List<Int>): String =
-    when (numbers.size) {
-        1 -> "Waits on step ${numbers.single()}"
-        else -> "Waits on steps ${numbers.dropLast(1).joinToString(", ")} & ${numbers.last()}"
+private fun waitsOnStepsCopy(numbers: List<Int>): StringResource =
+    if (numbers.size == 1) {
+        stringRes(DesignR.string.migrationTimeline_waitOne, numbers.single())
+    } else {
+        stringRes(DesignR.string.migrationTimeline_waitMany, numbers.dropLast(1).joinToString(", "), numbers.last())
     }

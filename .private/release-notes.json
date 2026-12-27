@@ -284,5 +284,19 @@
     "Software and Keystone migrations use the schedule you reviewed, including note splits. If a plan expires, review it again before signing.",
     "Dismissing a Keystone scheduling error returns you to the wallet. A replacement plan starts a fresh signing round.",
     "Payment and Keystone QR scans share camera handling while keeping their separate rules for repeated frames."
+  ],
+  "v1.2.0-private.64": [
+    "On software accounts, tap Review max from shielded funds to review how much shielded ZEC you can send after the fee. Check the amount and recipient before approving.",
+    "Copy a payment link from Request and paste it from the QR menu in Send. You can open a QR image without a rear camera. Anyone with the link or QR code can read its memo.",
+    "Send checks exact ZEC amounts and warns about public recipients and public inputs. Balances now include public post-quantum coins and locked notes, with spending restrictions shown separately.",
+    "Choose Tor for an immediate Orchard migration and its retries without changing wallet settings. Review the connection, amount and fees before moving a remaining balance. Scheduled transfers wait after sync activity.",
+    "Ledger and Keystone signing requests stay tied to the approved payment and account. Interrupted Keystone migrations retain the reviewed schedule and connection choice.",
+    "Swap and CrossPay check asset precision, fees and deposit instructions before funding. Review the deposit address and privacy warnings. If a deposit looks incomplete, check its status before sending more.",
+    "Search Activity by transaction ID, deposit address or displayed amount. Choose a UTC year for CSV exports. Reopening a protected export after the wallet closes requires fresh approval.",
+    "If you do not know your wallet birthday, choose the earliest supported scan height during recovery. A longer scan can take more time.",
+    "Leaving backup or viewing key screens hides sensitive data. The wallet tries to clear sensitive clipboard copies when they still match. Diagnostic reports include less device and error detail.",
+    "If the first exchange rate lookup fails, retry from Home. Server checks respect pinned servers and show connection errors. OHTTP remains optional. Pending payments can retry through a new selection if the original server was never recorded.",
+    "Account switches clear stale payment, swap and recovery details. Removing a view-only account shows its name and explains how to add it back.",
+    "Improved Spanish translations, screen reader labels and large-text layouts for payment and recovery screens."
   ]
 }

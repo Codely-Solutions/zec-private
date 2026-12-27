@@ -16,21 +16,30 @@ import org.koin.androidx.compose.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SignKeystoneTransactionScreen(entry: NavBackStackEntry, approvalId: String = "") {
+fun SignKeystoneTransactionScreen(entry: NavBackStackEntry, approvalId: String) {
     val vm = koinViewModel<SignKeystoneTransactionVM> { parametersOf(approvalId, entry.id) }
     val visit = rememberScreenVisit(entry)
     SideEffect { vm.onVisit(visit) }
     val state by vm.state.collectAsStateWithLifecycle()
     val bottomSheetState by vm.bottomSheetState.collectAsStateWithLifecycle()
-    BackHandler(state != null) { state?.onBack?.invoke() }
     val refusedSigning by vm.refusedSigning.collectAsStateWithLifecycle()
-    if (refusedSigning || vm.isUnavailable()) {
-        ReviewTransactionView(unavailableReview(vm::closeUnavailable))
+    val encodingFailed by vm.encodingFailed.collectAsStateWithLifecycle()
+    if (encodingFailed || refusedSigning || vm.isUnavailable()) {
+        BackHandler { vm.closeUnavailable() }
+        ReviewTransactionView(signingUnavailable(encodingFailed, vm::closeUnavailable))
     } else {
+        BackHandler(state != null) { state?.onBack?.invoke() }
         state?.let { SignKeystoneTransactionView(it) }
+        SignKeystoneTransactionBottomSheet(state = bottomSheetState)
     }
-    SignKeystoneTransactionBottomSheet(state = bottomSheetState)
 }
+
+internal fun signingUnavailable(encodingFailed: Boolean, back: () -> Unit) =
+    if (encodingFailed) {
+        unavailableReview(co.electriccoin.zcash.ui.design.R.string.sign_keystone_voting_error_title, back)
+    } else {
+        unavailableReview(onBack = back)
+    }
 
 @Serializable
 object SignKeystoneTransactionArgs

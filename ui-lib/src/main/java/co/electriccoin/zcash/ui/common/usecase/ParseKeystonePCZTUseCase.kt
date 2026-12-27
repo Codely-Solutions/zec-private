@@ -17,7 +17,7 @@ class ParseKeystonePCZTUseCase(
     keystoneSDKProvider: KeystoneSDKProvider,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
     internal fun isCurrent(approvalId: String): Boolean =
-        keystoneProposalRepository.hardwarePayments.find(approvalId) != null
+        keystoneProposalRepository.hardwarePayments.find(approvalId)?.quoteAllowsSigning() == true
 
     internal suspend fun scanApproved(
         result: String,
@@ -28,7 +28,7 @@ class ParseKeystonePCZTUseCase(
         val approved = checkNotNull(keystoneProposalRepository.hardwarePayments.find(approvalId)) {
             "The hardware payment approval expired."
         }
-        return scan(result, entryId) { ur ->
+        return scan(result, entryId, permits) { ur ->
             check(permits()) { "The scanner is no longer active." }
             keystoneProposalRepository.parsePCZT(ur, approved, permits)
             check(submitKSProposal.submitApproved(approved, entryId, permits)) {
@@ -37,13 +37,9 @@ class ParseKeystonePCZTUseCase(
         }
     }
 
-    override suspend fun onSuccess(ur: UR) {
-        keystoneProposalRepository.parsePCZT(ur)
-        submitKSProposal()
-    }
 }
 
-abstract class BaseKeystoneScanner(
+open class BaseKeystoneScanner protected constructor(
     protected val keystoneSDKProvider: KeystoneSDKProvider,
 ) {
     private val mutex = Mutex()
@@ -52,18 +48,14 @@ abstract class BaseKeystoneScanner(
     private var latestResult: ParseKeystoneQrResult? = null
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    suspend operator fun invoke(
-        result: String,
-        scanSessionId: String? = null
-    ): ParseKeystoneQrResult = scan(result, scanSessionId, ::onSuccess)
-
-    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     protected suspend fun scan(
         result: String,
         scanSessionId: String?,
+        permits: () -> Boolean = { true },
         accept: suspend (UR) -> Unit,
     ): ParseKeystoneQrResult =
         withSemaphore {
+            if (!permits()) return@withSemaphore ParseKeystoneQrResult(0, false)
             resetDecoderForNewSession(scanSessionId)
             val latest = latestResult
             if (latest != null && latest.isFinished) {
@@ -72,7 +64,6 @@ abstract class BaseKeystoneScanner(
                 val decodedResult = decodeResult(result)
                 val ur = decodedResult.ur
 
-                Twig.info { "=========> progress ur: ${decodedResult.progress}" }
 
                 val new =
                     if (ur != null) {
@@ -83,12 +74,12 @@ abstract class BaseKeystoneScanner(
                                 isFinished = true
                             )
                         } catch (e: Exception) {
-                            Twig.warn(e) { "Keystone scan onSuccess(ur) failed, resetting decoder" }
+                            Twig.warn { "Keystone scan rejected. Resetting decoder." }
                             @Suppress("TooGenericExceptionCaught", "SwallowedException")
                             try {
                                 keystoneSDKProvider.resetQRDecoder()
-                            } catch (resetException: KeystoneSDKException) {
-                                Twig.warn(resetException) { "Failed to reset QR decoder" }
+                            } catch (_: KeystoneSDKException) {
+                                Twig.warn { "Failed to reset QR decoder" }
                             }
                             latestResult =
                                 ParseKeystoneQrResult(
@@ -108,8 +99,6 @@ abstract class BaseKeystoneScanner(
             }
         }
 
-    abstract suspend fun onSuccess(ur: UR)
-
     private fun resetDecoderForNewSession(scanSessionId: String?) {
         val requestedSessionId = scanSessionId ?: DEFAULT_SCAN_SESSION_ID
         val previousSessionId = activeScanSessionId
@@ -124,8 +113,8 @@ abstract class BaseKeystoneScanner(
         }
         try {
             keystoneSDKProvider.resetQRDecoder()
-        } catch (resetException: KeystoneSDKException) {
-            Twig.warn(resetException) { "Failed to reset QR decoder for new scan session" }
+        } catch (_: KeystoneSDKException) {
+            Twig.warn { "Failed to reset QR decoder for new scan session" }
         }
     }
 

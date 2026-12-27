@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiCardButton
@@ -36,7 +35,6 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
-import co.electriccoin.zcash.ui.design.util.stringRes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,11 +93,11 @@ fun SyncErrorContent(
                 modifier = Modifier.fillMaxWidth(),
                 state = state.switchServer
             )
-            state.disableTor?.let { disableTorButton ->
+            state.torSettings?.let { torSettingsButton ->
                 Spacer(8.dp)
                 ZashiCardButton(
                     modifier = Modifier.fillMaxWidth(),
-                    state = disableTorButton
+                    state = torSettingsButton
                 )
             }
             Spacer(32.dp)
@@ -123,7 +121,7 @@ fun SyncErrorContent(
                     )
                     Spacer(12.dp)
                     Text(
-                        text = stringResource(co.electriccoin.zcash.ui.design.R.string.coinVote_error_title),
+                        text = stringResource(R.string.sync_error_title),
                         color = ZashiColors.Text.textPrimary,
                         style = ZashiTypography.header6,
                         fontWeight = FontWeight.SemiBold
@@ -139,36 +137,5 @@ fun SyncErrorContent(
 @Composable
 private fun Preview() =
     ZcashTheme {
-        SyncErrorView(
-            state =
-                SyncErrorState(
-                    tryAgain =
-                        ButtonState(
-                            text = stringRes("Try again"),
-                            icon = R.drawable.ic_sync_error_try_again,
-                            onClick = {},
-                            trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                        ),
-                    switchServer =
-                        ButtonState(
-                            text = stringRes("Switch server"),
-                            icon = R.drawable.ic_sync_error_switch_server,
-                            trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                            onClick = {}
-                        ),
-                    disableTor =
-                        ButtonState(
-                            text = stringRes("Disable Tor protection"),
-                            icon = R.drawable.ic_sync_error_disable_tor,
-                            trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                            onClick = {}
-                        ),
-                    support =
-                        ButtonState(
-                            text = stringRes("Contact Support"),
-                            onClick = {}
-                        ),
-                    onBack = {}
-                )
-        )
+        SyncErrorView(state = SyncErrorState.create({}, {}, {}, {}, {}))
     }

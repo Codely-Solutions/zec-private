@@ -63,6 +63,42 @@ class ShareImageUseCaseTest {
     }
 
     @Test
+    fun cleanupTimeoutPreventsEncodingAndReleasesWalletWrites() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val image = bitmap()
+        share.scheduleCleanup = { throw java.util.concurrent.TimeoutException() }
+        assertFalse(shareDeposit(image))
+        verify(exactly = 0) { image.compress(any(), any(), any()) }
+        verify(exactly = 0) { context.startActivity(any()) }
+        assertTrue(stagedFiles().isEmpty())
+        walletWrites.beginReset()
+        walletWrites.finishReset()
+    }
+
+    @Test
+    fun cancellationInterruptsCleanupAdmissionBeforeEncoding() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val image = bitmap()
+        val entered = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        share.scheduleCleanup = {
+            entered.complete(Unit)
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val sharing = launch { shareDeposit(image) }
+        try {
+            entered.await()
+            sharing.cancel()
+            sharing.join()
+            assertTrue(stagedFiles().isEmpty())
+            verify(exactly = 0) { image.compress(any(), any(), any()) }
+            verify(exactly = 0) { context.startActivity(any()) }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun chooserFailureRemovesTheStagedImageAndPreservesUnrelatedFiles() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val unrelated = createUnrelatedFile()

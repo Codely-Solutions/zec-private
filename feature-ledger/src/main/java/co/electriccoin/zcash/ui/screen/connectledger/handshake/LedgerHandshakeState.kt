@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.connectledger.handshake
 
+import co.electriccoin.zcash.ui.design.component.AlertDialogState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -30,6 +31,7 @@ data class LedgerHandshakeState(
      */
     val enableBluetoothRequestNonce: Int,
     val onBack: () -> Unit,
+    val selectionError: AlertDialogState? = null,
 ) {
     companion object {
         val previewConnecting =

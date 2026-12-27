@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.datasource
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
 import android.app.Application
+import cash.z.ecc.sdk.model.WalletRelay
 import cash.z.ecc.android.sdk.GiftCardRedeemer
 import cash.z.ecc.android.sdk.GiftCardRedeemers
 import cash.z.ecc.android.sdk.Synchronizer
@@ -58,32 +59,32 @@ import cash.z.ecc.android.sdk.model.GiftCardOrigin as SdkGiftCardOrigin
  * are closed exactly once and the card's key is wiped when it is closed.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class GiftCardDataSourceImplTest {
-    private val application =
+internal abstract class GiftCardFixture {
+    protected val application =
         mockk<Application>(relaxed = true) {
             every { getString(R.string.redeemGift_memo) } returns MEMO_LABEL
         }
 
-    private val persistableWalletProvider = mockk<PersistableWalletProvider>()
+    protected val persistableWalletProvider = mockk<PersistableWalletProvider>()
 
-    private val mainSynchronizer = mockk<Synchronizer>()
+    protected val mainSynchronizer = mockk<Synchronizer>()
 
-    private val synchronizerProvider =
+    protected val synchronizerProvider =
         mockk<SynchronizerProvider> {
             every { synchronizer } returns MutableStateFlow(mainSynchronizer)
         }
 
-    private val isTorEnabledStorageProvider = mockk<IsTorEnabledStorageProvider>()
+    protected val isTorEnabledStorageProvider = mockk<IsTorEnabledStorageProvider>()
 
-    private val redeemer = mockk<GiftCardRedeemer>()
+    protected val redeemer = mockk<GiftCardRedeemer>()
 
-    private val replacementRedeemer = mockk<GiftCardRedeemer>()
+    protected val replacementRedeemer = mockk<GiftCardRedeemer>()
 
-    private val recipient = mockk<RecipientAddress>()
+    protected val recipient = mockk<RecipientAddress>()
 
-    private var newRedeemerCalls = 0
+    protected var newRedeemerCalls = 0
 
-    private val parsedCard by lazy { card(ZcashNetwork.Mainnet) }
+    protected val parsedCard by lazy { card(ZcashNetwork.Mainnet) }
 
     @BeforeTest
     fun setUp() {
@@ -109,6 +110,17 @@ class GiftCardDataSourceImplTest {
         unmockkAll()
     }
 
+    protected fun dataSource(scope: TestScope? = null) =
+        GiftCardDataSourceImpl(
+            application = application,
+            persistableWalletProvider = persistableWalletProvider,
+            synchronizerProvider = synchronizerProvider,
+            isTorEnabledStorageProvider = isTorEnabledStorageProvider,
+        ).also { dataSource -> scope?.let { dataSource.scope = it } }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class GiftCardRouteTest : GiftCardFixture() {
     @Test
     fun parseCreatesTheRedeemerForTheMainWalletsNetworkAndEndpoint() =
         runTest {
@@ -130,6 +142,33 @@ class GiftCardDataSourceImplTest {
                     alias = any()
                 )
             }
+        }
+
+    @Test
+    fun unavailableRelayDoesNotOpenACardWallet() =
+        runTest {
+            val wallet = wallet(ZcashNetwork.Mainnet)
+            every { wallet.endpoint } returns LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
+            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet
+            assertFailsWith<GiftCardException.CheckFailed> { dataSource().parse(LINK) }
+            coVerify(exactly = 0) { GiftCard.parse(LINK) }
+            assertEquals(0, newRedeemerCalls)
+        }
+
+    @Test
+    fun lostRouteRefusesCheckAndSubmissionWithoutReplacingTheRedeemer() =
+        runTest {
+            val source = dataSource()
+            val handle = source.parse(LINK).summary.handle
+            mockkObject(WalletRelay)
+            coEvery { WalletRelay.canValidate(ENDPOINT) } returns false
+            assertFailsWith<GiftCardException.CheckFailed> { source.check(handle) }
+            assertFailsWith<GiftCardException.CheckFailed> { source.redeem(handle, allowedDestination) }
+            coVerify(exactly = 0) {
+                redeemer.check()
+                redeemer.redeem(any(), any(), any())
+            }
+            assertEquals(1, newRedeemerCalls)
         }
 
     @Test
@@ -183,7 +222,10 @@ class GiftCardDataSourceImplTest {
                 GiftCardRedeemers.new(any(), any(), any(), any(), isTorEnabled = true, alias = any())
             }
         }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class GiftCardDataSourceImplTest : GiftCardFixture() {
     @Test
     fun eachParseGetsItsOwnHandle() =
         runTest {
@@ -785,14 +827,6 @@ class GiftCardDataSourceImplTest {
             verify(exactly = 1) { parsedCard.wipe() }
             assertFailsWith<GiftWalletRestartRequiredException> { dataSource.permitsModeChange() }
         }
-
-    private fun dataSource(scope: TestScope? = null) =
-        GiftCardDataSourceImpl(
-            application = application,
-            persistableWalletProvider = persistableWalletProvider,
-            synchronizerProvider = synchronizerProvider,
-            isTorEnabledStorageProvider = isTorEnabledStorageProvider,
-        ).also { dataSource -> scope?.let { dataSource.scope = it } }
 }
 
 private fun wallet(network: ZcashNetwork) =

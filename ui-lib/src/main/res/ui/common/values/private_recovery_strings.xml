@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_copy_phrase">Copy recovery phrase</string>
+    <string name="recovery_copy_birthday">Copy wallet birthday</string>
+    <string name="recovery_copy_notice">Anyone with your recovery phrase can spend your funds. Other apps may read the clipboard. We try to clear your copy after 60 seconds when the wallet is open.</string>
+    <string name="recovery_copy_failed">Could not copy. Keep the app open and try again.</string>
+</resources>

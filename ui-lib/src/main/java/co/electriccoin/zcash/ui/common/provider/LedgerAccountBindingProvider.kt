@@ -32,6 +32,13 @@ interface LedgerAccountBindingProvider {
         zip32AccountIndex: Long
     )
 
+    suspend fun saveIfAllowed(
+        accountUuid: AccountUuid,
+        deviceIdentityEncoding: String,
+        zip32AccountIndex: Long,
+        canCommit: () -> Boolean,
+    ): Boolean
+
     suspend fun clear(accountUuid: AccountUuid)
 }
 
@@ -47,13 +54,23 @@ class LedgerAccountBindingProviderImpl(
         accountUuid: AccountUuid,
         deviceIdentityEncoding: String,
         zip32AccountIndex: Long
-    ) = bindingDefault(accountUuid).putValue(
-        encryptedPreferenceProvider(),
-        LedgerAccountBindingData(
-            deviceIdentityEncoding = deviceIdentityEncoding,
-            zip32AccountIndex = Zip32AccountIndex.new(zip32AccountIndex),
+    ) {
+        check(saveIfAllowed(accountUuid, deviceIdentityEncoding, zip32AccountIndex) { true })
+    }
+
+    override suspend fun saveIfAllowed(
+        accountUuid: AccountUuid,
+        deviceIdentityEncoding: String,
+        zip32AccountIndex: Long,
+        canCommit: () -> Boolean,
+    ): Boolean {
+        val index = Zip32AccountIndex.new(zip32AccountIndex)
+        return encryptedPreferenceProvider().putStringWithRollbackIfAllowed(
+            bindingDefault(accountUuid).key,
+            "$deviceIdentityEncoding$SEPARATOR${index.index}",
+            canCommit,
         )
-    )
+    }
 
     override suspend fun clear(accountUuid: AccountUuid) =
         bindingDefault(accountUuid).putValue(encryptedPreferenceProvider(), null)

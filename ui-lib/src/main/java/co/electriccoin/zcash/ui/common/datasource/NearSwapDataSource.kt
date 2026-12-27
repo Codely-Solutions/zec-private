@@ -49,8 +49,17 @@ class NearSwapDataSource(
 
     override suspend fun getSupportedTokens(): List<SwapAsset> =
         withContext(Dispatchers.Default) {
-            nearApiProvider
-                .getSupportedTokens()
+            val tokens = nearApiProvider.getSupportedTokens()
+            // Inspect every row before symbol deduplication or price filtering can hide a conflict.
+            val conflicts = tokens.groupBy { it.assetId }.filterValues { rows ->
+                val first = rows.first()
+                rows.any {
+                    val sameToken = it.symbol.equals(first.symbol, true) &&
+                        it.blockchain.equals(first.blockchain, true)
+                    !sameToken || it.decimals != first.decimals || it.contractAddress != first.contractAddress
+                }
+            }.keys
+            tokens.filterNot { it.assetId in conflicts }
                 .distinctBy { Triple(it.symbol, it.blockchain, it.decimals) }
                 .map { buildSwapAsset(it) }
         }
@@ -60,7 +69,7 @@ class NearSwapDataSource(
             tokenTicker = dto.symbol,
             tokenName = tokenNameProvider.getName(dto.symbol),
             tokenIcon = tokenIconProvider.getIcon(dto.symbol),
-            usdPrice = dto.price,
+            usdPrice = dto.price?.takeIf { it.signum() > 0 },
             assetId = dto.assetId,
             decimals = dto.decimals,
             contractAddress = dto.contractAddress,
@@ -122,38 +131,18 @@ class NearSwapDataSource(
             try {
                 nearApiProvider.requestQuote(request)
             } catch (e: ResponseWithNearErrorException) {
-                when {
-                    e.error.message.contains("Amount is too low for bridge, try at least", true) -> {
-                        val errorAmount =
-                            e.error.message
-                                .split(" ")
-                                .lastOrNull()
-                                ?.toBigDecimalOrNull() ?: throw e
-                        val errorAsset =
-                            when (swapMode) {
-                                SwapMode.FLEX_INPUT -> originAsset
-                                SwapMode.EXACT_INPUT -> originAsset
-                                SwapMode.EXACT_OUTPUT -> destinationAsset
-                            }
-                        throw QuoteLowAmountException(
-                            asset = errorAsset,
-                            amount = errorAmount,
-                            amountFormatted = errorAmount.movePointLeft(errorAsset.decimals)
-                        )
+                val minimum = bridgeMinimum.matchEntire(e.error.message.trim()) ?: throw e
+                val errorAmount = minimum.groupValues[1].toBigDecimal()
+                val errorAsset =
+                    when (swapMode) {
+                        SwapMode.FLEX_INPUT, SwapMode.EXACT_INPUT -> originAsset
+                        SwapMode.EXACT_OUTPUT -> destinationAsset
                     }
-
-                    e.error.message.contains("No quotes found", true) -> {
-                        throw QuoteLowAmountException(
-                            asset = originAsset,
-                            amount = null,
-                            amountFormatted = null
-                        )
-                    }
-
-                    else -> {
-                        throw e
-                    }
-                }
+                throw QuoteLowAmountException(
+                    asset = errorAsset,
+                    amount = errorAmount,
+                    amountFormatted = errorAmount.movePointLeft(errorAsset.decimals)
+                )
             }
 
         return try {
@@ -165,6 +154,7 @@ class NearSwapDataSource(
                             "but server returned ${response.quoteRequest.swapType}"
                 )
             }
+            response.requireFundingTerms(request)
             val depositType =
                 if (originAsset.isZCashAsset) {
                     synchronizerProvider.getSynchronizer().validateAddress(response.quote.depositAddress)
@@ -237,9 +227,14 @@ class NearSwapDataSource(
         return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
     }
 
-    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress =
-        when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
-            AddressType.Unified,
+    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress {
+        val sdk = synchronizerProvider.getSynchronizer()
+        return when (sdk.validateAddress(address)) {
+            AddressType.Unified -> if (!sdk.canReceiveMemo(address)) {
+                ZcashTransparentSwapAddress(address)
+            } else {
+                ZcashShieldedSwapAddress(address)
+            }
             AddressType.Shielded -> ZcashShieldedSwapAddress(address)
 
             AddressType.Tex,
@@ -247,10 +242,32 @@ class NearSwapDataSource(
 
             is AddressType.Invalid -> throw IllegalArgumentException("Zcash address is invalid")
         }
+    }
 }
 
+// Only new funding is gated. Existing deposits must remain visible even when terms change.
+private fun QuoteResponseDto.requireFundingTerms(request: QuoteRequest) {
+    val echo = quoteRequest
+    val unsupportedDeposit = quote.depositMemo != null ||
+        (echo.depositMode != null && echo.depositMode != "SIMPLE")
+    // Older responses omit chain types. Reject a supplied value that changes a route.
+    val changedRoute = echo.depositType?.let { it != request.depositType } == true ||
+        echo.refundType?.let { it != request.refundType } == true ||
+        echo.recipientType?.let { it != request.recipientType } == true
+    val changedTerms = echo.dry != request.dry || echo.appFees != request.appFees
+    if (unsupportedDeposit || changedRoute || changedTerms) {
+        throw SwapQuoteMismatchException.Rejected(
+            type = SwapQuoteMismatchType.FUNDING_TERMS,
+            message = "Swap quote requires unsupported funding instructions or fees"
+        )
+    }
+}
 
 /** The only swap provider the app talks to; the id [NearSwapQuote] reports as its `provider`. */
 internal const val NEAR_SWAP_PROVIDER = "near"
 
 private const val QUOTE_WAITING_TIME = 3000
+
+// Extract only a positive integer in atomic units. Never render free-form service text.
+private val bridgeMinimum =
+    Regex("Amount is too low for bridge, try at least ([1-9][0-9]{0,77})", RegexOption.IGNORE_CASE)

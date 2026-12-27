@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.mapper
 
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -19,6 +20,21 @@ import kotlin.time.Instant
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SwapSupportMapperTest {
+    @Test
+    fun incompleteStatusDoesNotInventATopUpWhenDepositIsUnknownOrContradictory() {
+        for (amount in listOf(null, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.TEN)) {
+            val quote = mockk<SwapQuoteStatus> {
+                every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
+                every { quotedAmountIn } returns BigDecimal.ONE
+                every { depositedAmountFormatted } returns amount
+            }
+            val message = assertNotNull(SwapSupportMapper().getMessage(quote))
+            val text = message.text as StyledStringResource.ByResource
+            assertEquals(R.string.incomplete_deposit_check_status, text.resource)
+            assertEquals(0, text.args.size)
+        }
+    }
+
     @Test
     fun incompleteDepositKeepsExactRequiredTokenAmount() {
         val quoteStatus = mockk<SwapQuoteStatus> {

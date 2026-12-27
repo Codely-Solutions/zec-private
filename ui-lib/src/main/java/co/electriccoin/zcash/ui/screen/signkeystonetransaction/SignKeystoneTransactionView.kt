@@ -218,14 +218,6 @@ private fun BottomSection(
     Column(
         modifier
     ) {
-        if (state.secondaryButton != null) {
-            ZashiButton(
-                modifier = Modifier.fillMaxWidth(),
-                state = state.secondaryButton,
-                defaultPrimaryColors = ZashiButtonDefaults.secondaryColors()
-            )
-            Spacer(Modifier.height(8.dp))
-        }
         ZashiButton(
             modifier = Modifier.fillMaxWidth(),
             state = state.negativeButton,
@@ -259,34 +251,6 @@ private fun Preview() =
                     badgeText = stringRes("Hardware"),
                     generateNextQrCode = {},
                     qrData = "tralala",
-                    secondaryButton = null,
-                    positiveButton = ButtonState(stringRes("Get Signature")),
-                    negativeButton = ButtonState(stringRes("Reject")),
-                    onBack = {},
-                )
-        )
-    }
-
-@PreviewScreens
-@Composable
-private fun DebugPreview() =
-    ZcashTheme {
-        SignKeystoneTransactionView(
-            state =
-                SignKeystoneTransactionState(
-                    barTitle = stringRes("Sign Transaction"),
-                    title = stringRes("Scan with your Keystone wallet"),
-                    subtitle = stringRes("After you have signed with Keystone, tap on the Get Signature button below."),
-                    accountInfo =
-                        ZashiAccountInfoListItemState(
-                            icon = R.drawable.ic_item_keystone,
-                            title = stringRes("title"),
-                            subtitle = stringRes("subtitle"),
-                        ),
-                    badgeText = stringRes("Hardware"),
-                    generateNextQrCode = {},
-                    qrData = "tralala",
-                    secondaryButton = ButtonState(stringRes("Share PCZT")),
                     positiveButton = ButtonState(stringRes("Get Signature")),
                     negativeButton = ButtonState(stringRes("Reject")),
                     onBack = {},

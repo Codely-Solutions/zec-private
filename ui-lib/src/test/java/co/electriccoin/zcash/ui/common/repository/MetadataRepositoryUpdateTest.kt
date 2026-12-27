@@ -46,14 +46,14 @@ class MetadataRepositoryUpdateTest {
     private val key = mockk<MetadataKey>()
     private val otherKey = mockk<MetadataKey>()
     private val metadataDataSource = mockk<MetadataDataSource>()
+    private val source = mockk<AccountDataSource> {
+        every { selectedAccount } returns selected
+        every { allAccounts } returns accounts
+        coEvery { getSelectedAccount() } answers { checkNotNull(selected.value) }
+    }
     private val repository =
         MetadataRepositoryImpl(
-            accountDataSource =
-                mockk<AccountDataSource> {
-                    every { selectedAccount } returns selected
-                    every { allAccounts } returns accounts
-                    coEvery { getSelectedAccount() } answers { checkNotNull(selected.value) }
-                },
+            accountDataSource = source,
             metadataDataSource = metadataDataSource,
             metadataKeyStorageProvider =
                 mockk<MetadataKeyStorageProvider>().also { provider ->
@@ -64,6 +64,17 @@ class MetadataRepositoryUpdateTest {
             simpleSwapAssetProvider = mockk(relaxed = true),
             walletWriteAccess = access,
         )
+
+    @Test
+    fun staleSelectionCannotStartASwapLookup() = runTest {
+        val swaps = mockk<SwapRepository>()
+        coEvery { source.confirmSelection(owner) } returns null
+        val lookup = co.electriccoin.zcash.ui.common.usecase.GetSwapStatusUseCase(repository, swaps)
+        val result = lookup("deposit")
+        assertTrue(result.error != null && result.savedMetadata == null)
+        coVerify(exactly = 1) { source.confirmSelection(owner) }
+        coVerify(exactly = 0) { swaps.checkSwapStatus(any()) }
+    }
 
     @Test
     fun delayedTransactionActionsStayWithTheOriginalAccountAndExpireOnReset() = runTest {
@@ -167,6 +178,22 @@ class MetadataRepositoryUpdateTest {
         coVerify(exactly = 1) {
             metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
         }
+    }
+
+    @Test
+    fun rejectedExpiryIsNotPublishedOverASavedSettlement() = runTest {
+        val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
+        val tracked = TrackedSwap(saved, owner, access.token()) { true }
+        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { status } returns SwapStatus.EXPIRED
+            every { mode } returns SwapMode.EXACT_INPUT
+            every { amountOutFormatted } returns BigDecimal.ZERO
+            every { refundedFormatted } returns null
+        }
+        coEvery {
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null)
+        } returns false
+        assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
     }
 
     @Test

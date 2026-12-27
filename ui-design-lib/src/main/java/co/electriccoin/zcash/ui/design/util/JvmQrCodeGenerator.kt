@@ -22,11 +22,10 @@ object JvmQrCodeGenerator : QrCodeGenerator {
             )
 
         return BooleanArray(sizePixels * sizePixels).apply {
-            var booleanArrayPosition = 0
-            for (bitMatrixX in 0 until sizePixels) {
-                for (bitMatrixY in 0 until sizePixels) {
-                    this[booleanArrayPosition] = bitMatrix.get(bitMatrixX, bitMatrixY)
-                    booleanArrayPosition++
+            // Android consumes rows. Column-first output mirrors every QR across its diagonal.
+            for (y in 0 until sizePixels) {
+                for (x in 0 until sizePixels) {
+                    this[y * sizePixels + x] = bitMatrix.get(x, y)
                 }
             }
         }

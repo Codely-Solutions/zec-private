@@ -57,15 +57,15 @@ import kotlin.test.assertTrue
 class HWEnrollmentVMTest {
     private val enrollments =
         listOf(
-            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
-            HWWalletEnrollment.Ledger,
+            HWWalletEnrollment.Keystone(scanId = "scan"),
+            HWWalletEnrollment.Ledger("pair"),
             HWWalletEnrollment.ViewOnly("test"),
         )
 
     private val hardwareEnrollments =
         listOf(
-            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
-            HWWalletEnrollment.Ledger,
+            HWWalletEnrollment.Keystone(scanId = "scan"),
+            HWWalletEnrollment.Ledger("pair"),
         )
 
     private val viewOnlyBranding =
@@ -96,8 +96,8 @@ class HWEnrollmentVMTest {
 
     @Test
     fun theVendorNeutralEnrollmentTextsAreOneStringForBothVendors() {
-        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
-        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
+        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
+        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
         val keystoneNewOrActive = assertNotNull(keystone.newOrActive)
         val ledgerNewOrActive = assertNotNull(ledger.newOrActive)
 
@@ -121,8 +121,8 @@ class HWEnrollmentVMTest {
 
     @Test
     fun theLogoAndTestTagsAreWhatActuallyDifferPerVendor() {
-        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
-        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
+        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
+        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
 
         assertEquals(HWWalletEnrollmentTag.KEYSTONE_NEW_DEVICE, keystone.newOrActive?.newDeviceTestTag)
         assertEquals(HWWalletEnrollmentTag.KEYSTONE_ACTIVE_DEVICE, keystone.newOrActive?.activeDeviceTestTag)
@@ -170,6 +170,7 @@ class HWEnrollmentVMTest {
 
                 val state = assertNotNull(vm.state.value.content)
                 assertEquals(brandingOf(enrollment, viewOnlyContent).logo, state.logo)
+                assertEquals(R.string.keystone_addHWWallet_connectNew, state.newDevice.text.resourceId())
                 state.newDevice.onClick()
                 runCurrent()
 
@@ -185,7 +186,9 @@ class HWEnrollmentVMTest {
                 val vm = newOrActiveVM(enrollment, readyUseCase(), navigationRouter)
                 collect { vm.state.collect { } }
 
-                assertNotNull(vm.state.value.content).activeDevice.onClick()
+                val scan = assertNotNull(vm.state.value.content).activeDevice
+                assertEquals(R.string.keystone_addHWWallet_connectActive, scan.text.resourceId())
+                scan.onClick()
 
                 verify(exactly = 1) { navigationRouter.forward(HWDateArgs(enrollment)) }
             }
@@ -249,7 +252,7 @@ class HWEnrollmentVMTest {
                 val expected =
                     when (enrollment) {
                         is HWWalletEnrollment.Keystone -> co.electriccoin.zcash.ui.design.R.drawable.image_keystone
-                        HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
+                        is HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
                         is HWWalletEnrollment.ViewOnly -> null
                     }
 
@@ -316,14 +319,27 @@ class HWEnrollmentVMTest {
 
                 assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
 
-                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
+                val field = assertNotNull(vm.state.value.content).blockHeight
+                field.onValueChange(heightText(VALID_HEIGHT))
                 runCurrent()
-                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
+                val previous = assertNotNull(vm.state.value.content).primaryButton
+                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
+                    field.onValueChange(heightText(invalid))
+                    runCurrent()
+                    val button = assertNotNull(vm.state.value.content).primaryButton
+                    assertFalse(button.isEnabled)
+                    assertNotNull(assertNotNull(vm.state.value.content).blockHeight.explicitError)
+                    previous.onClick()
+                    button.onClick()
+                    runCurrent()
+                }
+                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
 
                 assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText(VALID_HEIGHT))
                 runCurrent()
                 val valid = assertNotNull(vm.state.value.content)
                 assertTrue(valid.primaryButton.isEnabled)
+                assertFalse(valid.blockHeight.isError)
                 val branding = brandingOf(enrollment, viewOnlyContent)
                 assertEquals(branding.connectTestTag, valid.primaryButtonTestTag)
                 assertEquals(branding.blockHeightFieldTestTag, valid.blockHeightFieldTestTag)
@@ -395,6 +411,12 @@ class HWEnrollmentVMTest {
                 assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText(VALID_HEIGHT))
                 runCurrent()
                 val ready = assertNotNull(vm.state.value.content)
+                ready.primaryButton.onClick()
+                ready.blockHeight.onValueChange(heightText("2600000"))
+                runCurrent()
+                val active = assertNotNull(vm.state.value.content)
+                assertFalse(active.blockHeight.isEnabled)
+                assertEquals(ready.blockHeight.innerState, active.blockHeight.innerState)
                 ready.primaryButton.onClick()
                 runCurrent()
                 ready.primaryButton.onClick()

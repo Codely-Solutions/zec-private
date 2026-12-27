@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
+import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -76,6 +77,7 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
         }
     }
 
+    val clipboard = koinInject<ReadClipboardTextUseCase>()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -110,6 +112,7 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     } else {
         ScanView(
             snackbarHostState = snackbarHostState,
+            cameraAvailable = context.packageManager.hasScanCamera(),
             cameraVisitKey = cameraVisit.takeUnless { gallery.pending },
             onBack = actions::back,
             onScan = {
@@ -117,6 +120,13 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
                     val gift = GiftScreenOrigin(entry.id, actions::permits)
                     val origin = captureOrigin(cameraVisit, canReadCamera)
                     viewModel.onScanned(it, origin, cameraVisit, canReadCamera, gift)
+                }
+            },
+            onPaste = args.paymentPaste(actions, cameraVisit, canReadCamera, captureOrigin) { origin, current ->
+                viewModel.pastePayment(origin, current, clipboard::paymentLink) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(context.getString(R.string.scan_payment_link_invalid))
+                    }
                 }
             },
             onImageScan = {},
@@ -156,4 +166,21 @@ enum class ScanFlow {
     HOMEPAGE,
     SEND,
     ADDRESS_BOOK
+}
+
+internal val ScanArgs.acceptsPaymentLink: Boolean
+    get() = flow == ScanFlow.HOMEPAGE || (flow == ScanFlow.SEND && isScanZip321Enabled && sendEntryId != null)
+
+private fun ScanArgs.paymentPaste(
+    actions: PaymentScanActions,
+    visit: ScreenVisit?,
+    available: () -> Boolean,
+    capture: (ScreenVisit, () -> Boolean) -> PaymentReviewOrigin?,
+    paste: (PaymentReviewOrigin, ScreenVisit) -> Unit,
+): (() -> Unit)? {
+    if (!acceptsPaymentLink || visit == null) return null
+    val origin = capture(visit, available)
+    return {
+        if (origin != null && actions.permits() && origin.isCurrent()) paste(origin, visit)
+    }
 }

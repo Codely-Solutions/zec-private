@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.viewingkey.remove
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
@@ -42,16 +43,18 @@ internal class RemoveVKAccountVM(
 
     private val isRemoving = MutableStateFlow(false)
 
+    private val accountName = MutableStateFlow<StringResource?>(null)
     private val isHidden = MutableStateFlow(false)
 
     private var removeJob: Job? = null
 
     val state: StateFlow<RemoveVKAccountState?> =
-        combine(isRemoving, isHidden) { isRemoving, isHidden ->
+        combine(isRemoving, isHidden, accountName) { isRemoving, isHidden, name ->
             if (isHidden) {
                 null
             } else {
                 RemoveVKAccountState.create(
+                    accountName = name,
                     isRemoving = isRemoving,
                     onRemoveClick = ::onRemoveClick,
                     onCancelClick = ::onBack,
@@ -62,13 +65,14 @@ internal class RemoveVKAccountVM(
 
     init {
         viewModelScope.launch {
-            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
+            val account = getViewOnlyAccount(accountKeyId)
+            if (account == null) navigationRouter.back() else accountName.value = account.name
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun onRemoveClick() {
-        if (removeJob?.isActive == true) return
+        if (removeJob?.isActive == true || isHidden.value || accountName.value == null) return
         removeJob =
             viewModelScope.launch {
                 isRemoving.update { true }

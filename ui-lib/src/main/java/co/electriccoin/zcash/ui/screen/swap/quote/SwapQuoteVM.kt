@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicInputWarning
 import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.GiftCardAddressNotAllowedException
@@ -26,7 +27,6 @@ import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalUsd
 import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
-import co.electriccoin.zcash.ui.common.provider.ResponseWithNearErrorException
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
@@ -74,10 +74,13 @@ internal class SwapQuoteVM(
         const val PRICE_REVIEW_BUDGET_MILLIS = 8_000L
     }
 
-    private var isClosing = false
+    private class Dismissal(val quote: SwapQuoteData?)
+    private var closing: Dismissal? = null
+    internal val publicInputs = PublicInputWarning()
     private var visit: ScreenVisit? = null
 
     internal fun onVisit(current: ScreenVisit?) {
+        if (current !== visit) closing = null
         visit = current
     }
     private val priceCheck = MutableStateFlow<BoundPriceCheck?>(null)
@@ -111,7 +114,7 @@ internal class SwapQuoteVM(
                         reviews != null && bound == null
                     }
                     if (unavailable) {
-                        unavailableReview
+                        if (quote.quote.mode == FLEX_INPUT) unavailableReview else revokedReview(quote)
                     } else {
                         createState(funding, quote, bound?.owner?.account ?: account, check, now)
                     }
@@ -151,6 +154,17 @@ internal class SwapQuoteVM(
         }
     }
 
+    private fun revokedReview(quote: SwapQuoteData.Success): SwapQuoteState.Error {
+        val original = reviews?.current?.value?.takeIf { it.quote === quote }
+        val draft = original?.proposal.forQuoteMode(quote.quote)
+        return unavailableSwapReview {
+            visit?.let { opened ->
+                val current = { opened.isCurrent() && (original == null || reviews.current.value === original) }
+                cancelSwapQuote.cancelDisplayedFrom(entryId, current, quote, draft)
+            }
+        }
+    }
+
     private fun createState(
         proposal: SwapTransactionProposal?,
         quote: SwapQuoteData.Success,
@@ -161,19 +175,23 @@ internal class SwapQuoteVM(
         val fee = quote.quote.getTotalFeesZatoshi(proposal?.proposal)
             .convertZatoshiToZec()
         val assessment = check.current(quote.quote, fee, nowMillis)
-        fun reviewedAction(action: () -> Unit) {
-            val currentQuote = (swapRepository.quote.value as? SwapQuoteData.Success)?.quote
+        fun stillReviewed(): Boolean {
             val now = Clock.System.now()
-            if (isClosing || currentQuote !== quote.quote || now >= quote.quote.deadline) return
+            val changed = closing?.quote === quote || swapRepository.quote.value !== quote
+            if (changed || !quote.canFund()) return false
             val current = priceCheck.value.current(quote.quote, fee, now.toEpochMilliseconds())
-            if (current != assessment || current == IndependentPriceCheck.Checking) return
-            action()
+            return current == assessment && current != IndependentPriceCheck.Checking
         }
         return swapQuoteSuccessMapper.createState(
             state = SwapQuoteInternalState(proposal, quote.quote, account),
-            onBack = ::onBack,
-            onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick(proposal, quote) } },
-            onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap(quote) } },
+            onBack = {
+                val opened = visit
+                if (opened != null && swapRepository.quote.value === quote) {
+                    closeQuote { cancelSwapQuote.cancelDisplayedFrom(entryId, opened::isCurrent, quote, proposal) }
+                }
+            },
+            onSubmitQuoteClick = { if (stillReviewed()) onSubmitQuoteClick(proposal, quote, ::stillReviewed) },
+            onNavigateToOnRampSwap = { if (stillReviewed()) onNavigateToOnRampSwap(quote) },
             priceCheck = assessment,
             expired = { !quote.canFund() },
             onExpiredBack = {
@@ -200,7 +218,7 @@ internal class SwapQuoteVM(
                     stringRes(R.string.swap_error_giftCardLink)
                 }
 
-                is QuoteLowAmountException if exception.amountFormatted != null -> {
+                is QuoteLowAmountException -> {
                     stringRes(
                         R.string.swap_quote_error_too_low_try_at_least,
                         stringResByCurrencyNumber(
@@ -209,15 +227,6 @@ internal class SwapQuoteVM(
                             minDecimals = 0,
                         )
                     )
-                }
-
-                is QuoteLowAmountException -> {
-                    stringRes(R.string.swap_quote_error_too_low_try_higher)
-                }
-
-                is ResponseWithNearErrorException if !exception.error.message
-                    .contains("failed to get quote", ignoreCase = true) -> {
-                    stringRes(exception.error.message)
                 }
 
                 else -> {
@@ -248,28 +257,38 @@ internal class SwapQuoteVM(
                             EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swapAndPay_editSwap)
                             EXACT_OUTPUT -> stringRes(R.string.swapAndPay_editPayment)
                         },
-                    onClick = ::onEditPaymentClick
+                    onClick = ::onBack
                 ),
-            onBack = ::onBackDuringError
+            onBack = ::onBack
         )
     }
-
-    private fun onEditPaymentClick() = onBack()
 
     private fun onBack() = closeQuote { cancelSwapQuote() }
 
     private fun closeQuote(action: () -> Unit) {
-        if (isClosing) return
-        isClosing = true
+        val displayed = swapRepository.quote.value
+        if (closing?.let { it.quote === displayed } == true) return
+        closing = Dismissal(displayed)
         action()
     }
 
-    private fun onBackDuringError() = onBack()
-
-    private fun onSubmitQuoteClick(proposal: SwapTransactionProposal?, quote: SwapQuoteData.Success) {
-        val active = visit ?: return
-        val expected = proposal?.let { reviews?.findSwap(it, quote) } ?: return
-        viewModelScope.launch { submitProposal.submitReviewed(expected, entryId, active) }
+    private fun onSubmitQuoteClick(
+        proposal: SwapTransactionProposal?,
+        quote: SwapQuoteData.Success,
+        stillReviewed: () -> Boolean,
+    ) {
+        val active = visit
+        val store = reviews
+        if (active == null || store == null) return
+        val expected = proposal?.let { store.findSwap(it, quote) } ?: return
+        viewModelScope.launch {
+            submitProposal.submitReviewed(expected, entryId, active) {
+                val valid = combine(store.active, swapRepository.quote, clock) { owner, displayed, _ ->
+                    owner === expected && displayed === quote && stillReviewed()
+                }
+                publicInputs.confirm(active, valid) && stillReviewed()
+            }
+        }
     }
 
     private fun onCancelPaymentClick() = closeQuote { cancelSwap() }

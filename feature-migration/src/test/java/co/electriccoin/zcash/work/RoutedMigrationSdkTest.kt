@@ -1,10 +1,25 @@
 package co.electriccoin.zcash.work
 
+import cash.z.ecc.android.sdk.CloseableSynchronizer
+import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+import cash.z.ecc.android.sdk.Synchronizer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import io.mockk.every
+import kotlin.time.Duration.Companion.seconds
+import java.time.Instant
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.RoutedMigrationSdk
+import cash.z.ecc.android.sdk.TransferAttemptOutcome
+import co.electriccoin.zcash.ui.common.usecase.executeScheduled
+import kotlin.test.assertIs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -24,5 +39,56 @@ class RoutedMigrationSdkTest {
             sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
         }
         coVerify(exactly = 0) { delegate.executeNextPendingTransfer(any(), any()) }
+    }
+
+    @Test
+    fun retryChecksTheGapAfterRouteValidation() = runTest {
+        val delegate = mockk<OrchardMigrationSdk>()
+        val wallet = mockk<PersistableWalletProvider>()
+        val endpoint = LightWalletEndpoint("previous.invalid", 443, true)
+        val sdk = RoutedMigrationSdk(delegate, wallet, endpoint, 42L)
+        val status = MutableStateFlow(Synchronizer.Status.SYNCED)
+        val engine = mockk<Synchronizer> { every { this@mockk.status } returns status }
+        val permits = { permitsMigrationCrossing(engine, { null }, 60.seconds) }
+        var routes = 0
+        coEvery { wallet.onMigrationRoute<TransferAttemptOutcome>(endpoint, 42L, any()) } coAnswers {
+            if (++routes == 2) status.value = Synchronizer.Status.SYNCING
+            arg<suspend () -> TransferAttemptOutcome>(2).invoke()
+        }
+        val options = NetworkPrivacyOptions(useTor = true)
+        coEvery { delegate.executeNextPendingTransfer(options, true) } returns TransferAttemptOutcome.AwaitingProof(1L)
+        assertIs<TransferAttemptOutcome.AwaitingProof>(sdk.executeScheduled(options, permits))
+        assertIs<TransferAttemptOutcome.NothingDue>(sdk.executeScheduled(options, permits))
+        coVerify(exactly = 1) { delegate.executeNextPendingTransfer(options, true) }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun delayedCompletionHookCannotShortenTheGapAfterAnObservedSync() = runTest {
+        val state = MutableStateFlow(Synchronizer.Status.SYNCING)
+        val engine = mockk<CloseableSynchronizer> { every { status } returns state }
+        val activity = mockk<LastNetworkActivityStorageProvider>()
+        var last: Instant? = null
+        coEvery { activity.stampNow() } coAnswers { last = Instant.ofEpochSecond(testScheduler.currentTime / 1000) }
+        assertFalse(engine.observeMigrationIdle(activity))
+        launch {
+            delay(1000)
+            state.value = Synchronizer.Status.SYNCED
+        }
+        assertTrue(engine.observeMigrationIdle(activity))
+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 62))
+        assertTrue(permitsMigrationCrossing(engine, { last }, 60.seconds, 63))
+    }
+
+    @Test
+    fun crossingRequiresTheFullGapAndRefusesAnUnreadableLiveStatus() {
+        val engine = mockk<Synchronizer> { every { status } returns flowOf(Synchronizer.Status.SYNCED) }
+        val last = Instant.ofEpochSecond(100L)
+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 160))
+        every { engine.status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 159))
+        assertTrue(permitsMigrationCrossing(engine, { last }, 60.seconds, 160))
+        assertFalse(permitsMigrationCrossing(null, { last }, 60.seconds, 159))
+        assertTrue(permitsMigrationCrossing(null, { last }, 60.seconds, 160))
     }
 }

@@ -173,7 +173,7 @@ private fun PreviewInProgress() =
                 state =
                     MigrationMessageState(
                         phase = MigrationBannerPhase.IN_PROGRESS,
-                        progressLabel = "2 of 5 transfers done ~ 40% complete",
+                        progressLabel = "Sent 2 of 5 transfers",
                         progressPercent = 40f,
                         onClick = {},
                         onButtonClick = {},

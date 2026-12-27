@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.screen.swap
 
 import cash.z.ecc.android.sdk.ext.Conversions
-import cash.z.ecc.android.sdk.ext.Conversions.ZEC_FORMATTER
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
@@ -83,6 +82,7 @@ internal class SwapVMMapper {
             swapInfoButton =
                 IconButtonState(
                     co.electriccoin.zcash.ui.design.R.drawable.ic_info,
+                    contentDescription = stringRes(R.string.swap_help_action),
                     onClick = callbacks.onSwapInfoClick
                 ),
             infoItems = createListItems(state),
@@ -117,6 +117,9 @@ internal class SwapVMMapper {
             changeModeButton =
                 IconButtonState(
                     icon = R.drawable.ic_swap_change_mode,
+                    contentDescription = stringRes(
+                        if (state.swapDirection == SWAP_FROM_ZEC) R.string.swap_receive_zec else R.string.swap_send_zec
+                    ),
                     onClick = callbacks.onChangeButtonClick,
                     isEnabled = !state.isRequestingQuote
                 ).takeIf { state.account?.isSpendable == true },
@@ -160,6 +163,10 @@ internal class SwapVMMapper {
     ): SwapAmountTextFieldState {
         val amountFiat = state.getOriginFiatAmount()
         val originAmount = state.getOriginTokenAmount()
+        val converted = if (state.currencyType == TOKEN) amountFiat else originAmount
+        val positiveInput = state.amountTextState.amount?.signum() == 1
+        val unavailable = positiveInput && converted == null
+        val canSwitch = !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
         return SwapAmountTextFieldState(
             title = stringRes(R.string.swapAndPay_from),
             error =
@@ -182,27 +189,12 @@ internal class SwapVMMapper {
                         AssetCardState.Data(
                             token = stringRes(cash.z.ecc.sdk.ext.R.string.zcash_token_zec),
                             bigIcon = imageRes(R.drawable.ic_zec_round_full),
-                            smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
                             onClick = null
                         )
                     }
 
                     SWAP_INTO_ZEC -> {
-                        if (state.swapAsset == null) {
-                            AssetCardState.Loading(
-                                onClick = onSwapAssetPickerClick,
-                                isEnabled = !state.isRequestingQuote
-                            )
-                        } else {
-                            AssetCardState.Data(
-                                token = state.swapAsset.tokenTicker.let { stringRes(it) },
-                                chain = state.swapAsset.chainName,
-                                bigIcon = state.swapAsset.tokenIcon,
-                                smallIcon = state.swapAsset.chainIcon,
-                                onClick = onSwapAssetPickerClick,
-                                isEnabled = !state.isRequestingQuote
-                            )
-                        }
+                        assetCard(state, onSwapAssetPickerClick)
                     }
                 },
             textFieldPrefix =
@@ -228,7 +220,9 @@ internal class SwapVMMapper {
                     isEnabled = !state.isRequestingQuote
                 ),
             secondaryText =
-                when (state.currencyType) {
+                if (unavailable) {
+                    stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+                } else when (state.currencyType) {
                     TOKEN -> {
                         stringResByDynamicCurrencyNumber(
                             amount = amountFiat ?: BigDecimal(0),
@@ -249,29 +243,10 @@ internal class SwapVMMapper {
                     SWAP_INTO_ZEC -> null
                 },
             onSwapChange = {
-                when (state.currencyType) {
-                    TOKEN -> {
-                        onSwapCurrencyTypeClick(amountFiat.takeIf { it != BigDecimal.ZERO })
-                    }
-
-                    FIAT -> {
-                        if (originAmount == null) {
-                            onSwapCurrencyTypeClick(null)
-                        } else {
-                            when (state.swapDirection) {
-                                SWAP_FROM_ZEC -> {
-                                    onSwapCurrencyTypeClick(originAmount)
-                                }
-
-                                SWAP_INTO_ZEC -> {
-                                    onSwapCurrencyTypeClick(originAmount)
-                                }
-                            }
-                        }
-                    }
-                }
+                if (canSwitch) onSwapCurrencyTypeClick(converted?.takeIf { it.signum() > 0 })
             },
-            isSwapChangeEnabled = !state.isRequestingQuote
+            enterFiat = state.currencyType == TOKEN,
+            isSwapChangeEnabled = canSwitch
         )
     }
 
@@ -289,75 +264,49 @@ internal class SwapVMMapper {
 
         val b = state.account?.loadedBalances ?: return loadingState
 
-        return when {
-            b.totalBalance > b.spendableShieldedBalance &&
-                b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) -> {
-                loadingState
-            }
-
-            b.totalBalance > b.spendableShieldedBalance &&
-                !b.isShieldedPending &&
-                b.totalShieldedBalance > Zatoshi(0) &&
-                b.spendableShieldedBalance == Zatoshi(0) &&
-                b.totalTransparentBalance == Zatoshi(0) -> {
-                loadingState
-            }
-
-            else -> {
-                val amount =
-                    when (state.currencyType) {
-                        TOKEN -> {
-                            stringRes(b.spendableShieldedBalance, TickerLocation.HIDDEN)
-                        }
-
-                        FIAT -> {
-                            stringResByDynamicCurrencyNumber(
-                                state.getTotalSpendableFiatBalance(b.spendableShieldedBalance),
-                                FiatCurrency.USD.symbol
-                            )
-                        }
-                    }
-
-                ButtonState(
-                    text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
-                    isLoading = false,
-                    onClick = onBalanceButtonClick
-                )
-            }
+        if (b.waitingForFunds) return loadingState
+        val amount = when (state.currencyType) {
+            TOKEN -> stringRes(b.paymentBalance, TickerLocation.HIDDEN)
+            FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
+                stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
+            } ?: stringRes(b.paymentBalance)
         }
+        return ButtonState(
+            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
+            isLoading = false,
+            onClick = onBalanceButtonClick
+        )
+    }
+
+    private fun assetCard(state: SwapInternalState, onClick: (() -> Unit)?): AssetCardState {
+        val asset = state.swapAsset ?: return AssetCardState.Loading(
+            onClick = onClick,
+            isEnabled = !state.isRequestingQuote
+        )
+        return AssetCardState.Data(
+            token = stringRes(asset.tokenTicker),
+            chain = asset.chainName,
+            bigIcon = asset.tokenIcon,
+            smallIcon = asset.chainIcon,
+            onClick = onClick,
+            isEnabled = !state.isRequestingQuote
+        )
     }
 
     private fun createAmountTextState(
         state: SwapInternalState,
         onSwapAssetPickerClick: (() -> Unit)?
     ): SwapAmountTextState {
-        val fiatText =
-            stringResByDynamicCurrencyNumber(
-                amount = state.getOriginFiatAmount() ?: 0,
-                ticker = FiatCurrency.USD.symbol
-            )
+        val destination = state.getDestinationAssetAmount()
+        val unavailable = destination == null && state.amountTextState.amount?.signum() == 1
+        val displayAmount = destination ?: BigDecimal.ZERO
+        val fiatText = stringResByDynamicCurrencyNumber(state.getOriginFiatAmount() ?: 0, FiatCurrency.USD.symbol)
 
         return SwapAmountTextState(
             token =
                 when (state.swapDirection) {
                     SWAP_FROM_ZEC -> {
-                        if (state.swapAsset == null) {
-                            AssetCardState.Loading(
-                                onClick = onSwapAssetPickerClick,
-                                isEnabled = !state.isRequestingQuote
-                            )
-                        } else {
-                            AssetCardState.Data(
-                                token = state.swapAsset.tokenTicker.let { stringRes(it) },
-                                chain = state.swapAsset.chainName,
-                                bigIcon = state.swapAsset.tokenIcon,
-                                smallIcon = state.swapAsset.chainIcon,
-                                onClick = onSwapAssetPickerClick,
-                                isEnabled = !state.isRequestingQuote
-                            )
-                        }
+                        assetCard(state, onSwapAssetPickerClick)
                     }
 
                     SWAP_INTO_ZEC -> {
@@ -371,28 +320,20 @@ internal class SwapVMMapper {
                 },
             title = stringRes(R.string.swapAndPay_to),
             subtitle = null,
-            text =
-                when (state.currencyType) {
-                    TOKEN -> stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
-                    FIAT -> fiatText
-                },
-            secondaryText =
-                when (state.currencyType) {
-                    TOKEN -> {
-                        fiatText
-                    }
-
-                    FIAT -> {
-                        if (state.swapAsset?.tokenTicker == null) {
-                            stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
-                        } else {
-                            stringResByDynamicCurrencyNumber(
-                                state.getDestinationAssetAmount() ?: 0,
-                                state.destinationAsset?.tokenTicker.orEmpty()
-                            )
-                        }
-                    }
-                }
+            text = when {
+                unavailable ->
+                    stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+                state.currencyType == TOKEN -> stringResByDynamicNumber(displayAmount)
+                else -> fiatText
+            },
+            secondaryText = when {
+                unavailable -> null
+                state.currencyType == TOKEN -> fiatText
+                state.swapAsset == null -> stringResByDynamicNumber(displayAmount)
+                else -> stringResByDynamicCurrencyNumber(
+                    displayAmount, state.destinationAsset?.tokenTicker.orEmpty()
+                )
+            }
         )
     }
 
@@ -494,8 +435,8 @@ internal class SwapVMMapper {
                     else -> {
                         state.swapAssets.data != null &&
                             state.swapAsset != null &&
-                            state.swapAsset.usdPrice != null &&
-                            state.swapAssets.zecAsset?.usdPrice != null &&
+                            state.swapAsset.usdPrice?.signum() == 1 &&
+                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
                             !textField.isError &&
                             amount != null &&
                             amount > BigDecimal(0) &&
@@ -600,25 +541,16 @@ private data class SwapInternalState(
             SWAP_INTO_ZEC -> swapAssets.zecAsset
         }
 
-    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
-        fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
-            BigDecimal(this, MathContext.DECIMAL128)
-                .divide(
-                    Conversions.ONE_ZEC_IN_ZATOSHI,
-                    MathContext.DECIMAL128
-                ).setScale(scale, ZEC_FORMATTER.roundingMode)
-
-        if (swapAssets.zecAsset?.usdPrice == null) return BigDecimal(0)
-        return spendableShieldedBalance.value
-            .convertZatoshiToZecBigDecimal()
-            .multiply(swapAssets.zecAsset.usdPrice, MathContext.DECIMAL128)
+    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal? {
+        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
+        return paymentAmount.value.toBigDecimal().divide(Conversions.ONE_ZEC_IN_ZATOSHI).multiply(price)
     }
 
     fun getOriginFiatAmount(): BigDecimal? =
         when (currencyType) {
             TOKEN -> {
                 val tokenAmount = amountTextState.amount
-                val usdPrice = originAsset?.usdPrice
+                val usdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
                 if (tokenAmount == null || usdPrice == null) {
                     null
                 } else {
@@ -652,8 +584,8 @@ private data class SwapInternalState(
 
     fun getDestinationAssetAmount(): BigDecimal? {
         val amountToken = getOriginTokenAmount()
-        val originUsdPrice = originAsset?.usdPrice
-        val destinationUsdPrice = destinationAsset?.usdPrice
+        val originUsdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
+        val destinationUsdPrice = destinationAsset?.usdPrice?.takeIf { it.signum() > 0 }
         return if (amountToken == null || originUsdPrice == null || destinationUsdPrice == null) {
             null
         } else {
@@ -664,29 +596,9 @@ private data class SwapInternalState(
     }
 
     fun getZecToDestinationAssetExchangeRate(): BigDecimal? {
-        if (originAsset == null || destinationAsset == null) return null
-
-        return when (swapDirection) {
-            SWAP_FROM_ZEC -> {
-                val zecUsdPrice = originAsset.usdPrice
-                val assetUsdPrice = destinationAsset.usdPrice
-                if (zecUsdPrice == null || assetUsdPrice == null) {
-                    null
-                } else {
-                    zecUsdPrice.divide(assetUsdPrice, MathContext.DECIMAL128)
-                }
-            }
-
-            SWAP_INTO_ZEC -> {
-                val zecUsdPrice = destinationAsset.usdPrice
-                val assetUsdPrice = originAsset.usdPrice
-                if (zecUsdPrice == null || assetUsdPrice == null) {
-                    null
-                } else {
-                    zecUsdPrice.divide(assetUsdPrice, MathContext.DECIMAL128)
-                }
-            }
-        }
+        val zec = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 }
+        val asset = swapAsset?.usdPrice?.takeIf { it.signum() > 0 }
+        return if (zec == null || asset == null) null else zec.divide(asset, MathContext.DECIMAL128)
     }
 }
 

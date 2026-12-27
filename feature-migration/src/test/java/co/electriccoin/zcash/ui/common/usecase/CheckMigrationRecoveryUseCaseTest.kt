@@ -16,7 +16,6 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
@@ -125,7 +124,7 @@ class CheckMigrationRecoveryUseCaseTest {
         private val router: NavigationRouter,
     ) {
         suspend operator fun invoke() = recovery({ true }) {
-            router.replaceAll(HomeArgs, MigrationProgressArgs)
+            router.replaceAll(MigrationProgressArgs)
             true
         }
 
@@ -229,6 +228,39 @@ class CheckMigrationRecoveryUseCaseTest {
     }
 
     @Test
+    fun failedAccountDoesNotBlockAnotherReminderOrThrottleRetry() = runTest {
+        val second = AccountFixture.new(accountUuid = UUID(0L, 2L))
+        val other = mockk<WalletAccount> {
+            every { sdkAccount } returns second
+            every { isSpendable } returns true
+        }
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+        }
+        val lookup = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { fromHydratedAccounts(ownerKey) } throws java.io.IOException()
+            coEvery { fromHydratedAccounts(second.accountUuid.toStorageKeyId()) } returns sdk
+        }
+        val scheduled = mutableListOf<String>()
+        val recovery = useCase(
+            sdk = sdk,
+            navigationRouter = mockk(),
+            accounts = listOf(testWalletAccount, other),
+            getOrchardMigrationSdk = lookup,
+            getWorkerRunState = {
+                if (it in scheduled) MigrationWorkerRunState.SCHEDULED else MigrationWorkerRunState.ABSENT
+            },
+            scheduleNow = { scheduled += it },
+        )
+        recovery.repairScheduledWork()
+        assertEquals(listOf(second.accountUuid.toStorageKeyId()), scheduled)
+
+        coEvery { lookup.fromHydratedAccounts(ownerKey) } returns sdk
+        recovery.repairScheduledWork()
+        assertEquals(listOf(second.accountUuid.toStorageKeyId(), ownerKey), scheduled)
+    }
+
+    @Test
     fun lockedStartupRepairsAllScheduledAccountsWithoutConsumingPresentation() = runTest {
         val second = AccountFixture.new(accountUuid = UUID(0L, 2L))
         val other = mockk<WalletAccount>(relaxed = true) {
@@ -261,7 +293,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
         recovery()
         assertEquals(expected, scheduled)
-        coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
+        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -312,7 +344,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
             useCase(sdk = sdk, navigationRouter = router, pendingMigrationTorFailure = false).invoke()
 
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs) }
         }
 
     @Test
@@ -336,7 +368,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
             useCase(sdk = sdk, navigationRouter = router, pendingMigrationTorFailure = true).invoke()
 
-            coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
+            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
         }
 
     @Test
@@ -351,7 +383,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
         useCase(sdk, router, pendingMigrationTorFailure = true, torEnabled = false).invoke()
 
-        coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
+        coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs) }
         coVerify(exactly = 0) { sdk.getMigrationTransferStates() }
     }
 
@@ -373,9 +405,9 @@ class CheckMigrationRecoveryUseCaseTest {
 
             useCase(sdk = sdk, navigationRouter = router, pendingMigrationTorFailure = true).invoke()
 
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationTransferInvalidArgs) }
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationSendingArgs) }
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationCompleteArgs()) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationTransferInvalidArgs) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationSendingArgs) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationCompleteArgs()) }
         }
 
     @Test
@@ -493,7 +525,7 @@ class CheckMigrationRecoveryUseCaseTest {
         coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
         recovery()
         coVerify(exactly = 1) { flags.get(secondKey) }
-        coVerify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
+        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs) }
     }
 
     @Test
@@ -527,7 +559,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
             useCase(sdk = sdk, navigationRouter = router, pendingMigrationTorFailure = false).invoke()
 
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationTransferInvalidArgs) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationTransferInvalidArgs) }
             coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
         }
 
@@ -550,7 +582,7 @@ class CheckMigrationRecoveryUseCaseTest {
                 pendingMigrationTorFailure = false,
             ).invoke()
 
-            coVerify(exactly = 0) { router.replaceAll(HomeArgs, MigrationCompleteArgs()) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationCompleteArgs()) }
             coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
         }
 
@@ -585,112 +617,32 @@ class CheckMigrationRecoveryUseCaseTest {
             coVerify(exactly = 0) { router.replaceAll(*anyVararg()) }
         }
 
-    // ── Worker reconciliation + app-open acceleration ─────────────────────────────────────
-
     @Test
-    fun workerReconciliation_planExistsAndWorkerRunning_doesNotSchedule() =
-        runTest {
-            var asked = false
-            var scheduled = false
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { hasOverdueTransfers() } returns false
-                }
-
+    fun liveDriverCoversAllWorkerStatesAndOnlyMissingWorkIsScheduled() = runTest {
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+        }
+        for (state in MigrationWorkerRunState.entries) {
+            val queried = mutableListOf<String>()
+            val started = mutableListOf<String>()
+            val scheduled = mutableListOf<String>()
+            val driver = mockk<MigrationLiveDriver> {
+                every { startIfNotRunning(any()) } answers { started += firstArg<String>() }
+            }
             useCase(
                 sdk = sdk,
-                navigationRouter = mockk(relaxed = true),
-                getWorkerRunState = {
-                    asked = true
-                    MigrationWorkerRunState.RUNNING
-                },
-                scheduleNow = { scheduled = true },
+                navigationRouter = mockk(),
+                getWorkerRunState = { key -> state.also { queried += key } },
+                scheduleNow = { scheduled += it },
+                migrationLiveDriver = driver,
             ).invoke()
 
-            // The check ran and, because the worker is already executing, nothing was scheduled —
-            // a RUNNING worker is already doing the work this trigger wants.
-            kotlin.test.assertTrue(asked)
-            kotlin.test.assertFalse(scheduled)
+            assertEquals(listOf(ownerKey), queried, state.name)
+            assertEquals(listOf(ownerKey), started, state.name)
+            val expected = if (state == MigrationWorkerRunState.ABSENT) listOf(ownerKey) else emptyList()
+            assertEquals(expected, scheduled, state.name)
         }
-
-    @Test
-    fun workerReconciliation_planExistsAndWorkerScheduledForLater_doesNotAccelerateViaScheduleNow() =
-        runTest {
-            // SCHEDULED no longer triggers scheduleNow directly — the live driver (started
-            // unconditionally whenever engineInProgress) is the fast path now.
-            var scheduled = false
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { hasOverdueTransfers() } returns false
-                }
-
-            useCase(
-                sdk = sdk,
-                navigationRouter = mockk(relaxed = true),
-                getWorkerRunState = { MigrationWorkerRunState.SCHEDULED },
-                scheduleNow = { scheduled = true },
-            ).invoke()
-
-            kotlin.test.assertFalse(
-                scheduled,
-                "SCHEDULED must not call scheduleNow anymore — the live driver covers acceleration",
-            )
-        }
-
-    @Test
-    fun workerReconciliation_planExists_alwaysStartsTheLiveDriver() =
-        runTest {
-            var startedAccountKeyId: String? = null
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { hasOverdueTransfers() } returns false
-                }
-            val liveDriver =
-                mockk<MigrationLiveDriver> {
-                    every { startIfNotRunning(any()) } answers { startedAccountKeyId = firstArg() }
-                }
-
-            useCase(
-                sdk = sdk,
-                navigationRouter = mockk(relaxed = true),
-                getWorkerRunState = { MigrationWorkerRunState.RUNNING },
-                migrationLiveDriver = liveDriver,
-            ).invoke()
-
-            kotlin.test.assertTrue(
-                startedAccountKeyId != null,
-                "an in-progress migration must always start (or no-op) the live driver",
-            )
-        }
-
-    @Test
-    fun workerReconciliation_planExistsAndWorkerAbsent_schedulesNow() =
-        runTest {
-            var scheduled = false
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { hasOverdueTransfers() } returns false
-                }
-
-            useCase(
-                sdk = sdk,
-                navigationRouter = mockk(relaxed = true),
-                getWorkerRunState = { MigrationWorkerRunState.ABSENT },
-                scheduleNow = { scheduled = true },
-            ).invoke()
-
-            // Revival: an absent worker chain (killed process, cleared WorkManager state) is
-            // rescheduled immediately.
-            kotlin.test.assertTrue(scheduled)
-        }
+    }
 
     @Test
     fun viewOnlyAccountsAreNeverReconciled() =

@@ -9,7 +9,11 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.WalletActionOrigin
+import co.electriccoin.zcash.ui.deliverFromVisit
+import co.electriccoin.zcash.ui.screen.accountlist.accountSelectionError
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
 import co.electriccoin.zcash.ui.common.model.LedgerIssueContext
 import co.electriccoin.zcash.ui.common.model.LedgerIssueKind
@@ -42,7 +46,9 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /**
  * Asks the Ledger the scan screen bonded with for its account, over a fresh link, once the user
@@ -66,6 +72,11 @@ class LedgerHandshakeVM(
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
 
     private var handshakeJob: Job? = null
+    private var selectionJob: Job? = null
+
+    internal fun display(owner: WalletActionOrigin) {
+        internalState.update { it.copy(owner = owner, selectionFailed = false) }
+    }
 
     val state: StateFlow<LedgerHandshakeState> =
         internalState
@@ -93,6 +104,7 @@ class LedgerHandshakeVM(
             message = stringRes(R.string.ledger_handshake_message),
             isConnecting = isConnecting,
             primaryButton = createPrimaryButton(internal, sheets),
+            selectionError = if (internal.selectionFailed) selectionError(internal) else null,
             errorSheet = if (internal.isSheetShown) createErrorSheet(internal, sheets) else null,
             permissionRequestNonce = internal.permissionRequestNonce,
             enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
@@ -116,7 +128,7 @@ class LedgerHandshakeVM(
             alreadyAdded != null -> {
                 ButtonState(
                     text = stringRes(R.string.ledger_error_alreadyAdded_primary),
-                    onClick = { onGoToAccountClick(alreadyAdded) },
+                    onClick = { onGoToAccountClick(internal) },
                 )
             }
 
@@ -145,7 +157,7 @@ class LedgerHandshakeVM(
         return when {
             alreadyAdded != null -> {
                 ledgerAlreadyAddedSheet(
-                    onGoToAccount = { onGoToAccountClick(alreadyAdded) },
+                    onGoToAccount = { onGoToAccountClick(internal) },
                     onDismiss = ::onSheetDismissed,
                 )
             }
@@ -248,7 +260,7 @@ class LedgerHandshakeVM(
             currentCoroutineContext().ensureActive()
             when (result) {
                 is PairLedgerDeviceResult.Paired -> {
-                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
+                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger(result.pairingId)))
                 }
 
                 is PairLedgerDeviceResult.Rebound -> {
@@ -283,11 +295,36 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun onGoToAccountClick(account: WalletAccount) =
-        viewModelScope.launch {
-            selectWalletAccount(account, navigateBack = false)
-            navigationRouter.backToRoot()
+    private fun selectionError(displayed: LedgerHandshakeInternalState) = accountSelectionError(
+        dismiss = { internalState.compareAndSet(displayed, displayed.copy(selectionFailed = false)) },
+        retry = { onGoToAccountClick(displayed) },
+    )
+
+    private fun onGoToAccountClick(displayed: LedgerHandshakeInternalState) {
+        val owner = displayed.owner
+        val account = displayed.alreadyAdded
+        if (owner == null || account == null) return
+        if (selectionJob?.isActive == true || !owner.permits() || internalState.value !== displayed) return
+        val selecting = displayed.copy(isSheetShown = false, selectionFailed = false)
+        internalState.value = selecting
+        val admitted = internalState.value
+        selectionJob = viewModelScope.launch {
+            val job = currentCoroutineContext().job
+            val current = { job.isActive && internalState.value === admitted && owner.permits() }
+            try {
+                val revision = selectWalletAccount.selectIfAllowed(account, owner.generation, current)
+                if (revision == null) {
+                    if (current()) internalState.update { it.copy(selectionFailed = true) }
+                    return@launch
+                }
+                navigationRouter.deliverFromVisit(owner.entryId, {
+                    current() && selectWalletAccount.selectionRevision == revision
+                }) { NavigationCommand.BackToRoot }
+            } catch (_: IOException) {
+                if (current()) internalState.update { it.copy(selectionFailed = true) }
+            }
         }
+    }
 
     /**
      * Re-launches the runtime request the screen owns.
@@ -331,6 +368,8 @@ class LedgerHandshakeVM(
      * disposed, so the device is not left holding an export nobody will read.
      */
     private fun onBack() {
+        selectionJob?.cancel()
+        internalState.update { it.copy(owner = null, selectionFailed = false) }
         cancelHandshake()
         navigationRouter.back()
     }
@@ -364,6 +403,8 @@ class LedgerHandshakeVM(
 }
 
 private data class LedgerHandshakeInternalState(
+    val owner: WalletActionOrigin? = null,
+    val selectionFailed: Boolean = false,
     val phase: LedgerHandshakePhase = LedgerHandshakePhase.CONNECTING,
     val issue: LedgerIssue? = null,
     val alreadyAdded: WalletAccount? = null,

@@ -56,7 +56,8 @@ internal fun SelectABRecipientScreen(controller: NavController, entry: NavBackSt
         )
     }
     BackHandler { actions.back() }
-    AddressBookView(state = remember(render, actions) { render(actions) })
+    val grant = access.grant.collectAsStateWithLifecycle().value
+    AddressBookView(state = remember(render, actions) { render(actions) }, visit = visit to grant)
 }
 
 internal fun returnRecipient(

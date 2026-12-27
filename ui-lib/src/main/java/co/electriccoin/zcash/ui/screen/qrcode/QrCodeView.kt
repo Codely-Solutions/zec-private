@@ -3,6 +3,7 @@
 package co.electriccoin.zcash.ui.screen.qrcode
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,6 +37,7 @@ import cash.z.ecc.android.sdk.fixture.WalletAddressFixture
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.R as DesignR
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.design.component.ZashiBadge
@@ -112,6 +114,8 @@ internal fun QrCodeView(
     onBack: () -> Unit,
 ) {
     when (state) {
+        QrCodeState.Unavailable -> AddressUnavailable(onBack)
+
         QrCodeState.Loading -> {
             CircularScreenProgressIndicator()
         }
@@ -375,3 +379,35 @@ private fun WalletAddress.toAddressType() =
         is WalletAddress.Transparent -> AddressType.TRANSPARENT
         else -> error("Unsupported address type: $this")
     }
+
+@Composable
+internal fun AddressUnavailable(onBack: () -> Unit) {
+    BlankBgScaffold { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = stringResource(DesignR.string.receive_unavailable_title),
+                style = ZashiTypography.textXl,
+                color = ZashiColors.Text.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(DesignR.string.receive_unavailable_message),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textTertiary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            ZashiButton(
+                text = stringResource(DesignR.string.general_back),
+                onClick = onBack,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

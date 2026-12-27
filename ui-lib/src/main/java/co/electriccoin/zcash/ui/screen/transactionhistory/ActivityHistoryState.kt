@@ -16,7 +16,8 @@ sealed interface ActivityHistoryState {
 
     data class Empty(
         override val onBack: () -> Unit,
-        override val filterButton: IconButtonState
+        override val filterButton: IconButtonState,
+        val onClear: () -> Unit,
     ) : ActivityHistoryState
 
     data class Data(

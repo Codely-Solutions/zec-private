@@ -1,0 +1,71 @@
+package co.electriccoin.zcash.ui.screen.swap
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import co.electriccoin.zcash.ui.design.component.AssetCardState
+import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
+import co.electriccoin.zcash.ui.design.util.stringRes
+import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
+class SwapUnitLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun assetPickerHonorsDisabledStateForCachedAndLoadingCards() {
+        var picks = 0
+        val card = mutableStateOf<AssetCardState>(AssetCardState.Loading(false) { picks++ })
+        compose.setContent {
+            ZcashTheme { ZashiAssetCard(card.value, Modifier.testTag("picker")) }
+        }
+        val target = compose.onNodeWithTag("picker")
+        target.performTouchInput { click() }
+        compose.runOnIdle {
+            card.value = AssetCardState.Data(token = stringRes("BTC"), isEnabled = false, onClick = { picks++ })
+        }
+        target.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(0, picks)
+            card.value = AssetCardState.Loading(true) { picks++ }
+        }
+        val action = RuntimeEnvironment.getApplication().getString(R.string.swap_select_token)
+        compose.onNodeWithContentDescription(action).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, picks) }
+    }
+
+    @Test
+    fun currencySwitchAnnouncesItsTargetAndDisabledState() {
+        var changes = 0
+        val field = SwapState.previewViewOnly.amountTextField
+        val current = mutableStateOf(field.copy(onSwapChange = { changes++ }))
+        compose.setContent { ZcashTheme { SwapAmountTextField(current.value) } }
+        val context = RuntimeEnvironment.getApplication()
+        compose.onNodeWithContentDescription(context.getString(R.string.swap_enter_usd))
+            .assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, changes)
+            current.value = current.value.copy(enterFiat = false, isSwapChangeEnabled = false)
+        }
+        compose.onNodeWithContentDescription(context.getString(R.string.swap_enter_token))
+            .assertIsDisplayed().assertIsNotEnabled()
+    }
+}

@@ -11,6 +11,10 @@ enum class SwapStatus(
     PROCESSING("PROCESSING"),
     EXPIRED("EXPIRED");
 
+    // Expiry and failure stop polling but do not establish that funds arrived or were returned.
+    internal val isSettlement: Boolean
+        get() = this == SUCCESS || this == REFUNDED
+
     val isTerminal: Boolean
-        get() = this == SUCCESS || this == REFUNDED || this == FAILED || this == EXPIRED
+        get() = isSettlement || this == FAILED || this == EXPIRED
 }

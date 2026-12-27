@@ -83,14 +83,14 @@ class PersistServerSelectionUseCaseTest {
         }
 
     @Test
-    fun manualInvalidEndpointThrowsWithReasonAndDoesNotPersist() =
+    fun manualInvalidEndpointHidesRawReasonAndDoesNotPersist() =
         runTest {
             coEvery { synchronizer.validateServerEndpoint(any(), endpoint) } returns
                 ServerValidation.InValid(IllegalArgumentException("bad host"))
 
             val exception = assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
 
-            assertEquals("bad host", exception.message)
+            assertEquals(null, exception.message)
             coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any(), any(), any()) }
         }
 
@@ -103,6 +103,17 @@ class PersistServerSelectionUseCaseTest {
 
             coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any(), any(), any()) }
         }
+
+    @Test
+    fun unavailableEngineAndDiscoveryFailureLeaveTheSelectionUntouched() = runTest {
+        coEvery { synchronizerProvider.getSynchronizer() } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
+        coEvery { getAutomaticEndpoint() } throws IOException("private host")
+        assertFailsWith<PersistEndpointException> { useCase.persistAutomatic() }
+        coEvery { synchronizerProvider.getSynchronizer() } throws CancellationException()
+        assertFailsWith<CancellationException> { useCase.persistManual(endpoint) }
+        coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any(), any(), any()) }
+    }
 
     @Test
     fun automaticPersistsAutomaticFlagAndChosenEndpoint() =

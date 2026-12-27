@@ -42,7 +42,7 @@ class OnZip321ScannedUseCase(
         if (origin?.isCurrent?.invoke() == false || (scanArgs.flow == SEND && scanArgs.sendEntryId == null)) {
             return Delivery.REFUSED
         }
-        return if (zip321.payment.payments.size != 1) {
+        return if (!zip321.isSingle) {
             showUnsupportedCount(origin)
         } else {
             routeSinglePayment(zip321, scanArgs, origin)
@@ -55,7 +55,7 @@ class OnZip321ScannedUseCase(
         origin: PaymentReviewOrigin?,
     ): Delivery = when (scanArgs.flow) {
         ADDRESS_BOOK -> {
-            navigationRouter.replace(AddZashiABContactArgs(zip321.recipient()))
+            navigationRouter.replace(AddZashiABContactArgs(zip321.recipient))
             Delivery.SCANNER_CLOSED
         }
         SEND -> if (scanArgs.isScanZip321Enabled) {
@@ -63,7 +63,7 @@ class OnZip321ScannedUseCase(
         } else {
             origin?.let { owner ->
                 navigationRouter.deliverFromVisit(owner.entryId, owner.isCurrent) {
-                    prefillSend.request(scanArgs.sendEntryId, null, PrefillSendData.FromAddressScan(zip321.recipient()))
+                    prefillSend.request(scanArgs.sendEntryId, null, PrefillSendData.FromAddressScan(zip321.recipient))
                     NavigationCommand.Back
                 }.delivery()
             } ?: Delivery.REFUSED
@@ -80,8 +80,6 @@ class OnZip321ScannedUseCase(
             navigateToError.deliverFromScan(origin.entryId, origin.isCurrent, failure).delivery(Delivery.OVERLAY_OPENED)
         }
     }
-
-    private fun Zip321ParseUriValidation.Valid.recipient() = payment.payments.single().recipientAddress.value
 
     private fun Boolean.delivery(whenDelivered: Delivery = Delivery.SCANNER_CLOSED): Delivery =
         if (this) whenDelivered else Delivery.REFUSED
@@ -120,7 +118,7 @@ class OnZip321ScannedUseCase(
             }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
             navigationRouter.deliverFromVisit(entry, permits) {
-                prefillSend.request(scanArgs.sendEntryId, token, request.payment.editableDraft())
+                prefillSend.request(scanArgs.sendEntryId, token, request.editableDraft())
                 if (fromHome) NavigationCommand.Replace(listOf(Send(prefillToken = token))) else NavigationCommand.Back
             }.delivery()
         } catch (error: CancellationException) {

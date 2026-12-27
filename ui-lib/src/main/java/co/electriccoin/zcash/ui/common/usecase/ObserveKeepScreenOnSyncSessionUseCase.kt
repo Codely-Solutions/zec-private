@@ -5,7 +5,9 @@ import co.electriccoin.zcash.ui.common.provider.KeepScreenOnSyncSessionProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emptyFlow
+import co.electriccoin.zcash.spackle.Twig
+import java.io.IOException
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
@@ -26,12 +28,12 @@ class ObserveKeepScreenOnSyncSessionUseCase(
         var syncingSeenOn: Synchronizer? = null
         synchronizerProvider.synchronizer
             .flatMapLatest { synchronizer ->
-                synchronizer?.status?.map { status -> synchronizer to status } ?: emptyFlow()
+                synchronizer?.status?.map { status -> synchronizer to status } ?: flowOf(null to null)
             }.combine(keepScreenOnSyncSessionProvider.observe()) { (synchronizer, status), isSessionActive ->
                 Triple(synchronizer, status, isSessionActive)
             }.collect { (synchronizer, status, isSessionActive) ->
                 when {
-                    isSessionActive != true -> {
+                    isSessionActive != true || synchronizer == null -> {
                         syncingSeenOn = null
                     }
 
@@ -40,10 +42,19 @@ class ObserveKeepScreenOnSyncSessionUseCase(
                     }
 
                     status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer -> {
+                        clearCurrentSession(synchronizer)
                         syncingSeenOn = null
-                        keepScreenOnSyncSessionProvider.clear()
                     }
                 }
             }
+    }
+
+    private suspend fun clearCurrentSession(engine: Synchronizer) {
+        if (!synchronizerProvider.isCurrentSynchronizer(engine)) return
+        try {
+            keepScreenOnSyncSessionProvider.clear()
+        } catch (_: IOException) {
+            Twig.warn { "Could not clear keep-screen-on session" }
+        }
     }
 }

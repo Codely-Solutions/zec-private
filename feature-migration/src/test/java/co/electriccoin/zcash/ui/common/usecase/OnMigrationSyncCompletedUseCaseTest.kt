@@ -45,6 +45,47 @@ class OnMigrationSyncCompletedUseCaseTest {
         },
     )
 
+    @Test
+    fun oneDriveAdmissionCoversAllAccountsAndFailedWritesDoNotBlockLocalRecovery() = runTest {
+        var held = false
+        var admissions = 0
+        val drive = mockk<MigrationDriveOnce> {
+            every { isResetPending() } returns false
+            coEvery { withIdleDrive<Any?>(any()) } coAnswers {
+                held = true
+                admissions++
+                try {
+                    firstArg<suspend () -> Any?>().invoke()
+                } finally {
+                    held = false
+                }
+            }
+        }
+        val activity = mockk<LastNetworkActivityStorageProvider>(relaxUnitFun = true)
+        coEvery { activity.stampNow() } throws java.io.IOException()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+            coEvery { finalizeReadyTransfers() } returns 0
+            coEvery { reconcileInvalidations() } returns true
+        }
+        val lookup = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { fromHydratedAccounts("unavailable") } throws java.io.IOException()
+            coEvery { fromHydratedAccounts("owner") } coAnswers {
+                kotlin.test.assertTrue(held)
+                sdk
+            }
+        }
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val hook = OnMigrationSyncCompletedUseCase(
+            lookup, activity, mockk(relaxed = true), scheduler, mockk(), drive, WalletWriteAccess(),
+        )
+        hook(listOf("unavailable", "owner"))
+        kotlin.test.assertEquals(1, admissions)
+        assertFalse(held)
+        coVerify(exactly = 1) { activity.stampNow() }
+        verify(exactly = 1) { scheduler.cancel("owner") }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun resetDrainsTheFirstNativeReadAndRetiresTheRestOfTheHook() = runTest {
@@ -60,7 +101,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         val wallet = WalletWriteAccess()
         var pending = false
         val hook = useCase(sdk, wallet = wallet, resetPending = { pending })
-        val reconciling = launch { hook("synthetic-owner") }
+        val reconciling = launch { hook(listOf("synthetic-owner")) }
         entered.await()
         pending = true
         val resetting = launch { wallet.beginReset() }
@@ -74,7 +115,24 @@ class OnMigrationSyncCompletedUseCaseTest {
     }
 
     @Test
-    fun happyPathCallsFinalizeThenReconcileThenStamp() =
+    fun unknownPlansPreserveTheGapButKnownIdlePlansNeedNoDiskWrite() = runTest {
+        val activity = mockk<LastNetworkActivityStorageProvider>(relaxUnitFun = true)
+        val sdk = mockk<OrchardMigrationSdk>()
+        coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.Complete
+        val hook = useCase(sdk, lastNetworkActivity = activity)
+        hook(listOf("idle"))
+        coVerify(exactly = 0) { activity.stampNow() }
+        hook(emptyList())
+        coEvery { sdk.getMigrationStateUnreconciled() } throws java.io.IOException()
+        hook(listOf("first", "second"))
+        hook(emptyList()) { false }
+        verify(exactly = 3) { activity.rememberSync() }
+        coVerify(exactly = 2) { activity.stampNow() }
+        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+    }
+
+    @Test
+    fun syncStampsBeforeFinalizingAndReconciling() =
         runTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -93,12 +151,12 @@ class OnMigrationSyncCompletedUseCaseTest {
                 lastNetworkActivity = lastNetworkActivity,
                 migrationNotifier = migrationNotifier,
                 migrationScheduler = migrationScheduler,
-            ).invoke("account-key-1")
+            ).invoke(listOf("account-key-1"))
 
             coVerifyOrder {
+                lastNetworkActivity.stampNow()
                 sdk.finalizeReadyTransfers()
                 sdk.reconcileInvalidations()
-                lastNetworkActivity.stampNow()
             }
             coVerify(exactly = 0) { migrationNotifier.notifyMigrationPlanInvalid(any()) }
             verify(exactly = 0) { migrationScheduler.cancel(any()) }
@@ -122,7 +180,7 @@ class OnMigrationSyncCompletedUseCaseTest {
                 lastNetworkActivity = lastNetworkActivity,
                 migrationNotifier = migrationNotifier,
                 migrationScheduler = migrationScheduler,
-            ).invoke("account-key-2")
+            ).invoke(listOf("account-key-2"))
 
             coVerify(exactly = 1) { migrationNotifier.notifyMigrationPlanInvalid("account-key-2") }
             verify(exactly = 1) { migrationScheduler.cancel("account-key-2") }

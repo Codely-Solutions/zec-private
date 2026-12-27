@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,9 +43,9 @@ fun ZashiContactListItem(
 ) {
     BaseListItem(
         modifier = modifier,
-        leading = { ContactItemLeading(modifier = it, state = state) },
+        leading = { ContactItemLeading(modifier = it.clearAndSetSemantics {}, state = state) },
         content = { ContactItemContent(modifier = it, state = state) },
-        trailing = { ZashiListItemDefaults.TrailingItem(contentDescription = state.name.getValue(), modifier = it) },
+        trailing = { ZashiListItemDefaults.TrailingItem(contentDescription = null, modifier = it) },
         onClick = state.onClick,
         contentPadding =
             PaddingValues(

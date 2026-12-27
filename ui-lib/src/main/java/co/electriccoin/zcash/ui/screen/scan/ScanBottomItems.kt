@@ -35,14 +35,26 @@ fun ScanBottomItems(
     onPaste: (() -> Unit)? = null,
     invalidQrText: String? = null,
     infoText: String? = null,
+    onImport: (() -> Unit)? = null,
+    cameraAvailable: Boolean = true,
 ) {
     Column(modifier) {
         ScanInfoRow(
-            failureText = scanFailureText(validationResult, scanState, invalidQrText),
+            failureText = scanFailureText(validationResult, scanState, invalidQrText, cameraAvailable),
             infoText = infoText
         )
 
         Spacer(modifier = Modifier.height(28.dp))
+
+        if (onImport != null) {
+            ZashiButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onImport,
+                text = stringResource(R.string.scan_open_qr_image),
+                colors = ZashiButtonDefaults.secondaryColors()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         if (onPaste != null) {
             ZashiButton(
@@ -85,6 +97,7 @@ private fun scanFailureText(
     validationResult: ScanValidationState,
     scanState: ScanScreenState,
     invalidQrText: String?,
+    cameraAvailable: Boolean,
 ): String? {
     val validationFailureText =
         when (validationResult) {
@@ -94,7 +107,7 @@ private fun scanFailureText(
             else -> null
         }
 
-    return when (scanState) {
+    return validationFailureText ?: when (scanState) {
         ScanScreenState.Permission -> {
             stringResource(
                 id = R.string.scan_cameraSettings,
@@ -103,12 +116,10 @@ private fun scanFailureText(
         }
 
         ScanScreenState.Failed -> {
-            stringResource(id = R.string.scan_state_failed)
+            if (cameraAvailable) stringResource(id = R.string.scan_state_failed) else null
         }
 
-        ScanScreenState.Scanning -> {
-            validationFailureText
-        }
+        ScanScreenState.Scanning -> null
     }
 }
 

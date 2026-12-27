@@ -20,6 +20,6 @@ object NearRecipientTypeSerializer : KSerializer<RecipientType?> {
         val decoded = decoder.decodeString()
         return RecipientType
             .entries
-            .firstOrNull { it.apiValue == decoded }
+            .firstOrNull { it.apiValue == decoded } ?: RecipientType.UNSUPPORTED
     }
 }

@@ -43,7 +43,7 @@ class MigrationWorker(
             inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID)
                 ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId().also {
                     migrationLog(
-                        "Worker: no accountKeyId in inputData — falling back to selected account $it " +
+                        "Worker: no accountKeyId in inputData — falling back to selected account " +
                             "(pre-upgrade job)"
                     )
                 }

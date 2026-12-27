@@ -69,7 +69,7 @@ internal fun RequestMemoView(
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingLarge))
 
         ZashiBadge(
-            text = stringResource(id = R.string.component_maxPrivacy),
+            text = stringResource(id = R.string.request_shielded_payment),
             leadingIconVector = painterResource(id = R.drawable.ic_solid_check),
             colors =
                 ZashiBadgeColors(
@@ -97,6 +97,12 @@ internal fun RequestMemoView(
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
 
+        Text(
+            text = stringResource(R.string.request_memo_disclosure),
+            style = ZashiTypography.textSm,
+            color = ZashiColors.Text.textSecondary,
+        )
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
         RequestMemoTextField(state = state)
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))

@@ -32,7 +32,6 @@ val metadataModule =
             MetadataDataSourceImpl(
                 metadataStorageProvider = get(),
                 metadataProvider = get(),
-                simpleSwapAssetProvider = get(),
                 walletWriteAccess = get(),
             )
         } bind MetadataDataSource::class

@@ -9,6 +9,8 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -16,6 +18,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShareViewingKeyText
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -26,7 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -45,12 +48,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The viewing key export screen (MOB-1883): the content starts hidden behind a placeholder of a fixed length
- * and only reveals once biometrics pass, Hide never prompts but a second Reveal does, the QR tab opens first,
- * Share only works once revealed and always sends the key string together with its QR PNG whichever tab is
- * open, the copy follows the exported key type, and leaving the screen deletes the shared QR PNG.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class VKDetailVMTest {
     private lateinit var dispatcher: TestDispatcher
@@ -224,7 +221,7 @@ class VKDetailVMTest {
         }
 
     @Test
-    fun shareSendsTheKeyStringWithItsQrPng() =
+    fun qrTabSharesOnlyTheImage() =
         runTest(dispatcher) {
             val shareQR = mockk<ShareQRUseCase>(relaxed = true)
             val vm = startedVm(shareQR = shareQR, biometricRepository = biometrics(true))
@@ -236,7 +233,7 @@ class VKDetailVMTest {
             coVerify(exactly = 1) {
                 shareQR(
                     qrData = KEY,
-                    shareText = stringRes(KEY),
+                    shareText = null,
                     sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                     filenamePrefix = "zodl_viewing_key_qr_",
                     centerIcon = null,
@@ -267,7 +264,7 @@ class VKDetailVMTest {
         runTest(dispatcher) {
             val permission = io.mockk.slot<() -> Boolean>()
             val share = mockk<ShareQRUseCase>()
-            coEvery { share(any(), any(), any(), any(), any(), capture(permission)) } returns true
+            coEvery { share(any(), null, any(), any(), any(), capture(permission)) } returns true
             val vm = startedVm(shareQR = share)
             reveal(vm)
             val previous = requireNotNull(vm.state.value).secondaryButton
@@ -281,30 +278,32 @@ class VKDetailVMTest {
             previous.onClick()
             advanceUntilIdle()
             assertFalse(permission.captured())
-            coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+            coVerify(exactly = 1) { share(any(), null, any(), any(), any(), any()) }
         }
 
     @Test
-    fun shareOnTheKeyTabSendsTheSamePayload() =
+    fun onlyTheCurrentTabCanShareAndTextDoesNotStageAnImage() =
         runTest(dispatcher) {
             val shareQR = mockk<ShareQRUseCase>(relaxed = true)
-            val vm = startedVm(shareQR = shareQR, biometricRepository = biometrics(true))
+            val text = mockk<ShareViewingKeyText>(relaxed = true)
+            val permission = io.mockk.slot<() -> Boolean>()
+            coEvery { text(KEY, capture(permission)) } returns Unit
+            val vm = startedVm(shareQR = shareQR, shareText = text)
             reveal(vm)
+            val previous = requireNotNull(vm.state.value).secondaryButton
             switchToKeyTab(vm)
-
-            requireNotNull(vm.state.value).secondaryButton.onClick()
+            previous.onClick()
+            val state = requireNotNull(vm.state.value)
+            state.secondaryButton.onClick()
             advanceUntilIdle()
-
-            coVerify(exactly = 1) {
-                shareQR(
-                    qrData = KEY,
-                    shareText = stringRes(KEY),
-                    sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
-                    filenamePrefix = "zodl_viewing_key_qr_",
-                    centerIcon = null,
-                    isAllowed = any()
-                )
-            }
+            assertTrue(permission.captured())
+            state.tabs.first().onClick()
+            assertFalse(permission.captured())
+            advanceUntilIdle()
+            previous.onClick()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { text(KEY, any()) }
+            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -357,6 +356,72 @@ class VKDetailVMTest {
             assertEquals(1, router.backCount)
         }
 
+    @Test
+    fun switchingAccountsDuringAuthenticationRequiresFreshApproval() =
+        runTest(dispatcher) {
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val biometrics = mockk<BiometricRepository>()
+            coEvery { biometrics.requestBiometrics(any()) } coAnswers { gate.await() }
+            val keys = MutableStateFlow<String?>(KEY)
+            val vm = startedVm(keys = keys, biometricRepository = biometrics)
+            reveal(vm)
+            keys.value = "replacement"
+            advanceUntilIdle()
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            reveal(vm)
+            assertEquals("replacement", requireNotNull(vm.state.value).content.data)
+            keys.value = KEY
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+        }
+
+    @Test
+    fun relockAndPendingAccountWritesRevokeTheShareBeforeCollectorsRun() =
+        runTest(dispatcher) {
+            val permission = io.mockk.slot<() -> Boolean>()
+            val share = mockk<ShareQRUseCase>()
+            coEvery { share(any(), null, any(), any(), any(), capture(permission)) } returns true
+            val access = AppAccessSession().apply { unlock() }
+            var current = true
+            val owner = ConfirmedAccountSelection { current }
+            val changes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>()
+            val vm = startedVm(shareQR = share, access = access, owner = owner, changes = changes)
+            reveal(vm)
+            requireNotNull(vm.state.value).secondaryButton.onClick()
+            advanceUntilIdle()
+            assertTrue(permission.captured())
+            access.lock()
+            access.unlock()
+            assertFalse(permission.captured())
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            reveal(vm)
+            requireNotNull(vm.state.value).secondaryButton.onClick()
+            advanceUntilIdle()
+            assertTrue(permission.captured())
+            current = false
+            assertFalse(permission.captured())
+            changes.emit(Unit)
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            current = true
+            reveal(vm)
+            assertTrue(requireNotNull(vm.state.value).content.isRevealed)
+            assertFalse(permission.captured())
+        }
+
+    @Test
+    fun unconfirmedAccountCannotStartBiometrics() =
+        runTest(dispatcher) {
+            val biometric = biometrics(true)
+            val vm = startedVm(owner = null, biometricRepository = biometric)
+            reveal(vm)
+            coVerify(exactly = 0) { biometric.requestBiometrics(any()) }
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+        }
+
     private fun TestScope.reveal(vm: VKDetailVM) {
         requireNotNull(vm.state.value).primaryButton.onClick()
         advanceUntilIdle()
@@ -379,20 +444,29 @@ class VKDetailVMTest {
     private fun TestScope.startedVm(
         type: VKType = VKType.INCOMING,
         key: String? = KEY,
+        keys: MutableStateFlow<String?> = MutableStateFlow(key),
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
+        owner: ConfirmedAccountSelection? = ConfirmedAccountSelection { true },
+        changes: Flow<Unit> = emptyFlow(),
         biometricRepository: BiometricRepository = biometrics(succeeds = true),
         shareQR: ShareQRUseCase = mockk(relaxed = true),
+        shareText: ShareViewingKeyText = mockk(relaxed = true),
         deleteSharedQRImages: DeleteSharedQRImagesUseCase = mockk(relaxed = true),
         router: FakeNavigationRouter = FakeNavigationRouter(),
     ): VKDetailVM {
         val getVK =
             mockk<GetVKUseCase> {
-                every { observe(type) } returns flowOf(key)
+                every { observe(type) } returns keys
+                every { selectionChecks } returns changes
+                coEvery { confirm(type, any()) } returns owner
             }
         val vm =
             VKDetailVM(
                 args = VKDetailArgs(type),
                 getVK = getVK,
+                access = access,
                 shareQR = shareQR,
+                shareText = shareText,
                 deleteSharedQRImages = deleteSharedQRImages,
                 biometricRepository = biometricRepository,
                 navigationRouter = router,

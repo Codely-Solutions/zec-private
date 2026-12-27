@@ -8,7 +8,9 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.resolveSelection
 import co.electriccoin.zcash.ui.common.model.SwapDirection
+import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_FROM_ZEC
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_INTO_ZEC
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -21,6 +23,7 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
+import co.electriccoin.zcash.ui.common.usecase.SwapPreselection
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
@@ -151,6 +154,8 @@ internal class SwapVM(
             initialValue = null
         )
 
+    private val preselection: SwapPreselection
+
     init {
         viewModelScope.launch {
             getSelectedWalletAccount
@@ -162,20 +167,15 @@ internal class SwapVM(
                     internalState.update { it.copy(swapDirection = it.swapDirection.coerceFor(isSpendable)) }
                 }
         }
-        viewModelScope.launch {
-            val asset = getPreselectedSwapAsset()
-            val currentAssets = swapRepository.assets.value
-            val resolvedAsset =
-                currentAssets.data?.firstOrNull { it.assetId == asset.assetId }
-                    ?: asset.takeUnless { currentAssets.data != null && !currentAssets.isLoading }
-            internalState.update { if (it.swapAsset == null) it.copy(swapAsset = resolvedAsset) else it }
+        preselection = SwapPreselection(viewModelScope, getPreselectedSwapAsset, swapRepository) { asset ->
+            internalState.update { if (it.swapAsset == null) it.copy(swapAsset = asset) else it }
         }
         viewModelScope.launch {
             swapRepository.assets.collect { assets ->
                 val catalog = assets.data ?: return@collect
                 internalState.update { state ->
                     val selected = state.swapAsset ?: return@update state
-                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
+                    val refreshed = catalog.resolveSelection(selected)
                     when {
                         refreshed == selected -> state
                         refreshed != null -> state.copy(swapAsset = refreshed)
@@ -187,7 +187,7 @@ internal class SwapVM(
         }
     }
 
-    // Stable handlers; quote dispatch adds a guard for the state used by each rendered button.
+    // Only the quote and unit switch depend on the amounts computed for a particular render.
     private val callbacks =
         SwapStateCallbacks(
             onBack = ::onBack,
@@ -207,20 +207,32 @@ internal class SwapVM(
             onAddressClick = ::onAddressClick
         )
 
-    private fun createState(rendered: InternalStateImpl): SwapState =
-        swapVMMapper.createState(
+    private fun createState(rendered: InternalStateImpl): SwapState {
+        fun currentDraft(): Boolean {
+            val current = internalState.value
+            return current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
+        }
+        return swapVMMapper.createState(
             internalState = rendered,
             callbacks = callbacks.copy(
+                onSwapCurrencyTypeClick = { amount ->
+                    if (currentDraft()) onSwapCurrencyTypeClick(amount)
+                },
                 onRequestSwapQuoteClick = { amount, fiatAmount, address ->
-                    val current = internalState.value
-                    val ownedAtRender = rendered.copy(account = current.account, swapAssets = current.swapAssets)
-                    if (current == ownedAtRender) onRequestSwapQuoteClick(amount, fiatAmount, address)
+                    if (currentDraft()) onRequestSwapQuoteClick(amount, fiatAmount, address)
                 }
             )
         )
+    }
 
     private fun onBalanceButtonClick() {
-        // navigationRouter.forward(SpendableBalanceArgs)
+        val current = internalState.value
+        if (current.isRequestingQuote || quoteActionInProgress) return
+        if (isSelectedAccountSpendable.value == true && current.swapDirection == SWAP_FROM_ZEC &&
+            state.value?.amountTextField?.max?.isLoading == false
+        ) {
+            navigationRouter.forward(SpendableBalanceArgs)
+        }
     }
 
     private fun onChangeButtonClick() {
@@ -249,30 +261,20 @@ internal class SwapVM(
 
     private fun onAddressBookClick() =
         viewModelScope.launch {
-            val selected = navigateToSelectSwapRecipient(network = internalState.value.swapAsset?.chainTicker)
-
-            if (selected != null) {
-                internalState.update { it.copy(selectedContact = selected, addressText = "") }
-                preselectChain(selected)
+            val network = internalState.value.swapAsset?.chainTicker
+            val selected = preselection.pick<EnhancedABContact>({ it.blockchain != null }) {
+                navigateToSelectSwapRecipient(network = network)
+            } ?: return@launch
+            val chain = selected.blockchain?.chainTicker
+            val matching = if (network == null && chain != null) {
+                getCuratedSwapAssetsUseCase().data?.singleOrNull { it.chainTicker.equals(chain, ignoreCase = true) }
+            } else {
+                null
+            }
+            internalState.update {
+                it.copy(selectedContact = selected, addressText = "", swapAsset = it.swapAsset ?: matching)
             }
         }
-
-    private fun preselectChain(selected: EnhancedABContact) {
-        if (internalState.value.swapAsset != null) return
-
-        val selectedChainTicker = selected.blockchain?.chainTicker
-        val currentChainTicker = internalState.value.swapAsset?.chainTicker
-
-        // Only proceed if the chain ticker changed.
-        if (selectedChainTicker != null && !selectedChainTicker.equals(currentChainTicker, ignoreCase = true)) {
-            val matchingAssets =
-                getCuratedSwapAssetsUseCase()
-                    .data
-                    ?.filter { asset -> asset.chainTicker.equals(selectedChainTicker, ignoreCase = true) }
-                    .orEmpty()
-            internalState.update { it.copy(swapAsset = matchingAssets.singleOrNull()) }
-        }
-    }
 
     private fun onQrCodeScannerClick() =
         viewModelScope.launch {
@@ -426,9 +428,12 @@ internal class SwapVM(
 
     private fun onSwapAssetPickerClick() =
         viewModelScope.launch {
-            val asset = navigateToSwapAssetPicker()
-            if (asset != null) {
-                internalState.update { it.copy(swapAsset = asset) }
+            if (internalState.value.isRequestingQuote || quoteActionInProgress) return@launch
+            val picked = preselection.pick { navigateToSwapAssetPicker() } ?: return@launch
+            internalState.update { state ->
+                val current = swapRepository.assets.value.data?.resolveSelection(picked)
+                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
+                else state.copy(swapAsset = current)
             }
         }
 }

@@ -61,10 +61,13 @@ sealed class MemoState(
                 is Correct -> saverMap[KEY_TYPE] = TYPE_CORRECT
                 is TooLong -> saverMap[KEY_TYPE] = TYPE_TOO_LONG
             }
-            saverMap[KEY_TEXT] = this.text
+            // Preserve the invalid state so restoration cannot authorize sending without a memo.
+            saverMap[KEY_TEXT] = text.takeIf { it.length <= MAX_DRAFT_FIELD_CHARS }.orEmpty()
             saverMap[KEY_LENGTH] = this.byteSize
 
             return saverMap
         }
     }
 }
+
+internal val MemoState.needsReplacement get() = this is MemoState.TooLong && text.isEmpty()

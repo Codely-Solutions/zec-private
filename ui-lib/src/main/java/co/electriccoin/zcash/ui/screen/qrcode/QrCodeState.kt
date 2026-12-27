@@ -8,6 +8,8 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 sealed class QrCodeState {
     data object Loading : QrCodeState()
 
+    data object Unavailable : QrCodeState()
+
     data class Prepared(
         val title: StringResource,
         val walletAddress: WalletAddress,

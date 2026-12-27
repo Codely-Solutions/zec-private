@@ -22,7 +22,9 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.qrcode.decoder.Decoder
+import com.google.zxing.qrcode.decoder.QRCodeDecoderMetaData
+import com.google.zxing.qrcode.detector.Detector
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +33,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
@@ -81,12 +85,41 @@ class QrCodeFullscreenLayoutTest {
         assertEquals(rotatedReceiver, inlineContents())
     }
 
+    @Test
+    fun hidingARevealedKeyClosesItsFullscreenDialog() {
+        val hidden = mutableStateOf(false)
+        compose.setContent {
+            ZcashTheme {
+                ZashiQr(
+                    state = QrState(if (hidden.value) "placeholder" else "synthetic-key", isBlurred = hidden.value),
+                    modifier = Modifier.testTag(INLINE_QR),
+                    qrSize = 180.dp,
+                )
+            }
+        }
+        compose.onNodeWithTag(INLINE_QR).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNode(isDialog()).assertExists()
+        compose.runOnIdle { hidden.value = true }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     private fun inlineContents(): String {
         val bitmap = compose.onNodeWithTag(INLINE_QR).captureToImage().asAndroidBitmap()
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
-        return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
+        val bits = Detector(BinaryBitmap(HybridBinarizer(source)).blackMatrix).detect().bits
+        val mirrored = com.google.zxing.common.BitMatrix(bits.width)
+        for (y in 0 until bits.height) {
+            for (x in 0 until bits.width) {
+                if (bits[x, y]) mirrored.set(y, x)
+            }
+        }
+        val control = Decoder().decode(mirrored)
+        assertTrue((control.other as? QRCodeDecoderMetaData)?.isMirrored == true)
+        val decoded = Decoder().decode(bits)
+        assertFalse((decoded.other as? QRCodeDecoderMetaData)?.isMirrored == true)
+        return decoded.text
     }
 
     private companion object {

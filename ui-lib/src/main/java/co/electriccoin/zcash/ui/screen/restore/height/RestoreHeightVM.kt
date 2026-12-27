@@ -8,11 +8,15 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.ButtonStyle
+import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
+import co.electriccoin.zcash.ui.design.component.TextSelection
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
-import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
+import co.electriccoin.zcash.ui.screen.common.heightField
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+import co.electriccoin.zcash.ui.screen.common.birthdayHeight
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
@@ -28,6 +32,7 @@ class RestoreHeightVM(
     private val restoreHeight: RestoreHeight,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
+    private val earliest = VersionInfo.NETWORK.saplingActivationHeight.value
     private val blockHeightText = MutableStateFlow(NumberTextFieldInnerState())
 
     val state: StateFlow<BlockHeightState> =
@@ -41,14 +46,7 @@ class RestoreHeightVM(
             )
 
     private fun createState(blockHeight: NumberTextFieldInnerState): BlockHeightState {
-        val isHigherThanSaplingActivationHeight =
-            blockHeight
-                .amount
-                ?.let {
-                    it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value
-                }
-                ?: false
-        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
+        val height = blockHeight.birthdayHeight()
 
         return BlockHeightState(
             title = stringRes(R.string.root_existingWallet_restore),
@@ -62,10 +60,16 @@ class RestoreHeightVM(
             primaryButton =
                 ButtonState(
                     stringRes(R.string.root_existingWallet_restore),
-                    onClick = ::onRestoreClick,
-                    isEnabled = isValid,
+                    onClick = { onRestoreClick(height) },
+                    isEnabled = height != null,
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ),
+            earliestHeightButton = ButtonState(
+                text = stringRes(R.string.restore_earliest_height),
+                style = ButtonStyle.TERTIARY,
+                isEnabled = height != earliest,
+                onClick = ::fillEarliestHeight,
+            ),
             primaryButtonTestTag = RestoreHeightTags.RESTORE_BTN,
             blockHeightFieldTestTag = RestoreHeightTags.BLOCK_HEIGHT_FIELD,
             secondaryButton =
@@ -73,17 +77,27 @@ class RestoreHeightVM(
                     stringRes(R.string.restoreWallet_birthday_estimate),
                     onClick = ::onEstimateClick
                 ),
-            blockHeight = NumberTextFieldState(innerState = blockHeight, onValueChange = ::onValueChanged)
+            blockHeight = blockHeight.heightField(onValueChange = ::onValueChanged)
+        )
+    }
+
+    private fun fillEarliestHeight() {
+        val amount = earliest.toBigDecimal()
+        blockHeightText.value = NumberTextFieldInnerState(
+            innerTextFieldState = InnerTextFieldState(stringRes(earliest.toString()), TextSelection.End),
+            amount = amount,
+            lastValidAmount = amount,
         )
     }
 
     private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
 
-    private fun onRestoreClick() {
+    private fun onRestoreClick(height: Long?) {
+        if (height == null || blockHeightText.value.birthdayHeight() != height) return
         navigationRouter.forward(
             RestoreTorArgs(
                 sessionId = restoreHeight.sessionId,
-                blockHeight = blockHeightText.value.amount?.toLong() ?: return
+                blockHeight = height
             )
         )
     }

@@ -105,6 +105,27 @@ class KtorNearApiProviderTest {
     }
 
     @Test
+    fun revokedStatusLookupCannotSendOrRetryTheDepositAddress() = runBlocking {
+        var current = true
+        val admission = QuoteAdmission { current }
+        onCreate = { current = false }
+        assertFailsWith<IllegalStateException> {
+            kotlinx.coroutines.withContext(admission) { provider.checkSwapStatus("deposit") }
+        }
+        assertTrue(requests.isEmpty())
+
+        current = true
+        onCreate = {}
+        beforeRetry = { current = false }
+        responseStatus = HttpStatusCode.ServiceUnavailable
+        assertFailsWith<IllegalStateException> {
+            kotlinx.coroutines.withContext(admission) { provider.checkSwapStatus("deposit") }
+        }
+        assertFalse(current)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun requestQuoteDoesNotSendAuthorizationHeader() =
         runBlocking {
             // The QuoteResponseDto body intentionally fails to deserialize; we only assert the request.

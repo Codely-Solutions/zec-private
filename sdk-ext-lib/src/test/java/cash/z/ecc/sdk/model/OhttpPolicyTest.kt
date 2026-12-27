@@ -23,6 +23,8 @@ class OhttpPolicyTest {
     @Test
     fun mainnetPolicyRetainsRelayAndEnvelopeSettings() {
         val network = checkNotNull(WalletRelay.configuration(folder.newFolder().absolutePath).mainnet)
+        // Existing SDK submit plans store this host independently of the wallet marker.
+        check(network.gatewayHost == "ohttp-gateway.zodl.com")
         check(network.signingPublicKeyPq != null)
         check(network.relayUrl.split(',').size == 2)
     }

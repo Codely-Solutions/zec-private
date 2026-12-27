@@ -15,12 +15,21 @@ class ConfirmResyncUseCase(
     private val walletRestoringStateProvider: WalletRestoringStateProvider,
     private val navigationRouter: NavigationRouter
 ) {
-    suspend operator fun invoke(blockHeight: BlockHeight) {
+    /** An outage can require a fresh engine even if the nearest safe height is still the tip.
+     * Only a rewind to the requested height or earlier covers the requested range.
+     */
+    suspend operator fun invoke(blockHeight: BlockHeight): Boolean {
         val synchronizer = synchronizerProvider.getSynchronizer()
-        synchronizer.rewindToNearestHeight(blockHeight)
-        walletRestoringStateProvider.store(WalletRestoringState.RESYNCING)
+        val scanned = checkNotNull(synchronizer.fullyScannedHeight.value) { "No scanned height available" }
+        check(blockHeight.value < scanned.value) { "Resync needs an earlier block" }
+        val actual = checkNotNull(synchronizer.rewindToNearestHeight(blockHeight)) { "Wallet rewind failed" }
+        check(synchronizerProvider.isCurrentSynchronizer(synchronizer)) { "Wallet changed during rewind" }
+        val coversRequest = actual.value <= blockHeight.value
+        if (coversRequest) walletRestoringStateProvider.store(WalletRestoringState.RESYNCING)
         synchronizerProvider.resetSynchronizer()
+        if (!coversRequest) return false
         isKeepScreenOnDuringRestoreProvider.clear()
         navigationRouter.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC))
+        return true
     }
 }

@@ -37,7 +37,7 @@ class MigrationDueAlarmScheduler(
             return
         }
         val triggerAtMillis = System.currentTimeMillis() + delay.inWholeMilliseconds
-        migrationLog("MigrationDueAlarmScheduler: arming ready-to-send alarm for $accountKeyId in $delay")
+        migrationLog("MigrationDueAlarmScheduler: arming ready-to-send alarm")
         alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent(accountKeyId, wakeId))
     }
 

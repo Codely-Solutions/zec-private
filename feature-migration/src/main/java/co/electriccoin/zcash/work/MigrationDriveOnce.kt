@@ -11,6 +11,7 @@ import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
+import co.electriccoin.zcash.ui.common.usecase.executeScheduled
 import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
@@ -25,8 +26,17 @@ import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStoragePro
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -136,18 +146,18 @@ class MigrationDriveOnce(
         allowForcedBroadcastWindow: Boolean,
     ): DriveOnceResult {
         val step = sdk.nextStep()?.step
-        step?.let { migrationLog("MigrationDriveOnce: run start account=$accountKeyId step=$it") }
+        step?.let { migrationLog("MigrationDriveOnce: run start ${it.javaClass.simpleName}") }
         return when (step) {
             null -> {
                 migrationLog("MigrationDriveOnce: no migration in progress — nothing to do.")
                 DriveOnceResult.Terminal
             }
             MigrationAdvanceStep.Complete -> {
-                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
+                handleCompleteStep(sdk) { completeRun(accountKeyId) }
             }
 
             is MigrationAdvanceStep.Rebuild -> {
-                rebuildRun(sdk, accountKeyId, step.transferId)
+                rebuildRun(sdk, accountKeyId)
                 DriveOnceResult.Terminal
             }
 
@@ -183,18 +193,30 @@ class MigrationDriveOnce(
         }
     }
 
-    /**
-     * Lets a caller OTHER than the worker/live-driver pair (currently: [MigrationSendingVM]'s
-     * manual-resume send) mutate the engine's send state under the same [DRIVE_LOCK] that guards
-     * [run] — without going through [run]'s own Prove/Broadcast/Waiting dispatch, which
-     * [MigrationSendingVM] has its own distinct retry/preflight shape for (2026-08-06 DRIVE_LOCK
-     * bypass fix). Returns `null` if the lock is busy (a worker/live-driver step is actively
-     * executing) instead of suspending — callers that need to wait should retry using their own
-     * existing backoff, not add a second one here.
-     */
+    // Publish the cancellable child before it can acquire the driver lock. Account removal
+    // may drain this optional work, but must never cancel a transfer or its caller.
+    internal suspend fun runDailySync(block: suspend () -> Unit) = coroutineScope {
+        val daily = launch(start = CoroutineStart.LAZY) {
+            if (!DRIVE_LOCK.tryLock()) return@launch
+            try {
+                if (!isResetPending()) block()
+            } finally {
+                DRIVE_LOCK.unlock()
+            }
+        }
+        if (dailyJob.compareAndSet(null, daily)) {
+            daily.invokeOnCompletion { dailyJob.compareAndSet(daily, null) }
+            daily.join()
+        } else {
+            daily.cancel()
+        }
+    }
+
+    /** Account removal shares the driver lock and must defer during a transfer or reset. */
     suspend fun <T> withExclusiveAccess(block: suspend () -> T): T? {
         if (!DRIVE_LOCK.tryLock()) {
-            return null
+            dailyJob.get()?.cancelAndJoin()
+            if (!DRIVE_LOCK.tryLock()) return null
         }
         try {
             return if (isResetPending()) null else block()
@@ -264,10 +286,15 @@ class MigrationDriveOnce(
             migrationLog("MigrationDriveOnce: sync run blocked by the post-broadcast privacy gate — deferring.")
             return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration()))
         }
-        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
-        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
-        val proved = sdk.finalizeReadyTransfers()
-        migrationLog("MigrationDriveOnce: proved=$proved")
+        val engine = synchronizerProvider.getSynchronizerOrNull()
+        try {
+            engine?.syncToTip(timeout = SYNC_TIMEOUT)
+        } finally {
+            // A cancelled burst may have reached the server. Record it before proof or
+            // invalidation checks can fail, while the drive lock still excludes reset.
+            withContext(NonCancellable) { lastNetworkActivity.stampNow() }
+        }
+        sdk.finalizeReadyTransfers()
         // Post Pass-3-removal (2026-08-05 migration-engine-delegation work): this can now only report
         // true for a migration that was ALREADY Failed by a prior recordTransferResult tag=2/3 call —
         // there is no live foreign-spend detection path left here (advance_migration's own candidate
@@ -281,8 +308,6 @@ class MigrationDriveOnce(
             migrationLog("MigrationDriveOnce: reconcile found an invalidation — stopping the work chain.")
             return DriveOnceResult.Terminal
         }
-        lastNetworkActivity.stampNow()
-
         return when (val nextStep = sdk.nextStep()?.step) {
             is MigrationAdvanceStep.Broadcast -> {
                 // §2.1 same-beat check: key off the ENGINE-NAMED transferId nextStep() just
@@ -293,23 +318,23 @@ class MigrationDriveOnce(
                 val prep = isPreparationTransfer(sdk.getMigrationTransferStates(), nextStep.transferId)
                 if (prep) {
                     migrationLog(
-                        "MigrationDriveOnce: sync done, next=$nextStep (preparation) — broadcasting same-beat."
+                        "MigrationDriveOnce: sync done, preparation — broadcasting same-beat."
                     )
                     broadcastRun(sdk, accountKeyId, nextStep.transferId, allowForcedBroadcastWindow)
                 } else {
                     val chainDelay = sdk.privacySyncBufferDuration()
                     scheduleUnlessLiveLoop(accountKeyId, chainDelay)
-                    migrationLog("MigrationDriveOnce: sync done, next=$nextStep — broadcast run in $chainDelay")
+                    migrationLog("MigrationDriveOnce: sync done, broadcast scheduled")
                     DriveOnceResult.ReArmed(chainDelay)
                 }
             }
 
             MigrationAdvanceStep.Complete -> {
-                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
+                handleCompleteStep(sdk) { completeRun(accountKeyId) }
             }
 
             is MigrationAdvanceStep.Rebuild -> {
-                rebuildRun(sdk, accountKeyId, nextStep.transferId)
+                rebuildRun(sdk, accountKeyId)
                 DriveOnceResult.Terminal
             }
 
@@ -330,7 +355,7 @@ class MigrationDriveOnce(
 
             else -> {
                 // Prove again (boundary not yet settled at the new tip) or Waiting.
-                migrationLog("MigrationDriveOnce: sync done, next=$nextStep — re-arming.")
+                migrationLog("MigrationDriveOnce: sync done, re-arming.")
                 surfaceUnprovableBlocker(sdk, accountKeyId, sdk.getMigrationTransferStates())
                 DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
             }
@@ -372,10 +397,7 @@ class MigrationDriveOnce(
                 privacyBufferSeconds = sdk.privacySyncBufferDuration().inWholeSeconds,
                 prepFastTrack = prepFastTrack,
             )
-        migrationLog(
-            "MigrationDriveOnce: broadcast preflight=$preflight " +
-                "(syncing=$syncing, prepFastTrack=$prepFastTrack, lastNetworkActivity=$lastActivity)"
-        )
+
         if (preflight == BroadcastPreflight.DEFER) {
             if (syncing && allowForcedBroadcastWindow && applicationStateProvider.isInForeground.first()) {
                 // Force a window — ONLY the live driver ever reaches here (allowForcedBroadcastWindow),
@@ -386,16 +408,17 @@ class MigrationDriveOnce(
                 if (closeable == null) {
                     val deferDelay = sdk.privacySyncBufferDuration()
                     scheduleUnlessLiveLoop(accountKeyId, deferDelay)
-                    migrationLog("MigrationDriveOnce: no pausable synchronizer — deferring broadcast $deferDelay.")
+                    migrationLog("MigrationDriveOnce: no pausable synchronizer — deferring broadcast.")
                     return DriveOnceResult.ReArmed(deferDelay)
                 }
-                closeable.pause()
-                lastNetworkActivity.stampNow()
-                migrationLog("MigrationDriveOnce: paused foreground sync to open a broadcast window.")
-                try {
-                    val gap = quietGapRemaining(sdk.privacySyncBufferDuration())
+                return closeable.withMigrationPause(lastNetworkActivity) {
+                    val buffer = sdk.privacySyncBufferDuration()
+                    if (!closeable.observeMigrationIdle(lastNetworkActivity)) {
+                        return@withMigrationPause DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = buffer))
+                    }
+                    val gap = quietGapRemaining(buffer)
                     if (gap.isPositive()) {
-                        migrationLog("MigrationDriveOnce: waiting privacy quiet gap $gap before broadcast.")
+                        migrationLog("MigrationDriveOnce: waiting privacy quiet gap before broadcast.")
                         delay(gap)
                     }
                     // Re-ask the engine — up to a full privacy buffer may have elapsed during the
@@ -405,16 +428,13 @@ class MigrationDriveOnce(
                     if (freshStep !is MigrationAdvanceStep.Broadcast) {
                         migrationLog(
                             "MigrationDriveOnce: after the wait, engine no longer reports Broadcast " +
-                                "(now=$freshStep) — re-arming."
+                                "— re-arming."
                         )
-                        return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
+                        return@withMigrationPause DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
                     }
                     val freshStates = sdk.getMigrationTransferStates()
                     val freshCandidate = freshStates?.transfers?.firstOrNull { it.id == freshStep.transferId }
-                    return attemptBroadcast(sdk, accountKeyId, freshCandidate)
-                } finally {
-                    closeable.resume()
-                    migrationLog("MigrationDriveOnce: resumed foreground sync (SDK gate now governs).")
+                    attemptBroadcast(sdk, accountKeyId, freshCandidate)
                 }
             } else {
                 // Quiet-gap-only defer (nothing running to pause, or the worker caller, or genuinely
@@ -422,7 +442,7 @@ class MigrationDriveOnce(
                 val deferDelay = if (prepFastTrack) PREP_FAST_TRACK_REARM else sdk.privacySyncBufferDuration()
                 scheduleUnlessLiveLoop(accountKeyId, deferDelay)
                 migrationLog(
-                    "MigrationDriveOnce: deferring broadcast $deferDelay — a sync source is live or the quiet " +
+                    "MigrationDriveOnce: deferring broadcast — a sync source is live or the quiet " +
                         "gap is unmet."
                 )
                 return DriveOnceResult.ReArmed(deferDelay, respectAntiSpinFloor = !prepFastTrack)
@@ -449,6 +469,8 @@ class MigrationDriveOnce(
         accountKeyId: String,
         nextCandidate: MigrationTransferState?,
     ): DriveOnceResult {
+        val crossing = nextCandidate?.isTransfer != false
+        val buffer = sdk.privacySyncBufferDuration()
         val snapshotBefore = sdk.snapshot()
         val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
 
@@ -461,7 +483,17 @@ class MigrationDriveOnce(
         val outcome =
             withTimeoutOrNull(BROADCAST_ATTEMPT_TIMEOUT) {
                 executeWithRetries {
-                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
+                    lastNetworkActivity.trackMigrationAttempt(crossing) {
+                        // A sync may finish during the pause, reservation or retry delay. Reading get()
+                        // here would count this attempt's own reservation against it.
+                        sdk.executeScheduled(NetworkPrivacyOptions(useTor = useTor)) {
+                            !crossing || permitsMigrationCrossing(
+                                synchronizerProvider.synchronizer.value,
+                                { lastNetworkActivity.latestSync },
+                                buffer,
+                            )
+                        }
+                    }
                 }
             } ?: run {
                 migrationLog(
@@ -471,7 +503,7 @@ class MigrationDriveOnce(
             }
         return when (outcome) {
             is TransferAttemptOutcome.NothingDue -> {
-                // The estimate raced ahead of the engine's own due check — re-arm normally.
+                // The engine or the latest sync moved the next safe broadcast time.
                 val delay = reArm(sdk, accountKeyId)
                 migrationLog("MigrationDriveOnce: NothingDue — re-armed for the next window.")
                 DriveOnceResult.ReArmed(delay)
@@ -482,7 +514,7 @@ class MigrationDriveOnce(
                 // proof can only have vanished through a concurrent reorg/rescan. Re-arm floored;
                 // the next run re-asks the engine from scratch.
                 migrationLog(
-                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
+                    "MigrationDriveOnce: AwaitingProof despite a Broadcast step — " +
                         "re-arming."
                 )
                 DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
@@ -542,7 +574,7 @@ class MigrationDriveOnce(
                         scheduleUnlessLiveLoop(accountKeyId, PREP_FAST_TRACK_REARM)
                         migrationLog("MigrationDriveOnce: ready preparation next — chaining in $PREP_FAST_TRACK_REARM")
                         if (!sentWasPrep && snapshot != null) {
-                            migrationNotifier.notifyTransferComplete(
+                            migrationNotifier.notifyTransferSent(
                                 accountKeyId,
                                 snapshot.completedCount,
                                 snapshot.totalCount,
@@ -552,7 +584,7 @@ class MigrationDriveOnce(
                     } else {
                         val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
                         if (!sentWasPrep && snapshot != null) {
-                            migrationNotifier.notifyTransferComplete(
+                            migrationNotifier.notifyTransferSent(
                                 accountKeyId,
                                 snapshot.completedCount,
                                 snapshot.totalCount,
@@ -637,14 +669,14 @@ class MigrationDriveOnce(
         }
 
     /**
-     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
+     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
      * change request ships). A rebuild needs a fresh signature, so it is user-driven: surface the
      * attention notification and stop re-arming — the home banner and the app-open router route
      * the user into the invalid/reschedule screen, and recovery re-arms the chain afterwards.
      */
-    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
+    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
         val snapshot = sdk.snapshot()
-        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
+        migrationLog("MigrationDriveOnce: engine requests Rebuild — user-driven reschedule required.")
         migrationNotifier.notifyRescheduleRequired(
             accountKeyId,
             (snapshot?.nextPending?.index?.plus(1)) ?: 1,
@@ -683,7 +715,7 @@ class MigrationDriveOnce(
     private suspend fun interruptedRun(sdk: OrchardMigrationSdk, accountKeyId: String, activationHeight: Long) {
         migrationLog(
             "MigrationDriveOnce: the network upgrade ($activationHeight) interrupted the run — cancelling it, " +
-                "the user is offered a new migration. (account=$accountKeyId)"
+                "the user is offered a new migration."
         )
         sdk.cancelMigrationRun()
         migrationUpgradeNotice.markPending(accountKeyId)
@@ -691,7 +723,7 @@ class MigrationDriveOnce(
 
     private fun completeRun(accountKeyId: String) {
         finishMigrationWake(applicationContext, accountKeyId, completionWake, migrationNotifier)
-        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
+        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain.")
     }
 
     /**
@@ -709,10 +741,10 @@ class MigrationDriveOnce(
         accountKeyId: String,
         states: MigrationTransferStates?,
     ) {
-        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
+        if (states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } != true) return
         val snapshot = sdk.snapshot()
         migrationLog(
-            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
+            "MigrationDriveOnce: transfer blocked on an unprovable anchor — user-driven reschedule " +
                 "required."
         )
         migrationNotifier.notifyRescheduleRequired(
@@ -769,20 +801,13 @@ class MigrationDriveOnce(
             )
         val armed = maxOf(delay ?: migrationCadence(), floor)
         scheduleUnlessLiveLoop(accountKeyId, armed)
-        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
-        // engine's own peek, the tip estimate, and the floor.
-        migrationLog(
-            "MigrationDriveOnce: re-armed in $armed " +
-                "(peek=${peek?.let { "${it.height}/${it.kind}" }}, " +
-                "estimatedTip=$est, floor=$floor" +
-                if (delay == null) ", cadence fallback)" else ")"
-        )
         return armed
     }
 
     companion object {
         /** Process-wide: worker and live driver share this one instance. */
         private val DRIVE_LOCK = Mutex()
+        private val dailyJob = AtomicReference<Job?>()
 
         // Set at the top of run() (inside the DRIVE_LOCK critical section) and read by every
         // scheduleUnlessLiveLoop call in the same execution. Safe without its own lock: DRIVE_LOCK
@@ -842,11 +867,67 @@ internal fun nowEpochSeconds(): Long = Clock.System.now().epochSeconds
 internal fun migrationCadence(): Duration =
     if (BuildConfig.FLAVOR.contains("testnet", ignoreCase = true)) 5.minutes else 60.minutes
 
-// Same attempt count (3) as MigrationSendingVM.sendOnce()'s foreground retry loop — but not the
-// same retry trigger: sendOnce() retries while polling for readiness (result == null) and stops
-// on any non-null result; this retries only on a retryable NetworkError and stops on null. Each
-// loop is correct for its own context (foreground polls for the transfer becoming ready;
-// background rides out a flaky network) — they just happen to share the same attempt budget.
+// A restarted driver cannot see the previous driver's re-arm delay. Reserve the quiet gap before
+// each crossing attempt and refresh it on success, before any follow-up engine reads can fail.
+internal suspend fun LastNetworkActivityStorageProvider.trackMigrationAttempt(
+    crossing: Boolean,
+    now: () -> java.time.Instant = { java.time.Instant.now() },
+    attempt: suspend () -> TransferAttemptOutcome,
+): TransferAttemptOutcome {
+    if (!crossing) return attempt()
+    // Cancellation can arrive after the server accepted the transfer but before we see its result.
+    recordCrossing(now().plusSeconds(BROADCAST_ATTEMPT_TIMEOUT.inWholeSeconds))
+    val outcome = attempt()
+    if (outcome is TransferAttemptOutcome.Executed && outcome.result is TransferResult.Success) {
+        withContext(NonCancellable) {
+            try {
+                recordCrossing(now())
+            } catch (_: IOException) {
+                migrationLog("Keeping the conservative crossing reservation after a storage failure.")
+            }
+        }
+    }
+    return outcome
+}
+
+// Slipstream pause gates bursts and resubmission, not the native network session.
+// Recheck its live state after route validation and on every retry, without suspending.
+internal fun permitsMigrationCrossing(
+    engine: Synchronizer?,
+    latestSync: () -> java.time.Instant?,
+    buffer: Duration,
+    now: Long = nowEpochSeconds(),
+): Boolean {
+    val status = engine?.status as? StateFlow<Synchronizer.Status>
+    val syncing = engine != null && (status == null || status.value == Synchronizer.Status.SYNCING)
+    return decideBroadcastPreflight(syncing, now, latestSync()?.epochSecond, buffer.inWholeSeconds) ==
+        BroadcastPreflight.BROADCAST
+}
+
+// The completion collector may still be waiting to run when status changes.
+// Start the gap from our own observation and release the pause promptly on timeout.
+internal suspend fun CloseableSynchronizer.observeMigrationIdle(
+    activity: LastNetworkActivityStorageProvider,
+): Boolean {
+    val idle = withTimeoutOrNull(STATUS_READ_TIMEOUT) { status.first { it != Synchronizer.Status.SYNCING } }
+    activity.stampNow()
+    return idle != null
+}
+
+// The first storage write can suspend or fail while the SDK is already paused.
+internal suspend fun <T> CloseableSynchronizer.withMigrationPause(
+    activity: LastNetworkActivityStorageProvider,
+    block: suspend () -> T,
+): T {
+    pause()
+    try {
+        activity.stampNow()
+        return block()
+    } finally {
+        resume()
+    }
+}
+
 private const val MAX_BROADCAST_ATTEMPTS = 3
 private const val BROADCAST_RETRY_DELAY_MS = 1500L
 
@@ -986,7 +1067,6 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
  */
 private suspend fun handleCompleteStep(
     sdk: OrchardMigrationSdk,
-    accountKeyId: String,
     onActuallyComplete: suspend () -> Unit,
 ): DriveOnceResult {
     if (isMigrationActuallyComplete(sdk.getMigrationState())) {
@@ -994,7 +1074,7 @@ private suspend fun handleCompleteStep(
     } else {
         migrationLog(
             "MigrationDriveOnce: nextStep reported Complete but the migration state is not " +
-                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
+                "actually Complete (superseded/failed) — not surfacing as complete."
         )
     }
     return DriveOnceResult.Terminal

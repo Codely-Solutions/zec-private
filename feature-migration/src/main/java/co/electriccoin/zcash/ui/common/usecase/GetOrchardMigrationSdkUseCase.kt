@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import cash.z.ecc.android.sdk.InternalTestingApi
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+import cash.z.ecc.android.sdk.TransferAttemptOutcome
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.model.Pczt
@@ -82,7 +83,7 @@ class GetOrchardMigrationSdkUseCase(
     suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? {
         val account =
             accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
-                migrationLog("GetOrchardMigrationSdk: no account for keyId=$accountKeyId")
+                migrationLog("GetOrchardMigrationSdk: account unavailable")
                 return null
             }
         return buildFor(account)
@@ -130,11 +131,24 @@ internal class RoutedMigrationSdk(
     override suspend fun executeNextPendingTransfer(options: NetworkPrivacyOptions, useEstimatedTip: Boolean) =
         wallet.onMigrationRoute(endpoint, generation) { delegate.executeNextPendingTransfer(options, useEstimatedTip) }
 
+    suspend fun executeOnCurrentRoute(options: NetworkPrivacyOptions, permits: () -> Boolean) =
+        wallet.onMigrationRoute(endpoint, generation) { delegate.executeScheduled(options, permits) }
+
     override suspend fun submitNoteSplit(proposal: NoteSplitProposal, usk: UnifiedSpendingKey) =
         wallet.onMigrationRoute(endpoint, generation) { delegate.submitNoteSplit(proposal, usk) }
 
     override suspend fun storeSignedNoteSplitPczt(signedPczt: Pczt, options: NetworkPrivacyOptions) =
         wallet.onMigrationRoute(endpoint, generation) { delegate.storeSignedNoteSplitPczt(signedPczt, options) }
+}
+
+// Route validation may suspend. Check the quiet gap inside the route, just before native entry.
+internal suspend fun OrchardMigrationSdk.executeScheduled(
+    options: NetworkPrivacyOptions,
+    permits: () -> Boolean,
+): TransferAttemptOutcome = when {
+    this is RoutedMigrationSdk -> executeOnCurrentRoute(options, permits)
+    !permits() -> TransferAttemptOutcome.NothingDue
+    else -> executeNextPendingTransfer(options, useEstimatedTip = true)
 }
 
 /**

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.redeemgift.paste
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import io.mockk.every
@@ -41,6 +42,7 @@ class PasteGiftCardLinkScreenBackTest {
     }
     private val pasteVm = mockk<PasteGiftCardLinkVM>(relaxUnitFun = true) {
         every { state } returns observedStates
+        every { fieldPaste } returns FieldPaste()
     }
     private val context = koinApplication {
         modules(module { viewModel { pasteVm } })

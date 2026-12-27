@@ -58,6 +58,7 @@ class SelectSwapABRecipientVM(
                 contacts
                     ?.map { contact ->
                         AddressBookItem.Contact(
+                            contact.contact.address,
                             ContactListItemState(
                                 bigIcon = getContactInitials(contact),
                                 smallIcon = contact.blockchain?.chainIcon,

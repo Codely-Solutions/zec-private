@@ -58,6 +58,11 @@ import kotlin.test.assertFailsWith
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExportTaxUseCaseTest {
+    private fun assertExportName(file: File, year: Int) {
+        val id = checkNotNull(file.parentFile).name.removePrefix("tax-").substringBefore('-')
+        assertEquals("Transaction_History_${year}_$id.csv", file.name)
+    }
+
     @Test
     fun exportsExactReceiptsExternalPaymentsAndInternalFeesForTheSameUtcYear() = runTest {
         val context = RuntimeEnvironment.getApplication()
@@ -77,7 +82,7 @@ class ExportTaxUseCaseTest {
             every { distribution } returns DistributionDimension.FOSS
             every { isDebuggable } returns true
         }
-        val export = ExportTaxUseCase(history, accounts, versions, context, WalletWriteAccess(), mockk())
+        val export = ExportTaxUseCase(history, accounts, versions, context, WalletWriteAccess())
         val paths = mutableListOf<File>()
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         mockkStatic(FileProvider::class)
@@ -89,21 +94,32 @@ class ExportTaxUseCaseTest {
                 Uri.parse("content://synthetic/tax.csv")
             }
             assertTrue(export(selected) { true })
-            assertTrue(export(selected) { true })
+            assertTrue(export(selected, year = year + 1) { true })
+            val yearFile = paths.last()
+            assertExportName(yearFile, year + 1)
+            val exportedDates = yearFile.readLines().drop(1).map { it.substringBefore(',') }
+            assertEquals(listOf("01/01/${year + 1} 00:00:00"), exportedDates)
+            assertFailsWith<IllegalArgumentException> { export(selected, year = year + 2) { true } }
             assertNotEquals(paths[0], paths[1])
             assertTrue(paths[0].isFile)
+            assertTrue(export(selected, year = year - 1) { true })
+            assertExportName(paths.last(), year - 1)
+            val prior = paths.last().readLines().drop(1).single()
+            assertEquals("12/31/${year - 1} 23:59:59", prior.substringBefore(','))
             assertFalse(export(selected) { false })
             val external = transactions(year).filterIsInstance<SendTransaction.Success>()
                 .first { it.overview.poolCrossingValue == null && it.fee != null }
             coEvery { history.getTaxTransactions(uuid) } returns listOf(external.copy(fee = null))
             assertFailsWith<MissingExportFee> { export(selected) { true } }
-            assertEquals(2, paths.size)
+            coEvery { history.getTaxTransactions(uuid) } returns listOf(external.copy(timestamp = null))
+            assertFailsWith<MissingExportDate> { export(selected) { true } }
+            assertEquals(3, paths.size)
             coEvery { history.getTaxTransactions(uuid) } coAnswers {
                 current = false
                 emptyList()
             }
             assertFalse(export(selected) { true })
-            assertEquals(2, paths.size)
+            assertEquals(3, paths.size)
             coVerify(exactly = 0) { history.getTransactions() }
             current = true
             coEvery { history.getTaxTransactions(uuid) } returns emptyList()
@@ -114,19 +130,31 @@ class ExportTaxUseCaseTest {
             }
             assertFalse(export(selected) { true })
             assertFalse(revoked.parentFile!!.exists())
-            assertEquals(2, paths.size)
+            assertEquals(3, paths.size)
             current = true
             coEvery { accounts.confirmSelection(selected) } returns null
             assertFalse(export(selected) { true })
-            coVerify(exactly = 5) { history.getTaxTransactions(uuid) }
+            coVerify(exactly = 7) { history.getTaxTransactions(uuid) }
         } finally {
             unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
         }
         val file = paths.first()
-        assertEquals(Intent.ACTION_CHOOSER, shadowOf(context).nextStartedActivity.action)
-        assertEquals("Zodl_Transaction_History_$year.csv", file.name)
+        repeat(3) {
+            val chooser = shadowOf(context).nextStartedActivity
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+            assertEquals(Intent.ACTION_SEND, intent.action)
+            assertEquals("text/csv", intent.type)
+            assertFalse(intent.hasExtra(Intent.EXTRA_TEXT))
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+            val uri = Uri.parse("content://synthetic/tax.csv")
+            assertEquals(uri, intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+            assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
+        }
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+        assertExportName(file, year)
         val date = "01/01/$year 00:00:00"
         val rows = file.readLines().map { it.split(',') }
         assertEquals(
@@ -140,6 +168,7 @@ class ExportTaxUseCaseTest {
                 listOf(date, "", "", "", "", "0.00001", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00002", "ZEC", ""),
                 listOf(date, "", "", "", "", "0.00003", "ZEC", ""),
+                listOf("12/31/$year 23:59:59", "", "", "", "", "0.00004", "ZEC", ""),
             ),
             rows,
         )
@@ -209,11 +238,20 @@ class ExportTaxUseCaseTest {
             every { timestamp } returns date
             every { fee } returns Zatoshi(3_000)
         }
+        val boundary = Instant.parse("${year + 1}-01-01T00:00:00Z")
+        fun pending(at: Instant, height: BlockHeight?) = mockk<ShieldTransaction.Pending> {
+            every { timestamp } returns at
+            every { overview.minedHeight } returns height
+            every { fee } returns Zatoshi(4_000)
+        }
         val failedShielding = mockk<ShieldTransaction.Failed> {
             every { timestamp } returns date
         }
         return listOf(
             receive(date.minusSeconds(1)), receive(date), external, migration, historical, shielding, failedShielding,
+            pending(boundary.minusSeconds(1), BlockHeight.new(100)),
+            pending(boundary, BlockHeight.new(101)),
+            pending(date, null),
         )
     }
 }

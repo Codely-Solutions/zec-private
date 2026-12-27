@@ -32,6 +32,7 @@ import kotlin.test.assertSame
 import kotlin.time.Instant
 
 class ZashiProposalRepositoryTest {
+    private val admission = PaymentSubmissionAdmission({}, {})
     private val proposals = mockk<ProposalDataSource>()
     private val keys = mockk<ZashiSpendingKeyDataSource>()
     private val repository = ZashiProposalRepositoryImpl(mockk<AccountDataSource>(), proposals, keys)
@@ -64,7 +65,6 @@ class ZashiProposalRepositoryTest {
         assertEquals(false, repository.isShielding)
         assertSame(other, repository.transactionProposal.value)
         assertEquals(null, repository.submitState.value)
-        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<PaymentSigner>()) }
     }
 
     @Test
@@ -96,9 +96,10 @@ class ZashiProposalRepositoryTest {
             mockk<PaymentSigner>()
         }
 
-        val error = assertFailsWith<IllegalArgumentException> { repository.submit() }
+        val submitted = requireNotNull(repository.transactionProposal.value)
+        val error = assertFailsWith<IllegalArgumentException> { repository.submitApproved(submitted, admission) }
+        coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
 
-        coVerify(exactly = 0) { proposals.submitTransaction(any<Proposal>(), any<PaymentSigner>()) }
         val result = assertIs<SubmitProposalState.Result>(repository.submitState.value)
         assertSame(error, assertIs<SubmitResult.Error>(result.submitResult).cause)
     }
@@ -112,10 +113,40 @@ class ZashiProposalRepositoryTest {
             WalletAddress.Unified.new("synthetic-recipient"), Zatoshi(1), Memo(""), proposal
         )
         coEvery { keys.paymentSigner() } returns key
-        coEvery { proposals.submitTransaction(proposal, key) } returns expected
+        val payment = ApprovedSdkPayment.Software(proposal, key)
+        coEvery { proposals.submitApprovedTransaction(payment, any()) } returns expected
 
-        assertEquals(expected, repository.submit())
-        coVerify(exactly = 1) { proposals.submitTransaction(proposal, key) }
+        val submitted = requireNotNull(repository.transactionProposal.value)
+        assertEquals(expected, repository.submitApproved(submitted, admission))
+        coVerify(exactly = 1) { proposals.submitApprovedTransaction(payment, any()) }
+    }
+
+    @Test
+    fun replacementDuringSignerLookupCannotStartCreationOrPublishAnErrorOverTheNewPayment() = runBlocking {
+        val original = mockk<RegularTransactionProposal>()
+        val replacement = mockk<RegularTransactionProposal>()
+        repository.transactionProposal.value = original
+        coEvery { keys.paymentSigner() } answers {
+            repository.clear()
+            repository.transactionProposal.value = replacement
+            mockk<PaymentSigner>()
+        }
+        assertFailsWith<IllegalStateException> { repository.submitApproved(original, admission) }
+        coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
+        assertSame(replacement, repository.transactionProposal.value)
+        assertEquals(null, repository.submitState.value)
+    }
+
+    @Test
+    fun finishingAnOldPaymentDoesNotRetireTheMigrationSweepOrLeaveItsPreviousResult() {
+        val previous = mockk<RegularTransactionProposal>()
+        repository.transactionProposal.value = previous
+        repository.submitState.value = SubmitProposalState.Result(mockk())
+        val sweep = mockk<Proposal>()
+        repository.setMigrationSweepProposal(sweep, Zatoshi(1))
+        repository.clear(previous)
+        assertSame(sweep, repository.transactionProposal.value?.proposal)
+        assertEquals(null, repository.submitState.value)
     }
 
     private fun quote() = FakeSwapQuote(

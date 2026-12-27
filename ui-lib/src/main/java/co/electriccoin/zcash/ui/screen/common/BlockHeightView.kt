@@ -131,6 +131,10 @@ private fun Content(
             style = ZashiTypography.textXs,
             color = ZashiColors.Text.textTertiary
         )
+        state.earliestHeightButton?.let {
+            Spacer(Modifier.height(8.dp))
+            ZashiButton(it, modifier = Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(28.dp))
 

@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.ui.screen.keepopen
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import java.io.IOException
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
+import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+import co.electriccoin.zcash.ui.common.provider.KeepScreenOnSyncSessionProviderImpl
+import kotlinx.coroutines.test.runTest
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.provider.KeepScreenOnSyncSessionProvider
@@ -10,10 +17,12 @@ import co.electriccoin.zcash.ui.design.component.ZashiDisclaimerState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectkeystone.connected.KeystoneConnectedArgs
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -115,7 +124,7 @@ class KeepOpenVMTest {
             .state.value.button
             .onClick()
 
-        coVerify(exactly = 1) { session.store(true) }
+        coVerify(exactly = 1) { session.saveChoice(true) }
     }
 
     @Test
@@ -127,7 +136,88 @@ class KeepOpenVMTest {
         vm.state.value.button
             .onClick()
 
-        coVerify(exactly = 1) { session.store(false) }
+        coVerify(exactly = 1) { session.saveChoice(false) }
+    }
+
+    @Test
+    fun delayedSessionWriteDoesNotLoseTheChoiceOrNavigateTwice() {
+        val saved = CompletableDeferred<Unit>()
+        val session = mockk<KeepScreenOnSyncSessionProvider>()
+        coEvery { session.saveChoice(any()) } coAnswers { saved.await() }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
+        val original = model.state.value
+        repeat(2) { original.onCheckedChange(false) }
+        repeat(2) { original.button.onClick() }
+
+        verify(exactly = 0) { router.backToRoot() }
+        coVerify(exactly = 1) { session.saveChoice(false) }
+        coVerify(exactly = 0) { session.saveChoice(true) }
+        saved.complete(Unit)
+        verify(exactly = 1) { router.backToRoot() }
+    }
+
+    @Test
+    fun saveFailureAllowsRetryAndALateWriteCannotNavigateAfterLeaving() {
+        val saved = CompletableDeferred<Unit>()
+        val session = mockk<KeepScreenOnSyncSessionProvider>()
+        var attempts = 0
+        coEvery { session.saveChoice(false) } coAnswers {
+            if (++attempts == 1) throw IOException()
+            saved.await()
+        }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
+        val visit = ScreenVisit()
+        model.onVisit(visit)
+        model.state.value.onCheckedChange(false)
+        model.state.value.button.onClick()
+        assertEquals(stringRes(R.string.keep_open_retry), model.state.value.button.text)
+        model.state.value.button.onClick()
+        visit.end()
+        model.onVisit(ScreenVisit())
+        saved.complete(Unit)
+        assertEquals(2, attempts)
+        assertEquals(false, model.state.value.isChecked)
+        assertEquals(true, model.state.value.button.isEnabled)
+        verify(exactly = 0) { router.backToRoot() }
+    }
+
+    @Test
+    fun theChoiceAndSessionUseOneRollbackCapableEdit() = runTest {
+        val preferences = mockk<PreferenceProvider>(relaxed = true)
+        val holder = mockk<StandardPreferenceProvider>()
+        coEvery { holder() } returns preferences
+
+        KeepScreenOnSyncSessionProviderImpl(holder).saveChoice(false)
+
+        coVerify(exactly = 1) {
+            preferences.putStringsWithRollback(
+                mapOf(
+                    PreferenceKey("is_keep_screen_on_during_sync") to "false",
+                    PreferenceKey("keep_screen_on_sync_session") to "false"
+                )
+            )
+        }
+    }
+
+    @Test
+    fun returningAfterTheWriteDoesNotRearmACompletedSession() {
+        val saved = CompletableDeferred<Unit>()
+        val session = mockk<KeepScreenOnSyncSessionProvider>()
+        coEvery { session.saveChoice(true) } coAnswers { saved.await() }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
+        model.state.value.button.onClick()
+        model.onVisit(null)
+        saved.complete(Unit)
+        verify(exactly = 0) { router.backToRoot() }
+
+        model.onVisit(ScreenVisit())
+        model.state.value.button.onClick()
+
+        coVerify(exactly = 1) { session.saveChoice(true) }
+        verify(exactly = 1) { router.backToRoot() }
     }
 
     private fun vm(
@@ -139,7 +229,6 @@ class KeepOpenVMTest {
     ) = KeepOpenVM(
         application = mockk(relaxed = true),
         flow = flow,
-        isKeepScreenOnDuringRestoreProvider = mockk(relaxed = true),
         keepScreenOnSyncSessionProvider = session,
         navigationRouter = navigationRouter,
         ledgerNavigator = ledgerNavigator,
@@ -151,7 +240,7 @@ class KeepOpenVMTest {
                 every { keepOpenDisclaimer } returns VIEW_ONLY_DISCLAIMER
                 every { keepOpenCheckboxLabel } returns VIEW_ONLY_CHECKBOX
             },
-    )
+    ).apply { onVisit(ScreenVisit()) }
 }
 
 /**

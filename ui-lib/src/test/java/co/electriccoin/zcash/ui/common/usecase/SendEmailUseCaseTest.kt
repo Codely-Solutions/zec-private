@@ -8,123 +8,62 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
 import java.io.IOException
-import java.util.Locale
+import co.electriccoin.zcash.ui.design.util.getString
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import android.content.Intent
+import io.mockk.mockk
+import org.robolectric.Shadows.shadowOf
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
-/**
- * gRPC-failure support email content (MOB-1145): a timeout uses dedicated copy, a non-timeout failure
- * uses its description, and the body only appends a detail paragraph when there is non-blank detail.
- *
- * Also covers MOB-1744: a [SubmitResult.Error] (a failure that happened before any gRPC call was
- * made, e.g. a Sapling parameter download timeout) must be reported as a distinct pre-submission
- * category carrying the real exception type/detail, never as a fake gRPC status.
- *
- * And MOB-1340: the support-facing labels of a rejected-swap-quote report.
- */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
 class SendEmailUseCaseTest {
     @Test
-    fun timeoutReasonUsesTimeoutCopy() {
-        assertEquals(
-            "timeout-copy",
-            grpcFailureReportDescription(
-                reason = SubmitResult.GrpcFailure.Reason.TIMEOUT,
-                description = "ignored-server-text",
-                timeoutCopy = { "timeout-copy" }
-            )
-        )
-    }
+    fun reportsDistinguishLocalFailureFromUnknownSubmissionWithoutRawDetails() {
+        val context = RuntimeEnvironment.getApplication()
+        val reports = SendEmailUseCase(context, mockk(), mockk(), mockk(), mockk())
+        fun body(): String? {
+            val chooser = shadowOf(context).nextStartedActivity
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            @Suppress("DEPRECATION")
+            return chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!.getStringExtra(Intent.EXTRA_TEXT)
+        }
 
-    @Test
-    fun nullReasonUsesDescriptionAndDoesNotResolveTimeoutCopy() {
-        var timeoutCopyResolved = false
-        val result =
-            grpcFailureReportDescription(
-                reason = null,
-                description = "server detail",
-                timeoutCopy = {
-                    timeoutCopyResolved = true
-                    "timeout-copy"
-                }
-            )
-        assertEquals("server detail", result)
-        assertEquals(false, timeoutCopyResolved)
-    }
-
-    @Test
-    fun nullReasonWithoutDescriptionIsNull() {
-        assertNull(
-            grpcFailureReportDescription(
-                reason = null,
-                description = null,
-                timeoutCopy = { "timeout-copy" }
-            )
-        )
-    }
-
-    @Test
-    fun bodyWithoutDescriptionIsHeaderOnly() {
-        assertEquals("Grpc failure\n", buildGrpcFailureEmailBody(null))
-        assertEquals("Grpc failure\n", buildGrpcFailureEmailBody("   "))
-    }
-
-    @Test
-    fun bodyWithDescriptionAppendsParagraph() {
-        assertEquals("Grpc failure\n\nserver detail\n", buildGrpcFailureEmailBody("server detail"))
-    }
-
-    /**
-     * A genuine transaction-submission failure (real gRPC/mempool status from the SDK) still
-     * reports its real code and description -- not the fake `code=-1` used for pre-submission
-     * failures (MOB-1744).
-     */
-    @Test
-    fun genuineSubmissionFailureReportsItsRealIndexAndCode() {
-        val status =
-            submitFailureReportStatus(
-                SubmitResult.Failure(
-                    txIds = listOf("tx-1"),
-                    code = 17,
-                    description = "Network unreachable"
-                )
-            )
-
-        assertEquals(0, status.index)
-        assertEquals(false, status.grpcError)
-        assertEquals(17, status.code)
-        assertEquals("Network unreachable", status.description)
-    }
-
-    @Test
-    fun genuineSubmissionFailureWithNullDescriptionFallsBackToUnknownError() {
-        val status =
-            submitFailureReportStatus(
-                SubmitResult.Failure(
-                    txIds = emptyList(),
-                    code = 42,
-                    description = null
-                )
-            )
-
-        assertEquals(42, status.code)
-        assertEquals("Unknown error", status.description)
+        reports(SubmitResult.Failure(emptyList(), -1, "No transactions created"))
+        assertEquals("The wallet created no transactions.", body())
+        reports(SubmitResult.Failure(listOf("private-id"), 17, "private response"))
+        assertEquals("Transaction submission failed.", body())
+        val unknown = SubmitResult.GrpcFailure(listOf("private-id"), "private response")
+        reports(unknown)
+        assertEquals("Transaction submission status is unknown.", body())
+        reports(unknown.copy(reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN))
+        assertEquals("The wallet SDK could not confirm submission.", body())
+        reports(unknown.copy(reason = SubmitResult.GrpcFailure.Reason.TIMEOUT))
+        assertEquals(context.getString(R.string.send_pendingTimeoutInfo), body())
     }
 
     /**
      * A pre-submission failure -- e.g. an [IOException] thrown while downloading Sapling params,
-     * before any gRPC call was made -- is reported with its real exception type and detail, never
+     * before any gRPC call was made -- is reported with its exception type and sanitized frames, never
      * as a fake gRPC status (MOB-1744).
      */
     @Test
-    fun preSubmissionFailureReportsRealExceptionTypeAndDetail() {
-        val cause = IOException("Failed to download Sapling parameters")
+    fun preSubmissionFailureKeepsFramesWithoutMessagesOrFileNames() {
+        val cause = IOException("private memo", IllegalStateException("private recipient")).apply {
+            stackTrace = arrayOf(StackTraceElement("Payment", "prepare", "private-file.kt", 42))
+        }
 
         val detail = submitErrorPreSubmissionDetail(cause)
 
         assertEquals("IOException", detail.exceptionType)
-        assertTrue(detail.description.contains("Failed to download Sapling parameters"))
+        assertTrue(detail.description.contains("Payment.prepare:42"))
+        assertFalse(detail.description.contains("private"))
     }
 
     @Test
@@ -132,7 +71,7 @@ class SendEmailUseCaseTest {
         val illegalStateDetail = submitErrorPreSubmissionDetail(IllegalStateException("Transaction proposal is null"))
 
         assertEquals("IllegalStateException", illegalStateDetail.exceptionType)
-        assertTrue(illegalStateDetail.description.contains("Transaction proposal is null"))
+        assertFalse(illegalStateDetail.description.contains("Transaction proposal is null"))
     }
 
     /**
@@ -200,84 +139,36 @@ class SendEmailUseCaseTest {
     }
 
     /**
-     * The `invoke(args: SwapQuoteMismatchArgs)` overload's message body, pinning all four placeholders
+     * The `shareMismatch` overload's message body, pinning all four placeholders
      * of `swap_mismatch_support_email_body`: provider, swap-type line, mismatch type, and deposit
      * address.
      */
     @Test
     fun swapMismatchReportBodyPinsAllFourPlaceholders() {
         assertEquals(
-            "Zodl detected the following error in the API response from the swap provider. Providing " +
-                "these details allows us to raise it with them to investigate. We won’t relay your " +
-                "personal details to the swap provider. You can send this as-is, or include a note to " +
-                "us. Thanks in advance.\n\nSwap provider: NEAR\nSwap type: CrossPay - ZEC > USDC " +
-                "(Arbitrum)\nMismatch type: Output amount\nQuote ID: deposit-address",
+            "ZEC Private rejected a swap-provider response that did not match the request. " +
+                "Review these diagnostic details before sharing.\n\nSwap provider: NEAR\n" +
+                "Swap type: CrossPay - ZEC > USDC (Arbitrum)\nMismatch type: Output amount\n" +
+                "Deposit address: deposit-address",
             swapQuoteMismatchReportBody(args(mode = SwapMode.EXACT_OUTPUT), ::chainName).render()
         )
     }
 
     @Test
-    fun swapMismatchReportBodyFallsBackToUnknownQuoteIdWhenDepositAddressIsNull() {
+    fun swapMismatchReportBodyFallsBackToUnknownAddressWhenDepositAddressIsNull() {
         val body =
             swapQuoteMismatchReportBody(
                 args(mode = SwapMode.EXACT_OUTPUT).copy(depositAddress = null),
                 ::chainName
             ).render()
 
-        assertTrue(body.endsWith("Quote ID: unknown"))
+        assertTrue(body.endsWith("Deposit address: unknown"))
     }
 
     private fun chainName(chainTicker: String) =
         stringRes(if (chainTicker == "arb") "Arbitrum" else chainTicker)
 
-    /**
-     * The English copy of every resource the mismatch report labels resolve, keyed by resource id -- a
-     * hand-maintained duplicate of `strings.xml`, not a read of it, standing in for `Context::getString`
-     * so [render] can assert on exact final strings without an Android context. A copy edit in the XML
-     * therefore does not reach this suite; keep the entries in step with it by hand.
-     */
-    private val strings =
-        mapOf(
-            R.string.swap_mismatch_mode_swap to "Swap",
-            R.string.swap_mismatch_mode_crosspay to "CrossPay",
-            R.string.swap_mismatch_mode_swapIntoZec to "Swap into ZEC",
-            R.string.swap_mismatch_type_outputAmount to "Output amount",
-            R.string.swap_mismatch_type_recipientAddress to "Recipient address",
-            R.string.swap_mismatch_provider_near to "NEAR",
-            R.string.swap_mismatch_quoteId_unknown to "unknown",
-            R.string.swap_mismatch_swapType_format to "%1\$s - %2\$s > %3\$s",
-            R.string.swap_mismatch_asset_format to "%1\$s (%2\$s)",
-            R.string.swap_mismatch_support_email_body to
-                "Zodl detected the following error in the API response from the swap provider. " +
-                "Providing these details allows us to raise it with them to investigate. We won’t " +
-                "relay your personal details to the swap provider. You can send this as-is, or " +
-                "include a note to us. Thanks in advance.\n\nSwap provider: %1\$s\nSwap type: " +
-                "%2\$s\nMismatch type: %3\$s\nQuote ID: %4\$s",
-        )
-
-    /**
-     * Renders a [StringResource] the way `Context::getString` would, resolving [StringResource.ByResource]
-     * arguments recursively through [strings] -- so the assertions pin the composition itself: the
-     * placeholder count and order of each format resource, and the values the labels feed into them.
-     */
-    private fun StringResource.render(): String =
-        when (this) {
-            is StringResource.ByResource -> {
-                String.format(
-                    Locale.US,
-                    strings.getValue(resource),
-                    *args.map { if (it is StringResource) it.render() else it }.toTypedArray()
-                )
-            }
-
-            is StringResource.ByString -> {
-                value
-            }
-
-            else -> {
-                error("render() only supports the ByResource/ByString shapes this suite composes")
-            }
-        }
+    private fun StringResource.render() = getString(RuntimeEnvironment.getApplication())
 
     @Suppress("LongParameterList")
     private fun args(

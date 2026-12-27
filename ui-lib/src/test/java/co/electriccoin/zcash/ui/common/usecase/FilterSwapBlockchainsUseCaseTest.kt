@@ -1,10 +1,23 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
-import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
-import io.mockk.every
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+import co.electriccoin.zcash.ui.common.provider.BlockchainProviderImpl
+import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProviderImpl
+import co.electriccoin.zcash.ui.common.provider.TokenIconProviderImpl
+import co.electriccoin.zcash.ui.common.provider.TokenNameProviderImpl
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerView
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
+import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerVM
 import io.mockk.mockk
+import io.mockk.verify
+import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -13,70 +26,35 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * [FilterSwapBlockchainsUseCase] derives the selectable blockchains from the loaded assets
- * (de-duplicated by name, sorted by ticker), filters them by the search text, and falls back to the
- * hardcoded list when no assets are loaded. Runs under Robolectric because the filter resolves
- * [co.electriccoin.zcash.ui.design.util.StringResource]s against a real [android.content.Context].
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FilterSwapBlockchainsUseCaseTest {
+    @get:Rule val compose = createComposeRule()
     private val context = RuntimeEnvironment.getApplication()
-    private val simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(relaxed = true)
-    private val useCase = FilterSwapBlockchainsUseCase(context, simpleSwapAssetProvider)
+    private val assets = SimpleSwapAssetProviderImpl(
+        TokenIconProviderImpl(context), TokenNameProviderImpl(), BlockchainProviderImpl(context)
+    )
+    private val networks = FilterSwapBlockchainsUseCase(context, assets)
 
     @Test
-    fun mapsAssetsToDistinctBlockchainsSortedByTicker() {
-        val assets =
-            SwapAssetTestFixture.assetsData(
-                data =
-                    listOf(
-                        SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth"),
-                        SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
-                        // Second asset on the BTC chain must not produce a duplicate blockchain.
-                        SwapAssetTestFixture.asset(tokenTicker = "wbtc", chainTicker = "btc"),
-                    )
-            )
-
-        val result = useCase(assets, text = "")
-
-        assertEquals(listOf("btc", "eth"), result.data?.map { it.chainTicker })
+    fun contactNetworksAreAvailableOfflineOncePerChainWithoutNativeZec() {
+        val expected = assets.getCuratedSwapAssets().map { it.chainTicker }.toSortedSet() - "zec"
+        assertEquals(expected.toList(), networks("").map { it.chainTicker })
+        assertEquals(listOf("eth"), networks("  EtH  ").map { it.chainTicker })
+        assertEquals(listOf("bch", "btc"), networks("Bitcoin").map { it.chainTicker })
+        assertTrue(networks("no such network").isEmpty())
     }
 
     @Test
-    fun filtersBlockchainsByText() {
-        val assets =
-            SwapAssetTestFixture.assetsData(
-                data =
-                    listOf(
-                        SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
-                        SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth"),
-                    )
-            )
-
-        val result = useCase(assets, text = "et")
-
-        assertEquals(listOf("eth"), result.data?.map { it.chainTicker })
-    }
-
-    @Test
-    fun fallsBackToCuratedBlockchainsWhenNoData() {
-        every { simpleSwapAssetProvider.getCuratedSwapAssets() } returns
-            listOf(
-                SwapAssetTestFixture.simpleAsset(chainTicker = "sol"),
-                SwapAssetTestFixture.simpleAsset(chainTicker = "btc")
-            )
-
-        val result = useCase(SwapAssetsData(data = null), text = "")
-
-        assertEquals(listOf("btc", "sol"), result.data?.map { it.chainTicker })
-    }
-
-    @Test
-    fun propagatesLoadingFlag() {
-        val result = useCase(SwapAssetsData(data = null, isLoading = true), text = "")
-
-        assertTrue(result.isLoading)
+    fun filteringAndChoosingANetworkReturnsItToTheOpeningRequest() {
+        val args = SwapBlockchainPickerArgs()
+        val router = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true)
+        val picker = SwapBlockchainPickerVM(args, router, networks)
+        compose.setContent {
+            ZcashTheme { SwapAssetPickerView(picker.state.collectAsState().value) }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("bch")
+        compose.onNodeWithText("Bitcoin Cash").performClick()
+        verify(exactly = 1) { router.onSelected(match<SwapBlockchain> { it.chainTicker == "bch" }, args) }
     }
 }

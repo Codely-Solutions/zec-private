@@ -28,16 +28,17 @@ class CreateLedgerAccountUseCase(
         InitializeException.ImportAccountException::class,
         InitializeException.ImportAccountCollisionException::class,
     )
-    suspend operator fun invoke(birthday: BlockHeight? = null) {
-        val pairing = ledgerPairingRepository.get() ?: throw LedgerPairingMissingException()
+    suspend operator fun invoke(pairingId: String, birthday: BlockHeight? = null) {
+        val pairing = ledgerPairingRepository.get(pairingId) ?: throw LedgerPairingMissingException()
         val createdAccount = accountDataSource.importLedgerAccount(pairing, birthday)
-        accountDataSource.selectAccount(createdAccount)
-        ledgerPairingRepository.clear()
-        synchronizerProvider.resetSynchronizer()
-        if (birthday != null) {
-            navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.LEDGER))
-        } else {
-            navigationRouter.forward(LedgerConnectedArgs)
-        }
+        val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.LEDGER) else LedgerConnectedArgs
+        accountDataSource.finishHardwareImport(
+            createdAccount,
+            synchronizerProvider,
+            navigationRouter,
+            success,
+            ownsImport = { ledgerPairingRepository.get(pairingId) === pairing },
+            retireImport = { ledgerPairingRepository.clearIfCurrent(pairingId) },
+        )
     }
 }

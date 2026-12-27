@@ -9,20 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/**
- * State-level companion to MigrationSendingVMTest's Tor routing: drives the SDK broadcast surface
- * Lane B calls and asserts the outcome the app relies on when a broadcast fails specifically because
- * of Tor circuit bootstrap.
- *
- * Contract exercised:
- *  - the failing attempt returns [TransferResult.NetworkError] with `isTorFailure = true`,
- *  - the transfer stays UNSENT (so a later window retries it), and
- *  - once "Tor recovers" (the injected failure clears), the very same transfer broadcasts.
- *
- * The app-side Tor routing (MigrationSendingVM.init → sendOnce → MigrationTorFailureArgs) is covered
- * by MigrationSendingVMTest; this test intentionally does NOT drive the CoroutineWorker — it pins
- * the SDK-surface behaviour that routing is built on.
- */
+/** A Tor failure leaves the transfer unsent and eligible for a later protected attempt. */
 class MigrationTorFailureScenarioTest {
     private companion object {
         const val ANCHOR: Long = 2_500_000L

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.request.model
 
 import android.content.Context
+import co.electriccoin.zcash.ui.common.wallet.fiatFor
 import cash.z.ecc.android.sdk.ext.convertUsdToZec
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -76,8 +77,7 @@ data class AmountState(
 
     fun toFiatString(context: Context, conversion: FiatCurrencyConversion): String {
         val zecAmount = amount.toBigDecimalLocalized() ?: return ""
-        val priceOfZec = BigDecimal(conversion.priceOfZec)
-        val fiat = zecAmount.multiply(priceOfZec, MathContext.DECIMAL128)
+        val fiat = conversion.fiatFor(zecAmount)
         return stringResByNumber(fiat, maxDecimals = 2).getString(context)
     }
 }

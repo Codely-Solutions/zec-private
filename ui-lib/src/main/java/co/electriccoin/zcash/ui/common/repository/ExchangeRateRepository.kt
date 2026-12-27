@@ -9,9 +9,9 @@ import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProv
 import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
+import co.electriccoin.zcash.ui.common.wallet.EXCHANGE_RATE_MAX_AGE
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.common.wallet.RefreshLock
-import co.electriccoin.zcash.ui.common.wallet.StaleLock
+import co.electriccoin.zcash.ui.common.wallet.rateDeadlineReached
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.plugins.ResponseException
 import io.ktor.serialization.ContentConvertException
@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.net.UnknownHostException
@@ -51,8 +51,8 @@ class ExchangeRateRepositoryImpl(
     preferredFiatProvider: PreferredFiatProvider,
     private val exchangeRateDataSource: ExchangeRateDataSource,
     private val synchronizerProvider: SynchronizerProvider,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 ) : ExchangeRateRepository {
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val refreshPipeline = MutableSharedFlow<Unit>()
 
@@ -85,7 +85,8 @@ class ExchangeRateRepositoryImpl(
                         var cache = ExchangeRateResult(ObserveFiatCurrencyResult(isLoading = true))
                         launch {
                             refreshPipeline
-                                .onStart { emit(Unit) }
+                                // Register the listener before an immediate SDK failure can expose Retry.
+                                .onSubscription { emit(Unit) }
                                 .flatMapLatest {
                                     flow {
                                         emit(cache.copy(observed = cache.observed.copy(isLoading = true)))
@@ -125,7 +126,8 @@ class ExchangeRateRepositoryImpl(
                         awaitClose()
                     }
                 } else {
-                    flowOf(ExchangeRateResult())
+                    // Opt-in and rate data reach the UI independently. No lookup has finished yet.
+                    flowOf(ExchangeRateResult(ObserveFiatCurrencyResult(isLoading = true)))
                 }
             }.stateIn(
                 scope = scope,
@@ -139,31 +141,22 @@ class ExchangeRateRepositoryImpl(
                 it.observed.currencyConversion?.timestamp
             }.distinctUntilChanged()
 
-    private val refreshExchangeRateUsdLock =
-        RefreshLock(
-            timestampToObserve = usdExchangeRateTimestamp,
-            lockDuration = USD_EXCHANGE_REFRESH_LOCK_THRESHOLD
-        )
+    private val refreshEnabled = usdExchangeRateTimestamp.rateDeadlineReached(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD)
 
-    private val staleExchangeRateUsdLock =
-        StaleLock(
-            timestampToObserve = usdExchangeRateTimestamp,
-            lockDuration = USD_EXCHANGE_STALE_LOCK_THRESHOLD,
-            onRefresh = { expiredTimestamp ->
-                // The combined UI state may still hold its previous value when collection resumes.
-                val observed = exchangeRateUsdInternal.value.observed
-                if (!observed.isLoading && observed.currencyConversion?.timestamp == expiredTimestamp) {
-                    refreshPipeline.emit(Unit)
-                }
-            }
-        )
+    private val stale = usdExchangeRateTimestamp.rateDeadlineReached(EXCHANGE_RATE_MAX_AGE) { expiredTimestamp ->
+        // The combined UI state may still hold its previous value when collection resumes.
+        val observed = exchangeRateUsdInternal.value.observed
+        if (!observed.isLoading && observed.currencyConversion?.timestamp == expiredTimestamp) {
+            refreshPipeline.emit(Unit)
+        }
+    }
 
     override val state: StateFlow<ExchangeRateState> =
         combine(
             isExchangeRateOptedIn,
             exchangeRateUsdInternal,
-            staleExchangeRateUsdLock.state,
-            refreshExchangeRateUsdLock.state,
+            stale,
+            refreshEnabled,
             preferredFiat,
         ) { isOptedIn, exchangeRate, isStale, isRefreshEnabled, expectedCurrency ->
             createState(isOptedIn, exchangeRate, isStale, isRefreshEnabled, expectedCurrency)
@@ -193,11 +186,12 @@ class ExchangeRateRepositoryImpl(
                 ExchangeRateState.Data(
                     isLoading = exchangeRate.observed.isLoading,
                     isStale = isStale,
-                    isRefreshEnabled = isRefreshEnabled,
+                    isRefreshEnabled = !exchangeRate.observed.isLoading &&
+                        (isRefreshEnabled || exchangeRate.observed.currencyConversion == null),
                     currencyConversion = exchangeRate.observed.currencyConversion,
                     expectedCurrency = expectedCurrency,
                     error = exchangeRate.error,
-                    onRefresh = ::refreshExchangeRateUsd
+                    onRefresh = { refresh(expectedCurrency) }
                 )
             }
 
@@ -210,10 +204,20 @@ class ExchangeRateRepositoryImpl(
             }
         }
 
-    override fun refreshExchangeRateUsd() {
+    override fun refreshExchangeRateUsd() = refresh(requested = null)
+
+    private fun refresh(requested: FiatCurrency?) {
         scope.launch {
-            val value = state.value
-            if (value is ExchangeRateState.Data && value.isRefreshEnabled && !value.isLoading) {
+            val value = state.value as? ExchangeRateState.Data ?: return@launch
+            // Only an explicit retry may repeat a failed initial lookup. Opening Send or Donate
+            // must not trigger an extra request just because no rate has loaded.
+            val allowed = if (requested == null) {
+                value.currencyConversion != null
+            } else {
+                requested == value.expectedCurrency && requested == preferredFiat.value
+            }
+            val ready = value.isRefreshEnabled && !value.isLoading
+            if (ready && allowed && isExchangeRateOptedIn.value == true) {
                 refreshPipeline.emit(Unit)
             }
         }
@@ -262,9 +266,8 @@ internal fun classifyExchangeRateError(error: Throwable): ExchangeRateError? =
  * [ExchangeRateError], since the SDK type cannot carry our error classification.
  */
 private data class ExchangeRateResult(
-    val observed: ObserveFiatCurrencyResult = ObserveFiatCurrencyResult(),
+    val observed: ObserveFiatCurrencyResult,
     val error: ExchangeRateError? = null,
 )
 
 private val USD_EXCHANGE_REFRESH_LOCK_THRESHOLD = 2.minutes
-private val USD_EXCHANGE_STALE_LOCK_THRESHOLD = 15.minutes

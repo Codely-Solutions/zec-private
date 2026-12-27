@@ -10,7 +10,7 @@ import androidx.core.content.edit
  * actually STARTED. [MigrationTransferDueReceiver]'s alarm fires a late-margin after the expected
  * time and compares the two — a worker that ran clears the check; one the OS silently killed or
  * deferred (Doze, OEM killers, background restrictions) trips it and raises the fallback
- * "step due" notification whose tap re-kicks the worker through the app.
+ * "step due" notification whose tap opens the app for normal recovery.
  *
  * OS-plumbing telemetry only — nothing about the migration plan is persisted here (that stays
  * engine-owned); plain prefs (not encrypted) on purpose: two wall-clock instants, no secrets.

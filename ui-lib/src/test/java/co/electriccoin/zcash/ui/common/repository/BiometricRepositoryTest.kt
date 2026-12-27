@@ -2,6 +2,10 @@ package co.electriccoin.zcash.ui.common.repository
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 import android.widget.Toast
 import androidx.biometric.BiometricManager
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -59,6 +63,81 @@ class BiometricRepositoryTest {
             assertFalse(permitsUnsecuredDeviceAccess(status, true))
             assertFalse(permitsUnsecuredDeviceAccess(status, null))
         }
+    }
+
+    @Test
+    fun promptAcceptsOnlyItsFirstResultEvenWhenItArrivesDuringLaunch() = runTest {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = mockk<BiometricManager> {
+            every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
+        }
+        val launches = mutableListOf<String>()
+        lateinit var repository: BiometricRepositoryImpl
+        val context = object : android.content.ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                val id = checkNotNull(intent.getStringExtra("EXTRA_REQUEST_CODE"))
+                launches.add(id)
+                assertTrue(repository.attachPrompt(id))
+                repository.onBiometricResult(BiometricResult.Success(id))
+                repository.onBiometricResult(BiometricResult.Failure(id))
+            }
+        }
+        repository = BiometricRepositoryImpl(context, manager)
+        val request = BiometricRequest(stringRes("Synthetic"))
+        repeat(2) { repository.requestBiometrics(request) }
+        assertEquals(2, launches.distinct().size)
+        assertFalse(repository.attachPrompt(launches.last()))
+    }
+
+    @Test
+    fun cancellationAndLaunchFailureRetireOnlyTheOriginalPrompt() = runTest {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = mockk<BiometricManager> {
+            every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
+        }
+        var fail = false
+        lateinit var id: String
+        val context = object : android.content.ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                id = checkNotNull(intent.getStringExtra("EXTRA_REQUEST_CODE"))
+                if (fail) throw android.content.ActivityNotFoundException()
+            }
+        }
+        val repository = BiometricRepositoryImpl(context, manager)
+        val request = BiometricRequest(stringRes("Synthetic"))
+        val first = async { repository.requestBiometrics(request) }
+        runCurrent()
+        val old = id
+        assertTrue(repository.attachPrompt(old))
+        assertFailsWith<BiometricsCancelledException> { repository.requestBiometrics(request) }
+        first.cancel()
+        first.join()
+        assertFalse(repository.attachPrompt(old))
+        fail = true
+        assertFailsWith<BiometricsFailureException> { repository.requestBiometrics(request) }
+        assertFalse(repository.attachPrompt(id))
+        fail = false
+        // A suppressed launch returns normally but never attaches. An unsolicited result cannot approve it.
+        val missing = async {
+            assertFailsWith<BiometricsFailureException> { repository.requestBiometrics(request) }
+        }
+        runCurrent()
+        val suppressed = id
+        repository.onBiometricResult(BiometricResult.Success(suppressed))
+        advanceTimeBy(16_000)
+        missing.await()
+        assertFalse(repository.attachPrompt(suppressed))
+        val second = async { repository.requestBiometrics(request) }
+        runCurrent()
+        assertTrue(repository.attachPrompt(id))
+        advanceTimeBy(60_000)
+        assertTrue(repository.attachPrompt(id))
+        repository.onBiometricResult(BiometricResult.Success(old))
+        runCurrent()
+        assertTrue(second.isActive)
+        repository.onBiometricResult(BiometricResult.Success(id))
+        second.await()
+        assertFalse(repository.attachPrompt(id))
     }
 
     @Test

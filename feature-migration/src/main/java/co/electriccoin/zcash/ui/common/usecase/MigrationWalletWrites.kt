@@ -10,6 +10,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal data class MigrationWriteOwner(
     val accountKey: String,
@@ -38,6 +40,10 @@ class MigrationWalletWrites(
                 accountDataSource.selectionRevision == owner.selectionRevision &&
                 it.sdkAccount.accountUuid.toStorageKeyId() == owner.accountKey
         }
+
+    internal fun observeCurrent(owner: MigrationWriteOwner) =
+        combine(accountDataSource.allAccounts, walletWrites.version) { _, _ -> currentAccount(owner) != null }
+            .distinctUntilChanged()
 
     internal suspend fun capturePermit(owner: MigrationWriteOwner): (() -> Boolean)? {
         val account = currentAccount(owner) ?: return null

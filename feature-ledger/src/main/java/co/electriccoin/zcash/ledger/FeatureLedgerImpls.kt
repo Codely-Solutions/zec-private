@@ -32,17 +32,16 @@ class LedgerAccountImporterImpl(
     private val ledgerPairingRepository: LedgerPairingRepository,
     private val createLedgerAccount: CreateLedgerAccountUseCase,
 ) : LedgerAccountImporter {
-    override fun hasPendingPairing(): Boolean = ledgerPairingRepository.get() != null
+    override fun hasPendingPairing(pairingId: String) = ledgerPairingRepository.get(pairingId) != null
 
-    override suspend fun importAccount(birthday: BlockHeight?) = createLedgerAccount(birthday)
+    override suspend fun importAccount(pairingId: String, birthday: BlockHeight?) =
+        createLedgerAccount(pairingId, birthday)
 }
 
 class LedgerNavigatorImpl(
     private val navigationRouter: NavigationRouter,
     private val ledgerRepairTargetRepository: LedgerRepairTargetRepository,
 ) : LedgerNavigator {
-    override fun forwardToSign() = navigationRouter.forward(LedgerSignArgs)
-
     override fun approvedSignRoute(approvalId: String): Any = BoundLedgerSignArgs(approvalId)
 
     /**
@@ -67,7 +66,7 @@ class LedgerNavContributorImpl : LedgerNavContributor {
             composable<LedgerTurnOnArgs> { LedgerTurnOnScreen() }
             composable<LedgerDeviceScanArgs> { LedgerDeviceScanScreen() }
             composable<LedgerOpenAppArgs> { LedgerOpenAppScreen(it.toRoute()) }
-            composable<LedgerHandshakeArgs> { LedgerHandshakeScreen() }
+            composable<LedgerHandshakeArgs> { LedgerHandshakeScreen(it) }
             composable<LedgerConnectedArgs> { LedgerConnectedScreen() }
         }
     }

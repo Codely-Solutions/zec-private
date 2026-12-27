@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -59,6 +60,11 @@ abstract class LedgerProposalRepositoryTestBase {
         every { ledgerDeviceDataSource.observeDevices() } returns devices
         every { ledgerDeviceDataSource.isLocationOffForScan() } returns false
     }
+
+    protected lateinit var reviewed: HardwarePaymentApproval
+
+    protected suspend fun submitReviewed() =
+        repository.submitHardwarePayment(reviewed, PaymentSubmissionAdmission({}, {}))
 
     protected suspend fun givenPczt(
         account: LedgerAccount,
@@ -101,6 +107,10 @@ abstract class LedgerProposalRepositoryTestBase {
             repository.createExactInputSwapProposal(send, draft.quote)
         }
         repository.createPCZTFromProposal()
+        reviewed = repository.hardwarePayments.approve(
+            requireNotNull(repository.transactionProposal.value), account,
+            draft?.let { SwapQuoteData.Success(it.quote) }
+        ) { true }
         return pczt
     }
 

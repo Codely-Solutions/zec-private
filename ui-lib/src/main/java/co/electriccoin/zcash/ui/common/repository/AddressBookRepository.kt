@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -62,8 +61,6 @@ interface AddressBookRepository {
     )
 
     suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean = { true })
-
-    fun observeContactByAddress(address: String): Flow<EnhancedABContact?>
 
     suspend fun quarantineUnboundLegacyContacts()
 
@@ -120,6 +117,7 @@ class AddressBookRepositoryImpl(
             .distinctUntilChanged()
             .flatMapLatest { it ?: flowOf(null) }
             .retryWhen { _, attempt ->
+                emit(null)
                 delay(attempt.coerceAtMost(3).seconds)
                 true
             }.shareIn(
@@ -186,13 +184,6 @@ class AddressBookRepositoryImpl(
                 canWrite = canWrite,
             )
         }
-
-    override fun observeContactByAddress(address: String): Flow<EnhancedABContact?> =
-        contacts
-            .filterNotNull()
-            .map {
-                it.find { contact -> contact.address == address }
-            }.distinctUntilChanged()
 
     override suspend fun delete() {
         mutex.withLock {

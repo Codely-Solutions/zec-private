@@ -22,8 +22,15 @@ class CancelSwapQuoteUseCase(
         isCurrent: () -> Boolean,
         quote: SwapQuoteData.Success,
         proposal: SwapTransactionProposal? = null,
+    ) = cancelDisplayedFrom(entryId, { isCurrent() && !quote.canFund() }, quote, proposal)
+
+    internal fun cancelDisplayedFrom(
+        entryId: String,
+        isCurrent: () -> Boolean,
+        quote: SwapQuoteData.Success,
+        proposal: SwapTransactionProposal?,
     ) = navigationRouter.navigateFromVisit(entryId, isCurrent) {
-        if (quote.canFund() || !swapRepository.clearQuoteIfCurrent(quote)) {
+        if (!swapRepository.clearQuoteIfCurrent(quote)) {
             null
         } else {
             if (proposal?.quote === quote.quote) {

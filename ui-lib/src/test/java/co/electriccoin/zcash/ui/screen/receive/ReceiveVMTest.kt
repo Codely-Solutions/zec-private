@@ -18,7 +18,7 @@ import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -108,6 +108,37 @@ class ReceiveVMTest {
             assertEquals(List(2) { imageRes(R.drawable.ic_zec_round_full) }, items.map { it.icon })
             assertEquals(ColorMode.ZASHI, items.first().colorMode)
         }
+
+    @Test
+    fun publicAddressChoiceDoesNotFollowReentryRelockOrAnAccountSwitch() = runTest {
+        val original = EditAccountFixtures.zodl()
+        val selected = MutableStateFlow<WalletAccount?>(original)
+        val access = AppAccessSession().apply { unlock() }
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        var version = 0L
+        val vm = receive(selected, clipboard, grant = access, revision = { version })
+        val visit = ScreenVisit()
+        suspend fun rows(entry: String = ENTRY_ID) =
+            assertNotNull(vm.states(entry, visit).first { !it.isLoading }.items)
+        val transparent = rows()[1]
+        transparent.onClick()
+        assertTrue(rows()[1].isExpanded)
+        assertTrue(rows("new-entry")[0].isExpanded)
+        version++
+        selected.value = EditAccountFixtures.viewOnly()
+        assertTrue(rows()[0].isExpanded)
+        version++
+        selected.value = original
+        transparent.onClick()
+        transparent.onCopyClicked()
+        verify(exactly = 0) { clipboard(any()) }
+        assertTrue(rows()[0].isExpanded)
+        rows()[1].onClick()
+        assertTrue(rows()[1].isExpanded)
+        access.lock()
+        access.unlock()
+        assertTrue(rows()[0].isExpanded)
+    }
 
     @Test
     fun receiveActionsStayWithTheDisplayedAccountAndAddress() = runTest {
@@ -221,15 +252,17 @@ class ReceiveVMTest {
         nav: NavigationRouter = mockk(relaxed = true),
         grant: AppAccessSession = AppAccessSession().apply { unlock() },
         wallet: WalletWriteAccess = WalletWriteAccess(),
+        revision: () -> Long = { 0L },
     ): ReceiveVM {
         val exchange = mockk<ExchangeRateRepository> {
             every { state } returns MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
         }
         return ReceiveVM(
-                observeSelectedWalletAccount =
-                    mockk<ObserveSelectedWalletAccountUseCase> {
-                        every { this@mockk.invoke() } returns selected
-                    },
+                accounts = mockk<AccountDataSource> {
+                    every { selectedAccount } returns selected
+                    every { allAccounts.value } answers { listOfNotNull(selected.value) }
+                    every { selectionRevision } answers { revision() }
+                },
                 copyToClipboard = clipboard,
                 navigationRouter = nav,
                 navigateToRequestZec = NavigateToRequestZecUseCase(nav, exchange),

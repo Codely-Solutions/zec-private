@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import io.mockk.clearMocks
+import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -109,10 +110,10 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         runCurrent()
         every { ledgerSigningDataSource.isLinked } returns true
         coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-        repository.startSigning()
+        repository.startApprovedSigning(reviewed)
         runCurrent()
         assertEquals(LedgerSigningState.Signed, repository.signingState.value)
-        val submitting = async { runCatching { repository.submit() } }
+        val submitting = async { runCatching { submitReviewed() } }
         runCurrent()
         assertFalse(submitting.isCompleted)
 
@@ -120,10 +121,8 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         proofsGate.complete(Unit)
         runCurrent()
 
-        val error = assertIs<IllegalArgumentException>(submitting.await().exceptionOrNull())
-        coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>()) }
-        val result = assertIs<SubmitProposalState.Result>(repository.submitState.value)
-        assertSame(error, assertIs<SubmitResult.Error>(result.submitResult).cause)
+        assertIs<IllegalArgumentException>(submitting.await().exceptionOrNull())
+        coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
     }
 
     @Test
@@ -154,7 +153,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
                 signed
             }
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
@@ -170,16 +169,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             val signed = Pczt(byteArrayOf(5))
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
             val submitResult = mockk<SubmitResult>(relaxed = true)
-            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
+            val signedPayment = ApprovedSdkPayment.Hardware(proofsPczt, signed)
+            coEvery { proposalDataSource.submitApprovedTransaction(signedPayment, any()) } returns submitResult
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
 
-            val result = repository.submit()
+            val result = submitReviewed()
 
             assertEquals(submitResult, result)
-            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proofsPczt, signed) }
+            coVerify(exactly = 1) { proposalDataSource.submitApprovedTransaction(signedPayment, any()) }
         }
 
     @Test
@@ -196,7 +196,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
                 if (signCalls == 1) throw rejected else signed
             }
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             val failed = repository.signingState.value
@@ -204,7 +204,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             assertEquals(LedgerIssueKind.REJECTED, failed.issue.kind)
             assertEquals(LedgerIssueRetry.SAME_LINK, failed.issue.retry)
 
-            repository.retry()
+            repository.retryApprovedSigning(reviewed)
             runCurrent()
 
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
@@ -233,7 +233,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -242,7 +242,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             assertTrue(failed is LedgerSigningState.Failed)
             assertEquals(LedgerIssueRetry.RECONNECT, failed.issue.retry)
 
-            repository.retry()
+            repository.retryApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -267,7 +267,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
             clearMocks(ledgerSigningDataSource, answers = false)
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             repository.cancelSigning()
@@ -275,7 +275,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 
             assertNull(repository.signingState.value)
             coVerify(exactly = 1) { ledgerSigningDataSource.close() }
-            assertSame(pczt, repository.getProposalPCZT())
+            assertSame(pczt, repository.hardwarePayments.preparedPayment()?.pczt)
             assertNotNull(repository.transactionProposal.value)
             assertFalse(proofsCancelled)
 
@@ -283,13 +283,14 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             val signed = Pczt(byteArrayOf(5))
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns signed
             val submitResult = mockk<SubmitResult>(relaxed = true)
-            coEvery { proposalDataSource.submitTransaction(proofsPczt, signed) } returns submitResult
-            repository.startSigning()
+            val signedPayment = ApprovedSdkPayment.Hardware(proofsPczt, signed)
+            coEvery { proposalDataSource.submitApprovedTransaction(signedPayment, any()) } returns submitResult
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             proofsGate.complete(Unit)
             runCurrent()
 
-            assertEquals(submitResult, repository.submit())
+            assertEquals(submitResult, submitReviewed())
             coVerify(exactly = 1) { proposalDataSource.addProofsToPczt(any()) }
         }
 
@@ -315,7 +316,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
 
             assertNull(repository.transactionProposal.value)
             assertNull(repository.submitState.value)
-            assertNull(repository.getProposalPCZT())
+            assertNull(repository.hardwarePayments.preparedPayment()?.pczt)
             assertNull(repository.signingState.value)
         }
 
@@ -329,11 +330,11 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             every { ledgerSigningDataSource.isLinked } returns true
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
 
-            val submitting = async { runCatching { repository.submit() } }
+            val submitting = async { runCatching { submitReviewed() } }
             runCurrent()
             assertFalse(submitting.isCompleted)
 
@@ -352,18 +353,18 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             every { ledgerSigningDataSource.isLinked } returns true
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
             val submitResult = mockk<SubmitResult>(relaxed = true)
-            coEvery { proposalDataSource.submitTransaction(any<Pczt>(), any<Pczt>()) } returns submitResult
-            repository.startSigning()
+            coEvery { proposalDataSource.submitApprovedTransaction(any(), any()) } returns submitResult
+            repository.startApprovedSigning(reviewed)
             runCurrent()
-            repository.submit()
-            assertNotNull(repository.submitState.value)
+            submitReviewed()
+            assertFalse(repository.hardwarePayments.hasSignature(reviewed))
 
             repository.createPCZTFromProposal()
             runCurrent()
 
             assertNull(repository.submitState.value)
             assertNull(repository.signingState.value)
-            assertFailsWith<IllegalStateException> { repository.submit() }
+            assertFailsWith<kotlinx.coroutines.CancellationException> { submitReviewed() }
         }
 
     /**
@@ -389,12 +390,12 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
                 repository.signingState.collect { state ->
                     if (state is LedgerSigningState.Failed && !retried) {
                         retried = true
-                        repository.retry()
+                        repository.retryApprovedSigning(reviewed)
                     }
                 }
             }
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             assertTrue(retried)
@@ -411,7 +412,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws
                 LedgerBindingUnusableException(IllegalArgumentException("corrupt"))
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             val failed = repository.signingState.value
@@ -423,11 +424,10 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
     @Test
     fun anUnboundAccountFailsWithUnboundAndOffersNoRetry() =
         runTest(dispatcher) {
-            givenPczt(ledgerAccount(bound = true))
+            givenPczt(ledgerAccount(bound = false))
             runCurrent()
-            coEvery { accountDataSource.getSelectedAccount() } returns ledgerAccount(bound = false)
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             val failed = repository.signingState.value
@@ -457,7 +457,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
                 signCalls++
                 if (signCalls == 1) {
                     repository.cancelSigning()
-                    repository.startSigning()
+                    repository.startApprovedSigning(reviewed)
                     dispatcher.scheduler.runCurrent()
                     throw disconnected
                 } else {
@@ -465,7 +465,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
                 }
             }
 
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
 
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
@@ -473,17 +473,17 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         }
 
     @Test
-    fun aSignedSessionWithoutAProposalFailsWithoutARetry() =
+    fun aRefusedSignedSessionFailsWithoutARetry() =
         runTest(dispatcher) {
             givenPczt(ledgerAccount())
             runCurrent()
             every { ledgerSigningDataSource.isLinked } returns true
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             assertEquals(LedgerSigningState.Signed, repository.signingState.value)
 
-            repository.failSignedSessionWithoutProposal()
+            repository.refusedApprovedSubmission(reviewed)
 
             val failed = repository.signingState.value
             assertTrue(failed is LedgerSigningState.Failed)
@@ -496,24 +496,22 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
         runTest(dispatcher) {
             givenPczt(ledgerAccount())
             runCurrent()
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             assertEquals(LedgerSigningState.Scanning, repository.signingState.value)
 
-            repository.failSignedSessionWithoutProposal()
+            repository.refusedApprovedSubmission(reviewed)
 
             assertEquals(LedgerSigningState.Scanning, repository.signingState.value)
         }
 
     @Test
-    fun signingWithoutAPcztFailsWithoutARetry() =
-        runTest(dispatcher) {
-            repository.startSigning()
-            runCurrent()
-
-            val failed = repository.signingState.value
-            assertTrue(failed is LedgerSigningState.Failed)
-            assertEquals(LedgerIssueKind.UNKNOWN, failed.issue.kind)
-            assertEquals(LedgerIssueRetry.NONE, failed.issue.retry)
-        }
+    fun aRetiredApprovalCannotStartSigning() = runTest(dispatcher) {
+        givenPczt(ledgerAccount())
+        repository.clear()
+        repository.startApprovedSigning(reviewed)
+        runCurrent()
+        assertNull(repository.signingState.value)
+        coVerify(exactly = 0) { ledgerSigningDataSource.sign(any(), any(), any(), any()) }
+    }
 }

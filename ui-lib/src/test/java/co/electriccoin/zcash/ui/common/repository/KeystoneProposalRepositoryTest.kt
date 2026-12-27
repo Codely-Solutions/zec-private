@@ -12,6 +12,14 @@ import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
+import cash.z.ecc.android.sdk.model.Pczt
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import com.sparrowwallet.hummingbird.UR
+import io.mockk.every
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
@@ -23,12 +31,37 @@ class KeystoneProposalRepositoryTest {
     private val accountDataSource = mockk<AccountDataSource>()
     private val proposalDataSource = mockk<ProposalDataSource>()
 
+    private val sdk = mockk<KeystoneSDKProvider>()
     private val repository: KeystoneProposalRepository =
         KeystoneProposalRepositoryImpl(
             accountDataSource = accountDataSource,
             proposalDataSource = proposalDataSource,
-            keystoneSDKProvider = mockk<KeystoneSDKProvider>(),
+            keystoneSDKProvider = sdk,
         )
+
+    @Test
+    fun cancellationDuringDecodingLeavesTheSameApprovalAvailableForRetry() = runBlocking {
+        val account = EditAccountFixtures.zodl()
+        val ur = mockk<UR>()
+        val bytes = "keystone:fw_version".toByteArray() + byteArrayOf(3, 13, 0, 1)
+        coEvery { proposalDataSource.addProofsToPczt(any()) } returns Pczt(byteArrayOf(2))
+        repository.setMigrationSweepProposal(mockk(), Zatoshi(1))
+        val proposal = requireNotNull(repository.transactionProposal.value)
+        val approvals = repository.hardwarePayments
+        approvals.prepare(proposal, account, Pczt(byteArrayOf(1)))
+        val approval = approvals.approve(proposal, account, null) { true }
+        val first = launch(start = CoroutineStart.LAZY) { repository.parsePCZT(ur, approval) { true } }
+        every { sdk.parsePczt(ur) } answers {
+            first.cancel()
+            bytes
+        }
+        first.join()
+        assertTrue(first.isCancelled)
+        assertFalse(approvals.hasSignature(approval))
+        every { sdk.parsePczt(ur) } returns bytes
+        repository.parsePCZT(ur, approval) { true }
+        assertTrue(approvals.hasSignature(approval))
+    }
 
     @Test
     fun setMigrationSweepProposalPublishesAMigrationSweepTransactionProposal() {

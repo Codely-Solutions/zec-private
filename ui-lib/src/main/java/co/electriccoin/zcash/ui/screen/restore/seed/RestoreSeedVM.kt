@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
@@ -20,16 +21,12 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,6 +39,7 @@ class RestoreSeedVM(
     private val readClipboardText: ReadClipboardTextUseCase,
     private val clearClipboard: ClearClipboardUseCase
 ) : ViewModel() {
+    internal val fieldPaste = FieldPaste()
     internal val restoreSession = RestoreSession()
 
     init {
@@ -52,7 +50,7 @@ class RestoreSeedVM(
 
     private val suggestions =
         flow {
-            val result = withContext(Dispatchers.IO) { Mnemonics.getCachedWords(Locale.ENGLISH.language) }
+            val result = withContext(Dispatchers.IO) { Mnemonics.getCachedWords(Locale.ENGLISH.language).sorted() }
             emit(result)
         }.stateIn(
             scope = viewModelScope,
@@ -75,55 +73,30 @@ class RestoreSeedVM(
             }
         )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val seedValidations =
-        combine(seedWords, suggestions) { seedWords, suggestions ->
-            seedWords to suggestions.orEmpty()
-        }.mapLatest { (seedWords, suggestions) ->
-            withContext(Dispatchers.Default) {
-                seedWords.map { field ->
-                    val trimmed =
-                        field.innerState.value
-                            .lowercase()
-                            .trim()
-                    val autocomplete = suggestions.filter { it.startsWith(trimmed) }
-                    val validSuggestions =
-                        when {
-                            trimmed.isBlank() -> suggestions
-                            suggestions.contains(trimmed) && autocomplete.size == 1 -> suggestions
-                            else -> autocomplete
-                        }
-                    validSuggestions.isNotEmpty()
-                }
-            }
-        }
-
-    private val validSeed =
-        seedWords
-            .map { fields ->
-                validateSeed(fields.map { it.innerState.value.trim() })
-            }
-
+    // Check the fields and the phrase together so a prior edit cannot supply the Next button.
     val state: StateFlow<RestoreSeedState?> =
-        combine(seedWords, seedValidations, validSeed, pasteError) { words, seedValidations, validation, pasteError ->
-            createState(words, seedValidations, validation.takeUnless { pasteError }).copy(isPasteError = pasteError)
+        combine(seedWords, suggestions, pasteError) { fields, dictionary, rejected ->
+            val words = fields.map { it.innerState.value.trim() }
+            val complete = words.none { it.isBlank() }
+            val accepted = !rejected && complete && validateSeed(words) != null
+            val valid = words.map { word ->
+                dictionary == null || word.isBlank() || dictionary.hasPrefix(word)
+            }
+            createState(fields, valid, accepted).copy(
+                isPasteError = rejected,
+                isPhraseError = complete && !accepted && !rejected,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
             initialValue = null
         )
 
-    /**
-     * The complete word list that the user can choose from; useful for autocomplete
-     */
-    @OptIn(ExperimentalCoroutinesApi::class)
     val suggestionsState =
-        combine(validSeed, suggestions) { seed, suggestions ->
-            seed to suggestions
-        }.mapLatest { (seed, suggestions) ->
+        combine(state, suggestions) { current, dictionary ->
             RestoreSeedSuggestionsState(
-                isVisible = seed == null && suggestions != null,
-                suggestions = suggestions.orEmpty()
+                isVisible = current?.nextButton == null && dictionary != null,
+                suggestions = dictionary.orEmpty()
             )
         }.stateIn(
             scope = viewModelScope,
@@ -134,7 +107,7 @@ class RestoreSeedVM(
     private fun createState(
         words: List<SeedWordTextFieldState>,
         seedValidations: List<Boolean>,
-        seedPhrase: SeedPhrase?
+        accepted: Boolean
     ) = RestoreSeedState(
         seed =
             SeedTextFieldState(
@@ -160,10 +133,11 @@ class RestoreSeedVM(
             ButtonState(
                 text = stringRes(R.string.general_next),
                 onClick = ::onNextClicked,
-            ).takeIf { seedPhrase != null }
+            ).takeIf { accepted }
     )
 
     internal fun discardDraft() {
+        fieldPaste.onRead(null)
         restoreSession.clear()
         pasteError.value = false
         seedWords.update { fields ->
@@ -183,7 +157,7 @@ class RestoreSeedVM(
     private fun onNextClicked() {
         viewModelScope.launch {
             if (pasteError.value) return@launch
-            val seed = validSeed.first() ?: return@launch
+            val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
             navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
     }
@@ -192,29 +166,25 @@ class RestoreSeedVM(
         index: Int,
         state: SeedWordInnerTextFieldState
     ) {
-        pasteError.value = false
+        val pasted = fieldPaste.take(state.value)
         if (state.value.trim().any { it.isWhitespace() }) {
-            pasteSeed(state.value)
+            if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
         } else {
             updateSeedWord(index, state)
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun onPasteClicked() {
+        fieldPaste.onRead(null)
         val paste = readClipboardText()
-        if (paste == null || !pasteSeed(paste.text)) {
-            pasteError.value = true
-            return
-        }
-        paste.owner?.let { clearClipboard(it) }
+        if (pasteSeed(paste?.text.orEmpty())) paste?.owner?.let { clearClipboard(it) }
     }
 
     private fun pasteSeed(text: String): Boolean {
         val words = text.trim().split(Regex("[\\s\\p{Z}]+")).map { it.lowercase(Locale.ROOT) }
         val seed = words.takeIf { it.size == SEED_WORD_COUNT }?.let(validateSeed::invoke)
+        if (seed == null) restoreSession.clear() else prefillSeed(seed)
         pasteError.value = seed == null
-        if (seed != null) prefillSeed(seed)
         return seed != null
     }
 
@@ -222,12 +192,15 @@ class RestoreSeedVM(
         index: Int,
         newState: SeedWordInnerTextFieldState
     ) {
-        if (seedWords.value[index].innerState.value != newState.value.trim()) restoreSession.clear()
+        val value = newState.value.trim().lowercase(Locale.ROOT)
+        val changed = seedWords.value[index].innerState.value != value
+        if (changed) restoreSession.clear()
         seedWords.update {
             val newSeedWords = it.toMutableList()
-            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
+            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
             newSeedWords.toList()
         }
+        if (changed) pasteError.value = false
     }
 
     private fun prefillSeed(seed: SeedPhrase) {
@@ -246,3 +219,7 @@ class RestoreSeedVM(
         const val SEED_WORD_COUNT = 24
     }
 }
+
+// Keep edits on the input dispatcher. A prefix occupies a contiguous range in the sorted dictionary.
+private fun List<String>.hasPrefix(prefix: String) =
+    binarySearch { if (it.startsWith(prefix)) 0 else it.compareTo(prefix) } >= 0

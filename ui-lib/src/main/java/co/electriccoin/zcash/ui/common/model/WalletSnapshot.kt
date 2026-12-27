@@ -14,4 +14,7 @@ data class WalletSnapshot(
     val blocksRemaining: Long = -1L,
     /** Target time (ZIP 208/218, so 25 s per block from NU7) of the blocks not yet scanned; -1 if unknown. */
     val behindSeconds: Long = -1L,
-)
+) {
+    val isFullySynced: Boolean
+        get() = status == Synchronizer.Status.SYNCED && blocksRemaining == 0L
+}

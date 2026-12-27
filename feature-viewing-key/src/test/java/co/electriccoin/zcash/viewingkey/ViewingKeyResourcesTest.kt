@@ -31,6 +31,7 @@ class ViewingKeyResourcesTest {
         val contentKeys =
             listOf(
                 content.defaultAccountName,
+                content.giftDestination(content.defaultAccountName),
                 content.topBarSubtitle,
                 content.accountListSection,
                 content.accountListSectionPlural,

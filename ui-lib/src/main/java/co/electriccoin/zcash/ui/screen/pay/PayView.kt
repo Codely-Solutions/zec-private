@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.screen.pay
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -26,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Alignment.Companion.BottomEnd
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
@@ -81,7 +78,6 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidget
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
-import co.electriccoin.zcash.ui.screen.send.view.SendAddressBookHint
 import co.electriccoin.zcash.ui.screen.swap.SlippageButton
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooter
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
@@ -136,12 +132,6 @@ internal fun PayView(
                 AddressTextField(
                     state = state
                 )
-                AnimatedVisibility(visible = state.isABHintVisible) {
-                    Column {
-                        Spacer(8.dp)
-                        SendAddressBookHint(Modifier.fillMaxWidth())
-                    }
-                }
                 Spacer(22.dp)
                 Text(
                     stringResource(R.string.send_amount),
@@ -193,22 +183,11 @@ private fun ZecAmountText(state: PayState) {
     Row(
         verticalAlignment = CenterVertically
     ) {
-        Box {
-            Image(
-                modifier = Modifier.size(24.dp),
-                painter = painterResource(R.drawable.ic_zec_round_full),
-                contentDescription = null
-            )
-            Image(
-                modifier =
-                    Modifier
-                        .size(14.dp)
-                        .align(BottomEnd)
-                        .offset(4.dp, 3.dp),
-                painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-                contentDescription = null,
-            )
-        }
+        Image(
+            modifier = Modifier.size(24.dp),
+            painter = painterResource(R.drawable.ic_zec_round_full),
+            contentDescription = null
+        )
         Spacer(8.dp)
         Text(
             text = stringResource(cash.z.ecc.sdk.ext.R.string.zcash_token_zec),
@@ -482,7 +461,6 @@ private fun Preview() {
                         ButtonState(
                             stringRes("Primary"),
                         ),
-                    isABHintVisible = true,
                     addressPlaceholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_enter_address),
                     infoFooter = stringRes("Info footer")
                 )
@@ -540,7 +518,6 @@ private fun ErrorPreview() {
                             subtitle = stringRes("Please check your connection and try again."),
                         ),
                     primaryButton = null,
-                    isABHintVisible = true,
                     addressPlaceholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_enter_address),
                     infoFooter = stringRes("Info footer")
                 )

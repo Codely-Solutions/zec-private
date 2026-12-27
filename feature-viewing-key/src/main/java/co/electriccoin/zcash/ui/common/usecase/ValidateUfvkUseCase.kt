@@ -40,7 +40,7 @@ internal class ValidateUfvkUseCase(
         input: String,
         network: ZcashNetwork = VersionInfo.NETWORK,
     ): UfvkValidation {
-        val compact = input.filterNot { it.isWhitespace() || it in INVISIBLE_CHARACTERS }
+        val compact = compactKey(input)
         val isSingleCase = compact == compact.lowercase() || compact == compact.uppercase()
         val candidate = compact.lowercase()
         val components =
@@ -76,6 +76,24 @@ internal class ValidateUfvkUseCase(
          * carries: zero-width space, non-joiner and joiner, word joiner and the byte-order mark.
          */
         private val INVISIBLE_CHARACTERS = setOf('\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF')
+
+        private val VIEWING_KEY_MARKERS = listOf("uview1", "uviewtest1", "uivk1", "uivktest1")
+
+        private fun compactKey(input: String) = input.filterNot { it.isWhitespace() || it in INVISIBLE_CHARACTERS }
+
+        // Keep cleanup for malformed, incoming and wrong-network keys, even if import rejects them.
+        fun resemblesViewingKey(input: String): Boolean {
+            // Keep word boundaries before removing separators within a copied key.
+            return input.indices.any { start ->
+                if (!input[start].equals('u', ignoreCase = true) ||
+                    (start > 0 && input[start - 1].isLetterOrDigit())
+                ) return@any false
+                val prefix = (start until input.length).asSequence().map { input[it] }
+                    .filterNot { it.isWhitespace() || it in INVISIBLE_CHARACTERS }
+                    .take(TESTNET_HRP.length + 1).joinToString("")
+                VIEWING_KEY_MARKERS.any { prefix.startsWith(it, ignoreCase = true) }
+            }
+        }
 
         /** How every full viewing key for [network] starts, such as `uview1` on mainnet. */
         fun keyPrefixOf(network: ZcashNetwork) = hrpOf(network) + SEPARATOR

@@ -15,6 +15,19 @@ class ZecSwapCompositionTest {
     private val btc = SwapAssetTestFixture.asset()
 
     @Test
+    fun wrongNativePrecisionCannotAuthorizeFundingOrIncomingDepositInstructions() {
+        val invalid = SwapAssetTestFixture.asset(tokenTicker = "zec", chainTicker = "zec", decimals = 9)
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            assertFailsWith<IllegalArgumentException> {
+                ZecSwapComposition.validate(quote(mode, invalid, btc, amount = "0.1"), now)
+            }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ZecSwapComposition.validate(quote(SwapMode.FLEX_INPUT, btc, invalid), now)
+        }
+    }
+
+    @Test
     fun outgoingModesRequireLocalFundingAndAcceptZecOrigin() {
         for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
             assertEquals(FundingCapability.LOCAL_TRANSACTION, ZecSwapComposition.funding(mode))

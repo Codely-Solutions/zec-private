@@ -25,6 +25,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -203,19 +205,18 @@ private fun SwapTextFieldCard(
                 }
                 Spacer(4.dp)
                 Image(
-                    modifier =
-                        if (state.isSwapChangeEnabled) {
-                            Modifier
-                                .clickable(
-                                    onClick = state.onSwapChange,
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() }
-                                )
-                        } else {
-                            Modifier
-                        },
+                    modifier = Modifier.clickable(
+                        enabled = state.isSwapChangeEnabled,
+                        role = Role.Button,
+                        onClick = state.onSwapChange,
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() }
+                    ),
                     painter = painterResource(R.drawable.ic_swap_recipient),
-                    contentDescription = null
+                    contentDescription = stringResource(
+                        if (state.enterFiat) R.string.swap_enter_usd else R.string.swap_enter_token
+                    ),
+                    alpha = if (state.isSwapChangeEnabled) 1f else 0.38f
                 )
             }
         }
@@ -229,6 +230,8 @@ private fun SpendableBalanceButton(state: SwapAmountTextFieldState) {
     Row(
         modifier =
             Modifier.clickable(
+                enabled = !state.max.isLoading && state.isSwapChangeEnabled,
+                role = androidx.compose.ui.semantics.Role.Button,
                 onClick = state.max.onClick,
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
@@ -256,6 +259,7 @@ data class SwapAmountTextFieldState(
     val textFieldPrefix: ImageResource?,
     val textField: NumberTextFieldState,
     val secondaryText: StringResource,
+    val enterFiat: Boolean = true,
     val isSwapChangeEnabled: Boolean = true,
     val onSwapChange: () -> Unit,
 ) {

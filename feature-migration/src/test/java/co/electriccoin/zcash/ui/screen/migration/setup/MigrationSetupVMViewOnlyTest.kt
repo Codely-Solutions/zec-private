@@ -63,6 +63,7 @@ class MigrationSetupVMViewOnlyTest {
     @Test
     fun aViewOnlyAccountGetsTheUnsupportedSheetInsteadOfItsBalance() =
         runTest {
+            val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptIn)
             val title = stringRes(co.electriccoin.zcash.ui.R.string.error_general_title)
             val getOrchardBalance = mockk<GetOrchardBalanceUseCase>(relaxed = true)
             val vm =
@@ -75,7 +76,7 @@ class MigrationSetupVMViewOnlyTest {
                     getOrchardBalance = getOrchardBalance,
                     exchangeRateRepository =
                         mockk<ExchangeRateRepository>(relaxed = true) {
-                            every { state } returns MutableStateFlow(ExchangeRateState.OptIn)
+                            every { state } returns rates
                         },
                     navigationRouter = mockk(relaxed = true),
                     errorStateMapper =
@@ -89,13 +90,15 @@ class MigrationSetupVMViewOnlyTest {
                     getMigrationPrivacyOrReviewDestination = mockk(relaxed = true),
                     getMigrationGateInfo = mockk(relaxed = true),
                     migrationUpgradeNotice = mockk(relaxed = true),
-                    writes = mockk(),
+                    writes = mockk { every { captureSelected() } returns null },
                     entryId = "setup",
                 )
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 
             val error = assertIs<LceError.BottomSheet>(vm.state.value.error)
             assertEquals(title, error.state.title)
+            rates.value = ExchangeRateState.OptedOut
+            kotlin.test.assertSame(error, vm.state.value.error)
             coVerify(exactly = 0) { getOrchardBalance() }
         }
 }

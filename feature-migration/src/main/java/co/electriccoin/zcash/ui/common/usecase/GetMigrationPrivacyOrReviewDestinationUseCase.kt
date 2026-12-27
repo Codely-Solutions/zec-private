@@ -10,7 +10,7 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import kotlinx.coroutines.CancellationException
 
-/** Immediate sweeps follow the wallet route. Scheduled plans carry their own explicit choice. */
+/** Keep wallet Tor mandatory on immediate sweeps. Otherwise ask before review. */
 class GetMigrationPrivacyOrReviewDestinationUseCase(
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
@@ -24,7 +24,7 @@ class GetMigrationPrivacyOrReviewDestinationUseCase(
         val owner = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
         check(expectedOwner == null || expectedOwner == owner) { "The migration belongs to a different account" }
         return when {
-            mode == MigrationMode.IMMEDIATE && walletUsesTor -> MigrationReviewArgs(mode, owner)
+            mode == MigrationMode.IMMEDIATE && walletUsesTor -> MigrationReviewArgs(mode, owner, useTor = true)
             mode == MigrationMode.IMMEDIATE -> MigrationPrivacyArgs(mode, owner)
             automaticServerRepository.isServerCustom() -> MigrationCustomServerTorArgs(mode, owner)
             walletUsesTor -> MigrationBatteryArgs(owner, useTor = true)

@@ -51,7 +51,7 @@ import kotlin.test.assertNull
  * The address QR screen: it shows the selected account's address of the requested type, shares that address
  * as a QR with the ZEC share texts and the centre icon matching the address kind, copies it to the clipboard,
  * titles a Keystone account's QR as Keystone and a view-only account's addresses with the view-only copy,
- * and stays loading for an address the account does not have.
+ * and offers a way back when the account lacks the requested address.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class QrCodeVMTest {
@@ -170,22 +170,22 @@ class QrCodeVMTest {
         }
 
     @Test
-    fun missingSaplingAddressStaysLoading() =
+    fun missingSaplingAddressDoesNotSubstituteAnotherReceiver() =
         runTest(dispatcher) {
             val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling)
 
-            assertIs<QrCodeState.Loading>(vm.state.value)
+            assertIs<QrCodeState.Unavailable>(vm.state.value)
         }
 
     @Test
-    fun backWhileLoadingIsLimitedToTheDisplayedVisit() =
+    fun backWhileUnavailableIsLimitedToTheDisplayedVisit() =
         runTest(dispatcher) {
             val router = FakeNavigationRouter()
             val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling, router = router)
             val entry = mockk<NavBackStackEntry> { every { id } returns "address-qr" }
             val next = mockk<NavBackStackEntry> { every { id } returns "another-screen" }
             val visit = ScreenVisit()
-            assertIs<QrCodeState.Loading>(vm.state.value)
+            assertIs<QrCodeState.Unavailable>(vm.state.value)
 
             vm.onBack(entry.id, null)
             assertNull(router.pending)

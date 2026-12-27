@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapData
@@ -84,6 +85,24 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun onlyMatchingIncomingHistoryShowsAReadOnlyDepositReference() = runTest {
+        val incoming = saved(SwapStatus.PENDING)
+        val harness = harness(SwapQuoteStatusData())
+        assertNull(harness.state().depositTo)
+        harness.emit(SwapQuoteStatusData(savedMetadata = incoming.copy(depositAddress = "other")))
+        runCurrent()
+        assertNull(harness.state().depositTo)
+        for (status in listOf(SwapStatus.PENDING, SwapStatus.EXPIRED, SwapStatus.SUCCESS, SwapStatus.REFUNDED)) {
+            harness.emit(SwapQuoteStatusData(savedMetadata = saved(status)))
+            runCurrent()
+            val historical = assertNotNull(harness.state().depositTo)
+            assertNull(historical.onClick)
+            assertNull(historical.trailingIcon)
+        }
+        verify(exactly = 0) { harness.clipboard(DEPOSIT) }
+    }
+
+    @Test
     fun outgoingAttemptShowsLocalFundingRefusalWithoutAnIncomingDepositAction() = runTest {
         val saved = saved(SwapStatus.PENDING).copy(hasFundingReservation = true, fundingNotSubmitted = true)
         val harness = harness(SwapQuoteStatusData(isLoading = false, savedMetadata = saved))
@@ -94,6 +113,16 @@ class SwapDetailVMTest {
         assertEquals(fundingNotSent, displayed.status.pendingLabel)
         assertEquals(Mode.SWAP_FROM_ZEC, displayed.status.mode)
         assertNull(displayed.depositTo)
+    }
+
+    @Test
+    fun olderSavedPaymentRemainsUnverifiedOffline() = runTest {
+        val old = saved(SwapStatus.PENDING).copy(
+            mode = SwapMode.EXACT_OUTPUT, recordedStatus = null, unverifiedPayment = true
+        )
+        val display = harness(SwapQuoteStatusData(isLoading = false, savedMetadata = old)).state()
+        assertEquals(stringRes(R.string.private_payment_unverified), display.transactionHeader.title)
+        assertEquals(display.transactionHeader.title, display.status.pendingLabel)
     }
 
     @Test
@@ -146,6 +175,12 @@ class SwapDetailVMTest {
 
         assertEquals(previous.transactionHeader, harness.state().transactionHeader)
         assertEquals(previous.recipient.message, harness.state().recipient.message)
+        assertNotNull(previous.recipient.onClick).invoke()
+        verify(exactly = 0) { harness.clipboard(any()) }
+        assertNotNull(harness.state().recipient.onClick).invoke()
+        harness.vm.captureDetailVisit = { "detail" to { false } }
+        assertNotNull(harness.state().recipient.onClick).invoke()
+        verify(exactly = 1) { harness.clipboard("test-zec-recipient") }
         assertEquals(SwapStatus.SUCCESS, harness.state().status.status)
         assertEquals(stringResByNumber(OUTPUT), harness.state().transactionHeader.amount)
         assertNull(harness.state().errorFooter)
@@ -232,6 +267,7 @@ class SwapDetailVMTest {
     fun unknownSwapKeepsTheLookupErrorAndRetry() = runTest {
         val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable()))
 
+        assertNull(harness.state().depositTo)
         assertNull(harness.state().status.status)
         assertNull(harness.state().transactionHeader.amount)
         assertNotNull(harness.state().errorFooter)
@@ -290,12 +326,14 @@ class SwapDetailVMTest {
             every { observe(DEPOSIT) } returns upstream
         }
         val router = mockk<NavigationRouter>(relaxed = true)
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val vm = SwapDetailVM(
-            source, SwapDetailArgs(DEPOSIT), router, mockk(relaxed = true),
+            source, SwapDetailArgs(DEPOSIT), router, clipboard,
             CommonTransactionDetailMapper(), SwapSupportMapper()
         )
+        vm.captureDetailVisit = { "detail" to { true } }
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-        return Harness(vm, upstream, reload, router, collector) { requests }.also(harnesses::add)
+        return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
     }
 
     private data class Harness(
@@ -304,6 +342,7 @@ class SwapDetailVMTest {
         val reload: ReloadHandle,
         val router: NavigationRouter,
         val collector: Job,
+        val clipboard: CopyToClipboardUseCase,
         val reloadRequests: () -> Int,
     ) {
         fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)

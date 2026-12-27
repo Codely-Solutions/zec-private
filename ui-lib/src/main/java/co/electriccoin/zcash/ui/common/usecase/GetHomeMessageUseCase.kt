@@ -121,24 +121,12 @@ class GetHomeMessageUseCase(
     private fun observeShieldFundsMessage() =
         accountDataSource.selectedAccount.flatMapLatest { account ->
             val transparentBalance = account?.transparentBalance
-            when {
-                account == null || transparentBalance == null -> {
-                    flowOf(null)
-                }
-
-                isShieldFundsMessageEligible(account) -> {
-                    messageAvailabilityDataSource.canShowShieldMessage
-                        .map { canShowShieldMessage ->
-                            when {
-                                !canShowShieldMessage -> null
-                                else -> HomeMessageData.ShieldFunds(transparentBalance, account.sdkAccount.accountUuid)
-                            }
-                        }
-                }
-
-                else -> {
-                    flowOf(null)
-                }
+            if (account == null || transparentBalance == null || !isShieldFundsMessageEligible(account)) {
+                return@flatMapLatest flowOf(null)
+            }
+            val owner = account.sdkAccount.accountUuid
+            messageAvailabilityDataSource.canShowShieldMessage(owner).map { allowed ->
+                if (allowed) HomeMessageData.ShieldFunds(transparentBalance, owner) else null
             }
         }
 

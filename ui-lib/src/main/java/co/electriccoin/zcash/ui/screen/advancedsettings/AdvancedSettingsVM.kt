@@ -15,9 +15,8 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToExportPrivateDataUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToTaxExportUseCase
+import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
 import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
@@ -40,11 +39,9 @@ class AdvancedSettingsVM(
     getWalletRestoringState: GetWalletRestoringStateUseCase,
     getWalletAccounts: GetWalletAccountsUseCase,
     private val navigationRouter: NavigationRouter,
-    private val navigateToTaxExport: NavigateToTaxExportUseCase,
     private val navigateToWalletBackup: NavigateToWalletBackupUseCase,
     private val getVersionInfo: GetVersionInfoProvider,
     private val navigateToResetWallet: NavigateToResetWalletUseCase,
-    private val navigateToExportPrivateData: NavigateToExportPrivateDataUseCase,
     private val migrationGate: MigrationGate,
     private val migrationNavigator: MigrationNavigator,
 ) : ViewModel() {
@@ -99,7 +96,7 @@ class AdvancedSettingsVM(
                         title = stringRes(R.string.settings_exportPrivateData),
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_export),
                         onClick = ::onExportPrivateDataClick
-                    ).takeIf { selectedAccount?.isSpendable != false },
+                    ).takeIf { selectedAccount?.isSpendable == true },
                     ListItemState(
                         title = stringRes(R.string.exportViewingKey_settingsItem),
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_viewing_key),
@@ -167,14 +164,14 @@ class AdvancedSettingsVM(
 
     private fun onCrashReportingClick() = navigationRouter.forward(NavigationTargets.CRASH_REPORTING_OPT_IN)
 
-    private fun onTaxExportClick() = viewModelScope.launch { navigateToTaxExport() }
+    private fun onTaxExportClick() = navigationRouter.forward(TaxExport)
 
     private fun onSeedRecoveryClick() =
         viewModelScope.launch {
             navigateToWalletBackup(isOpenedFromSeedBackupInfo = false)
         }
 
-    private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
+    private fun onExportPrivateDataClick() = navigationRouter.forward(NavigationTargets.EXPORT_PRIVATE_DATA)
 
     private fun onExportVKClick() = navigationRouter.forward(ExportVKArgs)
 

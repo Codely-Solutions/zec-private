@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.home.common
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +34,10 @@ import co.electriccoin.zcash.ui.screen.transactionhistory.EMPTY_GRADIENT_THRESHO
 @Composable
 fun CommonEmptyScreen(
     modifier: Modifier = Modifier,
-    shimmerColor: Color = ZashiColors.Surfaces.bgSecondary
+    shimmerColor: Color = ZashiColors.Surfaces.bgSecondary,
+    title: String = stringResource(co.electriccoin.zcash.ui.design.R.string.common_empty_screen_title),
+    subtitle: String = stringResource(co.electriccoin.zcash.ui.design.R.string.common_empty_screen_subtitle),
+    action: @Composable () -> Unit = {},
 ) {
     Box(
         modifier = modifier
@@ -55,27 +61,32 @@ fun CommonEmptyScreen(
                                 EMPTY_GRADIENT_THRESHOLD to ZashiColors.Surfaces.bgPrimary,
                                 1f to ZashiColors.Surfaces.bgPrimary,
                             )
-                    ),
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(118.dp))
+            Spacer(Modifier.height(98.dp))
             Image(
                 painter = painterResource(R.drawable.ic_transaction_widget_empty),
                 contentDescription = null,
             )
             Spacer(Modifier.height(20.dp))
             Text(
-                text = stringResource(co.electriccoin.zcash.ui.design.R.string.common_empty_screen_title),
+                text = title,
+                textAlign = TextAlign.Center,
                 color = ZashiColors.Text.textPrimary,
                 style = ZashiTypography.textLg,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = stringResource(co.electriccoin.zcash.ui.design.R.string.common_empty_screen_subtitle),
+                text = subtitle,
+                textAlign = TextAlign.Center,
                 color = ZashiColors.Text.textTertiary,
                 style = ZashiTypography.textSm,
             )
+            action()
         }
     }
 }

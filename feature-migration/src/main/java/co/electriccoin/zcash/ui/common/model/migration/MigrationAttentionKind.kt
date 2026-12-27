@@ -25,17 +25,14 @@ fun AttentionReason.toUiKind(): MigrationAttentionKind =
     }
 
 /**
- * The specific 1-based "Transfer N" indices this [AttentionReason] concerns, read from the live
+ * The specific zero-based "Transfer N" indices this [AttentionReason] concerns, read from the live
  * [LiveMigrationSnapshot] (engine-derived — the display index and the stable engine id live on the
  * same row, so no id↔index correlation against a cache is needed anymore).
  *
  * For [AttentionReason.InvalidTransfer], this is exactly the one transfer the SDK named — empty if
  * the snapshot has no transfer with that id.
  *
- * For [AttentionReason.TransferExpired], the SDK doesn't name a specific transfer, so this derives
- * the affected set as every still-unsent transfer whose ZIP 203 expiry has already passed [now] —
- * i.e. the set [cash.z.ecc.android.sdk.OrchardMigrationSdk.restartCurrentMigrationStep] will
- * actually discard, not merely "everything after the last completed one."
+ * Expiry can be reported without a crossing ID. Labels are optional and never gate recovery.
  */
 fun AttentionReason.affectedTransferIndices(snapshot: LiveMigrationSnapshot, now: Instant): List<Int> =
     when (this) {
@@ -44,9 +41,10 @@ fun AttentionReason.affectedTransferIndices(snapshot: LiveMigrationSnapshot, now
         }
 
         AttentionReason.TransferExpired -> {
-            snapshot.transfers
-                .filter { !it.isSent && it.expiryAt != null && it.expiryAt <= now }
-                .map { it.index }
+            snapshot.transfers.filter { transfer ->
+                !transfer.isSent && (transfer.blocker == MigrationTransferBlocker.EXPIRED ||
+                    (transfer.expiryAt != null && transfer.expiryAt <= now))
+            }.map { it.index }
         }
 
         AttentionReason.SyncRequiredBeforeNext -> {
@@ -54,15 +52,17 @@ fun AttentionReason.affectedTransferIndices(snapshot: LiveMigrationSnapshot, now
         }
     }
 
-/**
- * Renders 1-based transfer indices (as produced by [affectedTransferIndices]) into the spec's
- * "Transfer 3–5" / "Transfer 3" style — a contiguous range when there's more than one, a single
- * number otherwise. `null` when [this] is empty (caller decides the fallback copy).
- */
+/** Convert zero-based indices to display numbers without including unaffected transfers in gaps. */
 fun List<Int>.toMigrationRangeText(): String? {
     if (isEmpty()) return null
-    val sorted = sorted()
-    val first = sorted.first() + 1
-    val last = sorted.last() + 1
-    return if (first == last) "$first" else "$first–$last"
+    val indices = distinct().sorted()
+    val ranges = mutableListOf<String>()
+    var start = indices.first()
+    for ((position, index) in indices.withIndex()) {
+        val next = indices.getOrNull(position + 1)
+        if (next == index + 1) continue
+        ranges.add(if (start == index) "${index + 1}" else "${start + 1}–${index + 1}")
+        if (next != null) start = next
+    }
+    return ranges.joinToString(", ")
 }

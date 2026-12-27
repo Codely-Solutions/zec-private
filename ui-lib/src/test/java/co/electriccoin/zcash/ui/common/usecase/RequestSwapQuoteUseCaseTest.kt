@@ -111,6 +111,14 @@ class RequestSwapQuoteUseCaseTest {
     // region requestExactInput — proposal happy + failures
 
     @Test
+    fun differentDisplayedAndFundedZecAmountsStopBeforeProposalCreation() = runBlocking {
+        val quote = swapQuote(zec, btc, amountInFormatted = BigDecimal("0.1"), amountIn = BigDecimal("100000000"))
+        useCase(quote, zodl()).exactInput()
+        coVerify(exactly = 0) { zashiProposalRepository.preparePayment(any(), any()) }
+        assertNavigatedToError()
+    }
+
+    @Test
     fun exactInputZashiCreatesProposalAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), zodl()).exactInput()
@@ -119,6 +127,16 @@ class RequestSwapQuoteUseCaseTest {
             }
             assertForwardedToQuote()
         }
+
+    @Test
+    fun publicOnlyUnifiedDepositStopsBeforeHardwarePreparation() = runBlocking {
+        val request = useCase(swapQuote(originAsset = zec, destinationAsset = btc), keystone())
+        coEvery { synchronizer.isTPQAddress(any()) } returns true
+        request.exactInput()
+        coVerify { synchronizer.isTPQAddress(any()) }
+        coVerify(exactly = 0) { keystoneProposalRepository.preparePayment(any(), any()) }
+        verify { swapRepository.clearIfCurrent(any()) }
+    }
 
     @Test
     fun exactInputKeystonePreparesOwnedPaymentAndForwards() =
@@ -781,6 +799,7 @@ class RequestSwapQuoteUseCaseTest {
 
         val shieldedAddress = "deposit"
         coEvery { synchronizer.validateAddress(any()) } returns AddressType.Unified
+        coEvery { synchronizer.isTPQAddress(any()) } returns false
         val synchronizerProvider = mockk<SynchronizerProvider> {
             coEvery { getSynchronizer() } returns this@RequestSwapQuoteUseCaseTest.synchronizer
         }
@@ -812,7 +831,7 @@ class RequestSwapQuoteUseCaseTest {
         destinationAsset: SwapAsset,
         amountInFormatted: BigDecimal = BigDecimal("1"),
         amountOutFormatted: BigDecimal = BigDecimal("1"),
-        amountIn: BigDecimal = BigDecimal("100"),
+        amountIn: BigDecimal = BigDecimal("100000000"),
         mode: SwapMode = SwapMode.EXACT_INPUT,
         depositAddress: String = "deposit",
         destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -837,7 +856,7 @@ class RequestSwapQuoteUseCaseTest {
         originAsset: SwapAsset = zec,
         destinationAsset: SwapAsset = btc,
         amountOutFormatted: BigDecimal = BigDecimal("1"),
-        amountIn: BigDecimal = BigDecimal("100"),
+        amountIn: BigDecimal = BigDecimal("100000000"),
         destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
         refundAddress: String = "deposit"
     ): SwapQuote =

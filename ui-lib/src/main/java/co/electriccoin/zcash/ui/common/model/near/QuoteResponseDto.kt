@@ -51,5 +51,7 @@ data class QuoteDetails(
     @Serializable(with = BigDecimalSerializer::class)
     val minAmountOut: BigDecimal,
     @SerialName("deadline")
-    val deadline: Instant
+    val deadline: Instant,
+    @SerialName("depositMemo")
+    val depositMemo: String? = null
 )

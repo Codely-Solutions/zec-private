@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -60,7 +61,9 @@ class ResyncDateVM(
         ) { init, override, estimate ->
             val yearMonth = override ?: init.success ?: return@combine null
             createState(yearMonth, isLoading = estimate.loading)
-        }.withLce(groupLce(initLce, estimateLce), errorStateMapper::mapToState)
+        }.withLce(groupLce(initLce, estimateLce)) { error ->
+            errorStateMapper.mapToState(error.exitOnLoadFailure(initLce, ::onBack))
+        }
             .stateIn(this)
 
     private fun createState(

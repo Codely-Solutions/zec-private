@@ -114,16 +114,91 @@ class SwapVMTest {
         }
 
     @Test
+    fun catalogRefreshCannotSilentlyChangeTokenPrecision() = runTest {
+        val selected = SwapAssetTestFixture.asset()
+        val harness = harness(preselect = selected, assets = SwapAssetTestFixture.assetsData(data = listOf(selected)))
+        harness.collectState(this)
+        assertEquals(selected, harness.capturedState.swapAsset)
+
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(
+            data = listOf(SwapAssetTestFixture.asset(decimals = 6))
+        )
+
+        assertNull(harness.capturedState.swapAsset)
+    }
+
+    @Test
+    fun sameNetworkDefaultCannotChooseBetweenTwoTokensWhilePicking() = runTest {
+        val pending = CompletableDeferred<SwapAsset>()
+        val usdc = SwapAssetTestFixture.asset("usdc", "eth")
+        val eth = SwapAssetTestFixture.asset("eth", "eth")
+        val harness = harness(
+            pendingDefault = pending,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(usdc, eth))
+        )
+        harness.collectState(this)
+        val contact = CompletableDeferred<EnhancedABContact>()
+        coEvery { harness.navigateToSelectSwapRecipient(null) } coAnswers { contact.await() }
+        harness.onAddressBookClick()
+        pending.complete(eth)
+        assertNull(harness.capturedState.swapAsset)
+
+        contact.complete(contactOnChain("eth"))
+
+        assertNull(harness.capturedState.swapAsset)
+    }
+
+    @Test
+    fun removedManualChoiceStaysEmptyWhenTheInitialDefaultReturns() = runTest {
+        val pending = CompletableDeferred<SwapAsset>()
+        val initial = SwapAssetTestFixture.asset()
+        val manual = SwapAssetTestFixture.asset("eth", "eth")
+        val harness = harness(
+            pendingDefault = pending,
+            assetResult = manual,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(manual)),
+        )
+        harness.collectState(this)
+        harness.onSwapAssetPickerClick()
+        assertEquals(manual, harness.capturedState.swapAsset)
+
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(data = listOf(initial))
+        assertNull(harness.capturedState.swapAsset)
+        pending.complete(initial)
+        assertNull(harness.capturedState.swapAsset)
+    }
+
+    @Test
     fun assetPickerResultAppliedToState() =
         runTest {
             val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
-            val harness = harness(assetResult = asset)
+            val cached = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", usdPrice = null)
+            val harness = harness(
+                assetResult = cached,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), asset)),
+            )
             harness.collectState(this)
 
             harness.onSwapAssetPickerClick()
 
-            assertEquals("eth", harness.capturedState.swapAsset?.tokenTicker)
+            assertEquals(asset, harness.capturedState.swapAsset)
         }
+
+    @Test
+    fun spendableBreakdownKeepsTheSwapFormAndIgnoresAnIncomingTap() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onChangeButtonClick()
+        val before = harness.capturedState
+        val button = assertNotNull(harness.vm.state.value?.amountTextField?.max)
+        button.onClick()
+        assertEquals(before, harness.capturedState)
+        harness.onChangeButtonClick()
+        button.onClick()
+        verify(exactly = 1) {
+            harness.navigationRouter.forward(co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs)
+        }
+    }
 
     @Test
     fun changeButtonTogglesMode() =
@@ -277,9 +352,10 @@ class SwapVMTest {
     @Test
     fun pickingAbContactWithoutSelectedAssetKeepsMultipleAssetsExplicit() =
         runTest {
+            val pending = CompletableDeferred<SwapAsset>()
             val harness =
                 harness(
-                    preselect = null,
+                    pendingDefault = pending,
                     assets =
                         SwapAssetTestFixture.assetsData(
                             data =
@@ -293,6 +369,7 @@ class SwapVMTest {
             harness.collectState(this)
 
             harness.onAddressBookClick()
+            pending.complete(SwapAssetTestFixture.asset("eth", "eth"))
 
             // The contact supplies the network; choosing between its compatible assets stays explicit.
             assertNull(harness.capturedState.swapAsset)
@@ -512,6 +589,23 @@ class SwapVMTest {
     // region currency type + preselectChain guards + input editing
 
     @Test
+    fun aSecondTapCannotTreatTheSameConvertedDollarAmountAsTokens() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
+        val switch = assertNotNull(harness.vm.state.value).amountTextField.onSwapChange
+        switch()
+        assertEquals(CurrencyType.FIAT, harness.capturedState.currencyType)
+        val dollars = assertNotNull(harness.capturedState.amountTextState.amount)
+        switch()
+        assertEquals(CurrencyType.FIAT, harness.capturedState.currencyType)
+        assertEquals(dollars, harness.capturedState.amountTextState.amount)
+        assertNotNull(harness.vm.state.value).amountTextField.onSwapChange()
+        assertEquals(CurrencyType.TOKEN, harness.capturedState.currencyType)
+        assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amountTextState.amount))
+    }
+
+    @Test
     fun swapCurrencyTypeTogglesTypeAndRebuildsAmount() =
         runTest {
             val harness = harness()
@@ -699,7 +793,11 @@ class SwapVMTest {
             val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
             val btc = SwapAssetTestFixture.asset()
             val contact = contactOnChain("eth")
-            val harness = harness(preselect = eth, recipient = contact)
+            val harness = harness(
+                preselect = eth,
+                recipient = contact,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(btc, eth)),
+            )
             coEvery { harness.navigateToSwapAssetPicker(any()) } returnsMany listOf(btc, eth)
             harness.collectState(this)
             harness.onChangeButtonClick()
@@ -828,6 +926,7 @@ class SwapVMTest {
 
     @Suppress("LongMethod")
     private fun harness(
+        pendingDefault: CompletableDeferred<SwapAsset>? = null,
         preselect: SwapAsset? = SwapAssetTestFixture.asset(),
         slippageResult: BigDecimal? = null,
         assetResult: SwapAsset? = null,
@@ -851,7 +950,9 @@ class SwapVMTest {
             mockk<NavigateToScanGenericAddressUseCase> { coEvery { this@mockk.invoke() } returns scanResult }
         val getPreselectedSwapAsset =
             mockk<GetPreselectedSwapAssetUseCase> {
-                if (preselect != null) {
+                if (pendingDefault != null) {
+                    coEvery { this@mockk.invoke() } coAnswers { pendingDefault.await() }
+                } else if (preselect != null) {
                     coEvery { this@mockk.invoke() } returns preselect
                 } else {
                     // Never resolves -> the VM keeps `swapAsset` null (covers the no-asset-selected path).
@@ -868,10 +969,11 @@ class SwapVMTest {
         val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
         val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
         val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+        val repositoryAssets = MutableStateFlow(assets)
         val getSwapAssets =
             mockk<GetCuratedSwapAssetsUseCase> {
-                every { observe() } returns MutableStateFlow(assets)
-                every { this@mockk() } returns assets
+                every { observe() } returns repositoryAssets
+                every { this@mockk() } answers { repositoryAssets.value }
             }
         val selectedAccount = MutableStateFlow(account)
         val getSelectedWalletAccount =
@@ -880,7 +982,7 @@ class SwapVMTest {
             }
         val mapper = SwapVMMapper()
         val swapRepository =
-            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns MutableStateFlow(assets) }
+            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns repositoryAssets }
 
         val harness =
             Harness(
@@ -893,7 +995,7 @@ class SwapVMTest {
                 navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
                 navigationRouter = navigationRouter,
                 selectedAccount = selectedAccount,
-                assets = assets
+                repositoryAssets = repositoryAssets
             )
 
         harness.vm =
@@ -927,7 +1029,7 @@ class SwapVMTest {
         val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
         val navigationRouter: NavigationRouter,
         val selectedAccount: MutableStateFlow<WalletAccount?>,
-        val assets: SwapAssetsData,
+        val repositoryAssets: MutableStateFlow<SwapAssetsData>,
     ) {
         lateinit var vm: SwapVM
 
@@ -944,7 +1046,7 @@ class SwapVMTest {
                 .get(vm) as StateFlow<InternalStateImpl>
         }
         val capturedState: InternalState
-            get() = internalState.value.copy(account = selectedAccount.value, swapAssets = assets)
+            get() = internalState.value.copy(account = selectedAccount.value, swapAssets = repositoryAssets.value)
         val onBack get() = callbacks.onBack
         val onSlippageClick get() = callbacks.onSlippageClick
         val onSwapAssetPickerClick get() = callbacks.onSwapAssetPickerClick

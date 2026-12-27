@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import co.electriccoin.zcash.ui.common.model.isSame
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
+import co.electriccoin.zcash.ui.common.repository.SwapAssetsUnavailableException
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import kotlinx.coroutines.flow.map
 
@@ -12,7 +13,7 @@ class GetCuratedSwapAssetsUseCase(
 ) {
     /**
      * Synchronous snapshot of the currently loaded assets, curated. Returns [SwapAssetsData] with
-     * `data == null` when assets haven't loaded yet — callers (e.g. `SwapVM.preselectChain`) treat
+     * `data == null` when assets haven't loaded yet — callers treat
      * that as "nothing selectable". Prefer [observe] for reactive UI; use this only for one-off reads.
      */
     operator fun invoke() = curate(swapRepository.assets.value)
@@ -22,14 +23,12 @@ class GetCuratedSwapAssetsUseCase(
 
     private fun curate(data: SwapAssetsData): SwapAssetsData {
         val inclusionList = simpleSwapAssetProvider.getCuratedSwapAssets()
-        return data.copy(
-            data =
-                data.data
-                    ?.filter { token ->
-                        inclusionList.any {
-                            it.isSame(token.tokenTicker, token.blockchain.chainTicker)
-                        }
-                    }
-        )
+        val visible = data.data?.filter { token ->
+            inclusionList.any { it.isSame(token.tokenTicker, token.blockchain.chainTicker) }
+        }
+        val empty = visible?.isEmpty() == true && !data.isLoading
+        val error = data.error ?: if (empty) SwapAssetsUnavailableException() else null
+        // The picker reserves an empty list for a search with no matches. Null shows loading or retry.
+        return data.copy(data = visible?.takeIf { it.isNotEmpty() }, error = error)
     }
 }

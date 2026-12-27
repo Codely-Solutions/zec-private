@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.provider.QuoteAdmission
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import android.content.Context
@@ -9,7 +11,7 @@ import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -36,28 +38,17 @@ class GetSwapStatusUseCase(
 
     private fun observeTracked(resolve: suspend () -> TrackedSwap?): Flow<SwapQuoteStatusData> =
         channelFlow {
-            val data = MutableStateFlow(SwapQuoteStatusData())
-
-            launch {
-                data.collect { send(it) }
+            send(SwapQuoteStatusData())
+            val tracked = runCatchingRecoverable { resolve() }.getOrNull()
+            if (tracked == null || !tracked.current()) {
+                send(unavailable())
+                return@channelFlow
             }
-
-            launch {
-                val tracked = resolve()
-                val expectedMetadata = tracked?.saved
-
-                if (expectedMetadata == null) {
-                    data.update {
-                        it.copy(
-                            isLoading = false,
-                            error = IllegalStateException("No metadata for deposit addr")
-                        )
-                    }
-                    return@launch
+            val data = MutableStateFlow(SwapQuoteStatusData(savedMetadata = tracked.saved))
+            val observation = launch {
+                launch {
+                    data.collect { send(if (tracked.current()) it else unavailable()) }
                 }
-
-                data.update { it.copy(savedMetadata = expectedMetadata) }
-
                 launch {
                     tracked.updates.collect { saved ->
                         data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
@@ -65,15 +56,23 @@ class GetSwapStatusUseCase(
                 }
                 poll(tracked, data)
             }
-
-            awaitClose()
+            // A terminal report stops polling, but its addresses are still on screen.
+            tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
+                observation.cancel()
+                send(unavailable())
+            }
         }
+
+    private fun unavailable() =
+        SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
 
     @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
     private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
         while (tracked.current()) {
             try {
-                val result = swapRepository.checkSwapStatus(tracked.saved)
+                val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
+                    runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
+                }.getOrThrow()
                 if (!tracked.current()) break
                 metadataRepository.updateSwap(tracked, result)
                 if (!tracked.current()) break
@@ -93,7 +92,7 @@ class GetSwapStatusUseCase(
             delay(30.seconds)
         }
         if (!tracked.current()) {
-            data.value = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Wallet changed"))
+            data.value = unavailable()
         }
     }
 }

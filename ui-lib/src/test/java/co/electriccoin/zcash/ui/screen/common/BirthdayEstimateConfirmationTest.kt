@@ -83,7 +83,7 @@ class BirthdayEstimateConfirmationTest {
             val resyncErrorMapper = ResyncErrorMapperUseCase(errorMapper)
             val restore = RestoreDateArgs("synthetic")
             val resync = ResyncDateArgs("test", height.value)
-            val hardware = HWDateArgs(HWWalletEnrollment.Ledger)
+            val hardware = HWDateArgs(HWWalletEnrollment.Ledger("pair"))
             val navHost = NavHostController(ApplicationProvider.getApplicationContext())
             navHost.navigatorProvider.addNavigator(ComposeNavigator())
             navHost.graph = navHost.createGraph(startDestination = restore) {

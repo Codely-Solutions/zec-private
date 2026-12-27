@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.resolveSelection
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.canSpend
@@ -18,8 +19,8 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
+import co.electriccoin.zcash.ui.common.usecase.SwapPreselection
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-import co.electriccoin.zcash.ui.common.usecase.IsABContactHintVisibleUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
@@ -34,14 +35,11 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.pay.info.PayInfoArgs
 import co.electriccoin.zcash.ui.screen.swap.SwapCancelState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -61,19 +59,17 @@ internal class PayVM(
     private val exactOutputVMMapper: ExactOutputVMMapper,
     private val navigateToScanAddress: NavigateToScanGenericAddressUseCase,
     private val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
-    private val isABContactHintVisible: IsABContactHintVisibleUseCase,
     private val getPreselectedSwapAsset: GetPreselectedSwapAssetUseCase,
     private val navigateToSlippage: NavigateToSlippageUseCase,
     private val navigateToSwapAssetPicker: NavigateToSwapAssetPickerUseCase,
     private val navigateToSwapRefundWarning: NavigateToSwapRefundWarningUseCase,
 ) : ViewModel() {
-    // VM-owned state. The externally-observed `swapAssets`/`account`/`isABHintVisible` fields are
+    // VM-owned state. The externally-observed `swapAssets`/`account` fields are
     // injected by the `state` combine below, so the VM only ever updates the fields it owns.
     private val internalState =
         MutableStateFlow(
             InternalStateImpl(
                 address = "",
-                isABHintVisible = false,
                 selectedABContact = null,
                 asset = null,
                 amount = NumberTextFieldInnerState(),
@@ -88,15 +84,6 @@ internal class PayVM(
 
     private val isCancelStateVisible = MutableStateFlow(false)
     private var quoteActionInProgress = false
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val isABHintVisible =
-        internalState
-            .map { it.address to it.selectedABContact }
-            .distinctUntilChanged()
-            .flatMapLatest { (address, contact) ->
-                isABContactHintVisible.observe(selectedContact = contact, text = address)
-            }
 
     val cancelState =
         isCancelStateVisible
@@ -148,14 +135,12 @@ internal class PayVM(
             internalState,
             getCuratedSwapAssetsUseCase.observe(),
             getSelectedWalletAccount.observe(),
-            isABHintVisible,
-        ) { state, swapAssets, account, isABHintVisible ->
+        ) { state, swapAssets, account ->
             exactOutputVMMapper.createState(
                 internalState =
                     state.copy(
                         swapAssets = swapAssets,
-                        account = account,
-                        isABHintVisible = isABHintVisible
+                        account = account
                     ),
                 callbacks = callbacks.copy(
                     onRequestSwapQuoteClick = { amount, fiatAmount, address ->
@@ -169,25 +154,20 @@ internal class PayVM(
             initialValue = null
         )
 
+    private val preselection: SwapPreselection
+
     init {
-        viewModelScope.launch {
-            val asset = getPreselectedSwapAsset()
-            val currentAssets = swapRepository.assets.value
-            val resolvedAsset =
-                currentAssets.data?.firstOrNull { it.assetId == asset.assetId }
-                    ?: asset.takeUnless { currentAssets.data != null && !currentAssets.isLoading }
-            internalState.update { if (it.asset == null) it.withAsset(resolvedAsset) else it }
+        preselection = SwapPreselection(viewModelScope, getPreselectedSwapAsset, swapRepository) { asset ->
+            internalState.update { if (it.asset == null) it.withAsset(asset) else it }
         }
         viewModelScope.launch {
             swapRepository.assets.collect { assets ->
                 val catalog = assets.data ?: return@collect
                 internalState.update { state ->
                     val selected = state.asset ?: return@update state
-                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
+                    val refreshed = catalog.resolveSelection(selected)
                     when {
-                        refreshed == selected -> state
-                        refreshed != null && selected.usdPrice != null -> state.copy(asset = refreshed)
-                        refreshed != null -> state.withAsset(refreshed)
+                        refreshed != null -> state.selectAsset(refreshed)
                         !assets.isLoading -> state.withAsset(null)
                         else -> state
                     }
@@ -202,11 +182,11 @@ internal class PayVM(
 
     private fun onAddressBookClick() =
         viewModelScope.launch {
-            val selected = navigateToSelectSwapRecipient(network = internalState.value.asset?.chainTicker)
-
-            if (selected != null) {
-                internalState.update { it.copy(selectedABContact = selected, address = "") }
-            }
+            val network = internalState.value.asset?.chainTicker
+            val selected = preselection.pick<EnhancedABContact>({ it.blockchain != null }) {
+                navigateToSelectSwapRecipient(network = network)
+            } ?: return@launch
+            internalState.update { it.copy(selectedABContact = selected, address = "") }
         }
 
     private fun onQrCodeScannerClick() =
@@ -266,7 +246,10 @@ internal class PayVM(
     }
 
     private fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) {
-        internalState.update { it.copy(amount = amount, fiatAmount = fiat, hasEditedRequestAmount = true) }
+        internalState.update {
+            val edited = it.hasEditedRequestAmount || !amount.sameInputAs(it.amount) || !fiat.sameInputAs(it.fiatAmount)
+            it.copy(amount = amount, fiatAmount = fiat, hasEditedRequestAmount = edited)
+        }
     }
 
     /** Gates the quote request behind the refund warning before the CTA starts spinning. */
@@ -323,17 +306,23 @@ internal class PayVM(
 
     private fun onSwapAssetPickerClick() =
         viewModelScope.launch {
-            val asset = navigateToSwapAssetPicker()
-            if (asset != null) {
-                internalState.update { it.withAsset(asset) }
+            if (internalState.value.isRequestingQuote || quoteActionInProgress) return@launch
+            val picked = preselection.pick { navigateToSwapAssetPicker() } ?: return@launch
+            internalState.update { state ->
+                val current = swapRepository.assets.value.data?.resolveSelection(picked)
+                if (state.isRequestingQuote || current == null) state
+                else state.selectAsset(current)
             }
         }
 
-    /**
-     * Sets the selected asset and atomically recomputes the fiat amount inner state in a single
-     * update so the displayed fiat value always reflects the current asset's USD price — without an
-     * observer feeding back into this same flow.
-     */
+    // A picker result can see a new price before the repository collector runs.
+    private fun InternalStateImpl.selectAsset(next: SwapAsset): InternalStateImpl =
+        when {
+            next == asset -> this
+            asset != null && asset.assetId == next.assetId && asset.usdPrice != null -> copy(asset = next)
+            else -> withAsset(next)
+        }
+
     private fun InternalStateImpl.withAsset(asset: SwapAsset?): InternalStateImpl {
         val recipient =
             if (!hasEditedRequestAmount && asset?.assetId != this.asset?.assetId) {
@@ -348,34 +337,24 @@ internal class PayVM(
             }
         val requestedAmount = recipient?.input?.amount.takeIf { recipient?.isValid == true }
         val amountState = requestedAmount?.let { NumberTextFieldInnerState.fromAmount(it) } ?: amount
-        return if (amountState.amount == null && fiatAmount.amount != null && asset?.usdPrice != null) {
-            copy(
-                asset = asset,
-                amount =
-                    exactOutputVMMapper.createAmountInnerState(
-                        fiatInnerState = fiatAmount,
-                        amountInnerState = amountState,
-                        asset = asset
-                    )
-            )
-        } else {
-            copy(
-                asset = asset,
-                amount = amountState,
-                fiatAmount =
-                    exactOutputVMMapper.createFiatAmountInnerState(
-                        amountInnerState = amountState,
-                        fiatInnerState = fiatAmount,
-                        asset = asset
-                    )
-            )
+        if (amountState.amount == null && fiatAmount.amount != null) {
+            val converted = if (asset?.usdPrice?.signum() == 1) {
+                exactOutputVMMapper.createAmountInnerState(fiatAmount, amountState, asset)
+            } else {
+                amountState
+            }
+            return copy(asset = asset, amount = converted)
         }
+        return copy(
+            asset = asset,
+            amount = amountState,
+            fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
+        )
     }
 }
 
 internal interface InternalState {
     val address: String
-    val isABHintVisible: Boolean
     val selectedABContact: EnhancedABContact?
     val asset: SwapAsset?
     val amount: NumberTextFieldInnerState
@@ -396,7 +375,6 @@ internal interface InternalState {
 
 internal data class InternalStateImpl(
     override val address: String,
-    override val isABHintVisible: Boolean,
     override val selectedABContact: EnhancedABContact?,
     override val asset: SwapAsset?,
     override val amount: NumberTextFieldInnerState,

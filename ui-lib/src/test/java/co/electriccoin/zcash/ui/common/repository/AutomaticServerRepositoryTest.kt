@@ -66,6 +66,7 @@ class AutomaticServerRepositoryTest {
         mockk<SynchronizerProvider>(relaxed = true).also {
             coEvery { it.getSynchronizerOrNull() } returns synchronizer
             every { it.synchronizer } returns MutableStateFlow<Synchronizer?>(synchronizer)
+            every { it.isCurrentSynchronizer(synchronizer) } returns true
         }
 
     /**
@@ -200,6 +201,37 @@ class AutomaticServerRepositoryTest {
         }
 
     @Test
+    fun aManualChoiceDuringStartupPreventsProbesAndLeavesTheNextAutomaticCheckAvailable() = runTest {
+        stubSwitchDecision(balances = emptyMap())
+        var automatic = true
+        coEvery { isAutomaticProvider.get() } answers { automatic }
+        coEvery { synchronizerProvider.getSynchronizerOrNull() } coAnswers {
+            automatic = false
+            synchronizer
+        }
+        val edges = MutableSharedFlow<Unit>()
+        repository.observeSwitchCandidates(edges).launchIn(backgroundScope)
+        runCurrent()
+        edges.emit(Unit)
+        runCurrent()
+        coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+
+        automatic = true
+        coEvery { synchronizerProvider.getSynchronizerOrNull() } returns synchronizer
+        edges.emit(Unit)
+        runCurrent()
+        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aRetiredEngineCannotBenchmarkBundledEndpoints() = runTest {
+        stubSwitchDecision(balances = emptyMap())
+        every { synchronizerProvider.isCurrentSynchronizer(synchronizer) } returns false
+        assertNull(repository.evaluateServerSwitch())
+        coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun manualSelectionSkipsTheSdkBenchmark() =
         runTest {
             coEvery { isAutomaticProvider.get() } returns false
@@ -217,6 +249,27 @@ class AutomaticServerRepositoryTest {
             assertNull(repository.evaluateServerSwitch())
             coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
         }
+
+    @Test
+    fun onlyFinishingTheCurrentPaymentResumesServerEvaluation() = runTest {
+        val software = ZashiProposalRepositoryImpl(mockk(), mockk(), mockk())
+        val previous = mockk<TransactionProposal>()
+        val current = mockk<TransactionProposal>()
+        software.transactionProposal.value = current
+        software.submitState.value = SubmitProposalState.Result(mockk())
+        every { zashiProposalRepository.transactionProposal } returns software.transactionProposal
+        every { zashiProposalRepository.submitState } returns software.submitState
+        coEvery { isAutomaticProvider.get() } returns true
+        coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.first())
+        coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } returns null
+
+        software.clear(previous)
+        repository.evaluateServerSwitch()
+        coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+        software.clear(current)
+        repository.evaluateServerSwitch()
+        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+    }
 
     @Test
     fun aPendingLedgerProposalSkipsTheSdkBenchmark() =
@@ -339,7 +392,7 @@ class AutomaticServerRepositoryTest {
 
     private fun checkHardwareShield(ledger: Boolean) = runTest {
         stubSwitchDecision(balances = emptyMap())
-        val payments = HardwarePaymentApprovals(backgroundScope, mockk()) { null }
+        val payments = HardwarePaymentApprovals(backgroundScope, mockk(), slot = MutableStateFlow(null))
         if (ledger) {
             every { ledgerProposalPipeline.hardwarePayments } returns payments
         } else {

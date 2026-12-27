@@ -104,6 +104,30 @@ class SwapQuoteVMMapperTest {
     }
 
     @Test
+    fun outgoingPrivacyBadgeFollowsTheDeposit() {
+        val quote = FakeSwapQuote(
+            destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
+            originAsset = SwapAssetTestFixture.zecAsset(),
+            mode = SwapMode.EXACT_INPUT,
+        )
+        fun deposit(address: co.electriccoin.zcash.ui.common.model.SwapAddress) = mapper.createState(
+            SwapQuoteInternalState(null, quote.copy(depositAddress = address), zashi()), {}, {}, {}
+        )
+        val public = deposit(co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress("public"))
+        val shielded = deposit(co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress("shielded"))
+        assertTrue(public.publicDeposit)
+        assertFalse(shielded.publicDeposit)
+        assertEquals(
+            co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded),
+            public.from.smallIcon
+        )
+        assertEquals(
+            co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
+            shielded.from.smallIcon
+        )
+    }
+
+    @Test
     fun freshQuoteShowsSignedDifferenceAndStaleQuoteDoesNot() {
         val now = kotlin.time.Clock.System.now()
         val quote = FakeSwapQuote(
@@ -298,6 +322,23 @@ class SwapQuoteVMMapperTest {
     }
 
     @Test
+    @Config(qualifiers = "es-w411dp-h891dp")
+    fun spanishPaymentShowsFeeAndWarnsBeforeProceedingBelowMarket() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_OUTPUT)
+        val state = mapper.createState(
+            SwapQuoteInternalState(null, quote, zashi()), {}, {}, {},
+            priceCheck = IndependentPriceCheck.Compared(BigDecimal("-15"), Long.MAX_VALUE),
+            expired = { false },
+        )
+        val notice = requireNotNull(state.priceCheck)
+        assertTrue(notice.isWarning)
+        assertEquals("15.0 % por debajo del precio de mercado", notice.label.getString(context))
+        assertEquals("Pagar de todos modos", state.primaryButton.text.getString(context))
+        assertQuoteRowsRender(SwapMode.EXACT_OUTPUT, destinationAsset, 320, 1.3f, spanish = true)
+    }
+
+    @Test
     fun incomingQuoteCostsFitNarrowScreenWithLargeText() {
         assertQuoteRowsRender(SwapMode.FLEX_INPUT, SwapAssetTestFixture.zecAsset(), 320, 1.6f)
     }
@@ -316,7 +357,8 @@ class SwapQuoteVMMapperTest {
         mode: SwapMode,
         asset: SwapAsset,
         width: Int = 360,
-        fontScale: Float = 1f
+        fontScale: Float = 1f,
+        spanish: Boolean = false,
     ) {
         val items = createItems(zashi(), asset, mode)
         var view: View? = null
@@ -337,8 +379,10 @@ class SwapQuoteVMMapperTest {
             }
         }
         composeTestRule.waitForIdle()
-        val label = composeTestRule.onNodeWithText("NEAR platform fee")
-        val included = composeTestRule.onNodeWithText("0.25% included in quote")
+        val label = composeTestRule.onNodeWithText(if (spanish) "Comisión de NEAR" else "NEAR platform fee")
+        val included = composeTestRule.onNodeWithText(
+            if (spanish) "0.25 % incluido en la cotización" else "0.25% included in quote"
+        )
         val labelBounds = label.fetchSemanticsNode().boundsInRoot
         val titleBounds = included.fetchSemanticsNode().boundsInRoot
         val rowBounds = composeTestRule.onNodeWithTag("quote-rows").fetchSemanticsNode().boundsInRoot

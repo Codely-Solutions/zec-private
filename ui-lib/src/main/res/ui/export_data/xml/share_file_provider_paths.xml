@@ -2,6 +2,5 @@
 <paths>
     <cache-path name="qr_images" path="zodl_qr_images/" />
     <cache-path name="tax_exports" path="tax_exports/" />
-    <cache-path name="pczt_exports" path="pczt_exports/" />
     <cache-path name="diagnostic_exports" path="diagnostic_exports/" />
 </paths>

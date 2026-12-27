@@ -63,6 +63,7 @@ internal fun DonationView(
                 amountState = state.amountState,
                 imeAction = if (state.memoExpanded) ImeAction.Next else ImeAction.Done,
                 isTransparentOrTextRecipient = false,
+                roundForSend = false,
                 exchangeRateState = state.exchangeRateState,
                 setAmountState = onAmountChanged,
                 spendableShieldedBalance = state.spendableShieldedBalance,

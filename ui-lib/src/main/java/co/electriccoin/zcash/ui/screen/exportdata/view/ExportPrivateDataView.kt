@@ -13,7 +13,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -120,7 +120,7 @@ private fun ExportPrivateDataContent(
 
         Spacer(Modifier.weight(1f))
 
-        val checkedState = rememberSaveable { mutableStateOf(false) }
+        val checkedState = remember { mutableStateOf(false) }
         ZashiCheckbox(
             modifier = Modifier.testTag(ExportPrivateDataScreenTag.AGREE_CHECKBOX_TAG),
             isChecked = checkedState.value,

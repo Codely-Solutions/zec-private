@@ -53,7 +53,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -73,7 +73,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             val seen = recordStates()
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -109,7 +109,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             val seen = recordStates()
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -150,7 +150,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -158,7 +158,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
 
             repository.cancelSigning()
             runCurrent()
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -191,13 +191,13 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
             assertTrue(repository.signingState.value is LedgerSigningState.Failed)
 
-            repository.retry()
+            repository.retryApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -230,7 +230,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -253,7 +253,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             }
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -289,7 +289,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } returns Pczt(byteArrayOf(5))
 
             devices.value = listOf(device("AA"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -299,7 +299,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             assertEquals(LedgerIssueKind.OPEN_APP_REJECTED, failed.issue.kind)
             assertEquals(LedgerIssueRetry.RECONNECT, failed.issue.retry)
 
-            repository.retry()
+            repository.retryApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -324,7 +324,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             coEvery { ledgerSigningDataSource.connect(any(), any()) } coAnswers { awaitCancellation() }
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()
@@ -348,7 +348,7 @@ class LedgerProposalRepositoryConnectTest : LedgerProposalRepositoryTestBase() {
             runCurrent()
 
             devices.value = listOf(device("AA"), device("BB"))
-            repository.startSigning()
+            repository.startApprovedSigning(reviewed)
             runCurrent()
             advanceTimeBy(1.seconds)
             runCurrent()

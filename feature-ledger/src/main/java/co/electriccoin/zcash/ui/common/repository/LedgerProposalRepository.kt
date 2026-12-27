@@ -26,12 +26,10 @@ import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
 import co.electriccoin.zcash.ui.common.datasource.requireOwnedPaymentSlot
 import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
 import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApprovals
-import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
@@ -41,11 +39,9 @@ import co.electriccoin.zcash.ui.common.model.LedgerIssueContext
 import co.electriccoin.zcash.ui.common.model.LedgerSigningDevice
 import co.electriccoin.zcash.ui.common.model.LedgerSigningState
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
-import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
 import co.electriccoin.zcash.ui.common.model.toLedgerIssue
 import co.electriccoin.zcash.ui.common.provider.LEDGER_SCAN_TIMEOUT
 import kotlinx.coroutines.CancellationException
@@ -55,7 +51,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,10 +89,6 @@ interface LedgerApprovedSigningSession {
     fun stopApprovedSigning(approvalId: String)
 
     fun refusedApprovedSubmission(approval: HardwarePaymentApproval)
-
-    /**
-     * Picks the device to sign with while the session is [LedgerSigningState.Selecting].
-     */
 }
 
 interface LedgerProposalRepository : LedgerProposalPipeline, LedgerApprovedSigningSession {
@@ -106,33 +97,12 @@ interface LedgerProposalRepository : LedgerProposalPipeline, LedgerApprovedSigni
      */
     val signingState: StateFlow<LedgerSigningState?>
 
-    /**
-     * Starts a signing session unless one is running: over the link a previous attempt kept open,
-     * or by looking for the device.
-     */
-    fun startSigning()
-
     fun selectDevice(identifier: String)
-
-    /**
-     * Starts the session again after [LedgerSigningState.Failed].
-     */
-    fun retry()
 
     /**
      * Stops the session and closes the link; the proposal, the PCZT and the proofs stay.
      */
     fun cancelSigning()
-
-    /**
-     * Fails a session that reached [LedgerSigningState.Signed] but has no proposal left to submit,
-     * with an issue that offers no retry, so the sheet leaves Cancel Transaction as the way out.
-     */
-    fun failSignedSessionWithoutProposal()
-
-    suspend fun submit(): SubmitResult
-
-    fun getProposalPCZT(): Pczt?
 }
 
 @Suppress("TooManyFunctions")
@@ -149,14 +119,10 @@ class LedgerProposalRepositoryImpl(
     override val transactionProposal = MutableStateFlow<TransactionProposal?>(null)
 
     override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-    override val hardwarePayments = HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites) {
-        transactionProposal.value
-    }
+    override val hardwarePayments =
+        HardwarePaymentApprovals(scope, proposalDataSource, appAccess, walletWrites, transactionProposal)
 
     override val signingState = MutableStateFlow<LedgerSigningState?>(null)
-
-    @Volatile
-    private var pcztWithSignatures: Pczt? = null
 
     @Volatile
     private var sessionJob: Job? = null
@@ -171,9 +137,7 @@ class LedgerProposalRepositoryImpl(
     /**
      * Guards [generation] together with every state write that depends on it.
      *
-     * A monitor rather than a Mutex: [startSigning], [cancelSigning] and
-     * [failSignedSessionWithoutProposal] take it from the UI without a coroutine, and no guarded
-     * block suspends, so a session coroutine never holds it across a suspension point.
+     * The synchronized UI and device callbacks never suspend under this lock.
      */
     private val lock = Any()
 
@@ -245,7 +209,7 @@ class LedgerProposalRepositoryImpl(
         transactionProposal.requireOwnedPaymentSlot(owner, previous)
         val pczt = createReviewPczt(prepared, owner.account)
         transactionProposal.publishOwnedPayment(owner, previous, prepared) {
-            installPczt(prepared, owner.account, pczt)
+            installPczt(prepared, owner.account, pczt, reviewOwned = true)
         }
         return prepared
     }
@@ -267,25 +231,25 @@ class LedgerProposalRepositoryImpl(
             if (proposal.paysTexAddress()) throw TexUnsupportedOnKSException() else throw error
         }
 
-    private fun installPczt(proposal: TransactionProposal, account: WalletAccount, result: Pczt) {
-        hardwarePayments.prepare(proposal, account, result)
+    private fun installPczt(
+        proposal: TransactionProposal,
+        account: WalletAccount,
+        result: Pczt,
+        reviewOwned: Boolean = false,
+    ) {
+        hardwarePayments.prepare(proposal, account, result, reviewOwned)
         cancelSigning()
         submitState.value = null
-        pcztWithSignatures = null
     }
 
     private fun TransactionProposal.paysTexAddress(): Boolean =
         this is SendTransactionProposal && destination is WalletAddress.Tex
 
-    override fun startSigning() {
-        startSession(getProposalPCZT(), approval = null)
-    }
-
     override fun startApprovedSigning(approval: HardwarePaymentApproval) = synchronized(lock) {
         if (hardwarePayments.find(approval.id) !== approval) return@synchronized
         if (sessionApprovalId == approval.id && signingState.value != null) return@synchronized
         if (sessionApprovalId != approval.id) cancelSigning()
-        startSession(approval.proposalPczt, approval)
+        startSession(approval)
     }
 
     override fun retryApprovedSigning(approval: HardwarePaymentApproval) = synchronized(lock) {
@@ -313,21 +277,16 @@ class LedgerProposalRepositoryImpl(
         }
     }
 
-    private fun startSession(pczt: Pczt?, approval: HardwarePaymentApproval?) {
+    private fun startSession(approval: HardwarePaymentApproval) {
         if (sessionJob?.isActive == true) return
-        if (pczt == null) {
-            Twig.warn { "Ledger signing: no PCZT to sign" }
-            signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
-            return
-        }
         val pendingClose = closeJob
         val session = synchronized(lock) {
-            sessionApprovalId = approval?.id
+            sessionApprovalId = approval.id
             ++generation
         }
         sessionJob = scope.launch {
             pendingClose?.join()
-            runSession(session, pczt, approval)
+            runSession(session, approval.proposalPczt, approval)
         }
     }
 
@@ -344,10 +303,10 @@ class LedgerProposalRepositoryImpl(
     private suspend fun runSession(
         session: Int,
         pczt: Pczt,
-        approval: HardwarePaymentApproval?,
+        approval: HardwarePaymentApproval,
     ) {
         try {
-            val account = approval?.account ?: accountDataSource.getSelectedAccount()
+            val account = approval.account
             if (account !is LedgerAccount || !account.isBound) {
                 Twig.warn { "Ledger signing: the selected account has no Ledger binding" }
                 publish(session, LedgerSigningState.Failed(LedgerIssue.unbound))
@@ -381,7 +340,7 @@ class LedgerProposalRepositoryImpl(
     /**
      * Looks for the device and connects to it. Returns false once the session has failed on the way.
      */
-    private suspend fun scanAndConnect(session: Int, approval: HardwarePaymentApproval?): Boolean {
+    private suspend fun scanAndConnect(session: Int, approval: HardwarePaymentApproval): Boolean {
         val device = scan(session) ?: return false
         requireApproval(session, approval)
         return connect(session, device)
@@ -572,12 +531,11 @@ class LedgerProposalRepositoryImpl(
         }
     }
 
-    private fun canSign(session: Int, approval: HardwarePaymentApproval?) = synchronized(lock) {
-        generation == session && (approval == null ||
-            (hardwarePayments.find(approval.id) === approval && approval.quoteAllowsSigning()))
+    private fun canSign(session: Int, approval: HardwarePaymentApproval) = synchronized(lock) {
+        generation == session && hardwarePayments.find(approval.id) === approval && approval.quoteAllowsSigning()
     }
 
-    private fun requireApproval(session: Int, approval: HardwarePaymentApproval?) {
+    private fun requireApproval(session: Int, approval: HardwarePaymentApproval) {
         if (!canSign(session, approval)) throw LedgerApprovalExpiredException()
     }
 
@@ -585,7 +543,7 @@ class LedgerProposalRepositoryImpl(
         session: Int,
         pczt: Pczt,
         account: LedgerAccount,
-        approval: HardwarePaymentApproval?,
+        approval: HardwarePaymentApproval,
     ) {
         requireApproval(session, approval)
         Twig.info { "Ledger signing: stage Preparing" }
@@ -596,7 +554,7 @@ class LedgerProposalRepositoryImpl(
             }
         synchronized(lock) {
             if (generation != session) return
-            if (recordSignature(approval, signed)) {
+            if (hardwarePayments.acceptSignature(approval, signed)) {
                 Twig.info { "Ledger signing: stage Signed" }
                 signingState.value = LedgerSigningState.Signed
             } else {
@@ -605,23 +563,9 @@ class LedgerProposalRepositoryImpl(
         }
     }
 
-    private fun recordSignature(approval: HardwarePaymentApproval?, signed: Pczt): Boolean {
-        if (approval != null) return hardwarePayments.acceptSignature(approval, signed)
-        pcztWithSignatures = signed
-        return true
-    }
-
     override fun selectDevice(identifier: String) {
         if (signingState.value !is LedgerSigningState.Selecting) return
         selection?.complete(identifier)
-    }
-
-    override fun retry() {
-        if (signingState.value !is LedgerSigningState.Failed) return
-        sessionJob?.cancel()
-        sessionJob = null
-        signingState.update { null }
-        startSigning()
     }
 
     /**
@@ -638,7 +582,6 @@ class LedgerProposalRepositoryImpl(
         sessionJob?.cancel()
         sessionJob = null
         selection = null
-        pcztWithSignatures = null
         signingState.update { null }
         synchronized(lock) { scheduleLinkClose() }
     }
@@ -652,77 +595,8 @@ class LedgerProposalRepositoryImpl(
             }
     }
 
-    override fun failSignedSessionWithoutProposal() {
-        synchronized(lock) {
-            if (signingState.value == LedgerSigningState.Signed) {
-                signingState.value = LedgerSigningState.Failed(LedgerIssue.unknownWithoutRetry)
-            }
-        }
-    }
-
-    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
-    override suspend fun submit(): SubmitResult =
-        scope
-            .async {
-                val transactionProposal = transactionProposal.value
-                val pcztWithSignatures = pcztWithSignatures
-
-                if (transactionProposal == null || pcztWithSignatures == null) {
-                    val cause = IllegalStateException("Transaction proposal is null")
-                    submitState.update { SubmitProposalState.Result(SubmitResult.Error(cause)) }
-                    throw cause
-                } else {
-                    submitState.update { SubmitProposalState.Submitting }
-                    try {
-                        val prepared = checkNotNull(hardwarePayments.preparedPayment()) {
-                            "The payment has no signing preparation."
-                        }
-                        val pcztWithProofs = prepared.awaitProofs()
-                        check(prepared.proposal === transactionProposal &&
-                            hardwarePayments.preparedPayment() === prepared) {
-                            "The prepared payment changed."
-                        }
-                        if (transactionProposal is SwapTransactionProposal) {
-                            ZecSwapComposition.validate(transactionProposal.quote)
-                        }
-                        val result =
-                            proposalDataSource.submitTransaction(
-                                pcztWithProofs = pcztWithProofs,
-                                pcztWithSignatures = pcztWithSignatures
-                            )
-                        submitState.update { SubmitProposalState.Result(result) }
-                        result
-                    } catch (e: Exception) {
-                        val result = SubmitResult.Error(e)
-                        submitState.update { SubmitProposalState.Result(result) }
-                        throw e
-                    }
-                }
-            }.await()
-
-    @Suppress("TooGenericExceptionCaught")
-    override suspend fun submitHardwarePayment(
-        approval: HardwarePaymentApproval,
-        admission: PaymentSubmissionAdmission,
-    ): SubmitResult {
-        check(hardwarePayments.hasSignature(approval)) { "The approved payment has no signature." }
-        submitState.value = SubmitProposalState.Submitting
-        return try {
-            hardwarePayments.submit(approval, admission).also {
-                if (transactionProposal.value === approval.proposal) submitState.value = SubmitProposalState.Result(it)
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (transactionProposal.value === approval.proposal) {
-                submitState.value = SubmitProposalState.Result(SubmitResult.Error(error))
-            }
-            throw error
-        }
-    }
-
     override fun finishApprovedSubmission(approval: HardwarePaymentApproval) {
-        hardwarePayments.finish(approval)
+        hardwarePayments.clear(finished = approval)
         synchronized(lock) {
             if (sessionApprovalId == approval.id) cancelSigning()
         }
@@ -730,7 +604,6 @@ class LedgerProposalRepositoryImpl(
 
     override suspend fun getTransactionProposal(): TransactionProposal = transactionProposal.filterNotNull().first()
 
-    override fun getProposalPCZT(): Pczt? = hardwarePayments.preparedPayment()?.pczt
 
     override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
         if (transactionProposal.value === expected) clearCurrent()
@@ -745,7 +618,6 @@ class LedgerProposalRepositoryImpl(
 
         transactionProposal.update { null }
         submitState.update { null }
-        pcztWithSignatures = null
     }
 
     private val isIdle: Boolean

@@ -24,7 +24,7 @@ internal fun SelectSwapABRecipientScreen(
         val contacts by viewModel.contacts.collectAsStateWithLifecycle()
         val state = remember(contacts, visit) { viewModel.render(contacts, visit) }
         BackHandler { state.onBack() }
-        AddressBookView(state = state)
+        AddressBookView(state = state, visit = visit)
     }
 }
 

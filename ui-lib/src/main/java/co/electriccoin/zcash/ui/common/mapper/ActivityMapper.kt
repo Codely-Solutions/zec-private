@@ -68,16 +68,14 @@ class ActivityMapper {
                     isShielded = isTransactionShielded(data),
                     value = getTransactionValue(data),
                     onClick = { onTransactionClick(data.transaction) },
-                    isUnread = isTransactionUnread(data, restoreTimestamp),
+                    isUnread = data.isUnread(restoreTimestamp),
                     onDisplayed = { onDisplayed(data) }
                 )
             }
         }
 
     private fun getSwapValue(data: ActivityData.BySwap): StyledStringResource {
-        val destination = data.swap.destination
-        val ticker = if (destination is ZecSimpleSwapAsset) CURRENCY_TICKER else destination.tokenTicker
-        return stringResByCurrencyNumber(data.swap.amountOutFormatted, ticker).withStyle(
+        return data.activityAmount().withStyle(
             StyledStringStyle(
                 color =
                     when (data.swap.status) {
@@ -91,8 +89,11 @@ class ActivityMapper {
     private fun getSwapTitle(data: ActivityData.BySwap): StringResource =
         stringRes(
             when (data.swap.status) {
-                PENDING -> if (data.swap.fundingNotSubmitted) R.string.private_swap_funding_not_sent
-                else R.string.transaction_history_swapping
+                PENDING -> when {
+                    data.swap.unverifiedPayment -> R.string.private_payment_unverified
+                    data.swap.fundingNotSubmitted -> R.string.private_swap_funding_not_sent
+                    else -> R.string.transaction_history_swapping
+                }
                 INCOMPLETE_DEPOSIT, PROCESSING -> R.string.transaction_history_swapping
                 SUCCESS -> R.string.swapStatus_swapped
                 REFUNDED -> R.string.swapStatus_swapRefunded
@@ -114,20 +115,6 @@ class ActivityMapper {
                 EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_receive_failed
             }
         }
-
-    private fun isTransactionUnread(data: ActivityData.ByTransaction, restoreTimestamp: Instant): Boolean {
-        val transactionDateTime = data.transaction.timestamp?.atZone(ZoneId.systemDefault())
-        val hasMemo = data.transaction.memoCount > 0
-        val transactionDate = transactionDateTime?.toLocalDate() ?: LocalDate.now()
-        val restoreDate = restoreTimestamp.atZone(ZoneId.systemDefault()).toLocalDate()
-
-        return if (hasMemo && transactionDate < restoreDate) {
-            false
-        } else {
-            val transactionMetadata = data.metadata
-            hasMemo && transactionMetadata.isRead.not()
-        }
-    }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun getTransactionBigIcon(data: ActivityData.ByTransaction) =
@@ -276,7 +263,13 @@ class ActivityMapper {
                             when (status) {
                                 INCOMPLETE_DEPOSIT,
                                 PROCESSING,
-                                PENDING -> stringRes(R.string.transaction_history_paying)
+                                PENDING -> stringRes(
+                                    if (data.metadata.swapMetadata.unverifiedPayment) {
+                                        R.string.private_payment_unverified
+                                    } else {
+                                        R.string.transaction_history_paying
+                                    }
+                                )
 
                                 SUCCESS -> stringRes(R.string.swapStatus_paid)
 
@@ -324,30 +317,6 @@ class ActivityMapper {
 
     @Suppress("CyclomaticComplexMethod")
     private fun getTransactionValue(data: ActivityData.ByTransaction): StyledStringResource {
-        val stringRes =
-            when (data.transaction) {
-                is SendTransaction.Success,
-                is SendTransaction.Failed,
-                is SendTransaction.Pending -> {
-                    if (data.transaction.overview.zip318Kind == Zip318Kind.TRANSFER ||
-                        data.transaction.overview.zip318Kind == Zip318Kind.PREPARATION
-                    ) {
-                        stringRes(data.transaction.amount)
-                    } else {
-                        stringRes("- ") + stringRes(data.transaction.amount)
-                    }
-                }
-
-                is ShieldTransaction.Success,
-                is ShieldTransaction.Failed,
-                is ShieldTransaction.Pending,
-                is ReceiveTransaction.Success,
-                is ReceiveTransaction.Failed,
-                is ReceiveTransaction.Pending -> {
-                    stringRes(data.transaction.amount)
-                }
-            }
-
         val color =
             when (data.transaction) {
                 is ReceiveTransaction.Success -> {
@@ -401,8 +370,27 @@ class ActivityMapper {
                 }
             }
 
-        return stringRes.withStyle(StyledStringStyle(color = color))
+        return data.activityAmount().withStyle(StyledStringStyle(color = color))
     }
 }
 
 private const val MONTH_THRESHOLD = 30
+
+internal fun ActivityData.activityAmount(): StringResource = when (this) {
+    is ActivityData.BySwap -> {
+        val destination = swap.destination
+        val ticker = if (destination is ZecSimpleSwapAsset) CURRENCY_TICKER else destination.tokenTicker
+        stringResByCurrencyNumber(swap.amountOutFormatted, ticker)
+    }
+    is ActivityData.ByTransaction -> {
+        val amount = stringRes(transaction.amount)
+        if (transaction is SendTransaction) {
+            when (transaction.overview.zip318Kind) {
+                Zip318Kind.TRANSFER, Zip318Kind.PREPARATION -> amount
+                else -> stringRes("- ") + amount
+            }
+        } else {
+            amount
+        }
+    }
+}

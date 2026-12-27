@@ -2,11 +2,17 @@
 
 package co.electriccoin.zcash.ui.screen.send
 
+import android.app.ActivityManager
+import android.content.Context
+import cash.z.ecc.android.sdk.model.TransactionSizeBound
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +28,6 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
@@ -40,11 +45,14 @@ import co.electriccoin.zcash.ui.screen.scan.PaymentScanActions
 import co.electriccoin.zcash.ui.screen.scan.hasScanCamera
 import co.electriccoin.zcash.ui.screen.send.ext.Saver
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
-import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
+import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import co.electriccoin.zcash.ui.screen.send.view.Send
+import kotlinx.coroutines.flow.collectLatest
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
@@ -136,7 +144,6 @@ internal fun WrapSend(
 
     val recipientAddressState = viewModel.recipientAddressState.collectAsStateWithLifecycle().value
 
-    val observeClearSend = koinInject<ObserveClearSendUseCase>()
     val prefillSend = koinInject<PrefillSendUseCase>()
 
     // Amount computation:
@@ -147,7 +154,7 @@ internal fun WrapSend(
                 AmountState.newFromZec(
                     value = zecSend?.amount?.toZecString(NUMBER_FORMAT_LOCALE) ?: "",
                     fiatValue = "",
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
+                    isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
                     exchangeRateState = exchangeRateState,
                 )
             )
@@ -155,25 +162,8 @@ internal fun WrapSend(
     // New amount state based on the recipient address type (e.g. shielded supports zero funds sending and
     // transparent not)
     LaunchedEffect(recipientAddressState, exchangeRateState) {
-        setAmountState(
-            if (amountState.value.getString(context).isNotBlank() ||
-                amountState.fiatValue.getString(context).isBlank()
-            ) {
-                AmountState.newFromZec(
-                    value = amountState.value.getString(context),
-                    fiatValue = amountState.fiatValue.getString(context),
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-                    exchangeRateState = exchangeRateState,
-                    lastFieldChangedByUser = amountState.lastFieldChangedByUser,
-                )
-            } else {
-                AmountState.newFromFiat(
-                    fiatValue = amountState.fiatValue.getString(context),
-                    isTransparentOrTextRecipient = recipientAddressState.type.isPublicRecipient,
-                    exchangeRateState = exchangeRateState,
-                )
-            }
-        )
+        val publicRecipient = recipientAddressState.paymentType.isPublicRecipient
+        setAmountState(amountState.refreshSend(context, publicRecipient, exchangeRateState))
     }
 
     // Memo computation:
@@ -182,57 +172,14 @@ internal fun WrapSend(
             mutableStateOf(MemoState.new(zecSend?.memo?.value ?: ""))
         }
 
-    LaunchedEffect(Unit) {
-        observeClearSend().collect {
-            setSendStage(SendStage.Form)
-            setZecSend(null)
-            viewModel.onRecipientAddressChanged(RecipientAddressState.new("", null))
-            setAmountState(
-                AmountState.newFromZec(
-                    value = "",
-                    fiatValue = "",
-                    isTransparentOrTextRecipient = false,
-                    exchangeRateState = exchangeRateState,
-                )
-            )
-            setMemoState(MemoState.new(""))
-        }
-    }
-
-    LaunchedEffect(sendEntryId, sendArguments.prefillToken) {
-        prefillSend.observe(sendEntryId, sendArguments.prefillToken).collect { draft ->
-            when (val it = draft.data) {
-                is PrefillSendData.All -> {
-                    val type = viewModel.acceptPrefill(it.address.orEmpty(), draft.permits, wholeDraft = true)
-                        ?: return@collect
-                    setSendStage(SendStage.Form)
-                    setZecSend(null)
-
-                    val fee = it.fee
-                    val value =
-                        when {
-                            fee == null -> it.amount
-                            fee > it.amount -> it.amount
-                            else -> it.amount - fee
-                        }
-
-                    setAmountState(
-                        AmountState.newFromZec(
-                            value = stringRes(value, TickerLocation.HIDDEN).getString(context),
-                            fiatValue = amountState.fiatValue.getString(context),
-                            isTransparentOrTextRecipient = type.isPublicRecipient,
-                            exchangeRateState = exchangeRateState,
-                        )
-                    )
-                    setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
-                }
-
-                is PrefillSendData.FromAddressScan -> {
-                    viewModel.acceptPrefill(it.address, draft.permits) ?: return@collect
-                    setSendStage(SendStage.Form)
-                    setZecSend(null)
-                }
-            }
+    ApplySendPrefill(
+        sendEntryId, sendArguments.prefillToken, prefillSend, viewModel, exchangeRateState,
+    ) { data, amount ->
+        setSendStage(SendStage.Form)
+        setZecSend(null)
+        if (data is PrefillSendData.All && amount != null) {
+            setAmountState(amount)
+            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
         }
     }
 
@@ -259,6 +206,10 @@ internal fun WrapSend(
         CircularScreenProgressIndicator()
     } else {
         val renderedForm = viewModel.formRevision
+        val emptyAmount = amountState.value.isEmpty() && amountState.fiatValue.isEmpty()
+        val canSweep = selectedAccount is ZodlAccount &&
+            (selectedAccount.spendableShieldedBalance?.value ?: 0L) > 0L &&
+            recipientAddressState.address != DonationPolicy.recipient()
         Send(
             balanceWidgetState = balanceWidgetState,
             sendStage = sendStage,
@@ -268,6 +219,17 @@ internal fun WrapSend(
                         newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
                     )
                 }
+            },
+            onReviewMax = if (canSweep && emptyAmount && recipientAddressState.maxMemo(memoState) != null) {
+                {
+                    capturePaymentOrigin(selectedAccount)?.let { origin ->
+                        viewModel.reviewShieldedMax(
+                            recipientAddressState, memoState, origin, renderedForm, context::provingBound, setSendStage
+                        )
+                    }
+                }
+            } else {
+                null
             },
             onBack = onBackAction,
             onQrScannerOpen = goToQrScanner,
@@ -292,4 +254,44 @@ internal fun WrapSend(
             zashiMainTopAppBarState = zashiMainTopAppBarState
         )
     }
+}
+
+@Composable
+internal fun ApplySendPrefill(
+    entryId: String,
+    token: String?,
+    prefill: PrefillSendUseCase,
+    viewModel: SendViewModel,
+    rate: ExchangeRateState,
+    apply: (PrefillSendData, AmountState?) -> Unit,
+) {
+    val context = LocalContext.current
+    val latestRate by rememberUpdatedState(rate)
+    val deliver by rememberUpdatedState(apply)
+    LaunchedEffect(entryId, token, prefill, viewModel) {
+        prefill.observe(entryId, token).collectLatest { draft ->
+            val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
+            val amount = (draft.data as? PrefillSendData.All)?.let { data ->
+                val fee = data.fee
+                val value = if (fee == null || fee > data.amount) data.amount else data.amount - fee
+                AmountState.newFromZec(
+                    value = stringRes(value, TickerLocation.HIDDEN).getString(context),
+                    fiatValue = "",
+                    isTransparentOrTextRecipient = type.isPublicRecipient,
+                    exchangeRateState = latestRate,
+                )
+            }
+            deliver(draft.data, amount)
+        }
+    }
+}
+
+private const val MEMORY_RESERVE_DIVISOR = 5L
+
+private fun Context.provingBound(): TransactionSizeBound {
+    val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val available = if (manager.isLowRamDevice) 0L else ActivityManager.MemoryInfo().apply {
+        manager.getMemoryInfo(this)
+    }.availMem
+    return TransactionSizeBound.forProvingMemory(available - available / MEMORY_RESERVE_DIVISOR)
 }

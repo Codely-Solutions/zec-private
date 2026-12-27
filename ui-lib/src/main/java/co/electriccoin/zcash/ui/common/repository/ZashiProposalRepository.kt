@@ -33,18 +33,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 
-interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePaymentSubmission {
-    val transactionProposal: StateFlow<TransactionProposal?>
+interface MigrationSweepRepository : OwnedPaymentDraftRepository, ProposalStateSource {
+    /** Publish the reviewed immediate migration through the ordinary signing and payment progress flow. */
+    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
+}
 
+interface ZashiProposalRepository : MigrationSweepRepository, SoftwarePaymentSubmission {
     val isShielding: Boolean
-
-    val submitState: StateFlow<SubmitProposalState?>
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun createProposal(zecSend: ZecSend): RegularTransactionProposal
@@ -63,13 +62,6 @@ interface ZashiProposalRepository : OwnedPaymentDraftRepository, SoftwarePayment
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
     suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult
 
-    /**
-     * Adopt an already-built IMMEDIATE send-max migration [proposal] as the current transaction, so
-     * the migration sweep goes through the shared submit + Transaction Progress pipeline exactly
-     * like a regular send (mirrors [KeystoneProposalRepository.setMigrationSweepProposal]).
-     */
-    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
-
     suspend fun getTransactionProposal(): TransactionProposal
 
     fun clear()
@@ -82,8 +74,6 @@ interface OwnedPaymentDraftRepository {
 }
 
 interface SoftwarePaymentSubmission {
-    suspend fun submit(): SubmitResult
-
     suspend fun submitApproved(
         expected: TransactionProposal,
         admission: PaymentSubmissionAdmission,
@@ -174,17 +164,15 @@ class ZashiProposalRepositoryImpl(
     }
 
     override fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi) {
-        transactionProposal.update { MigrationSweepTransactionProposal(amount, proposal) }
+        replaceProposal(MigrationSweepTransactionProposal(amount, proposal))
     }
 
     override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
         val previous = transactionProposal.value
         val prepared = proposalDataSource.preparePayment(owner, draft)
-        transactionProposal.publishOwnedPayment(owner, previous, prepared)
+        transactionProposal.publishOwnedPayment(owner, previous, prepared) { submitState.value = null }
         return prepared
     }
-
-    override suspend fun submit(): SubmitResult = submitInternal(null, null)
 
     override suspend fun submitApproved(
         expected: TransactionProposal,
@@ -209,61 +197,51 @@ class ZashiProposalRepositoryImpl(
         )
     }
 
-    @Suppress("TooGenericExceptionCaught", "UseCheckOrError")
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun submitInternal(
-        expected: TransactionProposal?,
-        admission: PaymentSubmissionAdmission?,
-    ): SubmitResult = scope
-            .async {
-                val transactionProposal = expected ?: transactionProposal.value
-                if (transactionProposal == null) {
-                    val cause = IllegalStateException("Transaction proposal is null")
-                    submitState.update { SubmitProposalState.Result(SubmitResult.Error(cause)) }
-                    throw cause
-                } else {
-                    submitState.update { SubmitProposalState.Submitting }
-                    try {
-                        val signer = zashiSpendingKeyDataSource.paymentSigner()
-                        if (transactionProposal is RegularTransactionProposal && transactionProposal.isDonation) {
-                            require(transactionProposal.destination.address ==
-                                DonationPolicy.recipient())
-                            DonationPolicy.requireShielded(
-                                transactionProposal.proposal,
-                                ZecSend(
-                                    transactionProposal.destination,
-                                    transactionProposal.amount,
-                                    transactionProposal.memo,
-                                    null
-                                )
-                            )
-                        }
-                        if (transactionProposal is SwapTransactionProposal) {
-                            ZecSwapComposition.validate(transactionProposal.quote)
-                        }
-                        val result = if (admission == null) {
-                            proposalDataSource.submitTransaction(transactionProposal.proposal, signer)
-                        } else {
-                            val payment = ApprovedSdkPayment.Software(transactionProposal.proposal, signer)
-                            proposalDataSource.submitApprovedTransaction(payment, admission)
-                        }
-                        submitState.update { SubmitProposalState.Result(result) }
-                        result
-                    } catch (e: Exception) {
-                        submitState.update { SubmitProposalState.Result(SubmitResult.Error(e)) }
-                        throw e
-                    }
-                }
-            }.await()
+        expected: TransactionProposal,
+        admission: PaymentSubmissionAdmission,
+    ): SubmitResult = scope.async {
+        synchronized(transactionProposal) {
+            check(transactionProposal.value === expected) { "The reviewed payment is no longer current" }
+            submitState.value = SubmitProposalState.Submitting
+        }
+        try {
+            val signer = zashiSpendingKeyDataSource.paymentSigner()
+            check(transactionProposal.value === expected) { "The reviewed payment is no longer current" }
+            if (expected is RegularTransactionProposal && expected.isDonation) {
+                require(expected.destination.address == DonationPolicy.recipient())
+                DonationPolicy.requireShielded(
+                    expected.proposal,
+                    ZecSend(expected.destination, expected.amount, expected.memo, null)
+                )
+            }
+            if (expected is SwapTransactionProposal) ZecSwapComposition.validate(expected.quote)
+            val payment = ApprovedSdkPayment.Software(expected.proposal, signer)
+            proposalDataSource.submitApprovedTransaction(payment, admission).also {
+                publishResult(expected, it)
+            }
+        } catch (e: Exception) {
+            publishResult(expected, SubmitResult.Error(e))
+            throw e
+        }
+    }.await()
+
+    private fun publishResult(expected: TransactionProposal, result: SubmitResult) = synchronized(transactionProposal) {
+        if (transactionProposal.value === expected) submitState.value = SubmitProposalState.Result(result)
+    }
 
     override suspend fun getTransactionProposal(): TransactionProposal = transactionProposal.filterNotNull().first()
 
-    override fun clear() {
-        transactionProposal.update { null }
-        submitState.update { null }
+    override fun clear() = replaceProposal(null)
+
+    private fun replaceProposal(next: TransactionProposal?) = synchronized(transactionProposal) {
+        transactionProposal.value = next
+        submitState.value = null
     }
 
     override fun clear(expected: TransactionProposal) = synchronized(transactionProposal) {
-        if (transactionProposal.value === expected) transactionProposal.value = null
+        if (transactionProposal.value === expected) clear()
     }
 
     private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {
@@ -271,15 +249,15 @@ class ZashiProposalRepositoryImpl(
             try {
                 block()
             } catch (e: TransactionProposalNotCreatedException) {
-                Twig.error(e) { "Unable to create proposal" }
-                transactionProposal.update { null }
+                Twig.error { "Unable to create proposal" }
+                clear()
                 throw e
             } catch (e: InsufficientFundsException) {
-                Twig.error(e) { "Insufficient funds" }
-                transactionProposal.update { null }
+                Twig.error { "Insufficient funds" }
+                clear()
                 throw e
             }
-        transactionProposal.update { proposal }
+        replaceProposal(proposal)
         return proposal
     }
 }

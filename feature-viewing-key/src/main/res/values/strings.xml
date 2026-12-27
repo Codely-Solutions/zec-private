@@ -60,7 +60,9 @@
     <string name="view_only_remove_account">Remove Account</string>
 
     <string name="view_only_remove_title">Remove this account?</string>
-    <string name="view_only_remove_message">Removing this account clears its data from ZEC Private on this device, but your address book contacts and other account metadata are kept. Removing the account does not remove the on-chain history. You can bring it back anytime by re-adding the account.</string>
+    <string name="view_only_remove_named_title">Remove “%1$s”?</string>
+    <string name="view_only_remove_message">You’ll need the full viewing key to add this account again. Removing it from this device keeps your contacts, account metadata and on-chain history.</string>
     <string name="view_only_remove_cancel">Cancel</string>
     <string name="view_only_remove_biometric_message">Confirm to remove this account</string>
+    <string name="view_only_gift_destination">This gift goes to %1$s, a view-only account. You can see the funds here but cannot spend them from this account. The amount shown is after fees.</string>
 </resources>

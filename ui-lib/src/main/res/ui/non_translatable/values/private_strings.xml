@@ -1,12 +1,12 @@
 <resources>
-    <string name="private_wallet_transaction_fee" translatable="false">Zcash network fee</string>
-    <string name="private_provider_costs" translatable="false">NEAR platform fee</string>
-    <string name="private_provider_costs_included" translatable="false">0.25%% included in quote</string>
-    <string name="private_quoted_output" translatable="false">Quoted output</string>
-    <string name="private_minimum_received" translatable="false">Minimum received: %1$s</string>
-    <string name="private_provider_output" translatable="false">Provider output</string>
-    <string name="private_estimated_output" translatable="false">Quoted output (execution unavailable)</string>
-    <string name="private_total_zec_to_spend" translatable="false">Total ZEC to spend</string>
+    <string name="private_wallet_transaction_fee">Zcash network fee</string>
+    <string name="private_provider_costs">NEAR platform fee</string>
+    <string name="private_provider_costs_included">0.25%% included in quote</string>
+    <string name="private_quoted_output">Quoted output</string>
+    <string name="private_minimum_received">Minimum received: %1$s</string>
+    <string name="private_provider_output">Provider output</string>
+    <string name="private_estimated_output">Quoted output (execution unavailable)</string>
+    <string name="private_total_zec_to_spend">Total ZEC to spend</string>
     <string name="private_support_title">Support development</string>
     <string name="private_support_addresses">Donation addresses ↗</string>
     <string name="private_support_amount">Donation amount</string>
@@ -37,6 +37,7 @@
     <string name="private_review_unavailable_message">Go back to prepare the payment again.</string>
     <string name="private_progress_unavailable_title">Payment progress unavailable</string>
     <string name="private_progress_unavailable_message">Check Activity before trying this payment again.</string>
+    <string name="private_submission_incomplete">Submission incomplete</string>
     <string name="private_progress_open_activity">Open Activity</string>
     <string name="private_swap_funding_not_sent">Funding not sent</string>
     <string name="private_swap_slippage_precision">Enter a percentage from 0 to 30 with up to two decimal places.</string>

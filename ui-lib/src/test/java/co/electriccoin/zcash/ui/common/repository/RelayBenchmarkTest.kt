@@ -14,10 +14,17 @@ import kotlin.test.assertSame
 
 class RelayBenchmarkTest {
     @Test
-    fun relayWithdrawsEvenAnAlreadyAvailableBenchmarkEngine() = runTest {
+    fun onlyABundledWalletCanExposeTheBenchmarkEngine() = runTest {
         val engine = mockk<Synchronizer>()
         val wallet = MutableStateFlow<PersistableWallet?>(null)
-        val engines = benchmarkEngines(MutableStateFlow(engine), wallet)
+        val bundled = LightWalletEndpoint("zec.rocks", 443, true)
+        val engines = benchmarkEngines(MutableStateFlow(engine), wallet, listOf(bundled))
+        assertNull(engines.first())
+        wallet.value = mockk { every { endpoint } returns bundled }
+        assertSame(engine, engines.first())
+        wallet.value = mockk { every { endpoint } returns LightWalletEndpoint("custom.example", 443, true) }
+        assertNull(engines.first())
+        wallet.value = mockk { every { endpoint } returns bundled }
         assertSame(engine, engines.first())
         wallet.value = mockk {
             every { endpoint } returns LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)

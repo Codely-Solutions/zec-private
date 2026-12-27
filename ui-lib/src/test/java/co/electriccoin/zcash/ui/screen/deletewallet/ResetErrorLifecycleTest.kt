@@ -83,6 +83,41 @@ class ResetErrorLifecycleTest {
     }
 
     @Test
+    fun cancelledOrReplacedSheetsCannotStartResetOrDismissANewerReview() = runTest {
+        val reset = mockk<ResetZashiUseCase>(relaxUnitFun = true)
+        every { reset.isPending } returns MutableStateFlow(false)
+        every { reset.isRunning } returns MutableStateFlow(false)
+        every { reset.failedAttempt } returns MutableStateFlow(null)
+        val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
+        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors, AppAccessSession().apply { unlock() })
+        try {
+            val start = assertNotNull(vm.state.value.content).buttonState.onClick
+            start()
+            val old = vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            assertNotNull(old)
+            old.onBack()
+            old.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { reset(any(), any(), any()) }
+            start()
+            val fresh = vm.state.first {
+                it.content?.confirmationDialog != null && it.content.confirmationDialog !== old
+            }.content?.confirmationDialog
+            old.onBack()
+            old.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { reset(any(), any(), any()) }
+            assertNotNull(fresh).primaryAction.onClick()
+            runCurrent()
+            fresh.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { reset(true, any(), any()) }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun pendingScreenAndFailureButtonsKeepTheirOriginalGrant() = runTest {
         val failure = ResetZashiUseCase.PendingResetFailure(requiresRestart = false)
         val reset = mockk<ResetZashiUseCase>()

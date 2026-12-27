@@ -6,8 +6,6 @@ import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepository
 import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRepositoryImpl
-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
-import co.electriccoin.zcash.ui.common.repository.ConfigurationRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.EphemeralAddressRepository
 import co.electriccoin.zcash.ui.common.repository.EphemeralAddressRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.EvaluationInterval
@@ -24,8 +22,6 @@ import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.MINIMUM_EVALUATION_INTERVAL
-import co.electriccoin.zcash.ui.common.repository.MockOrchardBalanceRepository
-import co.electriccoin.zcash.ui.common.repository.MockOrchardBalanceRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
@@ -47,8 +43,7 @@ val repositoryModule =
     module {
         single { AppUpdateRepository(get(), get()) }
         singleOf(::WalletRepositoryImpl) bind WalletRepository::class
-        singleOf(::ConfigurationRepositoryImpl) bind ConfigurationRepository::class
-        singleOf(::ExchangeRateRepositoryImpl) bind ExchangeRateRepository::class
+        single { ExchangeRateRepositoryImpl(get(), get(), get(), get()) } bind ExchangeRateRepository::class
         singleOf(::FiatCurrencyRepositoryImpl) bind FiatCurrencyRepository::class
         singleOf(::BiometricRepositoryImpl) bind BiometricRepository::class
         singleOf(::KeystoneProposalRepositoryImpl) bind KeystoneProposalRepository::class
@@ -62,7 +57,6 @@ val repositoryModule =
         singleOf(::AutomaticServerRepositoryImpl) bind AutomaticServerRepository::class
         singleOf(::SwapRepositoryImpl) bind SwapRepository::class
         singleOf(::EphemeralAddressRepositoryImpl) bind EphemeralAddressRepository::class
-        singleOf(::MockOrchardBalanceRepositoryImpl) bind MockOrchardBalanceRepository::class
         singleOf(::GiftCardRepositoryImpl) bind GiftCardRepository::class
         singleOf(::GiftCardLinkStoreImpl) bind GiftCardLinkStore::class
     }

@@ -36,6 +36,16 @@ class LiveMigrationSnapshotTest {
             .toSnapshot(estimatedTip = tip, secondsPerBlock = 75L, nu7ActivationHeight = null, nowEpochSeconds = now)
 
     @Test
+    fun missingEstimateProjectsExpiryFromScannedTip() {
+        val states = MigrationTransferStates(
+            transfers = listOf(transfer(1, tip - 2, expiry = tip - 1)),
+            tipHeight = tip,
+        )
+        val plan = states.toSnapshot(-1L, 75L, now, null)
+        assertEquals(now - 75L, plan.transfers.single().expiryAt?.epochSeconds)
+    }
+
+    @Test
     fun `characterization pin of pre-NU7 75s - scheduledAt is now plus block delta times 75`() {
         // NU7: revisit - spans activation once helper is height-aware
         val t = snapshot(transfer(id = 1, scheduled = tip + 100)).transfers.single()

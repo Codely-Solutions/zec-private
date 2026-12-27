@@ -19,8 +19,12 @@ class WalletBackupReminderStore(
         emitAll(preferences().observe(REMINDER_KEY).map(::read))
     }
 
+    internal suspend fun confirm(permits: () -> Boolean): Boolean =
+        preferences().putStringWithRollbackIfAllowed(BACKUP_FLAG, true.toString(), permits)
+
     internal suspend fun postpone(saveConsent: Boolean, now: Instant, permits: () -> Boolean): Boolean {
         val prefs = preferences()
+        if (prefs.getString(BACKUP_FLAG) == true.toString()) return false
         val previous = read(prefs.getString(REMINDER_KEY))
         val nextCount = previous.count.coerceIn(0, Int.MAX_VALUE - 1) + 1
         val values = buildMap {

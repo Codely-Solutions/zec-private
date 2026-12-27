@@ -19,7 +19,7 @@ class FileShareUtilTest {
 
     @Test
     fun approved_share_roots_can_be_read_through_provider() {
-        listOf("zodl_qr_images", "tax_exports", "pczt_exports", "diagnostic_exports").forEach { directory ->
+        listOf("zodl_qr_images", "tax_exports", "diagnostic_exports").forEach { directory ->
             withSyntheticFile(File(context.cacheDir, directory)) { file ->
                 val uri = FileProvider.getUriForFile(context, authority, file)
                 assertEquals("content", uri.scheme)
@@ -34,7 +34,8 @@ class FileShareUtilTest {
     @Test
     fun unrelated_private_files_cannot_obtain_share_uris() {
         val unrelated = listOf(
-            context.filesDir, context.noBackupFilesDir, context.cacheDir, File(context.cacheDir, "zodl_qr_images_other")
+            context.filesDir, context.noBackupFilesDir, context.cacheDir,
+            File(context.cacheDir, "pczt_exports"), File(context.cacheDir, "zodl_qr_images_other")
         )
         unrelated.forEach { directory ->
             withSyntheticFile(directory) { file ->

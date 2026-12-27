@@ -1,19 +1,21 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.spackle.Twig
+import java.io.IOException
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState.NONE
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState.RESTORING
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState.RESYNCING
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 interface WalletSnapshotRepository {
@@ -22,28 +24,51 @@ interface WalletSnapshotRepository {
 
 class WalletSnapshotRepositoryImpl(
     private val synchronizerProvider: SynchronizerProvider,
-    private val walletRestoringStateProvider: WalletRestoringStateProvider
+    private val walletRestoringStateProvider: WalletRestoringStateProvider,
+    private val access: WalletWriteAccess,
 ) : WalletSnapshotRepository {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun init() {
-        scope.launch {
-            synchronizerProvider.synchronizer
-                .flatMapLatest {
-                    if (it == null) {
-                        emptyFlow()
-                    } else {
-                        combine(it.status, walletRestoringStateProvider.observe()) { status, restoringState ->
-                            status to restoringState
+        scope.launch { observeCompletion() }
+    }
+
+    internal suspend fun observeCompletion() {
+        synchronizerProvider.synchronizer.combine(access.admissionChanges) { engine, _ -> engine }
+            .collectLatest { engine ->
+                val owner = access.token()
+                if (engine == null || !access.permits(owner)) return@collectLatest
+                // A stopped SDK can report SYNCED before the wallet summary catches up.
+                combine(
+                    engine.status,
+                    engine.networkHeight,
+                    engine.fullyScannedHeight,
+                    walletRestoringStateProvider.observe(),
+                ) { status, tip, scanned, state ->
+                    val caughtUp = tip != null && scanned != null && scanned >= tip
+                    state.takeIf { status == Synchronizer.Status.SYNCED && caughtUp }
+                }.collect { state ->
+                    if (state == RESTORING || state == RESYNCING || state == NONE) {
+                        try {
+                            finishRestore(engine, owner, state)
+                        } catch (_: IOException) {
+                            Twig.warn { "Could not persist sync completion" }
                         }
                     }
-                }.collect { (status, restoringState) ->
-                    // Once the wallet is fully synced and still in restoring/resyncing state, persist the new state
-                    if (status == Synchronizer.Status.SYNCED && restoringState in listOf(RESTORING, RESYNCING, NONE)) {
-                        walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
-                    }
                 }
+            }
+    }
+
+    private suspend fun finishRestore(engine: Synchronizer, owner: Long, state: WalletRestoringState) {
+        access.write(owner) {
+            if (walletRestoringStateProvider.get() != state || engine.status.first() != Synchronizer.Status.SYNCED) {
+                return@write
+            }
+            val tip = engine.networkHeight.value ?: return@write
+            val scanned = engine.fullyScannedHeight.value ?: return@write
+            if (scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine)) {
+                walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
+            }
         }
     }
 }

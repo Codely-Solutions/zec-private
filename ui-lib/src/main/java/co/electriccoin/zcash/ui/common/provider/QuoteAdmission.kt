@@ -10,13 +10,13 @@ import okhttp3.Interceptor
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-/** Follow a single quote across dispatcher changes, client creation and Ktor retries. */
+/** Follow a quote or status lookup across dispatcher changes, client creation and Ktor retries. */
 internal class QuoteAdmission(val permits: () -> Boolean) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<QuoteAdmission> {
         val attribute = AttributeKey<QuoteAdmission>("QuoteAdmission")
     }
 
-    fun requireCurrent() = check(permits()) { "Quote request no longer current" }
+    fun requireCurrent() = check(permits()) { "Swap request no longer current" }
 }
 
 internal fun Attributes.quoteAllowed() = getOrNull(QuoteAdmission.attribute)?.permits() != false

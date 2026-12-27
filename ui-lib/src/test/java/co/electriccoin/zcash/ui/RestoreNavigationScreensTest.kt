@@ -6,12 +6,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -84,11 +92,20 @@ class RestoreNavigationScreensTest {
             restoredWallet = firstArg<SeedPhrase>().joinToString() == fixture
         }
         install()
-        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
-        openSeedEntry()
-        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
+        val next = pasteAndAwaitNext()
         compose.onNodeWithText(next).performClick()
-        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
+        val height = compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD)
+        height.performTextInput("4294967296")
+        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).assertIsNotEnabled()
+        val invalid = RuntimeEnvironment.getApplication().getString(
+            R.string.restoreWallet_birthday_invalid,
+            co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK.saplingActivationHeight.value.toString(),
+            UInt.MAX_VALUE.toString()
+        )
+        compose.onNodeWithText(invalid).assertIsDisplayed()
+        height.performTextClearance()
+        compose.onNodeWithText(invalid).assertDoesNotExist()
+        height.performTextInput(BIRTHDAY.toString())
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
         compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(restoredWallet) }
@@ -97,12 +114,7 @@ class RestoreNavigationScreensTest {
     @Test
     fun lostRestoreSessionClearsTheDraftAndReturnsToSeedAboveOnboarding() {
         install()
-        openSeedEntry()
-        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
-        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(next).fetchSemanticsNodes().isNotEmpty()
-        }
+        val next = pasteAndAwaitNext()
         val original = compose.runOnIdle {
             val entry = checkNotNull(controller.currentBackStackEntry)
             controller.navigate(RestoreTorArgs("lost-session", BIRTHDAY))
@@ -141,9 +153,7 @@ class RestoreNavigationScreensTest {
     fun aPaymentLinkWaitsWhileTheRestoreDialogAndSeedScreenOwnTheVisit() {
         val request = ExternalPaymentScanRequest()
         install(paymentRequest = request)
-        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
-        openSeedEntry()
-        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
+        val next = pasteAndAwaitNext()
         compose.onNodeWithText(next).performClick()
         compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
@@ -166,13 +176,65 @@ class RestoreNavigationScreensTest {
         }
     }
 
+    @Test
+    fun correctingTheLastWordRestoresNextAfterBackspaceAndSuggestion() {
+        install()
+        val next = pasteAndAwaitNext()
+        val word = fixture.substringAfterLast(' ')
+        val field = compose.onAllNodesWithTag(RestoreSeedTag.SEED_WORD_TEXT_FIELD)[23]
+        field.performTextClearance()
+        compose.onNodeWithText(next).assertDoesNotExist()
+        word.dropLast(1).forEach { field.performTextInput(it.toString()) }
+        field.performTextInput("z")
+        field.performKeyInput { pressKey(Key.Backspace) }
+        val suggestions = compose.onNodeWithTag(RestoreSeedTag.AUTOCOMPLETE_LAYOUT)
+        compose.waitUntil(timeoutMillis = 10_000) { suggestions.isDisplayed() }
+        suggestions.performScrollToNode(hasText(word))
+        compose.onNodeWithText(word).performClick()
+        compose.onNodeWithText(next).performClick()
+        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).assertIsDisplayed()
+    }
+
+    @Test
+    fun unknownBirthdayCanUseTheEarliestHeightWithoutSkippingReview() {
+        val earliest = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK.saplingActivationHeight
+        coEvery { restore(any(), false, earliest) } coAnswers {
+            restoredWallet = firstArg<SeedPhrase>().joinToString() == fixture
+        }
+        install()
+        val next = pasteAndAwaitNext()
+        compose.onNodeWithText(next).performClick()
+        val label = RuntimeEnvironment.getApplication().getString(R.string.restore_earliest_height)
+        val fill = compose.onNodeWithText(label)
+        fill.performClick()
+        fill.assertIsNotEnabled()
+        compose.onNodeWithText(earliest.value.toString()).assertIsDisplayed()
+        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextClearance()
+        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).assertIsNotEnabled()
+        fill.performClick()
+        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
+        compose.runOnIdle { assertTrue(!restoredWallet) }
+        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(restoredWallet) }
+    }
+
+    private fun pasteAndAwaitNext(): String {
+        openSeedEntry()
+        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
+        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(next).fetchSemanticsNodes().isNotEmpty()
+        }
+        return next
+    }
+
     private fun openSeedEntry() {
         compose.onNodeWithTag(OnboardingTags.RESTORE_EXISTING_WALLET).performClick()
         awaitSeedEntry()
     }
 
     private fun awaitSeedEntry() {
-        // The seed form waits for validation and mnemonic suggestions on worker dispatchers.
+        // The dictionary loads asynchronously.
         compose.waitUntil(timeoutMillis = 10_000) { compose.onNodeWithTag(RestoreSeedTag.PASTE).isDisplayed() }
     }
 

@@ -60,7 +60,9 @@
     <string name="view_only_remove_account">Eliminar cuenta</string>
 
     <string name="view_only_remove_title">¿Eliminar esta cuenta?</string>
-    <string name="view_only_remove_message">Al eliminar esta cuenta se borran sus datos de ZEC Private en este dispositivo, pero se conservan tus contactos de la libreta de direcciones y los demás metadatos de la cuenta. Eliminar la cuenta no elimina su historial en la cadena. Puedes recuperarla cuando quieras volviendo a agregar la cuenta.</string>
+    <string name="view_only_remove_named_title">¿Eliminar «%1$s»?</string>
+    <string name="view_only_remove_message">Necesitarás la clave de visualización completa para volver a añadir esta cuenta. Al eliminarla del dispositivo, se conservan tus contactos, los metadatos de la cuenta y su historial en la cadena.</string>
     <string name="view_only_remove_cancel">Cancelar</string>
     <string name="view_only_remove_biometric_message">Confirma para eliminar esta cuenta</string>
+    <string name="view_only_gift_destination">Este regalo se enviará a %1$s, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
 </resources>

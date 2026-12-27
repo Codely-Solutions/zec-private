@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepositoryImpl
-import co.electriccoin.zcash.ui.common.usecase.CancelLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.ConnectLedgerDeviceUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateLedgerAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToLedgerRepairUseCase
@@ -29,9 +28,7 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveLedgerDevicesUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveLedgerSigningStateUseCase
 import co.electriccoin.zcash.ui.common.usecase.OpenLedgerZcashAppUseCase
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
-import co.electriccoin.zcash.ui.common.usecase.RetryLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectLedgerSigningDeviceUseCase
-import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitLedgerProposalUseCase
 import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectVM
 import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedVM
@@ -86,10 +83,7 @@ val featureLedgerModule =
         factoryOf(::OpenLedgerZcashAppUseCase)
         singleOf(::SubmitLedgerProposalUseCase)
         factoryOf(::ObserveLedgerSigningStateUseCase)
-        factoryOf(::StartLedgerSigningUseCase)
         factoryOf(::SelectLedgerSigningDeviceUseCase)
-        factoryOf(::RetryLedgerSigningUseCase)
-        factoryOf(::CancelLedgerSigningUseCase)
         factoryOf(::NavigateToLedgerRepairUseCase)
 
         viewModelOf(::LedgerConnectVM)

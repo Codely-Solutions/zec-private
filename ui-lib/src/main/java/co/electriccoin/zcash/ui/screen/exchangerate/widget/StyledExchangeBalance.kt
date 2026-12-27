@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,12 +24,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.common.wallet.fiatFor
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.compose.ZashiTooltipBox
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.LottieProgress
 import co.electriccoin.zcash.ui.design.component.ShimmerableText
@@ -47,9 +45,6 @@ import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.fixture.ObserveFiatCurrencyResultFixture
-import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.math.MathContext
 import kotlin.time.Clock
 
 @Suppress("LongParameterList", "ComplexCondition")
@@ -65,8 +60,9 @@ fun StyledExchangeBalance(
 ) {
     when (state) {
         is ExchangeRateState.Data -> {
-            if ((state.isStale && !state.isLoading) || (!state.isLoading && state.currencyConversion == null)) {
+            if (!state.isLoading && state.usableConversion() == null) {
                 ExchangeRateUnavailableButton(
+                    state = state,
                     textColor = textColor,
                     style = style,
                     modifier = modifier
@@ -151,19 +147,15 @@ internal fun createExchangeRateText(
     zatoshi: Zatoshi,
     isHideBalances: Boolean
 ): String {
+    val rate = state.usableConversion()
     val currencySymbol = state.expectedCurrency.symbol
     val text =
         if (isHideBalances) {
             "${currencySymbol}${hiddenBalancePlaceholder.getValue()}"
-        } else if (state.currencyConversion != null) {
+        } else if (rate != null) {
             stringResByDynamicCurrencyNumber(
                 amount =
-                    zatoshi
-                        .convertZatoshiToZec()
-                        .multiply(
-                            BigDecimal(state.currencyConversion.priceOfZec),
-                            MathContext.DECIMAL128
-                        ),
+                    rate.fiatFor(zatoshi.convertZatoshiToZec()),
                 ticker = currencySymbol,
                 tickerLocation = TickerLocation.BEFORE
             ).getValue()
@@ -173,53 +165,33 @@ internal fun createExchangeRateText(
     return text
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExchangeRateUnavailableButton(
+    state: ExchangeRateState.Data,
     textColor: Color,
     style: TextStyle,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-    val tooltipState = rememberTooltipState(isPersistent = true)
-    ZashiTooltipBox(
-        state = tooltipState,
-        tooltip = {
-            StyledExchangeUnavailablePopup(
-                onDismissRequest = {
-                    scope.launch {
-                        tooltipState.dismiss()
-                    }
-                },
-            )
-        }
+    TextButton(
+        modifier = modifier,
+        enabled = state.isRefreshEnabled,
+        onClick = state.onRefresh,
+        colors = ButtonDefaults.textButtonColors(contentColor = textColor),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
     ) {
-        TextButton(
-            modifier = modifier,
-            onClick = {
-                scope.launch {
-                    if (tooltipState.isVisible) tooltipState.dismiss() else tooltipState.show()
-                }
-            },
-            colors = ButtonDefaults.textButtonColors(contentColor = textColor),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-        ) {
-            Text(
-                text = stringResource(id = R.string.tooltip_exchangeRate_title),
-                style = style,
-                maxLines = 1,
-                color = textColor
-            )
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Image(
-                modifier = Modifier.align(Alignment.CenterVertically),
-                painter = painterResource(R.drawable.ic_exchange_rate_info),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(textColor)
-            )
-        }
+        Text(
+            modifier = Modifier.weight(1f, fill = false),
+            text = stringResource(id = R.string.tooltip_exchangeRate_title),
+            style = style,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Image(
+            modifier = Modifier.size(16.dp),
+            painter = painterResource(R.drawable.ic_exchange_rate_retry),
+            contentDescription =
+                stringResource(co.electriccoin.zcash.ui.design.R.string.currencyConversion_refreshAction),
+            colorFilter = ColorFilter.tint(if (state.isRefreshEnabled) textColor else ZashiColors.Text.textDisabled),
+        )
     }
 }
 

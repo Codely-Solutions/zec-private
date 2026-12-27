@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.design.component
 
+import co.electriccoin.zcash.ui.design.util.stringRes
 import org.junit.Test
 import java.math.BigDecimal
 import kotlin.test.assertEquals
@@ -22,6 +23,30 @@ class ZashiNumberTextFieldParserTest {
     // region normalizeInput
 
     @Test
+    fun paddingARoundedFiatPreviewDoesNotChangeTheExactTokenAmount() {
+        val exact = BigDecimal("1.234")
+        val field = NumberTextFieldInnerState(
+            innerTextFieldState = InnerTextFieldState(value = stringRes("1.23"), selection = TextSelection.End),
+            amount = exact,
+            lastValidAmount = exact,
+        )
+        listOf("1.23 ", "\u00A01.23", "1.23\u202F", "1.23").forEach { input ->
+            assertEquals(field, field.edited("1.23", input, TextSelection.End))
+        }
+        assertNull(field.edited("1.23", "1.2 3", TextSelection.End).amount)
+        assertEquals(BigDecimal("1.25"), field.edited("1.23", "1.25 ", TextSelection.End).amount)
+    }
+
+    @Test
+    fun longPastedSeparatorRunsAreHandledInOnePass() {
+        val suffix = ".,".repeat(20_000)
+        assertEquals(".", ZashiNumberTextFieldParser.normalizeInput(suffix))
+        assertEquals("1.25", ZashiNumberTextFieldParser.normalizeInput("1.25" + suffix))
+        assertEquals("1234567.", ZashiNumberTextFieldParser.normalizeInput("1,234,567" + suffix))
+    }
+
+
+    @Test
     fun normalizeInput_convertsTypedCommaToPeriod() {
         // Deceptive keyboard: the user types a comma as the decimal separator.
         assertEquals("1.5", ZashiNumberTextFieldParser.normalizeInput("1,5"))
@@ -33,9 +58,14 @@ class ZashiNumberTextFieldParserTest {
     }
 
     @Test
-    fun normalizeInput_stripsAllSpaceVariants() {
-        // NO-BREAK, NARROW NO-BREAK and REGULAR spaces are all removed.
-        assertEquals("1234.56", ZashiNumberTextFieldParser.normalizeInput("1 2 3 4.56"))
+    fun spaceGroupingRequiresCompleteGroupsBeforeTheDecimal() {
+        listOf(" ", "\u00A0", "\u202F").forEach { space ->
+            assertEquals("1234.56", ZashiNumberTextFieldParser.normalizeInput(" 1${space}234,56 "))
+            listOf("1${space}2.34", "1.2${space}34", "1${space}234,567.89").forEach { input ->
+                val normalized = ZashiNumberTextFieldParser.normalizeInput(input)
+                assertNull(ZashiNumberTextFieldParser.toBigDecimalOrNull(normalized))
+            }
+        }
     }
 
     @Test
@@ -87,15 +117,23 @@ class ZashiNumberTextFieldParserTest {
 
     @Test
     fun normalizeInput_allIdenticalSeparators_areGrouping() {
-        // The all-grouping branch: two or more identical separators are all grouping and removed.
+        // Western and Indian grouping are both accepted.
         mapOf(
             "1,234,567" to "1234567",
             "1,234,567,890" to "1234567890",
             "1.234.567" to "1234567",
-            "12,34,567" to "1234567", // non-uniform group sizes are still pure grouping
-            "1,,234" to "1234" // repeated separator
+            "12,34,567" to "1234567",
         ).forEach { (input, expected) ->
             assertEquals(expected, ZashiNumberTextFieldParser.normalizeInput(input), "normalizeInput(\"$input\")")
+        }
+    }
+
+    @Test
+    fun invalidGroupingCannotTurnADecimalIntoALargerPayment() {
+        listOf("0.0.1", "1,,234", "1.2,3", "0.000.001", "12,3,45", "1.234,567.89").forEach { raw ->
+            val result = ZashiNumberTextFieldParser.normalizeInput(raw)
+            assertEquals(raw, result)
+            assertNull(ZashiNumberTextFieldParser.toBigDecimalOrNull(result))
         }
     }
 

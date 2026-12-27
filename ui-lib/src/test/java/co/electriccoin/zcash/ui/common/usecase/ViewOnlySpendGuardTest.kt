@@ -15,8 +15,6 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import co.electriccoin.zcash.ui.common.repository.BiometricRepository
-import co.electriccoin.zcash.ui.common.repository.EphemeralAddressRepository
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -86,7 +84,6 @@ class ViewOnlySpendGuardTest {
     private val ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true)
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-    private val biometricRepository = mockk<BiometricRepository>(relaxed = true)
 
     @BeforeTest
     fun setUp() {
@@ -210,68 +207,7 @@ class ViewOnlySpendGuardTest {
             coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.prepareShield(any()) }
             coVerify(exactly = 0) { ledgerProposalPipeline.prepareShield(any()) }
-            coVerify(exactly = 0) { zashiProposalRepository.submit() }
-        }
-
-    @Test
-    fun gapLimitProposalThrows() =
-        runTest {
-            val useCase =
-                CreateIncreaseEphemeralGapLimitProposalUseCase(
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    zashiProposalRepository = zashiProposalRepository,
-                    accountDataSource = accountDataSource,
-                    ephemeralAddressRepository =
-                        mockk<EphemeralAddressRepository> {
-                            coEvery { get() } returns mockk { every { address } returns "t1Ephemeral" }
-                        },
-                )
-
-            assertViewOnly(assertFailsWith { useCase() })
-            assertNoProposalCreated()
-        }
-
-    @Test
-    fun gapLimitSubmitThrows() =
-        runTest {
-            val useCase =
-                SubmitIncreaseEphemeralGapLimitUseCase(
-                    navigationRouter = navigationRouter,
-                    accountDataSource = accountDataSource,
-                    zashiProposalRepository = zashiProposalRepository,
-                    biometricRepository = biometricRepository,
-                    ephemeralAddressRepository = mockk(relaxed = true),
-                )
-
-            assertViewOnly(assertFailsWith { useCase() })
-            coVerify(exactly = 0) { zashiProposalRepository.submit() }
-        }
-
-    @Test
-    fun submitShowsTheUnsupportedErrorWithoutReadingOrSubmittingAProposal() =
-        runTest {
-            val useCase =
-                SubmitProposalUseCase(
-                    navigationRouter = navigationRouter,
-                    accountDataSource = accountDataSource,
-                    zashiProposalRepository = zashiProposalRepository,
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    ledgerProposalPipeline = ledgerProposalPipeline,
-                    ledgerNavigator = mockk(relaxed = true),
-                    biometricRepository = biometricRepository,
-                    swapRepository = mockk(relaxed = true),
-                    metadataRepository = mockk(relaxed = true),
-                    processSwapTransaction = mockk(relaxed = true),
-                    prefillSend = mockk(relaxed = true),
-                    navigateToError = navigateToError,
-                )
-
-            useCase()
-
-            verifyViewOnlyErrorShown()
-            coVerify(exactly = 0) { zashiProposalRepository.getTransactionProposal() }
-            coVerify(exactly = 0) { zashiProposalRepository.submit() }
-            verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
+            coVerify(exactly = 0) { zashiProposalRepository.submitApproved(any(), any()) }
         }
 
     @Test
@@ -328,6 +264,16 @@ class ViewOnlySpendGuardTest {
             verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
             verify(exactly = 0) { swapRepository.requestRefreshAssets() }
         }
+
+    @Test
+    fun spendablePayEntryOpensOnlyThePaymentForm() = runTest {
+        val swaps = mockk<SwapRepository>(relaxed = true)
+        val reject = mockk<RejectIfSelectedAccountCannotSpendUseCase>()
+        coEvery { reject(any()) } returns false
+        NavigateToNearPayUseCase(swaps, navigationRouter, reject)()
+        verify(exactly = 1) { swaps.requestRefreshAssets() }
+        verify(exactly = 1) { navigationRouter.forward(co.electriccoin.zcash.ui.screen.pay.PayArgs) }
+    }
 
     @Test
     fun theSwapEntryOpensBecauseSwappingIntoTheAccountSpendsNothingFromIt() {

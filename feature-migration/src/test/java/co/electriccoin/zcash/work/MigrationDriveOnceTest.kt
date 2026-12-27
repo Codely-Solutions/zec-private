@@ -1,6 +1,17 @@
 package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.AttentionReason
+import cash.z.ecc.android.sdk.CloseableSynchronizer
+import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.mockk.verifySequence
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import java.time.Instant
+import kotlin.test.assertFailsWith
 import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationPeek
 import cash.z.ecc.android.sdk.MigrationProgress
@@ -22,6 +33,76 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class MigrationDriveOnceTest {
+    @Test
+    fun restartedDriverHonorsTheLastCrossingEvenWhenNoWakeWasScheduled() = runTest {
+        val activity = mockk<LastNetworkActivityStorageProvider>()
+        var now = 100L
+        var stored: Long? = null
+        coEvery { activity.recordCrossing(any()) } coAnswers { stored = firstArg<Instant>().epochSecond }
+        val sent = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid".toByteArray())))
+        val result = activity.trackMigrationAttempt(true, { Instant.ofEpochSecond(now) }) {
+            assertEquals(280L, stored)
+            now += 20
+            sent
+        }
+        assertEquals(sent, result)
+        assertEquals(120L, stored)
+        // A different driver starts with no in-memory delay. Only the persistent timestamp remains.
+        assertEquals(BroadcastPreflight.DEFER, decideBroadcastPreflight(false, 179, stored, 60))
+        assertEquals(BroadcastPreflight.BROADCAST, decideBroadcastPreflight(false, 180, stored, 60))
+        now = 145L
+        activity.trackMigrationAttempt(crossing = false) { sent }
+        assertEquals(120L, stored)
+    }
+
+    @Test
+    fun crossingFailsClosedOnStorageFailureAndLeavesAStampOnInterruptedSubmission() = runTest {
+        val activity = mockk<LastNetworkActivityStorageProvider>()
+        coEvery { activity.recordCrossing(any()) } throws java.io.IOException()
+        assertFailsWith<java.io.IOException> {
+            activity.trackMigrationAttempt(crossing = true) { error("must not submit") }
+        }
+        var stored: Long? = null
+        coEvery { activity.recordCrossing(any()) } coAnswers { stored = firstArg<Instant>().epochSecond }
+        var time = 100L
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            activity.trackMigrationAttempt(true, { Instant.ofEpochSecond(time) }) {
+                time += 120
+                throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        assertEquals(BroadcastPreflight.DEFER, decideBroadcastPreflight(false, time + 480, stored, 600))
+        assertEquals(BroadcastPreflight.BROADCAST, decideBroadcastPreflight(false, 880, stored, 600))
+    }
+
+    @Test
+    fun failedOrCancelledStampAlwaysRestoresSyncBeforeAnyBroadcast() = runTest {
+        val sync = mockk<CloseableSynchronizer>(relaxUnitFun = true)
+        val activity = mockk<LastNetworkActivityStorageProvider>()
+        var attempts = 0
+        coEvery { activity.stampNow() } throws java.io.IOException()
+        assertFailsWith<java.io.IOException> { sync.withMigrationPause(activity) { attempts++ } }
+
+        val entered = CompletableDeferred<Unit>()
+        coEvery { activity.stampNow() } coAnswers {
+            entered.complete(Unit)
+            awaitCancellation()
+        }
+        val job = launch { sync.withMigrationPause(activity) { attempts++ } }
+        entered.await()
+        job.cancelAndJoin()
+        assertEquals(0, attempts)
+
+        coEvery { activity.stampNow() } returns Unit
+        assertEquals("sent", sync.withMigrationPause(activity) { "sent" })
+        verifySequence {
+            repeat(3) {
+                sync.pause()
+                sync.resume()
+            }
+        }
+    }
+
     // ── executeWithRetries ────────────────────────────────────────────────────
 
     @Test

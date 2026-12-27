@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,11 +16,11 @@ import kotlinx.coroutines.flow.update
 
 interface MessageAvailabilityDataSource {
     val canShowMessage: Flow<Boolean>
-    val canShowShieldMessage: Flow<Boolean>
+    fun canShowShieldMessage(owner: AccountUuid): Flow<Boolean>
 
     fun onMessageShown()
 
-    fun onShieldingInitiated()
+    fun onShieldingInitiated(account: WalletAccount)
 }
 
 class MessageAvailabilityDataSourceImpl(
@@ -31,12 +33,13 @@ class MessageAvailabilityDataSourceImpl(
             MessageAvailabilityData(
                 isAppInForeground = true,
                 hasMessageBeenShown = false,
-                canShowShieldMessage = true
+                shieldingAccounts = emptySet()
             )
         )
 
     override val canShowMessage: Flow<Boolean> = state.map { it.canShowMessage }.distinctUntilChanged()
-    override val canShowShieldMessage: Flow<Boolean> = state.map { it.canShowShieldMessage }.distinctUntilChanged()
+    override fun canShowShieldMessage(owner: AccountUuid): Flow<Boolean> =
+        state.map { owner !in it.shieldingAccounts }.distinctUntilChanged()
 
     init {
         applicationStateProvider.isInForeground
@@ -46,7 +49,7 @@ class MessageAvailabilityDataSourceImpl(
                         it.copy(
                             isAppInForeground = true,
                             hasMessageBeenShown = false,
-                            canShowShieldMessage = true
+                            shieldingAccounts = emptySet()
                         )
                     }
                 } else {
@@ -63,14 +66,15 @@ class MessageAvailabilityDataSourceImpl(
         state.update { it.copy(hasMessageBeenShown = true) }
     }
 
-    override fun onShieldingInitiated() {
-        state.update { it.copy(canShowShieldMessage = false) }
+    override fun onShieldingInitiated(account: WalletAccount) {
+        val owner = account.sdkAccount.accountUuid
+        state.update { it.copy(shieldingAccounts = it.shieldingAccounts + owner) }
     }
 }
 
 private data class MessageAvailabilityData(
     val isAppInForeground: Boolean,
-    val canShowShieldMessage: Boolean,
+    val shieldingAccounts: Set<AccountUuid>,
     val hasMessageBeenShown: Boolean,
 ) {
     val canShowMessage = isAppInForeground && !hasMessageBeenShown

@@ -1,8 +1,13 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShielded
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwap
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
@@ -11,6 +16,7 @@ import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.withStyle
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,5 +51,71 @@ class SwapDetailAmountRenderTest {
 
         compose.onNodeWithText("0.5").assertIsDisplayed()
         compose.onNodeWithText("$0.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun missingRecipientStillAllowsTransactionDetails() {
+        val state = SendShieldStateFixture.new(contact = null).copy(
+            address = null,
+            onTransactionAddressClick = null,
+            note = stringRes("Stored note"),
+            transactionId = stringRes("synthetic ID"),
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendShielded(state) }
+        }
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+        compose.onNodeWithText("Stored note").assertIsDisplayed()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+    }
+
+    @Test
+    fun missingSwapDepositStillShowsPaymentStatus() {
+        swap(null)
+        compose.onNodeWithText("Deposit · Do not reuse").assertDoesNotExist()
+        compose.onNodeWithText("Status").assertIsDisplayed()
+        compose.onNodeWithText("Sent to").assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Transaction ID").assertIsDisplayed()
+        compose.onNodeWithText("Recipient").assertDoesNotExist()
+    }
+
+    @Test
+    fun historicalDepositCannotBeCopied() {
+        swap("old deposit")
+        compose.onNodeWithText("Deposit · Do not reuse").assertIsDisplayed()
+        compose.onNodeWithText("old deposit").assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    @Test
+    fun uncheckedPaymentShowsItsOwnStatusInsteadOfPending() {
+        swap(null, "Unverified")
+        compose.onNodeWithText("Unverified").assertIsDisplayed()
+    }
+
+    private fun swap(deposit: String?, label: String? = null) {
+        val state = SendSwapState(
+            status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
+            pendingLabel = label?.let { stringRes(it) },
+            message = null,
+            quoteHeader = SwapQuoteHeaderState(from = null, to = null),
+            depositAddress = deposit?.let { stringRes(it).withStyle() },
+            totalFees = null,
+            recipientAddress = null,
+            transactionId = stringRes("synthetic ID"),
+            refundedAmount = null,
+            onTransactionIdClick = {},
+            onRecipientAddressClick = null,
+            maxSlippage = null,
+            note = null,
+            isSlippageRealized = false,
+            isPending = true,
+            completedTimestamp = stringRes("Pending"),
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendSwap(state) }
+        }
     }
 }

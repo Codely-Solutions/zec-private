@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
+import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -99,12 +100,14 @@ fun MigrationRestartView(state: MigrationRestartState) {
                     color = ZashiColors.Text.textTertiary,
                 )
                 Spacer(Modifier.height(24.dp))
-                SummaryCard(state)
-                Spacer(Modifier.height(8.dp))
-                WarningCard(state.warning.getValue())
-                Spacer(Modifier.height(12.dp))
-                Spacer(Modifier.weight(1f))
-                SupportRow(state.support.getValue())
+                state.summary?.let { summary ->
+                    SummaryCard(summary)
+                    Spacer(Modifier.height(8.dp))
+                    WarningCard(summary.warning.getValue())
+                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.weight(1f))
+                    SupportRow(summary.support.getValue())
+                }
                 Spacer(Modifier.height(16.dp))
                 ZashiButton(
                     state = state.nextButton,
@@ -117,7 +120,7 @@ fun MigrationRestartView(state: MigrationRestartState) {
 }
 
 @Composable
-private fun SummaryCard(state: MigrationRestartState) {
+private fun SummaryCard(state: RestartSummary) {
     Column(
         modifier =
             Modifier
@@ -186,23 +189,25 @@ private fun SupportRow(text: String) {
     }
 }
 
+internal fun previewRestartState(confirming: Boolean) =
+    MigrationRestartState(
+        onBack = {},
+        body = stringRes(DesignR.string.restartMigration_body),
+        summary = RestartSummary(
+            migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
+            migratedValue = stringRes(DesignR.string.restartMigration_summaryMigratedValue, 1, 2),
+            remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
+            remainingValue = stringRes("3.070 ZEC"),
+            warning = stringRes(DesignR.string.restartMigration_warning),
+            support = stringRes(DesignR.string.restartMigration_support),
+        ),
+        nextButton = ButtonState(text = stringRes(DesignR.string.restartMigration_next), onClick = {}),
+        confirmationDialog = if (confirming) ZashiConfirmationState.preview else null,
+    )
+
 @PreviewScreens
 @Composable
 private fun Preview() =
     ZcashTheme {
-        MigrationRestartView(
-            state =
-                MigrationRestartState(
-                    onBack = {},
-                    body = stringRes(DesignR.string.restartMigration_body),
-                    migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
-                    migratedValue = stringRes(DesignR.string.restartMigration_summaryMigratedValue, 7, 11),
-                    remainingLabel = stringRes(DesignR.string.restartMigration_summaryRemainingLabel),
-                    remainingValue = stringRes("3.070 ZEC"),
-                    warning = stringRes(DesignR.string.restartMigration_warning),
-                    support = stringRes(DesignR.string.restartMigration_support),
-                    nextButton = ButtonState(text = stringRes(DesignR.string.restartMigration_next), onClick = {}),
-                    confirmationDialog = null,
-                )
-        )
+        MigrationRestartView(previewRestartState(confirming = false))
     }

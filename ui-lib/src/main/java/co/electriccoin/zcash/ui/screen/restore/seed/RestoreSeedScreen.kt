@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import co.electriccoin.zcash.ui.common.compose.ObserveFieldPaste
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import kotlinx.serialization.Serializable
 
@@ -14,7 +15,7 @@ fun RestoreSeedScreen(vm: RestoreSeedVM) {
     SecureScreen()
     BackHandler(state != null) { state?.onBack?.invoke() }
     if (state != null && suggestionsState != null) {
-        state?.let { RestoreSeedView(it, suggestionsState) }
+        state?.let { ObserveFieldPaste(vm.fieldPaste) { RestoreSeedView(it, suggestionsState) } }
     }
 }
 

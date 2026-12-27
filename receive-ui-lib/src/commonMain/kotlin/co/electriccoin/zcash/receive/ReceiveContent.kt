@@ -45,6 +45,7 @@ import co.electriccoin.zcash.receive.resources.ic_receive_info
 import co.electriccoin.zcash.receive.resources.ic_request_shielded
 import co.electriccoin.zcash.receive.resources.receive_qr
 import co.electriccoin.zcash.receive.resources.receive_warning
+import co.electriccoin.zcash.receive.resources.receive_public_notice
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -145,7 +146,16 @@ private fun AddressPanel(
     ) {
         AddressHeading(row, labels, style, shieldedBadge, accountIcon, helpButton, onAction)
         AnimatedVisibility(visible = row.isExpanded) {
-            AddressActions(row, labels, style, colors, onAction, Modifier.padding(top = style.regularSpacing))
+            Column {
+                if (!row.isShielded) {
+                    BasicText(
+                        text = stringResource(Res.string.receive_public_notice),
+                        style = style.body.copy(color = style.primaryText),
+                        modifier = Modifier.padding(top = style.regularSpacing),
+                    )
+                }
+                AddressActions(row, labels, style, colors, onAction, Modifier.padding(top = style.regularSpacing))
+            }
         }
     }
 }

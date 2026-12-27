@@ -18,7 +18,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
-import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
@@ -32,8 +31,6 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.scaffoldPadding
-import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollmentTag
 
 @Composable
 fun HWNewOrActiveView(state: HWNewOrActiveState) {
@@ -89,20 +86,20 @@ fun HWNewOrActiveView(state: HWNewOrActiveState) {
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.height(28.dp))
                 ZashiButton(
-                    state = state.activeDevice,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .testTag(state.activeDeviceTestTag),
-                    defaultPrimaryColors = ZashiButtonDefaults.secondaryColors(),
-                )
-                Spacer(Modifier.height(8.dp))
-                ZashiButton(
                     state = state.newDevice,
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .testTag(state.newDeviceTestTag),
+                    defaultPrimaryColors = ZashiButtonDefaults.secondaryColors(),
+                )
+                Spacer(Modifier.height(8.dp))
+                ZashiButton(
+                    state = state.activeDevice,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag(state.activeDeviceTestTag),
                 )
             }
         }

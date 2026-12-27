@@ -68,7 +68,7 @@ class MigrationKeystoneScanVM(
             try {
                 val owner = origin ?: captureOwner().also { origin = it }
                 val accountKeyId = owner.accountKey
-                val sched = pendingSchedule.get(accountKeyId)
+                val sched = pendingSchedule.peek(accountKeyId)
                 val pending = pendingKeystonePczts.get(accountKeyId)
                 if (sched == null || pending == null) {
                     // Edge case only (e.g. process death mid-flow) — bounce back to Confirm Transfer
@@ -101,10 +101,6 @@ class MigrationKeystoneScanVM(
                 if (pending.roundIndex == 0) {
                     val detected = decoded.firmwareVersion?.toKeystoneFwVersion()
                     val outcome = KeystoneFirmwarePolicy.evaluate(detected, requiredFirmware)
-                    migrationLog(
-                        "MigrationKeystoneScanVM: detected Keystone firmware " +
-                            "${detected ?: "none"} (required $requiredFirmware) -> $outcome"
-                    )
                     if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
                         isProcessing = false
                         failureSheet.update {
@@ -149,11 +145,6 @@ class MigrationKeystoneScanVM(
                         transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
                         batchSignResponse = data,
                     )
-                migrationLog(
-                    "KeystoneScan: round ${pending.roundIndex} signatures applied " +
-                        "(split=${signed.splitSignedPczt != null}, preps=${prepsForRound.size}, " +
-                        "transfers=${transfersForRound.size})"
-                )
 
                 val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
                 val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
@@ -179,7 +170,7 @@ class MigrationKeystoneScanVM(
                     accumulatedTransferSigned = accumulatedTransferSigned,
                 )
                 val accepted = migrationWrites.updateForOwner(owner) {
-                    val matches = pendingSchedule.get(accountKeyId) === sched &&
+                    val matches = pendingSchedule.peek(accountKeyId) === sched &&
                         pendingKeystonePczts.get(accountKeyId) === pending
                     if (matches) pendingKeystonePczts.set(accountKeyId, signedRound)
                     matches

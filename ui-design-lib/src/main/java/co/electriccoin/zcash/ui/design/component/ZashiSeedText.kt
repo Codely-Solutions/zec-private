@@ -4,7 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement.spacedBy
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.spackle.AndroidApiVersion
@@ -42,20 +43,22 @@ fun ZashiSeedText(
         },
         label = ""
     )
-    Box(
+    BoxWithConstraints(
         modifier = modifier.background(color, RoundedCornerShape(10.dp)),
     ) {
         // Until the user passes the biometric reveal, the plaintext mnemonic must not enter the
         // composable's Text/semantics nodes - the blur is only a cosmetic effect (a no-op for
         // accessibility services and view-tree inspection). We therefore render masked placeholders
         // and only substitute the real words once the state is revealed. See security ticket MOB-1376.
+        // Size cells without measuring or caching any recovery words. Keep positions stable on reveal.
+        val columns = (maxWidth / (132.dp * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
         val rowItems =
-            remember(state, maskedSeedWord) {
+            remember(state, maskedSeedWord, columns) {
                 state.seed
                     .split(" ")
                     .mapIndexed { index, word ->
                         IndexedValue(index, if (state.isRevealed) word else maskedSeedWord)
-                    }.chunked(3)
+                    }.chunked(columns)
             }
 
         Column(

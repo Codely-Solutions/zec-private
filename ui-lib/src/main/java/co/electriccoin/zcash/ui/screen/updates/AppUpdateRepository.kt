@@ -5,9 +5,10 @@ import co.electriccoin.zcash.spackle.getPackageInfoCompat
 import co.electriccoin.zcash.spackle.versionCodeCompat
 import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
-import io.ktor.client.request.get
+import co.electriccoin.zcash.ui.common.provider.readBoundedBytes
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,13 +108,16 @@ class AppUpdateRepository(
     suspend fun readLatestRelease(): AppUpdateRelease = withContext(Dispatchers.IO) {
         withTimeoutOrNull(REQUEST_DEADLINE_MILLIS) {
             httpClientProvider.create().use { client ->
-                val response = client.get(LATEST_RELEASE_URL) {
+                client.prepareGet(LATEST_RELEASE_URL) {
+                    expectSuccess = false
                     header("Accept", "application/vnd.github+json")
                     header("User-Agent", "ZEC-Private")
                     header("X-GitHub-Api-Version", "2022-11-28")
+                }.execute { response ->
+                    require(response.status.value == HTTP_OK)
+                    val bytes = response.readBoundedBytes(MAX_METADATA_BYTES)
+                    UpdatePolicy.parse(bytes.decodeToString(throwOnInvalidSequence = true))
                 }
-                require(response.status.value == HTTP_OK)
-                UpdatePolicy.parse(response.bodyAsText())
             }
         } ?: throw IOException("Update check deadline exceeded")
     }
@@ -175,6 +179,7 @@ class AppUpdateRepository(
         const val LATEST_RELEASE_URL = "https://api.github.com/repos/Codely-Solutions/zec-private/releases/latest"
         const val CHECK_BUSY_RETRY_MILLIS = 1_000L
         const val REQUEST_DEADLINE_MILLIS = 30_000L
+        const val MAX_METADATA_BYTES = 1024 * 1024
         const val HTTP_OK = 200
     }
 }

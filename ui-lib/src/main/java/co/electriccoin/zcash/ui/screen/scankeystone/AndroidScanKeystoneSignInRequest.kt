@@ -8,11 +8,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.screen.scankeystone.view.ScanKeystoneView
 import co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystoneSignInRequestViewModel
 import co.electriccoin.zcash.ui.util.SettingsUtil
@@ -21,7 +23,9 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
 @Composable
-internal fun WrapScanKeystoneSignInRequest() {
+internal fun WrapScanKeystoneSignInRequest(entry: NavBackStackEntry) {
+    val visit = rememberScreenVisit(entry)
+    val session = remember(visit) { java.util.UUID.randomUUID().toString() }
     val navigationRouter = koinInject<NavigationRouter>()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -46,7 +50,7 @@ internal fun WrapScanKeystoneSignInRequest() {
             snackbarHostState = snackbarHostState,
             onBack = { navigationRouter.back() },
             onScan = {
-                viewModel.onScanned(it)
+                if (visit != null) viewModel.onScanned(it, entry.id, session, visit)
             },
             onOpenSettings = {
                 runCatching {

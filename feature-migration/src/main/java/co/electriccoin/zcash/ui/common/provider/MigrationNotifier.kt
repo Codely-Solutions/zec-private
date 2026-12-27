@@ -70,10 +70,7 @@ class MigrationNotifier(
         )
     }
 
-    // Distinct request code AND a distinct intent extra from mainActivityIntent()'s
-    // EXTRA_OPEN_MIGRATION: the step-due tap must RE-KICK the worker (handleIntent schedules an
-    // immediate run) besides opening Progress — background execution needs no UI, the app open
-    // exists only to give the OS a live process to run the worker in.
+    // Keep the distinct step-due intent for warm launches. Its account directs navigation only.
     private fun runStepIntent(accountKeyId: String): PendingIntent {
         val intent =
             Intent(context, MainActivity::class.java).apply {
@@ -188,20 +185,20 @@ class MigrationNotifier(
     }
 
     /**
-     * Announces that a migration transfer just landed.
+     * Reports broadcast progress while the network confirms the transfers.
      *
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
-     * @param completed number of transfers completed so far.
+     * @param completed number of transfers sent so far.
      * @param total total transfers in the plan.
      */
-    fun notifyTransferComplete(accountKeyId: String, completed: Int, total: Int) {
+    fun notifyTransferSent(accountKeyId: String, completed: Int, total: Int) {
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_alert_circle)
                 .setContentTitle(context.getString(R.string.migration_notification_title))
                 .setContentText(
-                    context.getString(R.string.migration_notification_transferComplete, completed, total)
+                    context.getString(R.string.migration_notification_transferSent, completed, total)
                 ).setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(mainActivityIntent(accountKeyId))
                 .setAutoCancel(true)
@@ -304,7 +301,7 @@ class MigrationNotifier(
     /**
      * Dead-man's-switch fallback (design 2026-07-30): the worker missed its expected run — a
      * migration STEP (prove or broadcast; everything is pre-signed, no user review exists) is due
-     * and nothing is executing it. Tapping opens the app, which silently re-kicks the worker; the
+     * and nothing is executing it. Tapping opens the app for normal recovery; the
      * worker's own next run start cancels this via [cancelStepDue].
      *
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account; also selects

@@ -10,7 +10,9 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
-import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
@@ -70,6 +72,7 @@ class RestartMigrationUseCaseTest {
             migrationScheduler = mockk(relaxed = true),
             pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             restartMigrationScheduleRepository = mockk(relaxed = true),
+            pendingSchedule = mockk(relaxed = true),
             pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
             migrationNotifier = notifier,
             migrationLiveDriver = mockk(relaxed = true),
@@ -117,6 +120,7 @@ class RestartMigrationUseCaseTest {
             migrationScheduler = mockk(relaxed = true),
             pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             restartMigrationScheduleRepository = mockk(relaxed = true),
+            pendingSchedule = mockk(relaxed = true),
             pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
             migrationNotifier = notifier,
             migrationLiveDriver = mockk(relaxed = true),
@@ -194,30 +198,44 @@ class RestartMigrationUseCaseTest {
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
             val restartSchedule = mockk<RestartMigrationScheduleRepository>(relaxed = true)
-            val keystonePczt = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true)
+            val keystonePczt = PendingKeystoneMigrationPcztsRepositoryImpl()
+            keystonePczt.set(accountKeyId, mockk())
+            val pending = PendingMigrationScheduleRepositoryImpl()
+            pending.set(accountKeyId, mockk(), null)
             val notifier = mockk<MigrationNotifier>(relaxed = true)
             val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)
 
+            val writer = writes(accountDataSource, accountKeyId, fakeSdk)
             val useCase =
                 RestartMigrationUseCase(
                     migrationScheduler = scheduler,
                     pendingMigrationTorFailureStorageProvider = torFailure,
                     restartMigrationScheduleRepository = restartSchedule,
+                    pendingSchedule = pending,
                     pendingKeystoneMigrationPcztsRepository = keystonePczt,
                     migrationNotifier = notifier,
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
-                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
+                    writes = writer,
                 )
 
-            useCase()
+            val owner = checkNotNull(writer.captureSelected())
+            val plan = migrationSnapshotFrom(checkNotNull(fakeSdk.getMigrationTransferStates()), 10L, 75L, null)
+            val replaced = plan.copy(transfers = listOf(plan.transfers.single().copy(id = 99L)))
+            assertFalse(useCase.restartReviewed(owner, replaced) { true })
+            var allowed = true
+            assertFalse(useCase.restartReviewed(owner, plan) { allowed.also { allowed = false } })
+            assertFalse(fakeSdk.clearMigrationCalled)
+            assertTrue(useCase.restartReviewed(owner, plan) { true })
 
             assertTrue(fakeSdk.clearMigrationCalled)
             verify { scheduler.cancel(accountKeyId) }
             coVerify { torFailure.store(accountKeyId, false) }
             verify { restartSchedule.consume(accountKeyId) }
-            verify { keystonePczt.clear() }
+            assertNull(pending.peek(accountKeyId))
+            assertNull(keystonePczt.get(accountKeyId))
+            verify { notifier.cancelStepDue(accountKeyId) }
             verify { notifier.cancel(accountKeyId) }
             verify { liveDriver.stop(accountKeyId) }
             verify { transferStateRepository.clear(accountKeyId) }
@@ -248,12 +266,16 @@ class RestartMigrationUseCaseTest {
             every { liveDriver.stop(accountKeyId) } answers { callOrder.add("stop") }
             every { transferStateRepository.clear(accountKeyId) } answers { callOrder.add("clear") }
 
+            val other = mockk<PendingKeystoneMigrationPczts>()
+            val rounds = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set("other", other) }
+            val pending = PendingMigrationScheduleRepositoryImpl().apply { set("other", mockk(), null) }
             val useCase =
                 RestartMigrationUseCase(
                     migrationScheduler = mockk(relaxed = true),
                     pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
                     restartMigrationScheduleRepository = mockk(relaxed = true),
-                    pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
+                    pendingSchedule = pending,
+                    pendingKeystoneMigrationPcztsRepository = rounds,
                     migrationNotifier = mockk(relaxed = true),
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
@@ -263,5 +285,7 @@ class RestartMigrationUseCaseTest {
             useCase()
 
             kotlin.test.assertEquals(listOf("stop", "clear"), callOrder)
+            assertTrue(rounds.get("other") === other)
+            assertTrue(pending.peek("other") != null)
         }
 }

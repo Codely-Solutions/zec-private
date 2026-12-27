@@ -22,11 +22,13 @@ The wallet also checks for updates while open, at most once a day. Use **About �
 
 ## Payments and Tor protection
 
-You can choose a recipient from the Address Book or enter an address by hand even without a rear camera. If you leave a payment request, reopen it to start again. Check the address, amount and memo before approving.
+To request payment, share the QR code or tap **Copy payment link** below it. If you added a memo, the button says **Copy link with memo**. Anyone with the code or link can read the memo.
+
+To pay from a message, copy the entire `zcash:` payment link. In Send, tap the QR icon beside the address and choose **Paste link**. Without a rear camera, you can also use **Open QR image**. Check the address, amount and memo before approving. If you leave a request, reopen it to start again. You can also enter an address by hand or choose a contact without a camera.
 
 Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. Ledger signing requires the Zcash device app version 3.12.0 or later. Check the payment on the device before signing.
 
-To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Finish active payments and close any open gift before changing servers.
+To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Close any open gift before switching. Wait for pending payments to confirm before switching if the route matters. A retry uses the saved servers. If the wallet closed before recording a server, it can retry through your new selection.
 
 After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 
@@ -37,6 +39,8 @@ ZEC Private holds Zcash (ZEC); cross-chain swaps use external wallets for other 
 ### Incoming swaps
 
 For an incoming swap, choose the source asset/network, amount and refund address. Review the quote and minimum received. Dismissing the quote sends nothing. After accepting, follow its exact deposit instructions from your external wallet. If the deposit screen closes before you send, review a fresh quote. Avoid using a saved QR code. If you already sent funds, check Activity in the original wallet before taking any further action.
+
+For an incomplete deposit, confirm the status with the provider before sending more. [NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 
 Keep the swap record until settlement or refund completes. Once the wallet saves a provider-reported refund, you can check the amount in swap details offline.
 
@@ -60,7 +64,11 @@ Keep your recovery phrase and wallet birthday secure. Never enter a hardware-wal
 
 ### Ironwood migration
 
-New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
+New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. For immediate migration, wallet Tor stays on if enabled. Otherwise, you can use Tor for just this submission and its retries. This choice leaves sync and scheduled plans unchanged.
+
+If a balance remains in Orchard, you can leave it there or select **Review remaining balance**. Check the amount and fee before approving the transfer.
+
+Scheduled transfers need connectivity and Android background access; reopen the app to check pending work. If a migration stalls, inspect its status before resetting anything.
 
 Hardware firmware may call its companion app “Zodl”; that label is used in pairing instructions.
 

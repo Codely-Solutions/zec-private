@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-import co.electriccoin.zcash.ui.common.model.SwapStatus
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -70,7 +69,11 @@ class GetTransactionDetailByIdUseCase(
                 emit(transactionRepository.getMemos(current))
             }
             val metadataFlow = metadataRepository.observeTransactionMetadata(current).distinctUntilChanged()
-            val contactFlow = address?.let { addressBookRepository.observeContactByAddress(it) } ?: flowOf(null)
+            val contactFlow = if (address == null) {
+                flowOf(ContactLookup(null))
+            } else {
+                addressBookRepository.lookupContact(address)
+            }
 
             val swapFlow =
                 requestSwipeReloadPipeline
@@ -99,7 +102,8 @@ class GetTransactionDetailByIdUseCase(
                 DetailedTransactionData(
                     transaction = transaction,
                     memos = memos,
-                    contact = contact,
+                    contact = contact?.match,
+                    contactLoaded = contact != null,
                     metadata = metadata,
                     swap = swap?.withCurrentSettlement(metadata.swapMetadata),
                     recipient = recipient,
@@ -122,7 +126,8 @@ data class DetailedTransactionData(
     val metadata: TransactionMetadata,
     val swap: SwapQuoteStatusData?,
     val reloadHandle: ReloadHandle,
-    val recipient: WalletAddress?
+    val recipient: WalletAddress?,
+    val contactLoaded: Boolean = true,
 ) {
     val canSendAgain: Boolean
         get() {
@@ -140,8 +145,8 @@ interface ReloadHandle {
 
 // A background poll can settle the payment while the detail observer is offline.
 internal fun SwapQuoteStatusData.withCurrentSettlement(saved: TransactionSwapMetadata?): SwapQuoteStatusData {
-    val settled = saved?.recordedStatus in setOf(SwapStatus.SUCCESS, SwapStatus.REFUNDED)
-    return if (settled && status?.status?.isTerminal == false) {
+    val settled = saved?.recordedStatus?.isSettlement == true
+    return if (settled && status?.status?.isSettlement == false) {
         SwapQuoteStatusData(isLoading = false, error = error, savedMetadata = saved)
     } else {
         copy(savedMetadata = saved ?: savedMetadata)

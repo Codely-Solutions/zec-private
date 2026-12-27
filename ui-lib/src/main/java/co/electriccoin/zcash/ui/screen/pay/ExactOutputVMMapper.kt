@@ -47,6 +47,7 @@ internal class ExactOutputVMMapper {
             info =
                 IconButtonState(
                     icon = co.electriccoin.zcash.ui.design.R.drawable.ic_info,
+                    contentDescription = stringRes(R.string.crosspay_help_action),
                     onClick = callbacks.onSwapInfoClick
                 ),
             address = createAddressState(state, callbacks.onAddressChange),
@@ -79,7 +80,6 @@ internal class ExactOutputVMMapper {
                     onRequestSwapQuoteClick = callbacks.onRequestSwapQuoteClick,
                     onTryAgainClick = callbacks.onTryAgainClick
                 ),
-            isABHintVisible = state.isABHintVisible,
             onBack = callbacks.onBack,
             addressPlaceholder =
                 state.asset
@@ -101,17 +101,17 @@ internal class ExactOutputVMMapper {
         )
     }
 
-    private fun createZecAmount(state: ExactOutputInternalState): StyledStringResource =
-        stringResByDynamicCurrencyNumber(state.getZec() ?: BigDecimal(0), CURRENCY_TICKER).withStyle(
-            StyledStringStyle(
-                color =
-                    if (state.isInsufficientFunds) {
-                        StringResourceColor.HINT_ERROR
-                    } else {
-                        StringResourceColor.PRIMARY
-                    }
-            )
-        )
+    private fun createZecAmount(state: ExactOutputInternalState): StyledStringResource {
+        val estimate = state.getZec()
+        val entered = state.getOriginTokenAmount()?.signum() == 1 || state.fiatAmount.amount?.signum() == 1
+        if (estimate == null && entered) {
+            return stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
+                .withStyle()
+        }
+        val color = if (state.isInsufficientFunds) StringResourceColor.HINT_ERROR else StringResourceColor.PRIMARY
+        return stringResByDynamicCurrencyNumber(estimate ?: BigDecimal.ZERO, CURRENCY_TICKER)
+            .withStyle(StyledStringStyle(color = color))
+    }
 
     fun createFiatAmountInnerState(
         amountInnerState: NumberTextFieldInnerState,
@@ -128,7 +128,9 @@ internal class ExactOutputVMMapper {
         return fiatInnerState.copy(
             innerTextFieldState =
                 fiatInnerState.innerTextFieldState.copy(
-                    value = fiat?.let { stringResByDynamicNumber(it) } ?: stringRes(""),
+                    value = fiat?.let {
+                        stringResByDynamicNumber(it, includeGroupingSeparator = false)
+                    } ?: stringRes(""),
                     selection = TextSelection.End
                 ),
             amount = fiat,
@@ -177,32 +179,12 @@ internal class ExactOutputVMMapper {
         NumberTextFieldState(
             innerState = state.amount,
             onValueChange = { amountInnerState ->
-                val amount = amountInnerState.amount
-                val asset = state.asset
-                val fiat =
-                    if (amount == null || asset?.usdPrice == null) {
-                        null
-                    } else {
-                        amount.multiply(asset.usdPrice)
-                    }
-                onTextFieldChange(
-                    amountInnerState,
-                    state.fiatAmount.copy(
-                        innerTextFieldState =
-                            state.fiatAmount.innerTextFieldState.copy(
-                                value =
-                                    fiat?.let {
-                                        stringResByDynamicNumber(
-                                            number = it,
-                                            includeGroupingSeparator = false
-                                        )
-                                    } ?: stringRes(""),
-                                selection = TextSelection.End
-                            ),
-                        amount = fiat,
-                        lastValidAmount = fiat ?: state.fiatAmount.lastValidAmount
-                    )
-                )
+                val fiat = if (amountInnerState.sameInputAs(state.amount)) {
+                    state.fiatAmount
+                } else {
+                    createFiatAmountInnerState(amountInnerState, state.fiatAmount, state.asset)
+                }
+                onTextFieldChange(amountInnerState, fiat)
             },
             isEnabled = !state.isRequestingQuote,
             explicitError =
@@ -220,7 +202,11 @@ internal class ExactOutputVMMapper {
         NumberTextFieldState(
             innerState = state.fiatAmount,
             onValueChange = { fiatInnerState ->
-                val amount = createAmountInnerState(fiatInnerState, state.amount, state.asset)
+                val amount = if (fiatInnerState.sameInputAs(state.fiatAmount)) {
+                    state.amount
+                } else {
+                    createAmountInnerState(fiatInnerState, state.amount, state.asset)
+                }
                 onTextFieldChange(amount, fiatInnerState)
             },
             isEnabled = !state.isRequestingQuote,
@@ -365,8 +351,8 @@ internal class ExactOutputVMMapper {
                     else -> {
                         state.swapAssets.data != null &&
                             state.asset != null &&
-                            state.asset.usdPrice != null &&
-                            state.swapAssets.zecAsset?.usdPrice != null &&
+                            state.asset.usdPrice?.signum() == 1 &&
+                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
                             !textField.isError &&
                             amount != null &&
                             amount > BigDecimal(0) &&
@@ -417,7 +403,6 @@ private data class ExactOutputInternalState(
     override val isRequestingQuote: Boolean,
     override val account: WalletAccount?,
     override val swapAssets: SwapAssetsData,
-    override val isABHintVisible: Boolean,
     override val isEphemeralAddressLocked: Boolean
 ) : InternalState {
     constructor(original: InternalState) : this(
@@ -430,7 +415,6 @@ private data class ExactOutputInternalState(
         isRequestingQuote = original.isRequestingQuote,
         account = original.account,
         swapAssets = original.swapAssets,
-        isABHintVisible = original.isABHintVisible,
         isEphemeralAddressLocked = original.isEphemeralAddressLocked
     )
 
@@ -442,38 +426,17 @@ private data class ExactOutputInternalState(
     val isInsufficientFunds: Boolean = getZatoshi()?.let { canSpend(it) == false } == true
 
     fun getOriginFiatAmount(): BigDecimal? {
-        val tokenAmount = amount.amount
-        val usdPrice = asset?.usdPrice
-        return if (tokenAmount == null || usdPrice == null) {
-            null
-        } else {
-            tokenAmount.multiply(usdPrice, MathContext.DECIMAL128)
-        }
+        val price = asset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
+        return getOriginTokenAmount()?.multiply(price, MathContext.DECIMAL128)
     }
 
     fun getOriginTokenAmount(): BigDecimal? = amount.amount
 
-    fun getZatoshi(): Zatoshi? {
-        val amountToken = getOriginTokenAmount()
-        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
-            null
-        } else {
-            amountToken
-                .multiply(asset.usdPrice, MathContext.DECIMAL128)
-                .divide(swapAssets.zecAsset.usdPrice, MathContext.DECIMAL128)
-                .convertZecToZatoshi()
-        }
-    }
+    fun getZatoshi(): Zatoshi? = getZec()?.convertZecToZatoshi()
 
     fun getZec(): BigDecimal? {
-        val amountToken = getOriginTokenAmount()
-        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
-            null
-        } else {
-            amountToken
-                .multiply(asset.usdPrice, MathContext.DECIMAL128)
-                .divide(swapAssets.zecAsset.usdPrice, MathContext.DECIMAL128)
-        }
+        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
+        return getOriginFiatAmount()?.divide(price, MathContext.DECIMAL128)
     }
 }
 
@@ -495,3 +458,6 @@ internal data class ExactOutputStateCallbacks(
     val onAddressBookClick: () -> Unit,
     val onDeleteSelectedContactClick: () -> Unit,
 )
+
+internal fun NumberTextFieldInnerState.sameInputAs(other: NumberTextFieldInnerState): Boolean =
+    amount == other.amount && innerTextFieldState.value == other.innerTextFieldState.value

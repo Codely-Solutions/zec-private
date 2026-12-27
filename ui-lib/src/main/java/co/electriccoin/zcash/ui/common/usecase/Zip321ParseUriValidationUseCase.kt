@@ -4,8 +4,11 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.NetworkDimension
+import co.electriccoin.zcash.ui.common.model.PublicPayment
+import co.electriccoin.zcash.ui.common.model.plainPqPayment
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -23,7 +26,16 @@ class Zip321ParseUriValidationUseCase(
 
         val paymentRequest =
             withContext(Dispatchers.Default) {
-                runCatching {
+                runCatchingRecoverable {
+                    // ZIP 321 1.0.2 rejects some SDK-issued addresses by length.
+                    // Strip the scheme only for a bare address, never discard request fields.
+                    val bare = addressOnly.matchEntire(zip321Uri)?.groupValues?.get(1)
+                    if (bare != null && synchronizer.validateAddress(bare) is AddressType.Valid) {
+                        return@withContext Zip321ParseUriValidation.SingleAddress(bare)
+                    }
+                    synchronizer.plainPqPayment(zip321Uri)?.let {
+                        return@withContext Zip321ParseUriValidation.Valid.publicPayment(zip321Uri, it)
+                    }
                     ZIP321.request(
                         uriString = zip321Uri,
                         context =
@@ -40,9 +52,8 @@ class Zip321ParseUriValidationUseCase(
                 }
             }
 
-        Twig.info { "Payment Request Zip321 validation result: $paymentRequest." }
-
         return when (paymentRequest) {
+            is Zip321ParseUriValidation -> paymentRequest
             is ZIP321.ParserResult.Request -> {
                 if (paymentRequest.paymentRequest.payments.size == 1) {
                     Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
@@ -74,7 +85,7 @@ class Zip321ParseUriValidationUseCase(
             synchronizer.validateAddress(address).let { validation ->
                 when (validation) {
                     is AddressType.Invalid -> {
-                        Twig.error { "Address from Zip321 validation failed: ${validation.reason}" }
+                        Twig.debug { "Invalid payment request recipient" }
                         false
                     }
 
@@ -86,10 +97,27 @@ class Zip321ParseUriValidationUseCase(
         }
 
     sealed class Zip321ParseUriValidation {
-        data class Valid(
+        class Valid private constructor(
             val zip321Uri: String,
-            val payment: PaymentRequest,
-        ) : Zip321ParseUriValidation()
+            private val payment: PaymentRequest?,
+            private val publicPayment: PublicPayment?,
+        ) : Zip321ParseUriValidation() {
+            constructor(uri: String, payment: PaymentRequest) : this(uri, payment, null)
+
+            val isSingle get() = publicPayment != null || payment?.payments?.size == 1
+            val recipient get() = publicPayment?.address
+                ?: checkNotNull(payment).payments.single().recipientAddress.value
+            val amount get() = publicPayment?.amount
+                ?: payment?.payments?.single()?.nonNegativeAmount?.toZecValueString()?.toBigDecimal()
+
+            internal fun editableDraft() = publicPayment?.let {
+                PrefillSendData.All(amount = it.zatoshi, address = it.address, fee = null, memos = null)
+            } ?: checkNotNull(payment).editableDraft()
+
+            internal companion object {
+                fun publicPayment(uri: String, payment: PublicPayment) = Valid(uri, null, payment)
+            }
+        }
 
         data class SingleAddress(
             val address: String
@@ -98,3 +126,5 @@ class Zip321ParseUriValidationUseCase(
         data object Invalid : Zip321ParseUriValidation()
     }
 }
+
+private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")

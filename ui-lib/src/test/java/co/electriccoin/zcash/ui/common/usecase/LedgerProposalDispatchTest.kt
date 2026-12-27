@@ -5,7 +5,6 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
-import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -66,27 +65,5 @@ class LedgerProposalDispatchTest {
                 )
 
             assertEquals(proposal, useCase())
-        }
-
-    @Test
-    fun observeTransactionSubmitStateReadsTheLedgerRepositoryForALedgerAccount() =
-        runTest {
-            val state = SubmitProposalState.Submitting
-            val ledgerProposalPipeline =
-                mockk<LedgerProposalPipeline>(relaxed = true) {
-                    every { submitState } returns MutableStateFlow<SubmitProposalState?>(state)
-                }
-            val useCase =
-                ObserveTransactionSubmitStateUseCase(
-                    keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
-                    ledgerProposalPipeline = ledgerProposalPipeline,
-                    zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
-                    accountDataSource =
-                        mockk<AccountDataSource> {
-                            every { selectedAccount } returns flowOf(mockk<LedgerAccount>())
-                        },
-                )
-
-            assertEquals(state, useCase().first())
         }
 }

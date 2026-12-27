@@ -29,7 +29,7 @@ internal fun AddressBookScreen(controller: NavController, entry: NavBackStackEnt
         })
     }
     BackHandler { state.onBack() }
-    AddressBookView(state = state)
+    AddressBookView(state = state, visit = resumed to grant)
 }
 
 @Serializable

@@ -44,7 +44,7 @@ class TaxExportFailureTest {
             coEvery { getTaxTransactions(uuid) } throws IllegalStateException()
         }
         val context = mockk<Context>()
-        val export = ExportTaxUseCase(history, accounts, mockk(), context, WalletWriteAccess(), mockk())
+        val export = ExportTaxUseCase(history, accounts, mockk(), context, WalletWriteAccess())
         Dispatchers.setMain(Dispatchers.Default)
         val vm = TaxExportViewModel(
             GetSelectedWalletAccountUseCase(accounts), SavedStateHandle(), export, mockk(relaxed = true)
@@ -60,7 +60,7 @@ class TaxExportFailureTest {
                     vm.viewModelScope.coroutineContext.job.children.toList().joinAll()
                     value
                 }
-                assertTrue(vm.createState(selected, failed, "tax") { { true } }.failed)
+                assertTrue(vm.createState(selected, failed, "tax") { { true } }.error != null)
             }
             coVerify(exactly = 2) { history.getTaxTransactions(uuid) }
             verify(exactly = 0) { context.startActivity(any()) }

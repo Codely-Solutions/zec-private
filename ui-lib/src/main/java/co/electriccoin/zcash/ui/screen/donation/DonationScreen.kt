@@ -18,10 +18,13 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
@@ -55,13 +58,12 @@ fun DonationScreen(entry: NavBackStackEntry) {
     var memoExpanded by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (memoState.needsReplacement) memoExpanded = true }
     LaunchedEffect(rates) { rates.refreshExchangeRateUsd() }
     LaunchedEffect(exchangeRate, busy) {
         if (!busy) {
             amountState = if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
-                AmountState.newFromFiat(
-                    amountState.fiatValue.getString(context), false, exchangeRate
-                )
+                amountState.refreshFiat(context, false, exchangeRate, roundForSend = false)
             } else {
                 AmountState.newFromZec(
                     amountState.value.getString(context), amountState.fiatValue.getString(context), false, exchangeRate
@@ -70,7 +72,9 @@ fun DonationScreen(entry: NavBackStackEntry) {
         }
     }
     val displayed = account
-    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
+    val renderedAmount = amountState
+    val priced = renderedAmount.lastFieldChangedByUser != AmountField.FIAT || exchangeRate.usableConversion() != null
+    val zatoshi = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 && priced }
     DonationView(
         state = DonationViewState(
             amountState = amountState,
@@ -82,14 +86,23 @@ fun DonationScreen(entry: NavBackStackEntry) {
             error = failed,
             unsupported = displayed != null && displayed !is ZodlAccount,
             canReview = zatoshi != null && memoState is MemoState.Correct &&
-                DonationPolicy.recipient() != null && account is ZodlAccount && account?.canSpend(zatoshi) == true,
+                DonationPolicy.recipient() != null && displayed is ZodlAccount &&
+                displayed.spendableShieldedBalance?.let { it >= zatoshi } == true,
         ),
         onAmountChanged = { if (!busy) { amountState = it; failed = false } },
         onMemoChanged = { if (!busy) { memoState = it; failed = false } },
         onToggleMemo = { if (!busy) memoExpanded = !memoExpanded },
         onReview = review@{
-            val reviewedAmount = (amountState as? AmountState.Valid)?.zatoshi?.takeIf { it.value > 0 }
-                ?: return@review
+            if (renderedAmount !== amountState) return@review
+            val reviewedAmount = zatoshi ?: return@review
+            if (amountState.lastFieldChangedByUser == AmountField.FIAT) {
+                val latest = rates.state.value
+                val current = amountState.refreshFiat(context, false, latest, roundForSend = false)
+                if (current !is AmountState.Valid || current.zatoshi != reviewedAmount) {
+                    amountState = current
+                    return@review
+                }
+            }
             val reviewedMemo = (memoState as? MemoState.Correct)?.text ?: return@review
             val grant = access.capture()
             val permits = { visit?.isCurrent() == true && grant?.invoke() == true }

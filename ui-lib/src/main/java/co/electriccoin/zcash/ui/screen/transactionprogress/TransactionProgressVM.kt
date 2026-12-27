@@ -9,7 +9,7 @@ import cash.z.ecc.android.sdk.model.SubmitRejection
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
@@ -28,11 +28,7 @@ import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
-import co.electriccoin.zcash.ui.common.usecase.ViewTransactionDetailAfterSuccessfulProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.ViewTransactionsAfterSuccessfulProposalUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
@@ -45,114 +41,79 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.ERROR
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.PENDING
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.SUCCESS
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.WhileSubscribed
+import co.electriccoin.zcash.ui.ScreenVisit
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class TransactionProgressVM(
-    observeTransactionProposal: ObserveProposalUseCase,
-    observeTransactionSubmitState: ObserveTransactionSubmitStateUseCase,
-    private val viewTransactionsAfterSuccessfulProposal: ViewTransactionsAfterSuccessfulProposalUseCase,
-    private val viewTransactionDetailAfterSuccessfulProposal: ViewTransactionDetailAfterSuccessfulProposalUseCase,
     private val sendEmail: SendEmailUseCase,
     private val copyToClipboard: CopyToClipboardUseCase,
-    private val submissions: SubmissionProgressStore? = null,
-    private val args: BoundTransactionProgressArgs = BoundTransactionProgressArgs(null),
-    private val navigationRouter: NavigationRouter? = null,
+    private val submissions: SubmissionProgressStore,
+    private val args: BoundTransactionProgressArgs,
+    private val navigationRouter: NavigationRouter,
     synchronizerProvider: SynchronizerProvider,
+    private val access: AppAccessSession,
 ) : ViewModel() {
-    private val displayed = if (args.submissionId == null) {
-        combine(observeTransactionProposal(), observeTransactionSubmitState(), ::Pair)
-    } else {
-        submissions?.observe(args.submissionId) ?: flowOf(null to null)
-    }
+    private val displayed = submissions.observe(args.submissionId)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val rejections = synchronizerProvider.synchronizer.flatMapLatest { engine ->
         engine?.rejectedTransactions?.onStart { emit(emptyMap()) } ?: flowOf(emptyMap())
     }
 
-    val state: StateFlow<TransactionProgressState?> =
-        combine(displayed, rejections) { (proposal, submitState), rejected ->
-            if (proposal == null) return@combine args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
+    internal fun state(visit: ScreenVisit): Flow<TransactionProgressState?> =
+        combine(displayed, rejections, access.grant) { (proposal, submitState), rejected, grant ->
+            if (!visit.isCurrent() || !access.permits(grant)) return@combine null
+            if (proposal == null) return@combine unavailablePaymentProgress(::openActivity)
             when (submitState) {
                 null, SubmitProposalState.Submitting -> {
                     createSendingState(proposal)
                 }
 
                 is SubmitProposalState.Result -> {
+                    val permits = {
+                        val id = args.submissionId
+                        visit.isCurrent() && access.permits(grant) &&
+                            id != null && submissions.ownsResult(id, submitState.submitResult)
+                    }
                     when (submitState.submitResult) {
                         is SubmitResult.Success -> {
                             createSuccessState(proposal, submitState.submitResult)
                         }
 
                         is SubmitResult.NonResubmittableError -> {
-                            createNonResubmittableErrorState(proposal, submitState.submitResult)
+                            createNonResubmittableErrorState(proposal, submitState.submitResult, permits)
                         }
 
                         is SubmitResult.GrpcFailure -> {
                             val result = submitState.submitResult
-                            val refusals = result.rejectionsIn(rejected)
-                            when {
-                                refusals.isEmpty() -> createPendingState(proposal, result)
-                                refusals.size < result.txIds.distinct().size ->
-                                    unavailablePaymentProgress(::openActivity).copy(
-                                        title = stringRes(R.string.rejected_some),
-                                        subtitle = stringRes(R.string.rejected_check_activity).withStyle()
-                                    )
-                                else -> unavailablePaymentProgress(::openActivity).copy(
-                                    background = ERROR,
-                                    title = refusals.distinct().singleOrNull()?.failureTitle()
-                                        ?: stringRes(R.string.rejected_multiple),
-                                    subtitle = stringRes(R.string.rejected_check_activity).withStyle()
-                                )
-                            }
+                            result.rejectionState(rejected, ::openActivity) ?: createPendingState(proposal, result)
                         }
 
                         is SubmitResult.Partial -> {
-                            createFundsStuckState(submitState.submitResult)
+                            incompleteSubmission(submitState.submitResult, permits)
                         }
                     }
                 }
             }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = args.submissionId?.let { unavailablePaymentProgress(::openActivity) }
-        )
+        }
 
     private fun openActivity() {
-        submissions?.discard(args.submissionId)
-        navigationRouter?.replaceAll(ActivityHistoryArgs)
+        submissions.discard(args.submissionId)
+        navigationRouter.replaceAll(ActivityHistoryArgs)
     }
 
-    private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState =
-        TransactionProgressState(
-            onBack = ::onCloseClick,
-            background = ERROR,
-            title = stringRes(R.string.transaction_failedSend),
-            subtitle = stringRes(R.string.send_confirmation_multiple_trx_failure_text).withStyle(),
-            middleButton = null,
-            secondaryButton =
-                ButtonState(
-                    text = stringRes(R.string.send_confirmation_multiple_trx_failure_copy_button),
-                    onClick = { copyToClipboard(value = result.txIds.joinToString()) },
-                    style = ButtonStyle.TERTIARY,
-                    icon = R.drawable.ic_copy
-                ),
-            primaryButton =
-                ButtonState(
-                    text = stringRes(R.string.errorPage_action_contactSupport),
-                    onClick = { viewModelScope.launch { sendEmail(result) } },
-                    style = ButtonStyle.PRIMARY
-                ),
-            image = imageRes(R.drawable.ic_multi_trx_send_failed),
-            transactionIds = result.txIds.map { stringRes(it) },
-            showAppBar = true
-        )
+    private fun incompleteSubmission(
+        result: SubmitResult.Partial,
+        permits: () -> Boolean,
+    ) = incompletePaymentProgress(
+        result,
+        bound = true,
+        close = ::openActivity,
+        copy = { if (permits()) copyToClipboard(value = result.txIds.joinToString()) },
+        report = { viewModelScope.launch { if (permits()) sendEmail(result, permits) } },
+    )
 
     private fun createSendingState(proposal: TransactionProposal?) =
         TransactionProgressState(
@@ -170,7 +131,7 @@ class TransactionProgressVM(
                     }
 
                     is MigrationSweepTransactionProposal -> {
-                        stringRes("Your ZEC is being migrated to\nIronwood...").withStyle()
+                        stringRes(R.string.private_migration_submitting).withStyle()
                     }
 
                     else -> {
@@ -199,14 +160,9 @@ class TransactionProgressVM(
     ): TransactionProgressState {
         val txId = result.txIds.lastOrNull()
         return TransactionProgressState(
-            onBack = ::onCloseClick,
+            onBack = ::openActivity,
             background = SUCCESS,
-            title =
-                if (proposal is ShieldTransactionProposal) {
-                    stringRes(R.string.send_successShielding)
-                } else {
-                    stringRes(R.string.send_success)
-                },
+            title = submissionTitle(proposal),
             subtitle = createSuccessSubtitle(proposal),
             middleButton =
                 when (proposal) {
@@ -232,7 +188,7 @@ class TransactionProgressVM(
                     is ExactOutputSwapTransactionProposal -> {
                         ButtonState(
                             text = stringRes(R.string.general_close),
-                            onClick = ::onCloseClick,
+                            onClick = ::openActivity,
                             style = ButtonStyle.SECONDARY
                         )
                     }
@@ -259,7 +215,7 @@ class TransactionProgressVM(
                     is MigrationSweepTransactionProposal -> {
                         ButtonState(
                             text = stringRes(R.string.general_close),
-                            onClick = ::onCloseClick,
+                            onClick = ::openActivity,
                             style = ButtonStyle.PRIMARY
                         )
                     }
@@ -267,7 +223,7 @@ class TransactionProgressVM(
                     else -> {
                         ButtonState(
                             text = stringRes(R.string.general_close),
-                            onClick = ::onCloseClick,
+                            onClick = ::openActivity,
                             style = ButtonStyle.TERTIARY
                         )
                     }
@@ -283,7 +239,7 @@ class TransactionProgressVM(
     ): TransactionProgressState {
         val txId = result.txIds.lastOrNull()
         return TransactionProgressState(
-            onBack = ::onCloseClick,
+            onBack = ::openActivity,
             background = PENDING,
             title =
                 when (proposal) {
@@ -332,7 +288,7 @@ class TransactionProgressVM(
                     is ExactOutputSwapTransactionProposal -> {
                         ButtonState(
                             text = stringRes(R.string.general_close),
-                            onClick = ::onCloseClick,
+                            onClick = ::openActivity,
                             style = ButtonStyle.SECONDARY
                         )
                     }
@@ -345,24 +301,17 @@ class TransactionProgressVM(
                 when (proposal) {
                     is ExactInputSwapTransactionProposal,
                     is ExactOutputSwapTransactionProposal -> {
-                        if (txId != null || args.submissionId != null) {
-                            ButtonState(
-                                text = stringRes(R.string.swapAndPay_checkStatus),
-                                onClick = {
-                                    if (args.submissionId != null) openActivity()
-                                    else txId?.let(::onViewTransactionDetailClick)
-                                },
-                                style = ButtonStyle.PRIMARY
-                            )
-                        } else {
-                            null
-                        }
+                        ButtonState(
+                            text = stringRes(R.string.swapAndPay_checkStatus),
+                            onClick = ::openActivity,
+                            style = ButtonStyle.PRIMARY
+                        )
                     }
 
                     else -> {
                         ButtonState(
                             text = stringRes(R.string.general_close),
-                            onClick = ::onCloseClick,
+                            onClick = ::openActivity,
                             style = ButtonStyle.TERTIARY
                         )
                     }
@@ -373,10 +322,11 @@ class TransactionProgressVM(
 
     private fun createNonResubmittableErrorState(
         proposal: TransactionProposal,
-        result: SubmitResult.NonResubmittableError
+        result: SubmitResult.NonResubmittableError,
+        permits: () -> Boolean,
     ): TransactionProgressState =
         TransactionProgressState(
-            onBack = ::onCloseClick,
+            onBack = ::openActivity,
             background = ERROR,
             title =
                 if (proposal is ShieldTransactionProposal) {
@@ -414,6 +364,7 @@ class TransactionProgressVM(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
                     onClick = {
                         viewModelScope.launch {
+                            if (!permits()) return@launch
                             when (result) {
                                 is SubmitResult.Error -> sendEmail(result)
                                 is SubmitResult.Failure -> sendEmail(result)
@@ -425,7 +376,7 @@ class TransactionProgressVM(
             primaryButton =
                 ButtonState(
                     text = stringRes(R.string.general_close),
-                    onClick = ::onCloseClick,
+                    onClick = ::openActivity,
                     style = ButtonStyle.PRIMARY
                 ),
             image =
@@ -438,52 +389,65 @@ class TransactionProgressVM(
                 )
         )
 
-    private fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =
-        when (proposal) {
-            is ShieldTransactionProposal -> {
-                stringRes(R.string.send_successShieldingInfo).withStyle()
-            }
-
-            is ExactInputSwapTransactionProposal -> {
-                stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
-            }
-
-            is ExactOutputSwapTransactionProposal -> {
-                stringRes(R.string.swapAndPay_successPayInfo).withStyle()
-            }
-
-            is MigrationSweepTransactionProposal -> {
-                stringRes("Your ZEC was successfully\nmigrated to Ironwood.").withStyle()
-            }
-
-            else -> {
-                styledStringResource(
-                    R.string.send_successInfo,
-                    getAddressAbbreviated(proposal)
-                )
-            }
-        }
-
-    private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringResource {
-        val address = (proposal as? SendTransactionProposal)?.destination?.address
-        return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
-    }
-
-    private fun onCloseClick() {
-        if (args.submissionId == null) viewTransactionsAfterSuccessfulProposal() else openActivity()
-    }
-
     private fun onViewTransactionDetailClick(txId: String) {
-        if (args.submissionId == null) {
-            viewTransactionDetailAfterSuccessfulProposal(txId)
-        } else if (submissions?.canShow(args.submissionId) == true) {
+        if (submissions.canShow(args.submissionId)) {
             submissions.discard(args.submissionId)
-            navigationRouter?.replaceAll(TransactionDetailArgs(txId))
+            navigationRouter.replaceAll(TransactionDetailArgs(txId))
         }
     }
 }
 
-private fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
+private fun SubmitResult.GrpcFailure.rejectionState(
+    rejected: Map<TransactionId, SubmitRejection>,
+    openActivity: () -> Unit,
+): TransactionProgressState? {
+    val refusals = rejectionsIn(rejected)
+    return when {
+        refusals.isEmpty() -> null
+        refusals.size < txIds.distinct().size -> unavailablePaymentProgress(openActivity).copy(
+            title = stringRes(R.string.rejected_some),
+            subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+        )
+        else -> unavailablePaymentProgress(openActivity).copy(
+            background = ERROR,
+            title = refusals.distinct().singleOrNull()?.failureTitle() ?: stringRes(R.string.rejected_multiple),
+            subtitle = stringRes(R.string.rejected_check_activity).withStyle()
+        )
+    }
+}
+
+internal fun incompletePaymentProgress(
+    result: SubmitResult.Partial,
+    bound: Boolean,
+    close: () -> Unit,
+    copy: () -> Unit,
+    report: () -> Unit,
+) = TransactionProgressState(
+    onBack = close,
+    background = ERROR,
+    title = stringRes(R.string.private_submission_incomplete),
+    subtitle = stringRes(R.string.send_confirmation_multiple_trx_failure_text).withStyle(),
+    middleButton = ButtonState(
+        text = stringRes(R.string.send_confirmation_multiple_trx_failure_copy_button),
+        onClick = copy,
+        style = ButtonStyle.TERTIARY,
+        icon = R.drawable.ic_copy,
+    ),
+    secondaryButton = ButtonState(
+        text = stringRes(R.string.errorPage_action_contactSupport),
+        onClick = report,
+        style = ButtonStyle.TERTIARY,
+    ),
+    primaryButton = ButtonState(
+        text = stringRes(if (bound) R.string.private_progress_open_activity else R.string.general_close),
+        onClick = close,
+    ),
+    image = imageRes(R.drawable.ic_multi_trx_send_failed),
+    transactionIds = result.txIds.map { stringRes(it) },
+    showAppBar = true,
+)
+
+internal fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
     onBack = openActivity,
     background = null,
     title = stringRes(R.string.private_progress_unavailable_title),
@@ -554,4 +518,40 @@ internal fun SubmitResult.GrpcFailure.rejectionsIn(
 ): List<SubmitRejection> {
     val ids = txIds.toSet()
     return verdicts.filterKeys { it.txIdString() in ids }.values.toList()
+}
+
+internal fun submissionTitle(proposal: TransactionProposal) = when (proposal) {
+    is ShieldTransactionProposal, is MigrationSweepTransactionProposal -> stringRes(R.string.private_transfer_submitted)
+    else -> stringRes(R.string.send_success)
+}
+
+internal fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =
+    when (proposal) {
+        is ShieldTransactionProposal -> {
+            stringRes(R.string.send_successShieldingInfo).withStyle()
+        }
+
+        is ExactInputSwapTransactionProposal -> {
+            stringRes(R.string.swapAndPay_successSwapInfo).withStyle()
+        }
+
+        is ExactOutputSwapTransactionProposal -> {
+            stringRes(R.string.swapAndPay_successPayInfo).withStyle()
+        }
+
+        is MigrationSweepTransactionProposal -> {
+            stringRes(R.string.private_migration_submitted).withStyle()
+        }
+
+        else -> {
+            styledStringResource(
+                R.string.send_successInfo,
+                getAddressAbbreviated(proposal)
+            )
+        }
+    }
+
+private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringResource {
+    val address = (proposal as? SendTransactionProposal)?.destination?.address
+    return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
 }

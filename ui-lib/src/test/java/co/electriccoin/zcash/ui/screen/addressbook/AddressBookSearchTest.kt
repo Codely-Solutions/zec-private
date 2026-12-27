@@ -1,0 +1,94 @@
+package co.electriccoin.zcash.ui.screen.addressbook
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.imageRes
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.stringResByAddress
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-rUS-w400dp-h840dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AddressBookSearchTest {
+    @get:Rule
+    val ui = createComposeRule()
+
+    @Test
+    fun matchesHiddenAddressWithoutChangingSelectionOrKeepingQueryAcrossVisits() {
+        val visit = mutableStateOf(Any())
+        val chosen = mutableListOf<String>()
+        fun row(name: String, address: String) = AddressBookItem.Contact(
+            address,
+            ContactListItemState(
+                imageRes(name.take(1)), null, false, stringRes(name),
+                stringResByAddress(if (address == "prefixHiddenSuffix") "prefix…Suffix" else address)
+            ) { chosen.add(address) }
+        )
+        val state = AddressBookState(
+            info = null,
+            title = stringRes("Recipients"),
+            items = listOf(
+                AddressBookItem.Title(stringRes("Accounts")),
+                row("Savings", "prefixHiddenSuffix"),
+                AddressBookItem.Title(stringRes("Contacts")),
+                row("Alice", "another")
+            ),
+            isLoading = false,
+            onBack = {},
+            scanButton = ButtonState(text = stringRes("Scan")),
+            manualButton = ButtonState(text = stringRes("Add"))
+        )
+        val current = mutableStateOf(state.copy(items = emptyList(), isLoading = true))
+        ui.setContent { ZcashTheme { AddressBookView(current.value, visit.value) } }
+        val loading = ui.onNodeWithText("Loading saved contacts", substring = true)
+        loading.assertExists()
+        ui.runOnIdle { current.value = current.value.copy(items = state.items.take(2)) }
+        ui.onNodeWithText("Savings").assertExists()
+        ui.onNode(hasSetTextAction()).performTextReplacement("Alice")
+        loading.assertExists()
+        ui.onNodeWithText("No matches").assertDoesNotExist()
+        ui.runOnIdle { current.value = state }
+        loading.assertDoesNotExist()
+        ui.onNode(hasText("Alice") and hasText("another") and hasClickAction()).assertExists()
+        ui.onNodeWithContentDescription("Alice").assertDoesNotExist()
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextReplacement(" Hidden ")
+        ui.onNodeWithText("Contacts").assertDoesNotExist()
+        ui.onNodeWithText("Savings").performClick()
+        assertEquals(listOf("prefixHiddenSuffix"), chosen)
+        search.performTextReplacement("aLI")
+        ui.onNodeWithText("Accounts").assertDoesNotExist()
+        ui.onNodeWithText("Alice").performClick()
+        assertEquals(listOf("prefixHiddenSuffix", "another"), chosen)
+        search.performTextReplacement("hidden")
+        ui.onNodeWithText("No matches").assertExists()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNodeWithText("Savings").assertExists()
+        search.performTextReplacement("missing")
+        ui.runOnIdle { visit.value = Any() }
+        ui.onNodeWithText("Alice").assertExists()
+        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        ui.runOnIdle {
+            current.value = state.copy(items = listOf(row("Alex", "u1first"), row("Alex", "u1second")))
+        }
+        ui.onNode(hasText("Alex") and hasText("u1second") and hasClickAction()).performClick()
+        assertEquals("u1second", chosen.last())
+    }
+}

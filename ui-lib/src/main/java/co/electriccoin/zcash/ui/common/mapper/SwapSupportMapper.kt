@@ -14,7 +14,6 @@ import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
-import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -98,10 +97,15 @@ class SwapSupportMapper {
         }
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
-        val missingAmount =
-            (quoteStatus.quotedAmountIn - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
-                .coerceAtLeast(BigDecimal.ZERO)
-
+        val deposited = quoteStatus.depositedAmountFormatted
+        if (deposited == null || deposited.signum() <= 0 || deposited >= quoteStatus.quotedAmountIn) {
+            return ZashiMessageState(
+                title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+                text = styledStringResource(R.string.incomplete_deposit_check_status),
+                type = ZashiMessageState.Type.WARNING,
+            )
+        }
+        val missingAmount = quoteStatus.quotedAmountIn - deposited
         val deadline =
             quoteStatus.deadline
                 .toJavaInstant()

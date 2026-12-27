@@ -62,7 +62,51 @@ class SelectedAccountUUIDProviderTest {
         assertFalse(provider.selectionWritePending)
     }
 
+    @Test
+    fun deletingAnOldSelectionPreservesTheNewSelectionAndItsRevision() = runTest {
+        val other = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
+        provider.setUUID(other)
+        val revision = provider.revision
+        provider.clearIfSelected(account)
+        assertEquals(other, provider.getUUID())
+        assertEquals(revision, provider.revision)
+
+        provider.clearIfSelected(other)
+        assertNull(provider.getUUID())
+        assertEquals(revision + 2, provider.revision)
+    }
+
+    @Test
+    fun switchingDuringDeletionCannotBeOverwrittenByCleanup() = runTest {
+        val other = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
+        provider.setUUID(account)
+        val read = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        preferences.onRead = {
+            read.complete(Unit)
+            resume.await()
+        }
+        val cleanup = async { provider.clearIfSelected(account) }
+        read.await()
+        val switch = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { provider.setUUID(other) }
+        assertFalse(switch.isCompleted)
+        resume.complete(Unit)
+        cleanup.await()
+        switch.await()
+        assertEquals(other, provider.getUUID())
+        assertFalse(provider.selectionWritePending)
+    }
+
     private class GuardedPreference : PreferenceProvider by mockk<PreferenceProvider>() {
+        private var stored: String? = null
+        var onRead: suspend () -> Unit = {}
+
+        override suspend fun getString(key: PreferenceKey) = stored.also { onRead() }
+
+        override suspend fun putString(key: PreferenceKey, value: String?) {
+            stored = value
+        }
+
         lateinit var onWrite: suspend (() -> Boolean) -> Boolean
 
         override suspend fun putStringWithRollbackIfAllowed(

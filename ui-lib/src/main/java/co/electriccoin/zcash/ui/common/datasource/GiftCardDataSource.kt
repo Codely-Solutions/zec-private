@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.datasource
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
 import android.app.Application
+import cash.z.ecc.sdk.model.WalletRelay
 import cash.z.ecc.android.sdk.GiftCardRedeemer
 import cash.z.ecc.android.sdk.GiftCardRedeemers
 import cash.z.ecc.android.sdk.model.GiftCard
@@ -171,6 +172,7 @@ class GiftCardDataSourceImpl(
 
     override suspend fun parse(link: String): ParsedGiftCard = access.whileOperating {
         val wallet = persistableWalletProvider.getPersistableWallet() ?: throw GiftCardException.NotAvailable()
+        requireRoute(wallet.endpoint)
         val card =
             try {
                 GiftCard.parse(link)
@@ -209,6 +211,7 @@ class GiftCardDataSourceImpl(
     override suspend fun check(handle: GiftCardHandle): GiftCardStatus {
         val held = held(handle)
         held.priorClose?.join()
+        requireRoute(held.endpoint)
         val status =
             try {
                 held.redeemer.check()
@@ -249,6 +252,7 @@ class GiftCardDataSourceImpl(
         held.priorClose?.join()
         val recipient = RecipientAddress.new(toAddress.address, held.network)
         val memo = redeemMemo(label = application.getString(R.string.redeemGift_memo), message = held.card.description)
+        requireRoute(held.endpoint)
         val engine = synchronizerProvider.synchronizer.value
         // A refusal before SDK entry must not replace the redeemer or cancel an admitted transaction.
         check(toAddress.permits())
@@ -316,6 +320,10 @@ class GiftCardDataSourceImpl(
 
     override suspend fun eraseCardWallet(wallet: StoredCardWallet) {
         GiftCardRedeemers.erase(application, wallet.network, wallet.alias)
+    }
+
+    private suspend fun requireRoute(endpoint: LightWalletEndpoint) {
+        if (!WalletRelay.canValidate(endpoint)) throw GiftCardException.CheckFailed()
     }
 
     private fun held(handle: GiftCardHandle): HeldCard =

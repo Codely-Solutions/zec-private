@@ -52,10 +52,6 @@ fun MigrationSuccessScreen(args: MigrationSuccessArgs) {
     ) { MigrationSuccessView(it) }
 }
 
-// Figma node 2618:6895 ("Success") — same green-gradient + fist-punch celebratory treatment
-// MigrationScheduledScreen.kt already established for its own success moment within this feature.
-// A plan's *last* transfer sending never lands here — MigrationSendingVM routes that case to
-// MigrationCompleteScreen instead, so foreground and background completion share one screen.
 @Composable
 fun MigrationSuccessView(state: MigrationSuccessState) {
     GradientBgScaffold(

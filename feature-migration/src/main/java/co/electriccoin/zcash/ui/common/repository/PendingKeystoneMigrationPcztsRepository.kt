@@ -34,6 +34,15 @@ data class PendingKeystoneMigrationPczts(
     val accumulatedTransferSigned: List<Pair<Long, ByteArray>> = emptyList(),
 )
 
+internal fun PendingKeystoneMigrationPczts.hasAllSignatures(): Boolean =
+    roundIndex > 0 && hasSignedPayload() &&
+        (splitUnsignedPczt == null || accumulatedSplitSigned != null) &&
+        prepUnsignedPczts.map { it.first } == accumulatedPrepSigned.map { it.first } &&
+        transferUnsignedPczts.map { it.first } == accumulatedTransferSigned.map { it.first }
+
+private fun PendingKeystoneMigrationPczts.hasSignedPayload() =
+    accumulatedSplitSigned != null || accumulatedPrepSigned.isNotEmpty() || accumulatedTransferSigned.isNotEmpty()
+
 /**
  * Transient, in-memory handoff of [PendingKeystoneMigrationPczts] between the Keystone sign screen
  * (which builds the unsigned PCZTs and the QR) and the scan screen (which applies the device's

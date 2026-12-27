@@ -11,7 +11,6 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import io.mockk.coEvery
@@ -136,7 +135,7 @@ class MigrationBackgroundRecoveryScenarioTest {
         )
         return {
             checkRecovery({ true }) {
-                navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
+                navigationRouter.replaceAll(MigrationProgressArgs)
                 true
             }
         }

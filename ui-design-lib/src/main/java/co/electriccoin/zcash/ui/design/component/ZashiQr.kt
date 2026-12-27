@@ -60,7 +60,7 @@ fun ZashiQr(
     colors: QrCodeColors = QrCodeDefaults.colors(),
     contentPadding: PaddingValues = QrCodeDefaults.contentPadding(),
 ) {
-    var isFullscreenDialogVisible by remember { mutableStateOf(false) }
+    var isFullscreenDialogVisible by remember(state.isBlurred) { mutableStateOf(false) }
 
     ZashiQrInternal(
         state = state,

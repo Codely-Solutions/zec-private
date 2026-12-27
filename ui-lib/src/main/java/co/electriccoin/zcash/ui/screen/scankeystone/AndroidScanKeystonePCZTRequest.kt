@@ -26,7 +26,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
 @Composable
-internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: String = "") {
+internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: String) {
     val visit = rememberScreenVisit(entry)
     val navigationRouter = koinInject<NavigationRouter>()
     val context = LocalContext.current
@@ -42,7 +42,11 @@ internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: S
         navigationRouter.back()
     }
 
-    if (viewModel.isUnavailable()) {
+    val expired by viewModel.unavailable.collectAsStateWithLifecycle(
+        initialValue = viewModel.isUnavailable(),
+        minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED,
+    )
+    if (expired || viewModel.isUnavailable()) {
         ReviewTransactionView(unavailableReview { navigationRouter.back() })
     } else if (synchronizer == null) {
         // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer

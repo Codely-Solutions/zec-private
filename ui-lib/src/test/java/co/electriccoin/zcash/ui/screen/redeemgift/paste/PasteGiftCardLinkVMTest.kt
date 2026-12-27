@@ -185,7 +185,7 @@ class PasteGiftCardLinkVMTest {
     @Test
     fun aPastedLinkEditedBeforeContinueStillClearsTheClipboard() =
         runTest(dispatcher) {
-            val env = Env(this, clipboard = "$LINK&extra")
+            val env = Env(this, clipboard = LINK.removePrefix("https://"))
             env.state.fieldButton.onClick()
             runCurrent()
 
@@ -269,7 +269,7 @@ class PasteGiftCardLinkVMTest {
         }
 
     @Test
-    fun backAfterPastingSomethingElseAndClearingTheFieldStillClearsTheClipboard() =
+    fun backAfterClearingUnrelatedTextPreservesTheClipboard() =
         runTest(dispatcher) {
             val env = Env(this, clipboard = "not a link")
             env.state.fieldButton.onClick()
@@ -279,8 +279,38 @@ class PasteGiftCardLinkVMTest {
 
             env.state.onBack()
 
-            verify(exactly = 1) { env.clearClipboard(any()) }
+            verify(exactly = 0) { env.clearClipboard(any()) }
         }
+
+    @Test
+    fun correctingAnUnrelatedPasteToAGiftLeavesTheClipboardAlone() = runTest(dispatcher) {
+        val env = Env(this, clipboard = "shopping list")
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.field.onValueChange(LINK)
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+        verify(exactly = 0) { env.clearClipboard(any()) }
+    }
+
+    @Test
+    fun backClearsARawGiftSecretButKeepsOrdinaryMessages() = runTest(dispatcher) {
+        val cases = listOf(
+            LINK_SECRET to 1,
+            "gift.zodl.com/#secret" to 1,
+            "token: zgi%66t1test" to 1,
+            "Quiz gift 1" to 0,
+            "Payment links open tomorrow #finance" to 0,
+        )
+        for ((text, count) in cases) {
+            val env = Env(this, clipboard = text)
+            env.state.fieldButton.onClick()
+            runCurrent()
+            env.state.onBack()
+            verify(exactly = count) { env.clearClipboard(any()) }
+        }
+    }
 
     @Test
     fun backAfterTypingLeavesTheClipboardAlone() =
@@ -371,6 +401,28 @@ class PasteGiftCardLinkVMTest {
         env.router.deliver()
         assertEquals(1, env.router.backCount)
         verify(exactly = 1) { env.clearClipboard(any()) }
+    }
+
+    @Test
+    fun nativePasteOfAGiftClearsTheMatchingClipOnExitOnly() = runTest(dispatcher) {
+        val env = Env(this)
+        val owner = PasteOwner(17L, LINK)
+        env.vm.fieldPaste.onRead(owner)
+        env.state.field.onValueChange(LINK)
+        runCurrent()
+        verify(exactly = 0) { env.clearClipboard(any()) }
+        env.state.onBack()
+        verify(exactly = 1) { env.clearClipboard(owner) }
+    }
+
+    @Test
+    fun unrelatedClipboardContentIsPreservedOnExit() = runTest(dispatcher) {
+        val env = Env(this)
+        env.vm.fieldPaste.onRead(PasteOwner(18L, "other"))
+        env.state.field.onValueChange("other")
+        runCurrent()
+        env.state.onBack()
+        verify(exactly = 0) { env.clearClipboard(any()) }
     }
 
     private class Env(

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
+    <string name="private_view_in_explorer">Ver %1$s</string>
+    <string name="private_view_in_explorer_numbered">Ver %1$s %2$d</string>
+    <string name="private_explorer_transaction">transacción de Zcash</string>
+    <string name="private_explorer_zec_deposit">depósito de ZEC</string>
+    <string name="private_explorer_deposit">transacción en %1$s</string>
+    <string name="private_explorer_destination">pago en %1$s</string>
+    <string name="private_support_title">Apoyar el desarrollo</string>
+    <string name="private_support_addresses">Direcciones para donar ↗</string>
+    <string name="private_support_amount">Monto de la donación</string>
+    <string name="private_support_failed">No se pudo preparar la donación. Comprueba el saldo blindado, la sincronización y la conexión. No se envió nada.</string>
+    <string name="private_support_software_only">Para donar desde la app necesitas una billetera de software. Si usas una cuenta de hardware o de solo lectura, puedes enviar la donación a la dirección publicada desde una billetera compatible.</string>
+    <string name="private_support_add_message">Agregar un mensaje (opcional)</string>
+    <string name="private_support_hide_message">Ocultar mensaje</string>
+    <string name="private_support_review">Revisar donación</string>
+    <string name="private_support_invitation">Intercambio completado. ¿Quieres apoyar el desarrollo?</string>
+    <string name="private_support_not_now">Ahora no</string>
+    <string name="private_support_never">No volver a preguntar</string>
+    <string name="private_support_once">Donar</string>
+    <string name="private_support_description">Ayuda a mantener y mejorar ZEC Private.</string>
+    <string name="private_support_home_title">Apoya a ZEC Private</string>
+    <string name="private_support_home_message">Ayuda a financiar el desarrollo y el mantenimiento de la app.</string>
+    <string name="private_support_donate">Donar</string>
+    <string name="private_support_later">Recordar más tarde</string>
+    <string name="private_updates_title">Actualizaciones de la app</string>
+    <string name="private_updates_check">Buscar actualizaciones</string>
+    <string name="private_updates_checking">Buscando…</string>
+    <string name="private_updates_available">ZEC Private %1$s ya está disponible</string>
+    <string name="private_updates_view">Ver actualización</string>
+    <string name="private_updates_dismiss">Cerrar</string>
+    <string name="private_updates_current">Tienes la última versión</string>
+    <string name="private_updates_failed">No se pudieron buscar actualizaciones. Vuelve a intentarlo.</string>
+    <string name="private_updates_obtainium">Actualizaciones automáticas con Obtainium</string>
+    <string name="private_recipient_invalid">Ingresa una dirección válida de %1$s.</string>
+    <string name="private_recipient_network">Elige un destinatario en %1$s o cambia el activo.</string>
+    <string name="private_recipient_asset">Esta solicitud de pago es para otro activo.</string>
+    <string name="private_recipient_amount">Usa una dirección sin un monto de pago solicitado.</string>
+    <string name="private_recipient_uri">Solicitud de pago no compatible. Comprueba la red y los datos obligatorios.</string>
+    <string name="private_contacts_network_title">Contactos de %1$s</string>
+    <string name="private_contacts_network_empty">No hay contactos en %1$s. Escanea una dirección o agrega un contacto.</string>
+</resources>

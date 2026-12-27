@@ -24,6 +24,9 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -38,7 +41,9 @@ import kotlin.test.assertTrue
  * key as the wrong Ledger and import nothing.
  */
 class PairLedgerDeviceUseCaseTest {
-    private val bindingProvider = mockk<LedgerAccountBindingProvider>(relaxed = true)
+    private val bindingProvider = mockk<LedgerAccountBindingProvider>(relaxed = true) {
+        coEvery { saveIfAllowed(any(), any(), any(), any()) } coAnswers { arg<() -> Boolean>(3).invoke() }
+    }
 
     private val firstAccount = Zip32AccountIndex.new(0)
 
@@ -51,6 +56,49 @@ class PairLedgerDeviceUseCaseTest {
         )
 
     @Test
+    fun backingOutDuringPreferencePreparationRevokesTheCommit() = runTest {
+        val target = ledgerAccount("ufvk-known", bound = true)
+        val repair = repairTarget(target)
+        val pair = useCase(pairing("ufvk-known"), LedgerPairingRepositoryImpl(), listOf(target), repair)
+        var admitted: Boolean? = null
+        coEvery { bindingProvider.saveIfAllowed(any(), any(), any(), any()) } coAnswers {
+            currentCoroutineContext().cancel()
+            arg<() -> Boolean>(3).invoke().also { admitted = it }
+        }
+        val attempt = launch { pair(device, firstAccount) }
+        attempt.join()
+        assertTrue(attempt.isCancelled)
+        assertEquals(false, admitted)
+        assertEquals(target.sdkAccount.accountUuid, repair.get())
+    }
+
+    @Test
+    fun failedWriteKeepsTheBoundAccountAsTheRetryTarget() = runTest {
+        val target = ledgerAccount("ufvk-known", bound = true)
+        val repair = repairTarget(target)
+        val pair = useCase(pairing("ufvk-known"), LedgerPairingRepositoryImpl(), listOf(target), repair)
+        coEvery { bindingProvider.saveIfAllowed(any(), any(), any(), any()) } throws
+            java.io.IOException() andThen true
+        kotlin.test.assertFailsWith<java.io.IOException> { pair(device, firstAccount) }
+        assertEquals(target.sdkAccount.accountUuid, repair.get())
+        assertEquals(PairLedgerDeviceResult.Rebound(target), pair(device, firstAccount))
+        assertNull(repair.get())
+    }
+
+    @Test
+    fun replacingEvenTheSameRepairTargetRevokesTheEarlierWrite() = runTest {
+        val target = ledgerAccount("ufvk-known", bound = true)
+        val repair = repairTarget(target)
+        val pair = useCase(pairing("ufvk-known"), LedgerPairingRepositoryImpl(), listOf(target), repair)
+        coEvery { bindingProvider.saveIfAllowed(any(), any(), any(), any()) } coAnswers {
+            repair.set(target.sdkAccount.accountUuid, firstAccount)
+            arg<() -> Boolean>(3).invoke().also { kotlin.test.assertFalse(it) }
+        }
+        kotlin.test.assertFailsWith<IllegalStateException> { pair(device, firstAccount) }
+        assertEquals(target.sdkAccount.accountUuid, repair.get())
+    }
+
+    @Test
     fun aFreshDeviceHasItsPairingStashedForTheBirthdayScreens() =
         runTest {
             val pairing = pairing(ufvk = "ufvk-new")
@@ -59,7 +107,7 @@ class PairLedgerDeviceUseCaseTest {
             val result = useCase(pairing, repository, existing = emptyList()).invoke(device, firstAccount)
 
             assertTrue(result is PairLedgerDeviceResult.Paired)
-            assertSame(pairing, repository.get())
+            assertSame(pairing, repository.get(result.pairingId))
         }
 
     @Test
@@ -72,8 +120,8 @@ class PairLedgerDeviceUseCaseTest {
             val result = useCase(pairing, repository, existing = listOf(alreadyAdded)).invoke(device, firstAccount)
 
             assertEquals(PairLedgerDeviceResult.AlreadyAdded(alreadyAdded), result)
-            assertNull(repository.get())
-            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
+            assertNull(repository.pendingId)
+            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
         }
 
     @Test
@@ -86,13 +134,14 @@ class PairLedgerDeviceUseCaseTest {
             val result = useCase(pairing, repository, existing = listOf(unbound)).invoke(device, firstAccount)
 
             assertEquals(PairLedgerDeviceResult.Rebound(unbound), result)
-            assertNull(repository.get())
+            assertNull(repository.pendingId)
             val accountUuid = unbound.sdkAccount.accountUuid
             coVerify(exactly = 1) {
-                bindingProvider.save(
+                bindingProvider.saveIfAllowed(
                     accountUuid = accountUuid,
                     deviceIdentityEncoding = IDENTITY,
                     zip32AccountIndex = 0L,
+                    canCommit = any(),
                 )
             }
         }
@@ -128,8 +177,8 @@ class PairLedgerDeviceUseCaseTest {
             val result = useCase(pairing, repository, existing = listOf(first)).invoke(device, firstAccount)
 
             assertEquals(PairLedgerDeviceResult.WrongLedger, result)
-            assertNull(repository.get())
-            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
+            assertNull(repository.pendingId)
+            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
         }
 
     @Test
@@ -145,14 +194,15 @@ class PairLedgerDeviceUseCaseTest {
                     .invoke(device, firstAccount)
 
             assertEquals(PairLedgerDeviceResult.Rebound(target), result)
-            assertNull(repository.get())
+            assertNull(repository.pendingId)
             assertNull(repairTarget.get())
             val accountUuid = target.sdkAccount.accountUuid
             coVerify(exactly = 1) {
-                bindingProvider.save(
+                bindingProvider.saveIfAllowed(
                     accountUuid = accountUuid,
                     deviceIdentityEncoding = IDENTITY,
                     zip32AccountIndex = 0L,
+                    canCommit = any(),
                 )
             }
         }
@@ -169,13 +219,14 @@ class PairLedgerDeviceUseCaseTest {
                     .invoke(device, firstAccount)
 
             assertEquals(PairLedgerDeviceResult.Rebound(target), result)
-            assertNull(repository.get())
+            assertNull(repository.pendingId)
             val accountUuid = target.sdkAccount.accountUuid
             coVerify(exactly = 1) {
-                bindingProvider.save(
+                bindingProvider.saveIfAllowed(
                     accountUuid = accountUuid,
                     deviceIdentityEncoding = IDENTITY,
                     zip32AccountIndex = 0L,
+                    canCommit = any(),
                 )
             }
         }
@@ -193,10 +244,10 @@ class PairLedgerDeviceUseCaseTest {
                         .invoke(device, firstAccount)
 
                 assertEquals(PairLedgerDeviceResult.WrongLedger, result, "existing=${existing.size}")
-                assertNull(repository.get())
+                assertNull(repository.pendingId)
                 assertEquals(target.sdkAccount.accountUuid, repairTarget.get(), "Try again keeps the target")
             }
-            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
+            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
         }
 
     @Test
@@ -227,8 +278,8 @@ class PairLedgerDeviceUseCaseTest {
 
             coVerify(exactly = 1) { dataSource.pair(device, Zip32AccountIndex.new(4)) }
             assertEquals(PairLedgerDeviceResult.WrongLedger, result)
-            assertNull(repository.get())
-            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
+            assertNull(repository.pendingId)
+            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
         }
 
     /**
@@ -248,10 +299,11 @@ class PairLedgerDeviceUseCaseTest {
             assertEquals(PairLedgerDeviceResult.Rebound(target), result)
             val accountUuid = target.sdkAccount.accountUuid
             coVerify(exactly = 1) {
-                bindingProvider.save(
+                bindingProvider.saveIfAllowed(
                     accountUuid = accountUuid,
                     deviceIdentityEncoding = IDENTITY,
                     zip32AccountIndex = 4L,
+                    canCommit = any(),
                 )
             }
         }
@@ -274,7 +326,7 @@ class PairLedgerDeviceUseCaseTest {
 
             assertEquals(PairLedgerDeviceResult.WrongLedger, result)
             assertEquals(target.sdkAccount.accountUuid, repairTarget.get())
-            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
+            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
         }
 
     @Test
@@ -285,7 +337,8 @@ class PairLedgerDeviceUseCaseTest {
 
             useCase(pairing, repository, existing = emptyList()).invoke(device, Zip32AccountIndex.new(7))
 
-            assertEquals(Zip32AccountIndex.new(7), repository.get()?.binding?.zip32AccountIndex)
+            val pending = repository.get(checkNotNull(repository.pendingId))
+            assertEquals(Zip32AccountIndex.new(7), pending?.binding?.zip32AccountIndex)
         }
 
     @Test
@@ -297,7 +350,7 @@ class PairLedgerDeviceUseCaseTest {
 
             useCase(fresh, repository, existing = emptyList()).invoke(device, firstAccount)
 
-            assertSame(fresh, repository.get())
+            assertSame(fresh, repository.get(checkNotNull(repository.pendingId)))
         }
 
     private fun useCase(

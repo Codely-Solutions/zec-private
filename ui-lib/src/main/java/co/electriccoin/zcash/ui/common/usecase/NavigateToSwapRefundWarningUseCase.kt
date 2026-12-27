@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.onSubscription
 import java.math.BigDecimal
 
 /**
- * Gates the Swap/CrossPay primary CTA behind the sub-$300 "no refunds" warning sheet, which all
+ * Gates the Swap/CrossPay primary CTA behind the sub-$300 recovery warning sheet, which all
  * three surfaces (Swap to ZEC, Swap from ZEC and CrossPay) share. The
  * "Don't show this message again" flag that suppresses it is kept per surface, so silencing the
  * warning on Swap leaves it armed for CrossPay.
@@ -129,5 +129,5 @@ private sealed interface SwapRefundWarningPipelineResult {
     ) : SwapRefundWarningPipelineResult
 }
 
-/** NEAR only refunds user error - a wrong address or a wrong network - above this USD value. */
+/** NEAR excludes smaller mistaken transfers from recovery requests. Recovery is discretionary. */
 val SWAP_REFUND_WARNING_THRESHOLD_USD = BigDecimal("300")

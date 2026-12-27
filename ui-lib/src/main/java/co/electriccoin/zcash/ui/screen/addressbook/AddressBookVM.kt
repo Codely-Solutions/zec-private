@@ -48,6 +48,7 @@ class AddressBookVM(
                 contacts
                     ?.map { contact ->
                         AddressBookItem.Contact(
+                            contact.address,
                             ContactListItemState(
                                 bigIcon = getContactInitials(contact),
                                 smallIcon = contact.blockchain?.chainIcon,

@@ -30,6 +30,8 @@ data class MigrationReviewState(
     val preparationDetails: MigrationPreparationDetails? = null,
     val transfers: List<MigrationReviewTransferState>,
     val isKeystone: Boolean = false,
+    val alreadySigned: Boolean = false,
+    val completed: Boolean = false,
     // See MigrationKeystoneRound's kdoc — only non-null for a genuine multi-round Keystone
     // campaign (estimated run count > 1); null otherwise, including single-round Keystone
     // migrations and all non-Keystone accounts.
@@ -37,6 +39,7 @@ data class MigrationReviewState(
     // Only populated for MigrationMode.IMMEDIATE — the single-transfer flow shows a fee line on
     // its Details card. AUTOMATIC's PrivacyReviewContent doesn't use this field.
     val fee: StringResource? = null,
+    val requireTor: Boolean? = null,
     val isConfirming: Boolean = false,
     val onConfirm: () -> Unit,
     val onBack: () -> Unit,

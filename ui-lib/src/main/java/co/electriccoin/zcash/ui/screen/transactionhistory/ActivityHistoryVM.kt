@@ -82,7 +82,6 @@ class ActivityHistoryVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
         combine(
-            // updateSwapActivityMetadata.uiPipeline.onStart { emit(Unit) },
             filteredActivities,
             getTransactionFilters.observe(),
         ) { (activities, searchHash), filters ->
@@ -90,11 +89,15 @@ class ActivityHistoryVM(
         }.mapLatest { (activities, filters, searchHash) ->
             when {
                 activities == null -> {
-                    createLoadingState(filtersSize = filters.size)
+                    ActivityHistoryState.Loading(::onBack, filterButton(filters.size))
                 }
 
                 activities.isEmpty() -> {
-                    createEmptyState(filtersSize = filters.size)
+                    ActivityHistoryState.Empty(
+                        onBack = ::onBack,
+                        filterButton = filterButton(filters.size),
+                        onClear = resetTransactionFilters::invoke,
+                    )
                 }
 
                 else -> {
@@ -110,7 +113,7 @@ class ActivityHistoryVM(
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createLoadingState(filtersSize = 0)
+                initialValue = ActivityHistoryState.Loading(::onBack, filterButton(0))
             )
 
     override fun onCleared() {
@@ -179,17 +182,7 @@ class ActivityHistoryVM(
         return ActivityHistoryState.Data(
             onBack = ::onBack,
             items = items,
-            filterButton =
-                IconButtonState(
-                    icon =
-                        if (filters.isEmpty()) {
-                            R.drawable.ic_transaction_filters
-                        } else {
-                            R.drawable.ic_transactions_filters_selected
-                        },
-                    badge = stringRes(filters.size.toString()).takeIf { filters.isNotEmpty() },
-                    onClick = ::onTransactionFiltersClicked,
-                ),
+            filterButton = filterButton(filters.size),
             filtersId = searchHash
         )
     }
@@ -200,38 +193,12 @@ class ActivityHistoryVM(
         applyTransactionFulltextFilters(value)
     }
 
-    private fun createLoadingState(filtersSize: Int) =
-        ActivityHistoryState.Loading(
-            onBack = ::onBack,
-            filterButton =
-                IconButtonState(
-                    icon =
-                        if (filtersSize <= 0) {
-                            R.drawable.ic_transaction_filters
-                        } else {
-                            R.drawable.ic_transactions_filters_selected
-                        },
-                    badge = stringRes(filtersSize.toString()).takeIf { filtersSize > 0 },
-                    onClick = ::onTransactionFiltersClicked,
-                    contentDescription = null
-                ),
-        )
-
-    private fun createEmptyState(filtersSize: Int) =
-        ActivityHistoryState.Empty(
-            onBack = ::onBack,
-            filterButton =
-                IconButtonState(
-                    icon =
-                        if (filtersSize <= 0) {
-                            R.drawable.ic_transaction_filters
-                        } else {
-                            R.drawable.ic_transactions_filters_selected
-                        },
-                    badge = stringRes(filtersSize.toString()).takeIf { filtersSize > 0 },
-                    onClick = ::onTransactionFiltersClicked,
-                    contentDescription = null
-                ),
+    private fun filterButton(count: Int) =
+        IconButtonState(
+            icon = if (count == 0) R.drawable.ic_transaction_filters else R.drawable.ic_transactions_filters_selected,
+            badge = stringRes(count.toString()).takeIf { count > 0 },
+            contentDescription = stringRes(R.string.filter_title),
+            onClick = ::onTransactionFiltersClicked,
         )
 
     private fun onBack() {

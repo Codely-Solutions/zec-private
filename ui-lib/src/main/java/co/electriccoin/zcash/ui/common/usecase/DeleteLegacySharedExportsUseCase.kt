@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
 import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
+import co.electriccoin.zcash.work.clearDiagnosticExports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.file.DirectoryNotEmptyException
@@ -13,6 +14,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 class DeleteLegacySharedExportsUseCase(private val context: Context) {
     suspend operator fun invoke() = withContext(Dispatchers.IO) {
         val cache = context.cacheDir.toPath()
+        clearDiagnosticExports(cache.resolve(DeleteDiagnosticExportWorker.DIRECTORY))
         val taxDirectory = cache.resolve(DeleteDiagnosticExportWorker.TAX_DIRECTORY)
         if (Files.isDirectory(taxDirectory, NOFOLLOW_LINKS)) {
             Files.newDirectoryStream(taxDirectory) { path ->
@@ -42,7 +44,7 @@ class DeleteLegacySharedExportsUseCase(private val context: Context) {
 
     internal fun removeStagedTaxReport(folder: Path) {
         try {
-            deleteCsvFiles(folder)
+            deleteCsvFiles(folder, staged = true)
             Files.deleteIfExists(folder)
         } catch (_: NoSuchFileException) {
             // Scheduled cleanup may have removed the directory since enumeration.
@@ -51,13 +53,16 @@ class DeleteLegacySharedExportsUseCase(private val context: Context) {
         }
     }
 
-    private fun deleteCsvFiles(directory: Path) {
+    private fun deleteCsvFiles(directory: Path, staged: Boolean = false) {
         Files.newDirectoryStream(directory) { path ->
-            LEGACY_CSV.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
+            val name = path.fileName.toString()
+            (LEGACY_CSV.matches(name) || staged && CURRENT_CSV.matches(name)) &&
+                Files.isRegularFile(path, NOFOLLOW_LINKS)
         }.use { paths -> paths.forEach { Files.deleteIfExists(it) } }
     }
 
     private companion object {
+        val CURRENT_CSV = Regex("Transaction_History_[0-9]{4}_[a-f0-9]{8}\\.csv")
         val LEGACY_CSV = Regex("(Zodl|Keystone|Ledger|View_Only)_Transaction_History_[0-9]{4}\\.csv")
         val WALLET_QR = Regex(
             "(?:zcash_address_qr_|zip_321_request_qr_|swap_deposit_address_|" +

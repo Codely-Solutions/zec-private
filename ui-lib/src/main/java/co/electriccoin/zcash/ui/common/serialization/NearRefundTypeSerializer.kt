@@ -20,6 +20,6 @@ object NearRefundTypeSerializer : KSerializer<RefundType?> {
         val decoded = decoder.decodeString()
         return RefundType
             .entries
-            .firstOrNull { it.apiValue == decoded }
+            .firstOrNull { it.apiValue == decoded } ?: RefundType.UNSUPPORTED
     }
 }

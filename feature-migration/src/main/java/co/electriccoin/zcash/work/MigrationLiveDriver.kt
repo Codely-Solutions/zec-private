@@ -93,7 +93,7 @@ class MigrationLiveDriverImpl(
                 // loop stops before the account is actually done, the next natural trigger point
                 // (app-open, post-commit) or the durable WorkManager chain calls
                 // startIfNotRunning again.
-                migrationLog("MigrationLiveDriver: already driving $accountKeyId — no-op.")
+                migrationLog("MigrationLiveDriver: already driving — no-op.")
             }
         }
     }
@@ -109,29 +109,20 @@ class MigrationLiveDriverImpl(
     }
 
     private suspend fun loop(accountKeyId: String) {
-        migrationLog("MigrationLiveDriver: starting live loop for $accountKeyId")
-        // Priming publish (2026-08-0X): populate the cache near-instantly, before the first
-        // driveOnce.run() call below — which can itself take many seconds (confirmed live: up
-        // to ~13s for a real broadcast) and previously left the repository empty/stale for that
-        // whole window. Uses the SDK's mutex-free loggedRead lane (readUnreconciledLiveReadout,
-        // shared with the Home/Progress cold-start fallbacks) specifically so this never queues
-        // behind MIGRATION_DB_ACCESS_MUTEX itself — the entire point of priming is to be fast
-        // precisely when a real step might be holding that mutex (2026-08-07 read/write-
-        // separation design; Fable review caught an earlier draft that reused the *reconciled*
-        // publishFreshReadout() here, which would have taken the mutex and defeated this).
-        // Best-effort and non-fatal: if the SDK can't be resolved yet, this priming step is
-        // silently skipped and the loop below's own first-iteration resolution decides the
-        // loop's fate the same way it always has — this line must never itself decide that.
-        getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
-            runCatching { migrationTransferStateRepository.publish(accountKeyId, sdk.readUnreconciledLiveReadout()) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        }
+        migrationLog("MigrationLiveDriver: starting live loop")
+        // Populate Home before a potentially slow drive. Keep this lookup optional and resolve
+        // the owner again after the suspending read, before any step can change the plan.
+        runCatching {
+            getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
+                migrationTransferStateRepository.publish(accountKeyId, sdk.readUnreconciledLiveReadout())
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException || it is Error) throw it }
 
         while (true) {
             try {
                 val sdk =
                     getOrchardMigrationSdk(accountKeyId) ?: run {
-                        migrationLog("MigrationLiveDriver: SDK unavailable for $accountKeyId — stopping.")
+                        migrationLog("MigrationLiveDriver: SDK unavailable — stopping.")
                         return
                     }
                 val result =
@@ -179,7 +170,7 @@ class MigrationLiveDriverImpl(
                     }
 
                     DriveOnceResult.Terminal -> {
-                        migrationLog("MigrationLiveDriver: $accountKeyId reached a terminal state — stopping loop.")
+                        migrationLog("MigrationLiveDriver: reached a terminal state — stopping loop.")
                         return
                     }
                 }
@@ -196,11 +187,7 @@ class MigrationLiveDriverImpl(
                 // and re-foregrounding the app (the only triggers that call startIfNotRunning
                 // again). Catching per-iteration instead means the loop survives: log, back off,
                 // and let the next iteration retry with a fresh SDK/DB read.
-                migrationLog(
-                    "MigrationLiveDriver: step failed for $accountKeyId (transient) — retrying in " +
-                        "${MIN_REARM_SECONDS}s.",
-                    e
-                )
+                migrationLog("MigrationLiveDriver: retrying after ${e.javaClass.simpleName}")
                 delay(MIN_REARM_SECONDS.seconds)
             }
         }

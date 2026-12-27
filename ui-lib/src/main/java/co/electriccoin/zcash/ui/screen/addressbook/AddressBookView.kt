@@ -3,6 +3,16 @@
 package co.electriccoin.zcash.ui.screen.addressbook
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import co.electriccoin.zcash.ui.design.component.ZashiTextField
+import co.electriccoin.zcash.ui.design.util.getString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
-import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiBottomBar
@@ -72,8 +82,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun AddressBookView(
-    state: AddressBookState
+    state: AddressBookState,
+    visit: Any? = null,
 ) {
+    var query by remember(visit) { mutableStateOf("") }
+    val context = LocalContext.current
+    val items = remember(state.items, query, context) {
+        state.items.matchingRecipients(query) { it.state.name.getString(context) }
+    }
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(
         topBar = {
@@ -106,10 +122,10 @@ fun AddressBookView(
         ) {
             when {
                 state.items.isEmpty() && state.isLoading -> {
-                    CircularScreenProgressIndicator()
+                    ContactsLoading(Modifier.align(Alignment.Center).scaffoldPadding(paddingValues))
                 }
 
-                state.items.isEmpty() && !state.isLoading -> {
+                state.items.isEmpty() -> {
                     EmptyFullscreen(
                         state = state,
                         modifier =
@@ -124,54 +140,115 @@ fun AddressBookView(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = paddingValues.asScaffoldScrollPaddingValues()
                     ) {
-                        itemsIndexed(
-                            contentType = { _, item -> item.contentType },
-                            items = state.items,
-                        ) { index, item ->
-                            when (item) {
-                                is AddressBookItem.Contact -> {
-                                    ZashiContactListItem(
-                                        modifier = Modifier.padding(horizontal = 4.dp),
-                                        state = item.state,
-                                    )
-                                    if (index != state.items.lastIndex &&
-                                        state.items[index + 1] is AddressBookItem.Contact
-                                    ) {
-                                        ZashiHorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                        )
-                                    }
-                                }
-
-                                is AddressBookItem.Title -> {
-                                    if (index == 0) {
-                                        Spacer(Modifier.height(16.dp))
-                                    } else {
-                                        Spacer(Modifier.height(20.dp))
-                                    }
-                                    ZashiTitleItem(
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                        state = item
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                }
-
-                                AddressBookItem.Empty -> {
-                                    Spacer(modifier = Modifier.height(68.dp))
-                                    EmptyItem(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 20.dp)
-                                                .fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
+                        recipientSearch(state.items, items.isEmpty() && !state.isLoading, visit, query) { query = it }
+                        recipientRows(items)
+                        if (state.isLoading) item { ContactsLoading() }
                     }
                 }
             }
         }
     }
+}
+
+private fun LazyListScope.recipientRows(items: List<AddressBookItem>) {
+    itemsIndexed(
+        contentType = { _, item -> item.contentType },
+        items = items,
+    ) { index, item ->
+        when (item) {
+            is AddressBookItem.Contact -> {
+                ZashiContactListItem(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    state = item.state,
+                )
+                if (index != items.lastIndex &&
+                    items[index + 1] is AddressBookItem.Contact
+                ) {
+                    ZashiHorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+
+            is AddressBookItem.Title -> {
+                if (index == 0) {
+                    Spacer(Modifier.height(16.dp))
+                } else {
+                    Spacer(Modifier.height(20.dp))
+                }
+                ZashiTitleItem(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    state = item
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+
+            AddressBookItem.Empty -> {
+                Spacer(modifier = Modifier.height(68.dp))
+                EmptyItem(
+                    modifier =
+                        Modifier
+                            .padding(horizontal = 20.dp)
+                            .fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactsLoading(modifier: Modifier = Modifier) {
+    Text(
+        modifier = modifier.fillMaxWidth().padding(20.dp),
+        text = stringResource(R.string.addressBook_loading),
+        style = ZashiTypography.textMd,
+        color = ZashiColors.Text.textTertiary,
+        textAlign = TextAlign.Center,
+    )
+}
+
+private fun LazyListScope.recipientSearch(
+    source: List<AddressBookItem>,
+    noMatches: Boolean,
+    visit: Any?,
+    query: String,
+    update: (String) -> Unit,
+) {
+    if (source.any { it is AddressBookItem.Contact }) {
+        item {
+            key(visit) { RecipientSearch(query, update) }
+        }
+        if (noMatches) {
+            item {
+                Text(
+                    modifier = Modifier.padding(20.dp),
+                    text = stringResource(R.string.addressBook_noMatches),
+                    style = ZashiTypography.textMd,
+                    color = ZashiColors.Text.textTertiary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecipientSearch(query: String, update: (String) -> Unit) {
+    ZashiTextField(
+        value = query,
+        onValueChange = update,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+        singleLine = true,
+        leadingIcon = { Image(painterResource(R.drawable.ic_transaction_search), contentDescription = null) },
+        placeholder = { Text(stringResource(R.string.addressBook_search)) },
+        trailingIcon = if (query.isEmpty()) null else {
+            {
+                IconButton(onClick = { update("") }) {
+                    Image(painterResource(R.drawable.ic_close), stringResource(R.string.addressBook_clearSearch))
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -387,6 +464,7 @@ private fun AddressBookDataPreview() {
                         listOf(
                             AddressBookItem.Title(stringRes("Title")),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -397,6 +475,7 @@ private fun AddressBookDataPreview() {
                                 )
                             ),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -435,6 +514,7 @@ private fun SelectRecipientDataPreview() {
                         listOf(
                             AddressBookItem.Title(stringRes("Title")),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -445,6 +525,7 @@ private fun SelectRecipientDataPreview() {
                                 )
                             ),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -456,6 +537,7 @@ private fun SelectRecipientDataPreview() {
                             ),
                             AddressBookItem.Title(stringRes("Title")),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -466,6 +548,7 @@ private fun SelectRecipientDataPreview() {
                                 )
                             ),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),
@@ -554,6 +637,7 @@ private fun EmptySelectRecipientPreview() {
                         listOf(
                             AddressBookItem.Title(stringRes("Title")),
                             AddressBookItem.Contact(
+                                "3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2",
                                 ContactListItemState(
                                     name = stringRes("Name Surname"),
                                     address = stringRes("3iY5ZSkRnevzSMu4hosasdasdasdasd12312312dasd9hw2").withStyle(),

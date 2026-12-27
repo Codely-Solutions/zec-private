@@ -175,17 +175,18 @@ class GetHomeMessageUseCaseMigrationTest {
                 totalTransfers = 3,
                 nextTransferReadyAtHeight = null,
             )
-        val result =
+        val pending = snapshot(nextScheduledAt = Clock.System.now() + 30.minutes)
+        fun message(plan: LiveMigrationSnapshot) =
             migrationMessageFor(
                 sdkState = MigrationState.InProgress(migrationProgress),
-                snapshot = snapshot(nextScheduledAt = Clock.System.now() + 30.minutes),
+                snapshot = plan,
                 hasSeenComplete = false,
                 orchardBalanceZatoshi = 500_000L,
             )
-        assertEquals(
-            MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 3),
-            result,
-        )
+        val expected = MigrationHomeMessageData(isRunActive = true, completedCount = 1, totalCount = 3)
+        assertEquals(expected, message(pending))
+        val mined = pending.copy(transfers = pending.transfers.map { if (it.isSent) it.copy(minedHeight = 1L) else it })
+        assertEquals(expected.copy(confirmedCount = 1), message(mined))
     }
 
     @Test

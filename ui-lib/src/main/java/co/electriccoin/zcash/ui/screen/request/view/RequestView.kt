@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import co.electriccoin.zcash.ui.screen.qrcode.AddressUnavailable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -24,13 +22,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cash.z.ecc.sdk.type.ZcashCurrency
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
-import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiBottomBar
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
@@ -49,7 +45,6 @@ import co.electriccoin.zcash.ui.screen.request.model.QrCodeState
 import co.electriccoin.zcash.ui.screen.request.model.Request
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
-import kotlin.math.roundToInt
 
 @Composable
 @PreviewScreens
@@ -93,8 +88,11 @@ private fun RequestPreview() =
 internal fun RequestView(
     state: RequestState,
     snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit = {},
 ) {
     when (state) {
+        RequestState.Unavailable -> AddressUnavailable(onBack)
+
         RequestState.Loading -> {
             CircularScreenProgressIndicator()
         }
@@ -192,13 +190,11 @@ private fun RequestBottomBar(
             }
 
             is RequestState.QrCode -> {
-                val sizePixels = with(LocalDensity.current) { DEFAULT_QR_CODE_SIZE.toPx() }.roundToInt()
-                val colors = QrCodeDefaults.colors()
 
                 ZashiButton(
                     text = stringResource(id = R.string.requestZec_summary_shareQR),
                     icon = R.drawable.ic_share,
-                    onClick = { state.onQrCodeShare(colors, sizePixels, state.request.qrCodeState.requestUri) },
+                    onClick = state.onQrCodeShare,
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -220,8 +216,6 @@ private fun RequestBottomBar(
         }
     }
 }
-
-val DEFAULT_QR_CODE_SIZE = 320.dp
 
 @Composable
 private fun RequestContents(
@@ -249,30 +243,20 @@ private fun RequestContents(
     }
 }
 
-// TODO [#1635]: Learn AutoSizingText scale up
-// TODO [#1635]: https://github.com/Electric-Coin-Company/zashi-android/issues/1635
 @Composable
 internal fun AutoSizingText(
     text: AnnotatedString,
     style: TextStyle,
     modifier: Modifier = Modifier
 ) {
-    var fontSize by remember { mutableStateOf(style.fontSize) }
-
-    Text(
+    BasicText(
         text = text,
-        fontSize = fontSize,
-        fontFamily = style.fontFamily,
-        lineHeight = style.lineHeight,
-        fontWeight = style.fontWeight,
-        maxLines = 1,
+        style = style,
         modifier = modifier,
-        onTextLayout = { textLayoutResult ->
-            if (textLayoutResult.didOverflowHeight) {
-                fontSize = (fontSize.value - 1).sp
-            } else {
-                // We should make the text bigger again
-            }
-        }
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = with(LocalDensity.current) { 12.dp.toSp() },
+            maxFontSize = style.fontSize,
+        ),
     )
 }

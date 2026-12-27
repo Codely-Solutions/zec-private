@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
 import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -23,10 +24,12 @@ class ShareImageUseCase(
     private val walletWriteAccess: WalletWriteAccess,
 ) {
     internal var scheduleCleanup: (File) -> Unit = {
-        DeleteDiagnosticExportWorker.scheduleQr(context, it).result.get()
+        DeleteDiagnosticExportWorker.scheduleQr(context, it)
     }
 
     internal fun captureWalletToken(): Long = walletWriteAccess.token()
+
+    internal fun permits(token: Long) = walletWriteAccess.permits(token)
 
     suspend operator fun invoke(
         shareImageBitmap: Bitmap,
@@ -58,7 +61,7 @@ class ShareImageUseCase(
                     val cacheDir = context.getInternalCacheDirSuspend(CACHE_SUBDIR)
                     File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { file ->
                         staged = file
-                        scheduleCleanup(file)
+                        runInterruptible { scheduleCleanup(file) }
                         file.storeBitmap(shareImageBitmap)
                     }
                 }

@@ -23,6 +23,14 @@ class LedgerAccountBindingProviderTest {
     private val otherAccountUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
 
     @Test
+    fun expiredRepairCannotReplaceTheOriginalBinding() = runTest {
+        val provider = provider()
+        provider.save(accountUuid, "tpk0-deadbeef", 7L)
+        kotlin.test.assertFalse(provider.saveIfAllowed(accountUuid, "tpk0-1234", 1L) { false })
+        assertEquals("tpk0-deadbeef", provider.observe(accountUuid).first()?.deviceIdentityEncoding)
+    }
+
+    @Test
     fun aSavedBindingComesBackOutOfTheStore() =
         runTest {
             val provider = provider()

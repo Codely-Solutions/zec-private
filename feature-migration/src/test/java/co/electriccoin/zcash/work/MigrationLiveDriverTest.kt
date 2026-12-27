@@ -25,6 +25,34 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationLiveDriverTest {
     @Test
+    fun failedInitialLookupStillDrivesTheOriginalAccountButCancellationStopsIt() = runTest {
+        val drive = mockk<MigrationDriveOnce> {
+            every { isResetPending() } returns false
+            coEvery { run(any(), any(), any(), any(), any()) } returns DriveOnceResult.Terminal
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val owners = mutableListOf<String>()
+        val driver = MigrationLiveDriverImpl(
+            migrationDriveOnce = drive,
+            getOrchardMigrationSdk = { owner ->
+                owners += owner
+                if (owner == "cancelled") throw kotlinx.coroutines.CancellationException()
+                if (owners.size == 1) throw java.io.IOException()
+                sdk
+            },
+            migrationTransferStateRepository = mockk(relaxed = true),
+            scope = this,
+        )
+        driver.startIfNotRunning("active")
+        advanceUntilIdle()
+        driver.startIfNotRunning("cancelled")
+        advanceUntilIdle()
+        assertEquals(listOf("active", "active", "cancelled"), owners)
+        coVerify(exactly = 1) { drive.run(sdk, "active", any(), any(), any()) }
+        coVerify(exactly = 0) { drive.run(any(), "cancelled", any(), any(), any()) }
+    }
+
+    @Test
     fun resetWaitsForTheEnteredDriveAndBlocksNewStarts() =
         runTest {
             var resetPending = false

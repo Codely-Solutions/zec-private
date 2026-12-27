@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.repository.IncomingOwner
 import cash.z.ecc.android.sdk.model.Memo
-import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
@@ -16,6 +15,7 @@ import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.NATIVE_ZEC_DECIMALS
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
 import co.electriccoin.zcash.wallet.foundation.FundingCapability
 import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
+import co.electriccoin.zcash.ui.common.model.paymentRecipient
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.QuoteRequestDiagnostics
 import co.electriccoin.zcash.ui.common.provider.QuoteRequestStage
@@ -209,7 +210,10 @@ class RequestSwapQuoteUseCase(
         if (validation.isValid && sdkValid) return address
         if (canNavigate()) {
             navigateToErrorUseCase(
-                ErrorArgs.General(IllegalArgumentException("Invalid swap recipient for selected asset"))
+                ErrorArgs.General(
+                    IllegalArgumentException("Invalid swap recipient for selected asset"),
+                    co.electriccoin.zcash.ui.R.string.private_invalid_swap_recipient
+                )
             )
         }
         return null
@@ -272,9 +276,15 @@ class RequestSwapQuoteUseCase(
             val ready = diagnostics.trace(QuoteRequestStage.PROPOSAL) {
                 val quote = result.quote
                 check(quote.mode != FLEX_INPUT) { "Incoming swaps use external funding." }
+                val amount = quote.amountIn.toExactQuoteZatoshi()
+                require(quote.amountIn.movePointLeft(NATIVE_ZEC_DECIMALS).compareTo(quote.amountInFormatted) == 0) {
+                    "The displayed ZEC amount differs from the payment"
+                }
                 val send = ZecSend(
-                    destination = synchronizerProvider.getWalletAddress(quote.depositAddress.address),
-                    amount = quote.amountIn.toExactQuoteZatoshi(),
+                    destination = synchronizerProvider.getSynchronizer().paymentRecipient(
+                        quote.depositAddress.address, owner.account, amount, hasMemo = false
+                    ),
+                    amount = amount,
                     memo = Memo(""),
                     proposal = null,
                 )
@@ -305,15 +315,6 @@ private fun compositionError(result: SwapQuoteData.Success): IllegalArgumentExce
 } catch (error: IllegalArgumentException) {
     error
 }
-
-private suspend fun SynchronizerProvider.getWalletAddress(address: String): WalletAddress =
-    when (val result = getSynchronizer().validateAddress(address)) {
-        AddressType.Shielded -> WalletAddress.Sapling.new(address)
-        AddressType.Tex -> WalletAddress.Tex.new(address)
-        AddressType.Transparent -> WalletAddress.Transparent.new(address)
-        AddressType.Unified -> WalletAddress.Unified.new(address)
-        is AddressType.Invalid -> throw IllegalStateException(result.reason)
-    }
 
 private fun BigDecimal.toExactQuoteZatoshi(): Zatoshi =
     try {

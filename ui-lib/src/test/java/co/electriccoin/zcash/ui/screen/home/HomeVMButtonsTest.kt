@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.screen.home
 
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.model.PercentDecimal
+import co.electriccoin.zcash.ui.common.model.WalletSnapshot
+import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -68,6 +72,31 @@ class HomeVMButtonsTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private val snapshot = MutableStateFlow<WalletSnapshot?>(null)
+
+    @Test
+    fun homeWaitsForScanHeightBeforeAllowingPrompts() = runTest {
+        val vm = vm(MutableStateFlow(zodl()))
+        collect(vm)
+        val synced = WalletSnapshot(
+            status = Synchronizer.Status.SYNCED,
+            progress = PercentDecimal(1f),
+            synchronizerError = null,
+            isSpendable = false,
+            restoringState = WalletRestoringState.RESTORING,
+        )
+        fun checkSnapshot(value: WalletSnapshot, complete: Boolean) {
+            snapshot.value = value
+            runCurrent()
+            assertEquals(complete, assertNotNull(vm.state.value).isSyncComplete)
+        }
+        checkSnapshot(synced, false)
+        checkSnapshot(synced.copy(blocksRemaining = 20), false)
+        checkSnapshot(synced.copy(blocksRemaining = 0), true)
+        checkSnapshot(synced.copy(blocksRemaining = 1), false)
+        checkSnapshot(synced.copy(status = Synchronizer.Status.SYNCING, blocksRemaining = 0), false)
     }
 
     @Test
@@ -283,7 +312,7 @@ class HomeVMButtonsTest {
         homeMessageMapper = HomeMessageMapper(),
         walletSnapshotDataSource =
             mockk<WalletSnapshotDataSource> {
-                every { observe() } returns MutableStateFlow(null)
+                every { observe() } returns snapshot
             },
         getSelectedWalletAccount =
             mockk<GetSelectedWalletAccountUseCase> {

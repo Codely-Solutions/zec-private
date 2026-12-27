@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.TPQBalance
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
@@ -223,6 +224,18 @@ class AccountListVMTest {
             assertEquals(stringRes(Zatoshi(300)).asPrivacySensitive(), items[0].subtitle)
             assertEquals(stringRes(Zatoshi(30)).asPrivacySensitive(), items[1].subtitle)
         }
+
+    @Test
+    fun accountListIncludesOwnedPqAndLockedNotesWithoutMakingThemSpendable() = runTest {
+        val pq = zodl(id = 1, isSelected = true, balance = Zatoshi(0)).copy(
+            pqBalance = TPQBalance(Zatoshi(55), Zatoshi(2))
+        )
+        val locked = pq.copy(orchardBalance = pq.orchardBalance!!.copy(locked = Zatoshi(10)))
+        val vm = vm(listOf(locked))
+        collect(vm)
+        val row = assertNotNull(vm.state.value.sections).flatMap { it.items }.single()
+        assertEquals(stringRes(Zatoshi(67)).asPrivacySensitive(), row.subtitle)
+    }
 
     @Test
     fun aViewOnlyRowAppendsTheViewOnlyLabelToItsBalance() =

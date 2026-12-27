@@ -52,7 +52,10 @@ data class QuoteRequest(
     val appFees: List<AppFee>,
     @SerialName("referral")
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val referral: String? = null
+    val referral: String? = null,
+    @SerialName("depositMode")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val depositMode: String? = null
 )
 
 @JsonIgnoreUnknownKeys
@@ -68,7 +71,8 @@ enum class RefundType(
     val apiValue: String
 ) {
     ORIGIN_CHAIN("ORIGIN_CHAIN"),
-    INTENTS("INTENTS")
+    INTENTS("INTENTS"),
+    UNSUPPORTED("UNSUPPORTED")
 }
 
 enum class SwapType(
@@ -83,5 +87,6 @@ enum class RecipientType(
     val apiValue: String
 ) {
     DESTINATION_CHAIN("DESTINATION_CHAIN"),
-    INTENTS("INTENTS")
+    INTENTS("INTENTS"),
+    UNSUPPORTED("UNSUPPORTED")
 }

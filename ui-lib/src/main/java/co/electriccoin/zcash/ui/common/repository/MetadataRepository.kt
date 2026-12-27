@@ -52,7 +52,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.math.BigDecimal
@@ -115,16 +114,9 @@ interface MetadataRepository {
 
     suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus)
 
-    // fun deleteSwap(depositAddress: String)
-
-    /**
-     * A background write: a failure is only logged.
-     */
-    fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String)
-
     fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 
-    fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?>
+    fun observeActivityMetadata(): Flow<ActivityMetadata?>
 
     suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 
@@ -176,11 +168,15 @@ class MetadataRepositoryImpl(
             )
 
     /** The selected account's entry in [metadata]. */
-    private val selectedMetadata: Flow<MetadataV3?> =
+    private val selectedSnapshot =
         combine(
             accountDataSource.selectedAccount.map { it?.sdkAccount?.accountUuid }.distinctUntilChanged(),
             metadata
-        ) { uuid, all -> uuid?.let { all[it] } }.distinctUntilChanged()
+        ) { uuid, all ->
+            uuid?.let { id -> all[id]?.let { id to it } }
+        }.distinctUntilChanged()
+
+    private val selectedMetadata = selectedSnapshot.map { it?.second }
 
     override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
         writeTransactionMetadata(owner.accountUuid, owner.token) {
@@ -320,12 +316,15 @@ class MetadataRepositoryImpl(
         val account = accountDataSource.selectedAccount.filterNotNull().first()
         val id = account.sdkAccount.accountUuid
         val version = walletWriteAccess.token()
-        val revision = accountDataSource.selectionRevision
-        val current = {
-            walletWriteAccess.permits(version) && accountDataSource.selectionRevision == revision &&
-                accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
-        }
-        val snapshot = combine(metadata, accountDataSource.selectedAccount) { all, _ -> all[id] }
+        // Missing ownership ends polling. A failed read must reach the caller's retry policy.
+        val owner = accountDataSource.confirmSelection(account) ?: return null
+        val current = { walletWriteAccess.permits(version) && owner.canOperate() }
+        val ownershipChecks = combine(
+            accountDataSource.selectionChecks,
+            accountDataSource.allAccounts,
+            walletWriteAccess.admissionChanges,
+        ) { _, _, _ -> Unit }
+        val snapshot = combine(metadata, ownershipChecks) { all, _ -> all[id] }
             .first { it != null || !current() }
         return snapshot?.accountMetadata?.swaps?.swapIds
             ?.firstOrNull { it.depositAddress == depositAddress && current() }
@@ -335,7 +334,10 @@ class MetadataRepositoryImpl(
                         ?.singleOrNull { it.depositAddress == depositAddress && current() }
                         ?.toBusinessObject(simpleSwapAssetProvider)
                 }.distinctUntilChanged()
-                TrackedSwap(saved.toBusinessObject(simpleSwapAssetProvider), account, version, updates, current)
+                TrackedSwap(
+                    saved.toBusinessObject(simpleSwapAssetProvider),
+                    account, version, updates, ownershipChecks, current,
+                )
             }
     }
 
@@ -355,15 +357,10 @@ class MetadataRepositoryImpl(
                 refund = result.refundedFormatted,
             )
         }
-        if (result.status == SwapStatus.SUCCESS || !result.status.isTerminal) {
+        if (result.status != SwapStatus.REFUNDED) {
             check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
         }
     }
-
-    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
-        updateMetadata {
-            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
-        }
 
     override fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata> {
         val txId = transaction.id.txIdString()
@@ -391,15 +388,13 @@ class MetadataRepositoryImpl(
         }.distinctUntilChanged()
     }
 
-    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
-        selectedMetadata
-            .map { metadata ->
-                metadata
-                    ?.accountMetadata
-                    ?.swaps
-                    ?.swapIds
-                    ?.map { it.toBusinessObject(simpleSwapAssetProvider) }
-            }.distinctUntilChanged()
+    override fun observeActivityMetadata(): Flow<ActivityMetadata?> =
+        selectedSnapshot.map { entry ->
+            entry?.let { (id, data) ->
+                val owner = TransactionNoteOwner(id, walletWriteAccess.token())
+                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider)
+            }
+        }
 
     override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
         selectedMetadata
@@ -419,7 +414,7 @@ class MetadataRepositoryImpl(
                     ?.swaps
                     ?.lastUsedAssetHistory
                     ?.toSimpleAssetSet()
-            }.distinctUntilChanged()
+            }.distinctUntilChangedBy { it?.toList() }
 
     override fun observeColor(accountUuid: AccountUuid): Flow<Color?> =
         metadata.map { it[accountUuid]?.accountMetadata?.appearance?.color }.distinctUntilChanged()
@@ -453,11 +448,6 @@ class MetadataRepositoryImpl(
     }
 
     override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
-
-    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
-        val version = walletWriteAccess.token()
-        scope.launch { updateMetadataLocked(version, block = block) }
-    }
 
     private suspend fun updateMetadataAndAwait(
         account: WalletAccount? = null,
@@ -567,6 +557,7 @@ class TrackedSwap(
     val account: WalletAccount,
     val version: Long,
     val updates: Flow<TransactionSwapMetadata> = emptyFlow(),
+    val ownershipChecks: Flow<Unit> = emptyFlow(),
     val current: () -> Boolean,
 )
 
@@ -586,11 +577,16 @@ data class TransactionSwapMetadata(
     val refund: BigDecimal? = null,
     val approvedOutput: BigDecimal? = null,
     val approvedRecipientHash: String? = null,
+    val unverifiedPayment: Boolean = false,
 ) {
+    // Recheck a legacy report only when the user opens its details.
+    internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
+
     val status: SwapStatus
         get() = recordedStatus ?: if (mode == SwapMode.FLEX_INPUT) SwapStatus.SUCCESS else SwapStatus.PENDING
 
     internal fun outgoingStatus(transaction: SendTransaction, liveStatus: SwapStatus? = null): SwapStatus {
+        if (liveStatus == null && unverifiedPayment) return SwapStatus.PENDING
         val settlement = liveStatus ?: recordedStatus
         // An explicit settlement can outlive a stale local funding transaction state.
         return when {
@@ -606,6 +602,8 @@ internal fun SwapMetadataV3.toBusinessObject(
     simpleSwapAssetProvider: SimpleSwapAssetProvider
 ): TransactionSwapMetadata {
     val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
+    val unchecked = origin is ZecSimpleSwapAsset && exactInput == false &&
+        status == SwapStatus.SUCCESS && !outputVerified
     return TransactionSwapMetadata(
         depositAddress = depositAddress,
         lastUpdated = lastUpdated,
@@ -624,7 +622,8 @@ internal fun SwapMetadataV3.toBusinessObject(
             } else {
                 SwapMode.FLEX_INPUT
             },
-        recordedStatus = status,
+        recordedStatus = status.takeUnless { unchecked },
+        unverifiedPayment = unchecked,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

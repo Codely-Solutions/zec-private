@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import co.electriccoin.zcash.ui.common.compose.ObserveFieldPaste
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import kotlinx.serialization.Serializable
@@ -17,7 +18,7 @@ internal fun PasteGiftCardLinkScreen(origin: GiftScreenOrigin) {
     SideEffect { vm.display(origin) }
     val state = vm.state.collectAsStateWithLifecycle().value
     BackHandler(onBack = state.onBack)
-    PasteGiftCardLinkView(state)
+    ObserveFieldPaste(vm.fieldPaste) { PasteGiftCardLinkView(state) }
 }
 
 /**

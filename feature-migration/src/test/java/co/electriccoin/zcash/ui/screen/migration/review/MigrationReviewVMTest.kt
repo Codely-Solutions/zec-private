@@ -1,13 +1,18 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.PreparationStep
+import cash.z.ecc.android.sdk.MigrationProgress
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.MigrationTransferState
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.BaseNavigationCommand
@@ -16,31 +21,54 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.MutableLce
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
+import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
+import kotlin.test.assertTrue
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
+import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
+import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
+import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
+import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import kotlin.reflect.KClass
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -49,18 +77,12 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.reflect.KClass
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
+import co.electriccoin.zcash.ui.design.R as DesignR
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationReviewVMTest {
@@ -75,18 +97,56 @@ class MigrationReviewVMTest {
     }
 
     @Test
+    fun restoredReviewWithoutTorChoiceReturnsBeforeProposing() = runTest {
+        for (mode in listOf(MigrationMode.IMMEDIATE, MigrationMode.AUTOMATIC)) {
+            verifyMissingRoute(mode)
+        }
+    }
+
+    private suspend fun TestScope.verifyMissingRoute(mode: MigrationMode) {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = lookup,
+            rates = rates,
+            mode = mode,
+            useTor = null,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.content)
+        val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), sheet.message)
+        rates.value = ExchangeRateState.OptIn
+        advanceUntilIdle()
+        kotlin.test.assertSame(sheet, assertIs<LceError.BottomSheet>(vm.state.value.error).state)
+        sheet.primaryAction.onClick()
+        advanceUntilIdle()
+        verify(exactly = 1) { router.back() }
+        coVerify(exactly = 0) { lookup() }
+        collection.cancel()
+    }
+
+    @Test
     fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<ZodlAccount>())
+        verifyReviewedSweep(spendable<ZodlAccount>(), useTor = true)
     }
 
     @Test
     fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<KeystoneAccount>())
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = true)
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = false)
     }
 
-    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount) {
+    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount, useTor: Boolean) {
         val proposal = sweepFixture()
-        val sdk = mockk<OrchardMigrationSdk> { coEvery { proposeImmediateMigration() } returns proposal }
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, useTor) } returns
+                proposal
+        }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
         val vm = vm(
             router = FakeNavigationRouter(),
@@ -97,14 +157,26 @@ class MigrationReviewVMTest {
             },
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
             submitProposal = submit,
+            useTor = useTor,
         )
         val collection = launch { vm.state.collect {} }
         advanceUntilIdle()
-        assertNotNull(vm.state.value.content).onConfirm()
+        val review = assertNotNull(vm.state.value.content)
+        assertEquals(account is KeystoneAccount, review.isKeystone)
+        assertEquals(useTor, review.requireTor)
+        review.onConfirm()
         advanceUntilIdle()
+        val active = io.mockk.slot<() -> Boolean>()
+        val owner = io.mockk.slot<() -> Boolean>()
         coVerify(exactly = 1) {
-            submit.submitMigrationSweep(refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", any())
+            submit.submitMigrationSweep(
+                refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", capture(active), capture(owner)
+            )
         }
+        assertTrue(active.captured())
+        vm.endVisit()
+        assertEquals(false, active.captured())
+        assertTrue(owner.captured())
         collection.cancel()
     }
 
@@ -298,7 +370,7 @@ class MigrationReviewVMTest {
             advanceUntilIdle()
 
             assertRefusedAsViewOnly(vm, "proposeLce")
-            coVerify(exactly = 0) { submitProposal.submitMigrationSweep(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { submitProposal.submitMigrationSweep(any(), any(), any(), any(), any(), any()) }
             assertEquals(emptyList(), router.forwardedRoutes)
         }
 
@@ -329,7 +401,9 @@ class MigrationReviewVMTest {
             coVerify(exactly = 0) { sdk.proposeMigrationTransfersFromSplit(any()) }
             coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
             coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-            coVerify(exactly = 0) { finalizeMigrationSchedule(any(), any(), any()) }
+            coVerify(exactly = 0) {
+                finalizeMigrationSchedule.finalizeCommittedSchedule(any(), any(), any(), any(), any())
+            }
             assertEquals(emptyList(), router.forwardedRoutes)
         }
 
@@ -394,7 +468,7 @@ class MigrationReviewVMTest {
         val finish = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         var attempts = 0
         coEvery {
-            finish.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any())
+            finish.finalizeCommittedSchedule(any(), any(), any(), any(), any())
         } coAnswers {
             attempts++
             check(attempts > 1) { "Engine restarted" }
@@ -413,6 +487,10 @@ class MigrationReviewVMTest {
         advanceUntilIdle()
         assertEquals(1, attempts)
         coEvery { sdk.getMigrationStateUnreconciled() } returns mockk<MigrationState.InProgress>()
+        invokeOnConfirmAutomatic(vm, schedule)
+        advanceUntilIdle()
+        vm.endVisit()
+        vm.beginVisit()
         invokeOnConfirmAutomatic(vm, schedule)
         advanceUntilIdle()
         assertEquals(2, attempts)
@@ -447,6 +525,41 @@ class MigrationReviewVMTest {
     }
 
     @Test
+    fun leavingOrLockingDuringRouteStoragePreventsFreshSigning() = runTest {
+        for (back in listOf(true, false)) {
+            var unlocked = true
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+                coEvery { store("reviewed-account", true) } coAnswers { gate.await() }
+                coEvery { this@mockk.get("reviewed-account") } returns true
+            }
+            val router = FakeNavigationRouter()
+            val vm = vm(
+                router = router,
+                getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                mode = MigrationMode.AUTOMATIC,
+                useTor = true,
+                tor = tor,
+                unlocked = { unlocked },
+            )
+            advanceUntilIdle()
+            val plan = mockk<MigrationSchedule>(relaxed = true)
+            invokeOnConfirmAutomatic(vm, plan)
+            advanceUntilIdle()
+            invokeOnConfirmAutomatic(vm, plan)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { tor.store("reviewed-account", true) }
+            if (back) vm.navigateBack() else unlocked = false
+            gate.complete(Unit)
+            advanceUntilIdle()
+            coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
+            coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+            assertTrue(router.forwardedRoutes.isEmpty())
+        }
+    }
+
+    @Test
     fun changedAccountCannotInheritDirectConsent() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val vm = vm(
@@ -469,7 +582,9 @@ class MigrationReviewVMTest {
             val selected = MutableStateFlow<WalletAccount?>(account)
             val proposal = sweepFixture()
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-                coEvery { proposeImmediateMigration() } returns proposal
+                coEvery {
+                    proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, false)
+                } returns proposal
                 coEvery { proposeMigrationTransfers(any()) } returns
                     MigrationSchedule(
                         transfers = listOf(
@@ -532,91 +647,276 @@ class MigrationReviewVMTest {
         }
     }
 
-    private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
-        val method =
-            MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
-        method.isAccessible = true
-        method.invoke(vm, sched)
+    @Test
+    fun onlyTheSameKeystonePlanAndRouteCanResume() = runTest {
+        verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1)
+        verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, complete = true)
+        verifyRecovery(storedTor = true, changeAmount = false, expectedRoutes = 0)
+        verifyRecovery(storedTor = false, changeAmount = true, expectedRoutes = 0)
     }
+}
 
-    private fun vm(
-        router: NavigationRouter,
-        ownerAccount: WalletAccount = spendable<ZodlAccount>(),
-        getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
-            mockk {
-                coEvery { this@mockk() } returns spendable<ZodlAccount>()
-                every { observe() } returns flowOf(spendable<ZodlAccount>())
-            },
-        zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource =
-            mockk {
-                coEvery { getZashiSpendingKey() } returns mockk<UnifiedSpendingKey>()
-            },
-        getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true),
-        submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
-        finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
-        mode: MigrationMode = MigrationMode.IMMEDIATE,
-        useTor: Boolean = false,
-        reviewOwner: String = "reviewed-account",
-        stillSelected: () -> Boolean = { true },
-        tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
-            coEvery { this@mockk.get("reviewed-account") } returns useTor
-        },
-        restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
-            mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
-    ) = MigrationReviewVM(
-        args = MigrationReviewArgs(mode, reviewOwner, useTor),
-        migrationTor = tor,
-        getOrchardMigrationSdk = getOrchardMigrationSdk,
-        pendingKeystonePczts = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true),
-        pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
-        restartMigrationScheduleRepository = restartMigrationScheduleRepository,
-        finalizeMigrationSchedule = finalizeMigrationSchedule,
-        navigationRouter = router,
-        exchangeRateRepository =
-            mockk<ExchangeRateRepository>(relaxed = true) {
-                every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
-            },
-        getSelectedWalletAccount = getSelectedWalletAccount,
-        getOrchardBalance = mockk<GetOrchardBalanceUseCase> { coEvery { this@mockk() } returns Zatoshi(500_000L) },
-        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
-        zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
-        biometricRepository = mockk<BiometricRepository>(relaxed = true),
-        submitProposal = submitProposal,
-        entryId = "migration-review",
-        migrationWrites = mockk<MigrationWalletWrites> {
-            val owner = MigrationWriteOwner("reviewed-account", 0, 0)
-            every { captureSelected() } returns owner
-            every { currentAccount(owner) } answers { ownerAccount.takeIf { stillSelected() } }
-            coEvery { mutate<Boolean>(owner, any()) } coAnswers {
-                secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
-            }
-        },
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun TestScope.verifyRecovery(
+    storedTor: Boolean,
+    changeAmount: Boolean,
+    expectedRoutes: Int,
+    complete: Boolean = false,
+) {
+    val router = FakeNavigationRouter()
+    val account = spendable<KeystoneAccount>()
+    val schedule = MigrationSchedule(
+        transfers = listOf(
+            TransferProposal(
+                id = 1L,
+                amountZatoshi = 100_000L,
+                anchorHeight = 10L,
+                nextExecutableAfterHeight = 100L,
+                expiryHeight = 200L,
+            ),
+        ),
+        preparations = listOf(
+            PreparationStep(id = 0L, layer = 0, index = 0, broadcastHeight = 10L, dependsOn = emptyList())
+        ),
+        estimatedDurationHours = 1,
+        proposalHandle = 42L,
     )
-
-    private class FakeNavigationRouter : NavigationRouter {
-        val forwardedRoutes = mutableListOf<Any>()
-
-        override fun forward(vararg routes: Any) {
-            forwardedRoutes.addAll(routes)
+    val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
+    val rounds = retainedRounds(complete)
+    val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+        coEvery { this@mockk.get("reviewed-account") } returns storedTor
+    }
+    var amount = 100_000L
+    val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+        coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(
+            MigrationProgress(completedTransfers = 0, totalTransfers = 1, nextTransferReadyAtHeight = null)
+        )
+        coEvery { getMigrationTransferStates() } coAnswers {
+            val row = MigrationTransferState(
+                id = 1L, isTransfer = true, isSent = false, isProved = false, scheduledHeight = 100L,
+                anchorBoundaryHeight = 10L, amountZatoshi = amount, expiryHeight = 200L,
+            )
+            val split = MigrationTransferState(
+                id = 0L, isTransfer = false, isSent = false, isProved = false, scheduledHeight = 10L,
+                anchorBoundaryHeight = null, prepLayer = 0, prepIndex = 0, dependsOn = emptyList(),
+            )
+            MigrationTransferStates(transfers = listOf(row, split), tipHeight = if (complete) 101L else 50L)
         }
+        coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
+        coEvery { estimatedSecondsPerBlock() } returns 75L
+    }
+    val vm = vm(
+        router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor,
+        pending = pending, rounds = rounds,
+        getSelectedWalletAccount = mockk {
+            coEvery { this@mockk() } returns account
+            every { observe() } returns flowOf(account)
+        },
+        getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+    )
+    val collection = launch { vm.state.collect {} }
+    advanceUntilIdle()
+    if (storedTor) {
+        assertEquals(null, vm.state.value.content)
+        assertNotNull(vm.state.value.error)
+    } else {
+        if (changeAmount) amount++
+        val review = assertNotNull(vm.state.value.content)
+        assertEquals(complete, review.alreadySigned)
+        assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+        assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        review.onConfirm()
+        advanceUntilIdle()
+    }
+    assertEquals(expectedRoutes, router.forwardedRoutes.size)
+    if (expectedRoutes == 1) {
+        val destination = router.forwardedRoutes.single()
+        if (complete) assertEquals(MigrationScheduledArgs, destination)
+        else assertTrue(destination is MigrationKeystoneSignArgs)
+    }
+    coVerify(exactly = 0) { tor.store(any(), any()) }
+    coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+    collection.cancel()
+}
 
-        override fun replace(vararg routes: Any) = Unit
+private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
+    val method =
+        MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
+    method.isAccessible = true
+    method.invoke(vm, sched)
+}
 
-        override fun replaceAll(vararg routes: Any) = Unit
+private fun vm(
+    router: NavigationRouter,
+    selection: () -> MigrationWriteOwner = { MigrationWriteOwner("reviewed-account", 0, 0) },
+    rates: MutableStateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
+    ownerAccount: WalletAccount = spendable<ZodlAccount>(),
+    getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
+        mockk {
+            coEvery { this@mockk() } returns spendable<ZodlAccount>()
+            every { observe() } returns flowOf(spendable<ZodlAccount>())
+        },
+    zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource =
+        mockk {
+            coEvery { getZashiSpendingKey() } returns mockk<UnifiedSpendingKey>()
+        },
+    getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true),
+    submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
+    finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
+    mode: MigrationMode = MigrationMode.IMMEDIATE,
+    useTor: Boolean? = false,
+    mapper: ErrorMapperUseCase = mockk(relaxed = true),
+    reviewOwner: String = "reviewed-account",
+    stillSelected: () -> Boolean = { true },
+    tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
+        coEvery { this@mockk.get("reviewed-account") } returns (useTor == true)
+    },
+    unlocked: () -> Boolean = { true },
+    pending: PendingMigrationScheduleRepository = mockk(relaxed = true),
+    rounds: PendingKeystoneMigrationPcztsRepository = PendingKeystoneMigrationPcztsRepositoryImpl(),
+    restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
+        mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
+) = MigrationReviewVM(
+    access = mockk { every { this@mockk.capture() } returns unlocked },
+    args = MigrationReviewArgs(mode, reviewOwner, useTor),
+    migrationTor = tor,
+    getOrchardMigrationSdk = getOrchardMigrationSdk,
+    pendingKeystonePczts = rounds,
+    pendingMigrationScheduleRepository = pending,
+    restartMigrationScheduleRepository = restartMigrationScheduleRepository,
+    finalizeMigrationSchedule = finalizeMigrationSchedule,
+    navigationRouter = router,
+    exchangeRateRepository =
+        mockk<ExchangeRateRepository>(relaxed = true) {
+            every { state } returns rates
+        },
+    getSelectedWalletAccount = getSelectedWalletAccount,
+    getOrchardBalance = mockk<GetOrchardBalanceUseCase> { coEvery { this@mockk() } returns Zatoshi(500_000L) },
+    errorStateMapper = mapper,
+    zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
+    biometricRepository = mockk<BiometricRepository>(relaxed = true),
+    submitProposal = submitProposal,
+    entryId = "migration-review",
+    migrationWrites = mockk<MigrationWalletWrites> {
+        val owner = MigrationWriteOwner("reviewed-account", 0, 0)
+        every { captureSelected() } answers { selection() }
+        every { currentAccount(owner) } answers { ownerAccount.takeIf { stillSelected() } }
+        coEvery { mutate<Boolean>(owner, any()) } coAnswers {
+            secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
+        }
+    },
+).also { it.beginVisit() }
 
-        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+private class FakeNavigationRouter : NavigationRouter {
+    val forwardedRoutes = mutableListOf<Any>()
 
-        override fun back() = Unit
-
-        override fun backTo(route: KClass<*>) = Unit
-
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
-
-        override fun backToRoot() = Unit
-
-        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+    override fun forward(vararg routes: Any) {
+        forwardedRoutes.addAll(routes)
     }
 
-    private inline fun <reified T : WalletAccount> spendable(): T =
-        mockk<T>(relaxed = true) { every { isSpendable } returns true }
+    override fun replace(vararg routes: Any) = Unit
+
+    override fun replaceAll(vararg routes: Any) = Unit
+
+    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+
+    override fun back() = Unit
+
+    override fun backTo(route: KClass<*>) = Unit
+
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        val entry = mockk<NavBackStackEntry> { every { id } returns "migration-review" }
+        val command = block(entry) as? NavigationCommand.FromEntry ?: return
+        val forward = command.resolve(entry) as? NavigationCommand.Forward ?: return
+        forwardedRoutes.addAll(forward.routes)
+    }
+
+    override fun backToRoot() = Unit
+
+    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+}
+
+private inline fun <reified T : WalletAccount> spendable(): T =
+    mockk<T>(relaxed = true) { every { isSpendable } returns true }
+
+private fun retainedRounds(complete: Boolean): PendingKeystoneMigrationPcztsRepository {
+    val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+    val transfer = listOf(1L to byteArrayOf(1))
+    val batch = PendingKeystoneMigrationPczts(
+        requestId = byteArrayOf(3),
+        splitUnsignedPczt = byteArrayOf(4),
+        transferUnsignedPczts = transfer,
+        roundIndex = if (complete) 2 else 1,
+        accumulatedSplitSigned = byteArrayOf(5),
+        accumulatedTransferSigned = if (complete) listOf(1L to byteArrayOf(2)) else emptyList(),
+    )
+    rounds.set("reviewed-account", batch)
+    return rounds
+}
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34], qualifiers = "en")
+class MigrationReviewSupportTest {
+    @get:org.junit.Rule val compose = androidx.compose.ui.test.junit4.v2.createComposeRule()
+
+    @Test
+    fun priceAndBalanceRefreshKeepTheSameDiagnosticHandoff() = verifyHandoff(switch = false)
+
+    @Test
+    fun accountChangeCancelsTheDiagnosticHandoff() = verifyHandoff(switch = true)
+
+    private fun verifyHandoff(switch: Boolean) {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val reports = mockk<SendEmailUseCase>()
+        val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
+        val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var launches = 0
+        coEvery { reports(any<Exception>(), any()) } coAnswers {
+            val current = secondArg<() -> Boolean>()
+            pending.await()
+            current().also { if (it) launches++ }
+        }
+        var owner = MigrationWriteOwner("reviewed-account", 0, 0)
+        val accounts = MutableStateFlow(spendable<ZodlAccount>())
+        val review = vm(
+            router,
+            selection = { owner },
+            rates = rates,
+            useTor = null,
+            mapper = ErrorMapperUseCase(reports, mockk()),
+            getSelectedWalletAccount = mockk {
+                every { observe() } returns accounts
+                coEvery { this@mockk() } answers { accounts.value }
+            },
+        )
+        val store = androidx.lifecycle.ViewModelStore()
+        store.put("review", review)
+        try {
+            compose.setContent {
+                ZcashTheme {
+                    review.state.collectAsState().value.error?.let { LceErrorRenderer(it) }
+                }
+            }
+            compose.onNodeWithText("Export diagnostics").performClick()
+            compose.runOnIdle {
+                coVerify(exactly = 1) { reports(any<Exception>(), any()) }
+                rates.value = ExchangeRateState.OptIn
+            }
+            compose.runOnIdle {
+                if (switch) owner = MigrationWriteOwner("replacement", 0, 1)
+                accounts.value = spendable<ZodlAccount>()
+            }
+            compose.runOnIdle {
+                assertEquals(0, launches)
+                pending.complete(Unit)
+            }
+            compose.runOnIdle {
+                val expected = if (switch) 0 else 1
+                assertEquals(expected, launches)
+                verify(exactly = expected) { router.back() }
+            }
+        } finally {
+            store.clear()
+        }
+    }
 }

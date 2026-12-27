@@ -6,23 +6,23 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumException
-import co.electriccoin.zcash.ui.common.repository.ParsePCZTException
-import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
 import co.electriccoin.zcash.ui.common.usecase.ParseKeystonePCZTUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlin.time.Duration.Companion.seconds
 
 internal class ScanKeystonePCZTViewModel(
     private val parseKeystonePCZT: ParseKeystonePCZTUseCase,
     private val navigateToError: NavigateToErrorUseCase,
-    private val approvalId: String = "",
-    private val entryId: String = "",
+    private val approvalId: String,
+    private val entryId: String,
 ) : ViewModel() {
     val validationState = MutableStateFlow(ScanValidationState.NONE)
 
@@ -34,31 +34,30 @@ internal class ScanKeystonePCZTViewModel(
             )
         )
 
-    fun isUnavailable() = approvalId.isNotEmpty() && !parseKeystonePCZT.isCurrent(approvalId)
+    fun isUnavailable() = approvalId.isBlank() || !parseKeystonePCZT.isCurrent(approvalId)
 
-    fun onScanned(result: String, visit: ScreenVisit? = null) =
+    // Expiry can occur while the camera has no frames and the synchronizer is idle.
+    val unavailable = flow {
+        while (!isUnavailable()) {
+            emit(false)
+            delay(1.seconds)
+        }
+        emit(true)
+    }
+
+    fun onScanned(result: String, visit: ScreenVisit?) =
         viewModelScope.launch {
+            val current = { visit?.isCurrent() == true && !isUnavailable() }
+            if (!current()) return@launch
             try {
-                val scanResult = if (approvalId.isEmpty()) {
-                    parseKeystonePCZT(result)
-                } else {
-                    if (visit?.isCurrent() != true) return@launch
-                    parseKeystonePCZT.scanApproved(result, approvalId, entryId, visit::isCurrent)
-                }
-                state.update { it.copy(progress = scanResult.progress) }
+                val scanResult = parseKeystonePCZT.scanApproved(result, approvalId, entryId, current)
+                if (current()) state.update { it.copy(progress = scanResult.progress) }
             } catch (e: KeystoneFirmwareBelowMinimumException) {
-                // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
-                // scan screen with the firmware-update sheet so closing it lands back on the sign
-                // screen instead of the camera instantly re-scanning the same rejected QR.
-                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { replace(it) }
-            } catch (_: InvalidKeystonePCZTQRException) {
-                validationState.update { ScanValidationState.INVALID }
-            } catch (_: ParsePCZTException) {
-                validationState.update { ScanValidationState.INVALID }
+                navigateToError.replaceFirmwareFromScan(entryId, current, e)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                validationState.value = ScanValidationState.INVALID
+                if (current()) validationState.value = ScanValidationState.INVALID
             }
         }
 }

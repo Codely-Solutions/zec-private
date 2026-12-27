@@ -6,32 +6,27 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-import co.electriccoin.zcash.ui.design.util.combineToFlow
+import co.electriccoin.zcash.ui.common.repository.isPending
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneOffset
+import java.time.ZoneId
 
 class GetActivitiesUseCase(
     private val transactionRepository: TransactionRepository,
     private val metadataRepository: MetadataRepository,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe() =
-        combine(observeTransactions(), metadataRepository.observeSwapMetadata()) { transactions, swaps ->
-            if (transactions == null || swaps == null) {
+    fun observe(): Flow<List<ActivityData>?> =
+        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
+            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
                 null
             } else {
+                val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
+                val swaps = snapshot.swaps
                 val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
                     it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
                 }
@@ -39,40 +34,15 @@ class GetActivitiesUseCase(
                     swap.destination is ZecSimpleSwapAsset ||
                         swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
                 }
-                transactions
-                    .sortedWith(
-                        compareByDescending<ActivityData.ByTransaction> { it.timestamp }
-                            .thenByDescending { it.transaction.id.txIdString() }
-                    ) + standalone.map { ActivityData.BySwap(it) }
+                (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
             }
-        }.map {
-            val endOfDay =
-                LocalDateTime
-                    .of(LocalDate.now(), LocalTime.MAX)
-                    .toInstant(ZoneOffset.UTC)
-
-            it?.sortedByDescending { activity ->
-                when (activity) {
-                    is ActivityData.ByTransaction -> activity.transaction.timestamp ?: endOfDay
-                    is ActivityData.BySwap -> activity.swap.lastUpdated
-                }
-            }
-        }.flowOn(Dispatchers.Default)
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private fun observeTransactions(): Flow<List<ActivityData.ByTransaction>?> =
-        transactionRepository.transactions
-            .flatMapLatest { transactions ->
-                transactions
-                    ?.map {
-                        metadataRepository
-                            .observeTransactionMetadata(it)
-                            .mapLatest { metadata ->
-                                ActivityData.ByTransaction(transaction = it, metadata = metadata)
-                            }
-                    }?.combineToFlow() ?: flowOf(null)
-            }
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }
+
+// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
+private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
+    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
+    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 
 sealed interface ActivityData {
     val timestamp: Instant?
@@ -82,6 +52,12 @@ sealed interface ActivityData {
         val metadata: TransactionMetadata
     ) : ActivityData {
         override val timestamp = transaction.timestamp
+
+        fun isUnread(restored: Instant): Boolean {
+            val zone = ZoneId.systemDefault()
+            val date = timestamp?.atZone(zone)?.toLocalDate() ?: LocalDate.now(zone)
+            return transaction.memoCount > 0 && !metadata.isRead && date >= restored.atZone(zone).toLocalDate()
+        }
     }
 
     data class BySwap(

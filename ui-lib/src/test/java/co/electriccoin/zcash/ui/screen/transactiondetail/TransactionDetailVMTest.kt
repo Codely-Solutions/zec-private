@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.lifecycle.ViewModelStore
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.WalletAddress
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -9,6 +13,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -98,13 +103,17 @@ class TransactionDetailVMTest {
 
     @Test
     fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
-        val initial = data(sent)
+        val initial = data(sent).copy(memos = listOf("synthetic"))
         val source = MutableStateFlow<DetailedTransactionData?>(initial)
         val vm = viewModel(initial, source)
         backgroundScope.launch { vm.state.collect {} }
-        withTimeout(10_000) { vm.state.first { it.info != null } }
+        val original = withTimeout(10_000) { vm.state.first { it.info != null } }
+        val retained = assertIs<SendShieldedState>(original.info)
         source.value = null
         val cleared = withTimeout(10_000) { vm.state.first { it.info == null } }
+        retained.onTransactionIdClick()
+        assertNotNull(retained.memo.memos).single().onClick()
+        verify(exactly = 0) { clipboard(any()) }
         assertEquals(null, cleared.bookmarkButton)
         assertEquals(null, cleared.primaryButton)
     }
@@ -115,6 +124,8 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(R.string.transaction_sent), state.header.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendShieldedState>(state.info)
+        assertNull(info.address)
+        assertNull(info.onTransactionAddressClick)
         assertFalse(info.isPending)
         assertEquals(stringRes(Zatoshi(10_000)), info.fee)
         assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId)
@@ -169,7 +180,43 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(failed.amount, HIDDEN), state.header.amount)
         assertIs<SendShieldedState>(state.info)
         assertNull(state.errorFooter)
-        assertEquals(stringRes(R.string.transactionHistory_saveAddress), state.primaryButton?.text)
+        assertNull(state.primaryButton)
+    }
+
+    @Test
+    fun saveResolvedAddressRequiresTheSameTransactionAtDelivery() = runTest(dispatcher) {
+        val initial = data(sent).copy(recipient = WalletAddress.Unified.new("fixture-deposit"))
+        assertNull(state(initial.copy(contactLoaded = false)).primaryButton)
+        val source = MutableStateFlow<DetailedTransactionData?>(initial)
+        val vm = viewModel(initial, source)
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(commands)) } returns Unit
+        val entry = mockk<NavBackStackEntry> { every { id } returns "details" }
+        vm.captureDetailVisit = { "details" to { true } }
+        backgroundScope.launch { vm.state.collect {} }
+        val state = withTimeout(10_000) { vm.state.first { it.info != null } }
+        val save = assertNotNull(state.primaryButton)
+        assertEquals(stringRes(R.string.transactionHistory_saveAddress), save.text)
+        save.onClick()
+        val command = assertIs<NavigationCommand.FromEntry>(commands.single()(entry))
+        val delivered = assertIs<NavigationCommand.Forward>(command.resolve(entry))
+        assertEquals(listOf(AddZashiABContactArgs("fixture-deposit")), delivered.routes)
+        save.onClick()
+        val delayed = assertIs<NavigationCommand.FromEntry>(commands.last()(entry))
+        source.value = null
+        withTimeout(10_000) { vm.state.first { it.info == null } }
+        assertNull(delayed.resolve(entry))
+    }
+
+    @Test
+    fun savedSwapWithoutProviderDataStillProtectsTheDeposit() = runTest(dispatcher) {
+        val payment = data(sent, swapMetadata(SwapStatus.PENDING)).copy(
+            recipient = WalletAddress.Unified.new("fixture-deposit")
+        )
+        val detail = state(payment)
+        assertNotNull(assertIs<SendSwapState>(detail.info).depositAddress)
+        assertNull(detail.primaryButton)
+        assertFalse(payment.canSendAgain)
     }
 
     @Test
@@ -184,6 +231,28 @@ class TransactionDetailVMTest {
         val info = assertIs<SendSwapState>(detail.info)
         assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.totalFees)
         assertNull(info.donationBasisZec)
+    }
+
+    @Test
+    fun failedAndExpiredCrossPayKeepTheirStatusAndIconOffline() = runTest(dispatcher) {
+        for (outcome in listOf(SwapStatus.FAILED, SwapStatus.EXPIRED)) {
+            val saved = swapMetadata(outcome).copy(mode = SwapMode.EXACT_OUTPUT)
+            val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = saved)
+            val detail = state(data(sent, saved, offline))
+            assertEquals(outcome, assertIs<SendSwapState>(detail.info).status)
+            assertEquals(imageRes(R.drawable.ic_transaction_pay_failed), detail.header.icons[1])
+        }
+    }
+
+    @Test
+    fun olderPaymentWithoutOutputVerificationIsNotPaidOffline() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.PENDING).copy(
+            mode = SwapMode.EXACT_OUTPUT, recordedStatus = null, unverifiedPayment = true
+        )
+        val detail = state(data(sent, saved, SwapQuoteStatusData(isLoading = false, savedMetadata = saved)))
+        val label = stringRes(R.string.private_payment_unverified)
+        assertEquals(label, detail.header.title)
+        assertEquals(label, assertIs<SendSwapState>(detail.info).pendingLabel)
     }
 
     @Test
@@ -210,6 +279,7 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(R.string.swapStatus_swapping), state.header.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendSwapState>(state.info)
+        assertNull(info.depositAddress)
         assertNull(info.status)
         assertNull(info.message)
         assertEquals(stringRes(Zatoshi(10_000)), info.totalFees)
@@ -417,6 +487,7 @@ class TransactionDetailVMTest {
             mapper = CommonTransactionDetailMapper(),
             getSwapMessage = SwapSupportMapper()
         )
+        vm.captureDetailVisit = { "details" to { true } }
         store.put("detail", vm)
         return vm
     }

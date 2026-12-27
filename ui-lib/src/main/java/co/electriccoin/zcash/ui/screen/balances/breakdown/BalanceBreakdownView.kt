@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.StyledBalance
 import co.electriccoin.zcash.ui.design.component.StyledBalanceDefaults
@@ -87,7 +89,7 @@ private fun BottomSheetContent(
                 style = ZashiTypography.textSm,
             )
             Spacer(24.dp)
-            BalanceCard(state.total, modifier = Modifier.fillMaxWidth())
+            state.total?.let { BalanceCard(it, modifier = Modifier.fillMaxWidth()) }
             Spacer(8.dp)
             state.pools.chunked(2).forEachIndexed { index, row ->
                 if (index != 0) {
@@ -103,6 +105,7 @@ private fun BottomSheetContent(
                     }
                 }
             }
+            PqBalance(state.pqTransparent)
             Spacer(36.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -128,6 +131,19 @@ private fun BottomSheetContent(
             }
         )
     }
+}
+
+@Composable
+internal fun ColumnScope.PqBalance(item: BalanceBreakdownItemState?) {
+    if (item == null || !LocalBalancesAvailable.current) return
+    Spacer(8.dp)
+    BalanceCard(item, modifier = Modifier.fillMaxWidth())
+    Spacer(8.dp)
+    Text(
+        text = stringRes(R.string.balance_breakdown_pq_notice).getValue(),
+        color = ZashiColors.Text.textSecondary,
+        style = ZashiTypography.textSm,
+    )
 }
 
 @Composable

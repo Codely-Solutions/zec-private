@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +40,46 @@ class SwapQuoteAdmissionTest {
         val error = assertIs<SwapQuoteData.Error>(repository.quote.value)
         assertEquals(mode, error.mode)
         assertFalse(repository.isReviewCurrent(error))
+    }
+
+    @Test
+    fun missingPricesStopRequestsAndPendingReviewsInAllModes() = runTest {
+        val amount = BigDecimal.ONE
+        val unpriced = listOf(
+            SwapAssetTestFixture.assetsData(zecAsset = SwapAssetTestFixture.asset("zec", "zec", usdPrice = null)),
+            SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(usdPrice = BigDecimal.ZERO)))
+        )
+        for (catalog in unpriced) {
+            repository.assets.value = catalog
+            repository.requestExactInputQuote(amount, "destination", "refund", btc, amount) { true }
+            assertUnavailable(SwapMode.EXACT_INPUT)
+            repository.requestExactOutputQuote(amount, "destination", "refund", btc, amount) { true }
+            assertUnavailable(SwapMode.EXACT_OUTPUT)
+            repository.requestFlexInputIntoZec(amount, "refund", "destination", btc, amount, null)
+            assertUnavailable(SwapMode.FLEX_INPUT)
+            for (direction in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT, SwapMode.FLEX_INPUT)) {
+                repository.assets.value = SwapAssetTestFixture.assetsData()
+                val zec = SwapAssetTestFixture.zecAsset()
+                val incoming = direction == SwapMode.FLEX_INPUT
+                val result = SwapQuoteData.Success(mockk {
+                    every { mode } returns direction
+                    every { originAsset } returns (if (incoming) btc else zec)
+                    every { destinationAsset } returns (if (incoming) zec else btc)
+                })
+                repository.quote.value = result
+                assertTrue(repository.markReviewReady(result))
+                repository.assets.value = catalog
+                assertNull(repository.consumeReview(result))
+                assertFalse(repository.markReviewReady(result))
+            }
+        }
+        coVerify(exactly = 0) { source.requestQuote(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    private fun assertUnavailable(mode: SwapMode) {
+        val error = assertIs<SwapQuoteData.Error>(repository.quote.value)
+        assertEquals(mode, error.mode)
+        assertIs<SwapAssetsUnavailableException>(error.exception)
     }
 
     @Test

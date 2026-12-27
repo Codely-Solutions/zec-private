@@ -98,6 +98,7 @@ class RequestVMTest {
     private fun TestScope.memoIcon(account: WalletAccount): ImageResource {
         val vm =
             RequestVM(
+                entryId = "request",
                 addressTypeOrdinal = ReceiveAddressType.Unified.ordinal,
                 application = mockk<Application> { every { getString(any()) } returns "0" },
                 exchangeRateRepository =
@@ -114,6 +115,7 @@ class RequestVMTest {
                 writes = WalletWriteAccess(),
                 navigationRouter = mockk(relaxed = true),
                 shareQR = mockk(relaxed = true),
+                copyToClipboard = mockk(relaxed = true),
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
             )
         vm.visit.value = ScreenVisit()

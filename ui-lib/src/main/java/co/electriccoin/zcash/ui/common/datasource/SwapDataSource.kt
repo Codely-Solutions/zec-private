@@ -34,8 +34,8 @@ interface SwapDataSource {
 
 class QuoteLowAmountException(
     val asset: SwapAsset,
-    val amount: BigDecimal?,
-    val amountFormatted: BigDecimal?
+    val amount: BigDecimal,
+    val amountFormatted: BigDecimal
 ) : Exception()
 
 /**

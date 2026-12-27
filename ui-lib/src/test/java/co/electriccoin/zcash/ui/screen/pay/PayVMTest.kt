@@ -12,7 +12,6 @@ import co.electriccoin.zcash.ui.common.usecase.CancelSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-import co.electriccoin.zcash.ui.common.usecase.IsABContactHintVisibleUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
@@ -41,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -82,12 +80,96 @@ class PayVMTest {
     }
 
     @Test
+    fun catalogRefreshCannotSilentlyChangeTokenPrecision() = runTest {
+        val selected = SwapAssetTestFixture.asset()
+        val harness = harness(preselect = selected, assets = SwapAssetTestFixture.assetsData(data = listOf(selected)))
+        harness.collectState(this)
+        assertEquals(selected, harness.capturedState.asset)
+
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(
+            data = listOf(SwapAssetTestFixture.asset(decimals = 6))
+        )
+
+        assertNull(harness.capturedState.asset)
+    }
+
+    @Test
+    fun contactChoiceWinsOverAnUnrelatedDefaultLoadedWhilePicking() = runTest {
+        val pending = CompletableDeferred<SwapAsset>()
+        val btc = SwapAssetTestFixture.asset()
+        val eth = SwapAssetTestFixture.asset("eth", "eth", usdPrice = BigDecimal("2000"))
+        val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("100"))
+        val harness = harness(
+            pendingDefault = pending,
+            amountRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("0.001")),
+            assets = SwapAssetTestFixture.assetsData(data = listOf(btc, eth))
+        )
+        harness.collectState(this)
+        harness.onTextFieldChange(NumberTextFieldInnerState(), fiat)
+        val contact = CompletableDeferred<EnhancedABContact>()
+        coEvery { harness.navigateToSelectSwapRecipient(null) } coAnswers { contact.await() }
+        harness.onAddressBookClick()
+        pending.complete(btc)
+        assertNull(harness.capturedState.asset)
+
+        contact.complete(contactOnChain("eth"))
+
+        assertNull(harness.capturedState.asset)
+        assertEquals(fiat, harness.capturedState.fiatAmount)
+        assertNull(harness.capturedState.amount.amount)
+    }
+
+    @Test
+    fun cancellingAnOpenTokenPickerReleasesTheWaitingDefault() = runTest {
+        val pending = CompletableDeferred<SwapAsset>()
+        val btc = SwapAssetTestFixture.asset()
+        val harness = harness(
+            pendingDefault = pending,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(btc))
+        )
+        harness.collectState(this)
+        val answer = CompletableDeferred<SwapAsset?>()
+        coEvery { harness.navigateToSwapAssetPicker(any()) } coAnswers { answer.await() }
+        harness.onSwapAssetPickerClick()
+        pending.complete(btc)
+        assertNull(harness.capturedState.asset)
+
+        answer.complete(null)
+
+        assertEquals(btc, harness.capturedState.asset)
+    }
+
+    @Test
+    fun removedManualChoiceStaysEmptyWhenTheInitialDefaultReturns() = runTest {
+        val pending = CompletableDeferred<SwapAsset>()
+        val initial = SwapAssetTestFixture.asset()
+        val manual = SwapAssetTestFixture.asset("eth", "eth")
+        val harness = harness(
+            pendingDefault = pending,
+            assetResult = manual,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(manual)),
+        )
+        harness.collectState(this)
+        harness.onSwapAssetPickerClick()
+        assertEquals(manual, harness.capturedState.asset)
+
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(data = listOf(initial))
+        assertNull(harness.capturedState.asset)
+        pending.complete(initial)
+        assertNull(harness.capturedState.asset)
+    }
+
+    @Test
     fun assetPickerResultPreservesFiatAndRecomputesAmountExactlyOnce() =
         runTest {
             val asset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
             val typedFiat = NumberTextFieldInnerState.fromAmount(BigDecimal("123"))
             val recomputedAmount = NumberTextFieldInnerState.fromAmount(BigDecimal("0.5"))
-            val harness = harness(assetResult = asset, amountRecompute = recomputedAmount)
+            val harness = harness(
+                assetResult = asset,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(asset)),
+                amountRecompute = recomputedAmount,
+            )
             harness.collectState(this)
             harness.onTextFieldChange(NumberTextFieldInnerState(), typedFiat)
 
@@ -101,7 +183,7 @@ class PayVMTest {
         }
 
     @Test
-    fun livePricePreservesTypedFiatAndRecomputesTokenAmount() =
+    fun reselectingCachedAssetKeepsFiatUntilLivePriceRecomputesTokenAmount() =
         runTest {
             val cachedAsset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", usdPrice = null)
             val liveAsset =
@@ -115,6 +197,7 @@ class PayVMTest {
             val cachedAssets = SwapAssetsData(data = listOf(cachedAsset), isLoading = true)
             val harness =
                 harness(
+                    assetResult = cachedAsset,
                     preselect = cachedAsset,
                     assets = cachedAssets,
                     amountRecompute = recomputedAmount
@@ -122,8 +205,15 @@ class PayVMTest {
             harness.collectState(this)
             harness.onTextFieldChange(NumberTextFieldInnerState(), typedFiat)
 
+            harness.onSwapAssetPickerClick()
+            assertEquals(typedFiat, harness.capturedState.fiatAmount)
+            assertNull(harness.capturedState.amount.amount)
+            verify(exactly = 0) { harness.mapper.createAmountInnerState(any(), any(), cachedAsset) }
+
             harness.repositoryAssets.value = SwapAssetsData(data = listOf(liveAsset), isLoading = false)
 
+            // A cached picker result delivered after live prices must not replace the refreshed draft.
+            harness.onSwapAssetPickerClick()
             assertEquals(typedFiat, harness.capturedState.fiatAmount)
             assertEquals(recomputedAmount, harness.capturedState.amount)
             assertEquals(liveAsset, harness.capturedState.asset)
@@ -133,7 +223,12 @@ class PayVMTest {
         }
 
     @Test
-    fun periodicPriceUpdatePreservesTypedValues() =
+    fun periodicPriceUpdatePreservesTypedValues() = checkPriceUpdate(fromPicker = false)
+
+    @Test
+    fun pickerReturningDuringPriceUpdatePreservesTypedValues() = checkPriceUpdate(fromPicker = true)
+
+    private fun checkPriceUpdate(fromPicker: Boolean) =
         runTest {
             val selectedAsset =
                 SwapAssetTestFixture.asset(
@@ -157,8 +252,14 @@ class PayVMTest {
             harness.collectState(this)
             harness.onTextFieldChange(typedAmount, typedFiat)
 
-            harness.repositoryAssets.value =
-                SwapAssetsData(data = listOf(refreshedAsset), isLoading = false)
+            val live = SwapAssetsData(data = listOf(refreshedAsset), isLoading = false)
+            coEvery { harness.navigateToSwapAssetPicker(any()) } coAnswers {
+                // The new price is visible synchronously before the queued collector runs.
+                harness.repositoryAssets.value = live
+                selectedAsset
+            }
+            if (fromPicker) harness.onSwapAssetPickerClick() else harness.repositoryAssets.value = live
+            verify(exactly = 0) { harness.mapper.createFiatAmountInnerState(any(), any(), refreshedAsset) }
 
             assertEquals(typedAmount, harness.capturedState.amount)
             assertEquals(typedFiat, harness.capturedState.fiatAmount)
@@ -211,7 +312,10 @@ class PayVMTest {
     fun paymentUriAmountAppliesWhenAssetIsCorrected() =
         runTest {
             val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val harness = harness(assetResult = eth)
+            val harness = harness(
+                assetResult = eth,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
+            )
             harness.collectState(this)
             harness.onTextFieldChange(
                 NumberTextFieldInnerState.fromAmount(BigDecimal("0.5")),
@@ -220,6 +324,12 @@ class PayVMTest {
             harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
             assertEquals(BigDecimal("0.5"), harness.capturedState.amount.amount)
 
+            val amount = harness.capturedState.amount
+            val end = co.electriccoin.zcash.ui.design.component.TextSelection.End
+            harness.onTextFieldChange(
+                amount.copy(innerTextFieldState = amount.innerTextFieldState.copy(selection = end)),
+                harness.capturedState.fiatAmount,
+            )
             harness.onSwapAssetPickerClick()
 
             assertEquals(eth, harness.capturedState.asset)
@@ -305,7 +415,11 @@ class PayVMTest {
     fun paymentUriAmountAppliesWhenFirstCompatibleAssetIsSelected() =
         runTest {
             val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val harness = harness(preselect = null, assetResult = eth)
+            val harness = harness(
+                preselect = null,
+                assetResult = eth,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(eth)),
+            )
             harness.collectState(this)
             harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
             assertNull(harness.capturedState.asset)
@@ -532,11 +646,14 @@ class PayVMTest {
     @Test
     fun addressBookSelectionSetsContactAndClearsAddress() =
         runTest {
-            val harness = harness(recipient = contactOnChain("btc"))
+            val pending = CompletableDeferred<SwapAsset>()
+            val harness = harness(recipient = contactOnChain("btc"), pendingDefault = pending)
             harness.collectState(this)
 
             harness.onAddressChange("typed-before-picking")
             harness.onAddressBookClick()
+            pending.complete(SwapAssetTestFixture.asset())
+            assertNull(harness.capturedState.asset)
 
             assertNotNull(harness.capturedState.selectedABContact)
             assertEquals("", harness.capturedState.address)
@@ -577,7 +694,11 @@ class PayVMTest {
             val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
             val btc = SwapAssetTestFixture.asset()
             val contact = contactOnChain("eth")
-            val harness = harness(preselect = eth, recipient = contact)
+            val harness = harness(
+                preselect = eth,
+                recipient = contact,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(btc, eth)),
+            )
             coEvery { harness.navigateToSwapAssetPicker(any()) } returnsMany listOf(btc, eth)
             harness.collectState(this)
             harness.onAddressBookClick()
@@ -646,6 +767,7 @@ class PayVMTest {
 
 @Suppress("LongMethod")
 private fun harness(
+    pendingDefault: CompletableDeferred<SwapAsset>? = null,
     preselect: SwapAsset? = SwapAssetTestFixture.asset(),
     slippageResult: BigDecimal? = null,
     assetResult: SwapAsset? = null,
@@ -670,7 +792,9 @@ private fun harness(
         mockk<NavigateToScanGenericAddressUseCase> { coEvery { this@mockk.invoke() } returns scanResult }
     val preselectSwapAsset =
         mockk<GetPreselectedSwapAssetUseCase> {
-            if (preselect != null) {
+            if (pendingDefault != null) {
+                coEvery { this@mockk.invoke() } coAnswers { pendingDefault.await() }
+            } else if (preselect != null) {
                 coEvery { this@mockk.invoke() } returns preselect
             } else {
                 // Never resolves -> the VM keeps `asset` null (covers the no-asset-selected path).
@@ -693,8 +817,6 @@ private fun harness(
         mockk<GetSelectedWalletAccountUseCase> {
             every { observe() } returns MutableStateFlow<WalletAccount?>(null)
         }
-    val isABContactHintVisible =
-        mockk<IsABContactHintVisibleUseCase> { every { observe(any(), any()) } returns flowOf(false) }
     val mapper =
         mockk<ExactOutputVMMapper> {
             every { createFiatAmountInnerState(any(), any(), any()) } returns fiatRecompute
@@ -739,7 +861,6 @@ private fun harness(
         infoFooter = null,
         errorFooter = null,
         primaryButton = null,
-        isABHintVisible = false,
         onBack = {}
     )
     // Avoid instrumenting immutable UI values while MockK records the mapper return type.
@@ -771,7 +892,6 @@ private fun harness(
             exactOutputVMMapper = mapper,
             navigateToScanAddress = navigateToScanAddress,
             navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-            isABContactHintVisible = isABContactHintVisible,
             getPreselectedSwapAsset = preselectSwapAsset,
             navigateToSlippage = navigateToSlippage,
             navigateToSwapAssetPicker = navigateToSwapAssetPicker,

@@ -4,29 +4,19 @@ import android.content.Context
 import co.electriccoin.zcash.crash.ExceptionPath
 import co.electriccoin.zcash.crash.ReportableException
 import co.electriccoin.zcash.spackle.Twig
-import co.electriccoin.zcash.spackle.getExternalFilesDirSuspend
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
-@Suppress("ReturnCount")
-suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? {
-    val exceptionDirectory =
-        context
-            .getExternalFilesDirSuspend(null)
-            ?.let { File(File(it, ExceptionPath.LOG_DIRECTORY_NAME), ExceptionPath.EXCEPTION_DIRECTORY_NAME) }
-
-    if (null == exceptionDirectory) {
-        Twig.info { "Unable to get external storage directory; external storage may not be available" }
-        return null
-    }
-
+suspend fun ExceptionPath.getExceptionDirectory(context: Context): File? = withContext(Dispatchers.IO) {
+    val directory = File(File(context.noBackupFilesDir, LOG_DIRECTORY_NAME), EXCEPTION_DIRECTORY_NAME)
     try {
-        validateDir(exceptionDirectory)
-    } catch (e: IllegalArgumentException) {
-        Twig.info(e) { "Unable to get exception directory" }
-        return null
+        validateDir(directory)
+        directory
+    } catch (_: IllegalArgumentException) {
+        Twig.info { "Unable to get exception directory" }
+        null
     }
-
-    return exceptionDirectory
 }
 
 suspend fun ExceptionPath.getExceptionPath(

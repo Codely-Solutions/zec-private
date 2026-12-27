@@ -33,4 +33,5 @@
     <string name="exportViewingKey_share_picker_title">Share viewing key</string>
     <string name="exportViewingKey_auth_use_case">Export Viewing Key feature</string>
     <string name="exportViewingKey_hidden_content_description">Hidden viewing key</string>
+    <string name="exportViewingKey_share_failed">Couldn’t share the viewing key. Try again.</string>
 </resources>

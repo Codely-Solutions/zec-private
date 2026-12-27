@@ -43,7 +43,6 @@
     <string name="common_empty_screen_title">No results</string>
     <string name="common_empty_screen_subtitle">We tried but couldn’t find anything.</string>
 
-
     <!-- ===== common ===== -->
     <string name="general_close">Close</string>
     <string name="tooltip_close_content_description">Close tooltip</string>
@@ -66,13 +65,15 @@
     <string name="general_remind_me_in">Remind me in %s</string>
     <string name="general_remind_me_in_two_days">two days</string>
     <string name="general_remind_me_in_two_weeks">two weeks</string>
-    <string name="general_remind_me_in_two_months">two months</string>
+    <string name="general_remind_me_in_thirty_days">30 days</string>
     <string name="restoreWallet_birthday_title">Block Height</string>
     <string name="restoreWallet_birthday_placeholder">Enter number</string>
-    <string name="restoreWallet_birthday_fieldInfo">Wallet Birthday Height is the point in time when your wallet was created.</string>
+    <string name="restoreWallet_birthday_invalid">Enter a whole block number from %1$s to %2$s. Check the digits against your backup.</string>
+    <string name="restore_earliest_height">Use earliest supported height</string>
+    <string name="restoreWallet_birthday_fieldInfo">If unsure, choose an earlier height. Scanning may take longer.</string>
     <string name="general_next">Next</string>
     <string name="keystone_addHWWallet_enterManually">Enter block height</string>
-    <string name="walletBirthdayHeightSubtitle">Entering your Wallet Birthday Height ensures we can display all your funds and transaction history correctly.</string>
+    <string name="walletBirthdayHeightSubtitle">Use the block height from your backup. Starting too late can hide earlier transactions and make your balance look too low.</string>
     <string name="recoveryPhraseDisplay_birthdayTitle">Wallet Birthday Height</string>
     <string name="restoreWallet_birthday_estimateDate_title">First Wallet Transaction</string>
     <string name="restoreWallet_birthday_estimated_title">Estimated Block Height</string>
@@ -112,6 +113,10 @@
     <string name="addressBook_empty">Your address book is empty</string>
     <string name="address_book_version">Version <xliff:g example="1" id="version">%s</xliff:g></string>
     <string name="addressBook_scanAddress">Scan QR code</string>
+    <string name="addressBook_search">Name or address</string>
+    <string name="addressBook_clearSearch">Clear search</string>
+    <string name="addressBook_loading">Loading saved contacts… If this takes too long, go back and try again.</string>
+    <string name="addressBook_noMatches">No matches</string>
     <string name="addressBook_manualEntry">Manual entry</string>
     <string name="accounts_addressBook_your">Your Wallets</string>
     <string name="accounts_addressBook_contacts">Address Book Contacts</string>
@@ -202,12 +207,13 @@
     <string name="choose_server_full_server_name_text_field">
         <xliff:g id="hostname" example="example.com">%1$s</xliff:g>:<xliff:g id="port" example="508">%2$d</xliff:g>
     </string>
+    <string name="server_address_format">Enter a host and port, like example.com:443.</string>
+    <string name="server_address_relay">OHTTP addresses cannot be used as custom servers.</string>
     <string name="serverSetup_placeholder">&lt;hostname&gt;:&lt;port&gt;</string>
     <string name="serverSetup_save">Save selection</string>
     <string name="choose_server_saving">Saving selection</string>
-    <string name="choose_server_validation_dialog_error_title">Invalid server endpoint</string>
-    <string name="choose_server_validation_dialog_error_text">Error: The attempt to switch endpoints failed.
-        Check that the hostname and port are correct, and are formatted as &lt;hostname&gt;:&lt;port&gt;.</string>
+    <string name="choose_server_validation_dialog_error_title">Couldn’t save server selection</string>
+    <string name="choose_server_validation_dialog_error_text">Check your connection and try again. For a custom server, check the host and port.</string>
     <string name="choose_server_save_success_dialog_title">Server saved</string>
     <string name="choose_server_save_success_dialog_text">The selected server endpoint has been
         successfully saved.</string>
@@ -226,7 +232,7 @@
     <string name="serverSetup_refresh">Refresh</string>
     <string name="serverSetup_active">Active</string>
     <string name="serverSetup_testing">Testing</string>
-    <string name="choose_server_multi_server_info">Automatic can broadcast a transaction to several servers. Manual broadcasts to one. Speed tests may contact other servers.</string>
+    <string name="choose_server_multi_server_info">Pending payments may retry through old or new servers. Automatic can send new payments to several servers, Manual to one. Speed tests may contact others.</string>
 
     <!-- ===== connect_keystone ===== -->
     <string name="keystone_addHWWallet_scan">Scan your device’s QR code to connect.</string>
@@ -237,10 +243,10 @@
     <string name="keystone_addHWWallet_step4">Select Zodl app and scan QR code</string>
     <string name="keystone_addHWWallet_howTo">Instructions:</string>
     <string name="keystone_addHWWallet_readyToScan">Ready to Scan</string>
-    <string name="keystone_addHWWallet_deviceQuestion">New or Active Device ?</string>
-    <string name="keystone_addHWWallet_deviceDesc">Connecting to a hardware wallet that was previously connected to ZEC Private will require synchronization to discover your transaction history. We\'ll guide you through it.</string>
-    <string name="keystone_addHWWallet_connectNew">Connect new device</string>
-    <string name="keystone_addHWWallet_connectActive">Connect active device</string>
+    <string name="keystone_addHWWallet_deviceQuestion">Has this account received ZEC?</string>
+    <string name="keystone_addHWWallet_deviceDesc">Scan for past payments if you used this account in any wallet or you’re unsure. Skipping the scan can hide earlier payments from your balance.</string>
+    <string name="keystone_addHWWallet_connectNew">Skip scan for a new account</string>
+    <string name="keystone_addHWWallet_connectActive">Scan for past payments</string>
     <string name="keystone_addHWWallet_connected">Connected!</string>
     <string name="keystone_addHWWallet_connectedDesc">Your Keystone Hardware Wallet has been successfully connected.</string>
     <string name="keystone_addHWWallet_close">Close</string>
@@ -301,12 +307,16 @@
 
     <!-- ===== error ===== -->
     <string name="error_general_title">An error occurred</string>
-    <string name="error_general_message">Unknown cause. Export diagnostics if the problem persists
-        .\n\n%s</string>
+    <string name="error_general_message">If you were making a payment, check Activity before trying again. If the problem continues, send a report.</string>
+    <string name="private_shield_partial">Some shielding transactions were not submitted. Check Activity before trying again.</string>
+    <string name="private_sync_error">Your balance and recent payments may be out of date. Check your connection and let the wallet finish syncing.</string>
+    <string name="private_single_payment_required">This wallet can only open requests for one payment. Ask for a separate request for each payment.</string>
+    <string name="private_invalid_swap_recipient">Check that the recipient address matches the selected asset and network.</string>
+    <string name="private_backup_not_saved">The wallet could not save your backup confirmation. Please try again.</string>
+    <string name="private_reminder_not_saved">The wallet could not save your backup reminder. Set it again or back up your wallet now.</string>
+    <string name="private_fresh_address_unavailable">The wallet could not create a new shielded address. Wait for sync to finish and try again.</string>
     <string name="smartBanner_help_syncError_title">Syncing error</string>
     <string name="shieldFunds_error_title">Shielding error</string>
-    <string name="shieldFunds_error_failure_message">An error happened during the last shielding transaction. You can try again
-        later or report this issue if the problem persists.\n\n%s</string>
     <string name="shieldFunds_error_gprc_message">Shielding encountered an error. Check Activity before trying again.</string>
     <string name="error_keystone_firmware_title">Keystone Firmware Update Required</string>
     <string name="error_keystone_firmware_message">Your Keystone’s firmware (%1$s) is below the minimum supported version (%2$s). Update your device’s firmware, then try again.</string>
@@ -323,8 +333,6 @@
     <string name="currencyConversion_refreshAction">Refresh exchange rate</string>
     <string name="currencyConversion_refreshDesc">The rate is refreshed automatically and can also be refreshed manually.</string>
     <string name="tooltip_exchangeRate_title">Exchange rate unavailable</string>
-    <string name="tooltip_exchangeRate_desc">We tried but we couldn\’t refresh the exchange rate
-        for you. Check your connection, relaunch the app, and we\’ll try again.</string>
     <string name="send_currencyUnavailable_title">%1$s conversion unavailable</string>
     <string name="send_currencyUnavailable_desc">Live rates for %1$s can\'t be fetched right now. You can use USD as a fallback, or keep entering amounts in ZEC only.</string>
     <string name="send_currencyUnavailable_switchToUSD">Switch to USD</string>
@@ -364,7 +372,7 @@
     </string>
     <string name="privateDataConsent_confirmation">I agree to ZEC Private\'s Export Private Data Policies and Privacy Policy</string>
     <string name="export_data_export_data_chooser_title">Share internal ZEC Private data with:</string>
-    <string name="export_data_unable_to_share">Unable to find an application to share with.</string>
+    <string name="export_data_unable_to_share">Could not share private data. Please try again.</string>
 
     <!-- ===== feedback ===== -->
     <string name="support_header">Support</string>
@@ -486,6 +494,7 @@
     <string name="keep_open_resync_warning">Your funds cannot be spent until your wallet is resynced.</string>
     <string name="keepScreenOnResyncing">Keep screen on while resyncing</string>
     <string name="keepZodlOpenSubtitleRestore">Your wallet is being restored.</string>
+    <string name="keep_open_retry">Couldn’t save. Try again</string>
     <string name="keep_open_restore_warning">Your funds cannot be spent until your wallet is restored.</string>
     <string name="keepScreenOnRestoring">Keep screen on while restoring</string>
 
@@ -496,7 +505,7 @@
 
     <!-- ===== pay ===== -->
     <string name="crosspay_help_payWith">CrossPay with</string>
-    <string name="pay_info_subtitle">Make cross-chain payments in any NEAR-supported coin or token.\n\nIf slippage or network conditions result in your recipient receiving less than the promised amount, your payment will be refunded minus network fees.\n\nRefunds only apply to payments of $300 or more. Payments under $300 aren\'t eligible for a refund. Please double-check all details before continuing.</string>
+    <string name="pay_info_subtitle">Send ZEC to pay someone in a supported asset on another network. Check the recipient, asset, network and amount before signing.\n\nIf a payment fails, a refund may be possible after fees. Refunds are not guaranteed. NEAR does not consider recovery requests for user mistakes under $300.</string>
     <string name="swapAndPay_slippageWarn">Slippage is a price-movement allowance, not a fixed fee. Any unused allowance is refunded.</string>
 
     <!-- ===== payment_request ===== -->
@@ -524,9 +533,10 @@
     <string name="addressDetails_copyAddress">Copy Address</string>
     <string name="qr_code_clipboard_tag">Zcash Wallet Address</string>
     <string name="qr_code_data_unable_to_share">Unable to find an application for sharing the QR code.</string>
+    <string name="qr_share_failed">Couldn’t share the QR code. Try again.</string>
+    <string name="swap_deposit_chooser_title">Swap deposit address</string>
     <string name="qr_code_share_chooser_title">My ZEC Private %s Address</string>
-    <string name="qr_code_share_chooser_text">Hi, scan this QR code to send me a %s payment! Download Link:
-        https://github.com/Sammy-Lastre/zec-private/releases</string>
+    <string name="qr_code_share_chooser_text">Scan this QR code to send me %s.</string>
     <string name="qr_code_wallet_address_shielded_keystone">Keystone Shielded Address</string>
     <string name="qr_code_wallet_address_sapling_keystone">Keystone Sapling Address</string>
     <string name="qr_code_wallet_address_transparent_keystone">Keystone Transparent Address</string>
@@ -616,14 +626,18 @@
     <string name="request_qr_code_content_description">Request QR Code</string>
     <string name="request_qr_code_data_unable_to_share">Unable to find an application for sharing the QR code.</string>
     <string name="request_qr_code_share_chooser_title">Request %s</string>
-    <string name="request_qr_code_share_chooser_text">Hi, scan this QR code to send me a %s payment! Download Link:
-        https://github.com/Sammy-Lastre/zec-private/releases</string>
+    <string name="request_shielded_payment">Shielded payment</string>
+    <string name="request_memo_disclosure">Anyone with the QR code can read your memo.</string>
+    <string name="request_copy_payment_link">Copy payment link</string>
+    <string name="request_copy_payment_link_memo">Copy link with memo</string>
+    <string name="request_qr_memo_disclosure">The QR code and payment link include your memo. Share them only with the payer.</string>
 
     <!-- ===== restore ===== -->
     <string name="root_existingWallet_restore">Restore</string>
     <string name="restore_subtitle">Seed Recovery Phrase</string>
     <string name="restoreWallet_info">Enter your 24-word secret recovery phrase in order, or paste the complete phrase.</string>
     <string name="restore_seed_paste">Paste recovery phrase</string>
+    <string name="restore_seed_check_order">Check all 24 words and their order.</string>
     <string name="restore_seed_paste_error">Enter or paste a valid 24-word recovery phrase.</string>
     <string name="restore_dialog_message_1_bold_part">The Secret Recovery Phrase</string>
     <string name="restore_dialog_message_1">is a unique set of 24 words, appearing in a
@@ -640,13 +654,13 @@
     <string name="torSettingsSheet_msg">If Tor is available in your region, we recommend enabling it for enhanced privacy during wallet restoration. This step is completely optional.</string>
     <string name="torSettingsSheet_desc">Routes your connection through the Tor network for enhanced anonymity and privacy protection.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
-    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). ZEC Private will scan and recover all transactions made after the following block number.</string>
+    <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
     <string name="resyncWallet_confirmTitle">Confirm Resync</string>
     <string name="confirm_resync_subtitle">Resync the current wallet without resetting the app. This can be used to
         troubleshoot issues that would normally require restoring your wallet like fixing your Keystone
         balance.\n\nUnless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
     <string name="resyncWallet_dateInfo">Unless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
-    <string name="confirm_resync_info">Your wallet will be resynced from %1$s (%2$s blocks). Use the button below if you wish to change it.</string>
+    <string name="confirm_resync_info">Resync will request %1$s (block %2$s). The wallet may use a different starting block.</string>
     <string name="resyncWallet_change">Change</string>
     <string name="resyncWallet_failedTitle">Resync Failed</string>
     <string name="resyncWallet_failedDescription">Resync of the wallet couldn’t be finalized. Please try again or report an issue.</string>
@@ -656,8 +670,10 @@
 
     <!-- ===== scan ===== -->
     <string name="scan_preview_content_description">Camera</string>
+    <string name="scan_payment_link_invalid">Copy a Zcash payment link, then try again.</string>
     <string name="scan_settings_open_failed">Unable to launch Settings app.</string>
-    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of ZEC Private and turn in on.</string>
+    <string name="scan_open_qr_image">Open QR image</string>
+    <string name="scan_cameraSettings">Allow camera access in Settings to scan a QR code.</string>
     <string name="scan_state_failed">Camera initialization failed. Try it again, please.</string>
     <string name="scan_invalidQR">This QR code doesn`t contain a valid Zcash address.</string>
     <string name="scan_invalidImage">This image doesn`t contain a valid Zcash address.</string>
@@ -718,9 +734,12 @@
     <string name="send_addressPlaceholder">Zcash Address</string>
     <string name="send_amount">Amount</string>
     <string name="send_amount_hint"><xliff:g id="currency" example="ZEC">%1$s</xliff:g></string>
+    <string name="send_roundedAmount">The ZEC amount is rounded down. Check it before sending.</string>
     <string name="send_error_invalidAmount">Invalid amount</string>
     <string name="send_message">Message</string>
     <string name="send_memoPlaceholder">Write encrypted message here…</string>
+    <string name="send_memo_notRestored">The memo was too long to restore. Enter it again or discard it.</string>
+    <string name="send_memo_discard">Discard memo</string>
     <string name="send_memo_bytes_counter">
         <xliff:g id="typed_bytes" example="12">%1$s</xliff:g>/<xliff:g id="max_bytes" example="512">%2$s</xliff:g>
     </string>
@@ -746,8 +765,10 @@
     </string>
     <string name="send_confirmation_sending_title_transparent">Shielding…</string>
     <string name="send_shieldingInfo">Your coins are getting shielded</string>
-    <string name="send_successShielding">Shielded!</string>
-    <string name="send_successShieldingInfo">Your coins have been successfully shielded</string>
+    <string name="private_transfer_submitted">Submitted</string>
+    <string name="send_successShieldingInfo">Your ZEC becomes shielded once the network confirms the transaction.</string>
+    <string name="private_migration_submitting">Submitting your migration to Ironwood…</string>
+    <string name="private_migration_submitted">Your ZEC moves to Ironwood once the network confirms the transfer.</string>
     <string name="send_failureShielding">Unable to shield</string>
     <string name="send_failureShieldingInfo">There was an error attempting to shield your
         coins. Try it again, please.</string>
@@ -762,28 +783,15 @@
     <string name="send_confirmation_failure_grpc_title">Connection Issue</string>
     <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encountered connection issues when submitting the
         transaction. It will retry in the next few minutes.</string>
-    <string name="send_confirmation_multiple_trx_failure_text">Send to this recipient required multiple
-        transactions but only some of them succeeded and the rest failed. Your funds are safe but need to be
-        recovered with assistance from our side.\n\nPlease use the button below to contact us. it
-        automatically prepares all the data we need in order to help you restore your funds.</string>
+    <string name="send_confirmation_multiple_trx_failure_text">Some transactions were not submitted. Check Activity before trying again to avoid paying twice.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_button">Copy transaction IDs</string>
     <string name="send_confirmation_multiple_trx_failure_ids_title">Transaction IDs</string>
-    <string name="send_confirmation_multiple_report_text">Hi, ZEC Private Team.\n\nWhile sending a transaction to a TEX
-        address, I encountered an error state. I\'m reaching out to get guidance on how to recover my funds.\n\nThank
-        you.</string>
+    <string name="send_confirmation_multiple_report_text">The wallet did not submit every transaction.</string>
     <string name="send_confirmation_multiple_report_statuses" formatted="true">Transaction statuses:</string>
-    <string name="send_confirmation_multiple_report_status_success">
-        <xliff:g example="1" id="index">%1$d</xliff:g>: Success
-    </string>
-    <string name="send_confirmation_multiple_report_status_not_attempt" formatted="true">
-        <xliff:g example="2" id="index">%1$d</xliff:g>: Not attempt
-    </string>
-    <string name="send_confirmation_multiple_report_status_failure" formatted="true">
-        <xliff:g example="3" id="index">%1$d</xliff:g>: Failure:
-        gRPC: <xliff:g example="true" id="grpc">%2$s</xliff:g>,
-        code: <xliff:g example="123" id="code">%3$d</xliff:g>,
-        description: <xliff:g example="Network unreachable" id="desc">%4$s</xliff:g>
-    </string>
+    <string name="report_no_transactions">The wallet created no transactions.</string>
+    <string name="report_submission_failed">Transaction submission failed.</string>
+    <string name="report_sdk_uncertain">The wallet SDK could not confirm submission.</string>
+    <string name="report_submission_unknown">Transaction submission status is unknown.</string>
     <string name="send_confirmation_report_status_presubmission_failure" formatted="true">Failure before transaction
         submission (no gRPC call was made):
         <xliff:g example="IOException" id="type">%1$s</xliff:g>:
@@ -847,7 +855,7 @@
     <string name="authorize_vote_use_signed_bundles_only_subtitle" tools:ignore="MissingTranslation" translatable="false">Continue without the remaining %1$s</string>
 
     <!-- ===== swap ===== -->
-    <string name="swap_info_message">Swap between %1$s and any NEAR-supported coin or token.\n\nIf swapping TO %2$s, you will send funds from a third-party wallet and provide an address where funds can be refunded.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund if the wrong asset is sent, or sent on the wrong network.\n\nIf swapping FROM %3$s, you must provide a valid address for the asset you are swapping to.</string>
+    <string name="swap_info_message">Swap %1$s for a supported asset or receive %2$s from another network. For incoming swaps, send the exact deposit from your other wallet and provide a refund address. When sending %3$s, check the destination asset, network and address.\n\nRefunds for failed swaps are not guaranteed. NEAR does not consider recovery requests for user mistakes under $300.</string>
     <string name="swap_info_learn_more">Learn more</string>
     <string name="swapAndPay_help_swapWith">Swap with</string>
     <string name="swap_select_token">Select Token</string>
@@ -856,7 +864,7 @@
     <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of ZEC Private\'s control.</string>
     <string name="swap_slippage_max_threshold">Please enter maximum slippage of 30%%.</string>
     <string name="swap_slippage_info">You may receive up to %s less than quoted.</string>
-    <string name="swap_slippage_low_warning">Slippage %1$s increases the chance your swap will be unsuccessful and refunded. Consider using %2$s, especially for larger amounts.</string>
+    <string name="swap_slippage_low_warning">With a slippage limit of %1$s, the swap is more likely to fail. Review the suggested limit of %2$s before continuing.</string>
     <string name="swap_slippage_low_warning_1">under %s%%</string>
     <string name="swap_slippage_low_warning_2">%s%% or higher</string>
     <string name="pay_slippage_info">You may pay up to %s more if the price changes. Zcash network fees are additional.</string>
@@ -872,12 +880,11 @@
     <string name="swapAndPay_cancelMsg">If you leave this screen, all the information you entered will be lost.</string>
     <string name="swapAndPay_cancelSwap">Cancel swap</string>
     <string name="swap_cancel_positive">Don\’t cancel</string>
-    <string name="swap_quote_error_too_low_try_at_least">Amount is too low for bridge, try at least %s</string>
-    <string name="swap_quote_error_too_low_try_higher">Amount is too low for bridge, try higher amount.</string>
+    <string name="swap_quote_error_too_low_try_at_least">The provider reports a minimum of %s.</string>
     <string name="swap_error_giftCardLink">Gift card links can\'t be used as swap addresses. Use Redeem Gift Card instead.</string>
     <string name="contact_error_giftCardLink">Gift card links can\'t be saved as contacts. Use Redeem Gift Card instead.</string>
-    <string name="swap_quoteUnavailable">We tried but couldn\’t get a quote for a payment with your parameters. You can try to adjust the slippage or try again later.</string>
-    <string name="swap_quoteUnavailableSwap">We tried but couldn\’t get a quote for a swap with your parameters. You can try to adjust the slippage or try again later.</string>
+    <string name="swap_quoteUnavailable">No quote is available for this payment. Try again later.</string>
+    <string name="swap_quoteUnavailableSwap">No quote is available for this swap. Try again later.</string>
     <string name="swapAndPay_quoteUnavailable">Quote Unavailable</string>
     <string name="swapAndPay_cancelPayment">Cancel payment</string>
     <string name="swapAndPay_editPayment">Edit payment</string>
@@ -900,11 +907,11 @@
     <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in ZEC Private</string>
     <string name="swapToZec_refundAddress">Refund Address</string>
     <string name="swapToZec_refundAddress_title">Refund Address</string>
-    <string name="swap_refund_address_info_message_empty">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency. Please enter a valid address to avoid loss of funds.</string>
-    <string name="swap_refund_address_info_message">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency on the same network. Please enter a valid address to avoid loss of funds.</string>
-    <string name="swap_refund_warning_title">No Refunds Under $300</string>
-    <string name="swap_refund_warning_message_swap">NEAR doesn\'t refund mistakes like a wrong asset or wrong network for swaps under $300. Please double-check all details before continuing.</string>
-    <string name="swap_refund_warning_message_pay">NEAR doesn\'t refund mistakes like a wrong asset or wrong network for payments under $300. Please double-check all details before continuing.</string>
+    <string name="swap_refund_address_info_message_empty">Use an address you control that accepts the asset on the sending network. A wrong address can cause permanent loss. Refunds for failed swaps may incur fees and are not guaranteed.</string>
+    <string name="swap_refund_address_info_message">Use an address you control that accepts %1$s on %2$s. A wrong address can cause permanent loss. Refunds for failed swaps may incur fees and are not guaranteed.</string>
+    <string name="swap_refund_warning_title">Mistakes under $300</string>
+    <string name="swap_refund_warning_message_swap">Check the asset, network and address. NEAR does not consider recovery requests for mistakes under $300. At $300 or more, recovery is still not guaranteed.</string>
+    <string name="swap_refund_warning_message_pay">Check the recipient, asset and network. NEAR does not consider recovery requests for mistakes under $300. At $300 or more, recovery is still not guaranteed.</string>
     <string name="swap_refund_warning_checkbox">Don\'t show this message again</string>
     <string name="swap_refund_warning_continue">Continue</string>
     <string name="swapToZec_swapDetails">Swap Details</string>
@@ -921,15 +928,17 @@
     <string name="depositFunds_alert_message">If you\'ve sent or intend to send the funds, tap \'I\'ve sent the funds.\' Or cancel the swap to return to the previous screen.</string>
     <string name="depositFunds_title">Deposit Funds</string>
     <string name="depositFunds_desc">Swap into ZEC with any NEAR-supported asset.</string>
-    <string name="depositFunds_bulletPoint1">Send the exact amount of the asset displayed. Sending less will result in a refund.</string>
+    <string name="depositFunds_bulletPoint1">Send the exact amount shown using the specified asset and network. An incomplete deposit may delay or prevent the swap.</string>
     <string name="depositFunds_bulletPoint2">Double-check that you are sending the correct asset on the correct network (e.g., USDC on Solana).</string>
     <string name="depositFunds_bulletPoint3">It’s best to send from a wallet you own. Sending from an exchange may result in delays or refunds.</string>
 
     <!-- ===== tax_export ===== -->
     <string name="taxExport_title">Data Export</string>
-    <string name="taxExport_desc">Download your <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
+    <string name="taxExport_desc">Export activity for <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> as a CSV file. Dates use UTC. The file contains unencrypted transaction amounts. Share it only with a trusted app.</string>
     <string name="taxExport_failed">Could not export history. Check the selected account and wait for sync to finish, then try again.</string>
-    <string name="taxExport_download">Download</string>
+    <string name="taxExport_year">Year · %s</string>
+    <string name="taxExport_ytd">%s (year to date)</string>
+    <string name="taxExport_download">Share CSV</string>
 
     <!-- ===== tex_unsupported ===== -->
     <string name="texKeystone_title">Unsupported Address Type</string>
@@ -959,7 +968,8 @@
     <string name="tor_settings_share_feedback">Share feedback</string>
 
     <!-- ===== transaction_detail ===== -->
-    <string name="taxExport_missingFee">History could not be exported. A payment fee is missing, so the amount sent cannot be calculated.</string>
+    <string name="taxExport_missingFee">A transaction fee is missing. No file was shared.</string>
+    <string name="taxExport_missingDate">A mined transaction has no date. Wait for its details to load and try again. No file was shared.</string>
     <string name="transaction_detail_fee_unavailable">Unavailable</string>
     <string name="transaction_detail_fee_minimal">&lt; 0.001 %s</string>
     <string name="transactionHistory_viewLess">View less</string>
@@ -1010,11 +1020,11 @@
     <string name="transaction_detail_support_email_body">Please describe your issue here:\n\n\n\nSwap Details:\nDeposit Address: %1$s\nSource Asset: %2$s\nTarget Asset: %3$s</string>
     <string name="swap_mismatch_title">Swap details didn\’t match</string>
     <string name="swap_mismatch_msg_1">We received a quote back from the swap provider, however, it didn\’t match some details you provided. We make this check to ensure your swap is what you expect.</string>
-    <string name="swap_mismatch_msg_2">You can export diagnostic details for investigation. Review them before choosing a recipient.</string>
+    <string name="swap_mismatch_msg_2">The report includes the deposit address if the provider returned one. Review it before sharing.</string>
     <string name="swap_mismatch_msg_3">Reported or not, you can also try again. If the details match, you won\’t see this screen and you\’ll be able to proceed.</string>
     <string name="swap_mismatch_goBack">Go back</string>
     <string name="swap_mismatch_support_email_subject">ZEC Private Swap: API mismatch</string>
-    <string name="swap_mismatch_support_email_body">ZEC Private rejected a swap-provider response that did not match the request. Review these diagnostic details before sharing.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
+    <string name="swap_mismatch_support_email_body">ZEC Private rejected a swap-provider response that did not match the request. Review these diagnostic details before sharing.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nDeposit address: %4$s</string>
     <string name="swap_mismatch_mode_swap">Swap</string>
     <string name="swap_mismatch_mode_crosspay">CrossPay</string>
     <string name="swap_mismatch_mode_swapIntoZec">Swap into ZEC</string>
@@ -1022,6 +1032,7 @@
     <string name="swap_mismatch_type_refundAddress">Refund address</string>
     <string name="swap_mismatch_type_originAsset">Origin asset</string>
     <string name="swap_mismatch_type_destinationAsset">Destination asset</string>
+    <string name="swap_mismatch_type_fundingTerms">Deposit instructions or app fees</string>
     <string name="swap_mismatch_type_swapType">Swap type</string>
     <string name="swap_mismatch_type_slippageTolerance">Slippage tolerance</string>
     <string name="swap_mismatch_type_inputAmount">Input amount</string>
@@ -1044,7 +1055,8 @@
     <string name="swapStatus_paying">Paying</string>
     <string name="swapStatus_swapIncomplete">Swap Incomplete</string>
     <string name="swapStatus_paymentIncomplete">Payment Incomplete</string>
-    <string name="transaction_detail_info_incomplete_deposit_message">Deposit an additional %1$s to complete this swap before %2$s, or your deposit will be refunded.</string>
+    <string name="incomplete_deposit_check_status">Check the deposit status with the provider before sending more. A refund is not guaranteed.</string>
+    <string name="transaction_detail_info_incomplete_deposit_message">The reported deposit is %1$s short. The quote lists %2$s as the deadline. Check the current status with the provider before sending more. A refund is not guaranteed.</string>
 
     <!-- ===== transaction_filters ===== -->
     <string name="filter_title">Filter</string>
@@ -1084,6 +1096,7 @@
     <string name="transaction_history_receiving">Receiving…</string>
     <string name="transaction_history_receiving_failed">Receiving failed</string>
     <string name="transaction_history_shielding">Shielding…</string>
+    <string name="private_payment_unverified">Unverified</string>
     <string name="swapStatus_paid">Paid</string>
     <string name="transaction_history_paying">Paying…</string>
     <string name="swapStatus_paymentFailed">Payment Failed</string>
@@ -1196,7 +1209,7 @@
     <string name="migration_notification_title">Ironwood Migration</string>
     <string name="migration_notification_noteSplitProgress">Note split %1$d of %2$d</string>
     <string name="migration_notification_noteSplitPreparing">Preparing your balance for migration</string>
-    <string name="migration_notification_transferComplete">Transfer %1$d of %2$d complete</string>
+    <string name="migration_notification_transferSent">Sent %1$d of %2$d transfers</string>
     <string name="migration_notification_rescheduleWithCounts">Transfer %1$d of %2$d can\'t be sent — tap to reschedule the migration.</string>
     <string name="migration_notification_rescheduleGeneric">The migration is blocked — tap to reschedule.</string>
     <string name="migration_notification_actionRequiredTitle">Migration: Action Required</string>
@@ -1208,20 +1221,22 @@
     <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
     <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
     <string name="migration_notification_completeTitle">Ironwood Migration Complete</string>
-    <string name="migration_notification_completeText">All your funds have been migrated to Ironwood.</string>
+    <string name="migration_notification_completeText">Scheduled transfers to Ironwood are complete. Check your remaining Orchard balance.</string>
 
     <!-- Restart Migration -->
     <string name="restartMigration_settingsItem">Restart Migration</string>
     <string name="restartMigration_title">Restart Migration</string>
-    <string name="restartMigration_body">If your migration looks stuck, you can restart it safely. This creates a new plan for your remaining funds. Completed transfers are not affected.</string>
-    <string name="restartMigration_summaryMigratedLabel">Migrated</string>
+    <string name="restartMigration_body">Cancel the current plan, then review a new plan for your available Orchard funds. Sent transfers may still be waiting for confirmation.</string>
+    <string name="restartMigration_summaryMigratedLabel">Sent</string>
     <string name="restartMigration_summaryMigratedValue">%1$d of %2$d transfers</string>
-    <string name="restartMigration_summaryRemainingLabel">Remaining balance</string>
+    <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
     <string name="restartMigration_warning">This cancels the current migration plan. It cannot be undone once confirmed.</string>
     <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
+    <string name="restartMigration_cancelled">Plan cancelled. You can now review a new migration plan.</string>
+    <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
     <string name="restartMigration_next">Next</string>
     <string name="restartMigration_confirmTitle">Restart this migration?</string>
-    <string name="restartMigration_confirmMessage">A new plan will be created for your remaining %1$s. The %2$d transfers already completed stay as they are and won\'t be repeated.</string>
+    <string name="restartMigration_confirmMessage">Cancel this plan? You can then review a new plan for the available %1$s. Transfers already sent (%2$d) cannot be recalled.</string>
     <string name="restartMigration_confirmPrimary">Confirm restart</string>
 
     <!-- ===== migration (feature-migration screens UI copy) ===== -->
@@ -1251,10 +1266,11 @@
          Localizing them needs that test harness reworked first; tracked as a known gap. -->
     <string name="migration_status_done">Done</string>
 
+    <string name="migrationReview_planUnavailable">This wallet already has a migration plan. Check its progress and Tor setting. To cancel the plan, use Restart Migration in Advanced Settings.</string>
     <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
-    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To keep Tor on, choose immediate migration with wallet Tor enabled.</string>
-    <string name="migrationPrivacy_walletTorOff">Wallet Tor is off</string>
-    <string name="migrationPrivacy_bodyImmediate">Immediate migration uses your wallet’s Tor setting. Turn on Tor in Settings before continuing if you want to hide your IP address from the server.</string>
+    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
+    <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>
+    <string name="migrationPrivacy_bodyImmediateOff">This transfer will use your usual wallet connection. Without Tor, your server or relay can see your IP address.</string>
     <string name="migrationPrivacy_bodyAutomatic">If Tor is available in your region, we strongly recommend enabling it to prevent linking the migration amounts to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
 
     <string name="migrationKeystoneScan_instructions">Scan the QR code shown on your Keystone device after signing.</string>
@@ -1265,13 +1281,7 @@
     <string name="migrationSuccess_subtitle">Your ZEC was successfully\nmigrated to Ironwood.</string>
     <string name="migrationSuccess_viewTransaction">View Transaction</string>
 
-    <string name="migrationSending_title">Sending...</string>
-    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
-
-    <string name="migrationProgress_subtitleComplete">All %1$d transfers are complete.</string>
-    <string name="migrationProgress_subtitlePreStart">Your balance splits into %1$d transfers over %2$s. There are %3$d remaining transfers.</string>
-    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
-    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
+    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
     <string name="migrationProgress_orchardLabel">Orchard</string>
     <string name="migrationProgress_ironwoodLabel">Ironwood</string>
 
@@ -1283,17 +1293,13 @@
     <string name="migrationComplete_durationLabel">Duration</string>
     <string name="migrationComplete_orchardBalanceRemainingTitle">Orchard balance remaining</string>
     <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
-    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
-    <string name="migrationComplete_migrating">Migrating…</string>
+    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
+    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
     <string name="migrationComplete_lockBalance">Lock balance</string>
     <string name="migrationComplete_lockingBalance">Locking balance…</string>
-    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
-    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
+    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
+    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
     <string name="migrationComplete_transfersProgress">%1$d of %2$d sent</string>
-    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
-    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Preserve the transaction details and export diagnostics.</string>
-    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Preserve the transaction details and export diagnostics.</string>
-    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Preserve the transaction details and export diagnostics.</string>
     <string name="migrationComplete_residueTitle">You’ve moved to Ironwood</string>
     <string name="migrationComplete_residueSubtitle">A small balance is still sitting in Orchard.</string>
     <string name="migrationComplete_inIronwoodLabel">In Ironwood</string>
@@ -1317,10 +1323,7 @@
     <string name="migrationCustomServerTor_riskBodyAutomatic">Without Tor, your IP address is exposed to the custom server and could be linked to the migration amounts.</string>
     <string name="migrationCustomServerTor_switchServer">Switch Server</string>
 
-    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
     <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
-    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 
     <string name="migrationSetup_title">Move to Ironwood</string>
     <string name="migrationSetup_bodyPrefix">"Latest Zcash network upgrade requires moving your "</string>
@@ -1353,7 +1356,6 @@
     <string name="migrationFailureMessage_networkError">Couldn\'t reach the network. Check your connection and try again.</string>
     <string name="migrationFailureMessage_invalidNote">This transfer\'s note was already spent elsewhere. Reschedule to plan a new one.</string>
     <string name="migrationFailureMessage_expired">This transfer\'s anchor expired. Reschedule to plan a new one.</string>
-    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
 
     <string name="migrationPreparationDetails_title">Prepare Your Balance</string>
     <string name="migrationPreparationDetails_body">Your balance needs to be split into transfer-sized notes across %1$d steps before your scheduled transfers begin.</string>
@@ -1361,23 +1363,23 @@
     <string name="migrationPreparationDetails_amountBeingSplitTitle">Amount Being Split</string>
 
     <string name="migrationTransferInvalid_planUpdateTitle">Update Migration Plan</string>
-    <string name="migrationTransferInvalid_planUpdateBody">Some Orchard notes were spent outside the migration flow, which invalidated the pre-signed transfer plan. The plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
-    <string name="migrationTransferInvalid_planUpdateFirstStep">The invalidated transfer is discarded</string>
+    <string name="migrationTransferInvalid_planUpdateBody">The current plan can no longer be used. Review a new plan for the remaining Orchard balance before signing.</string>
+    <string name="migrationTransferInvalid_planUpdateFirstStep">The old plan is set aside</string>
     <string name="migrationTransferInvalid_transferExpiredTitle">Transfer No Longer Valid</string>
-    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast them. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
-    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast it. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
+    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfers %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
+    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
     <string name="migrationTransferInvalid_expiredStepLabelPlural">Expired transfers are discarded</string>
     <string name="migrationTransferInvalid_expiredStepLabelSingular">Expired transfer is discarded</string>
     <string name="migrationTransferInvalid_whatHappensNextTitle">What Happens Next</string>
     <string name="migrationTransferInvalid_remainingBalanceReproposed">Remaining balance is re-proposed</string>
-    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
+    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers.</string>
 
     <string name="migrationHowItWorks_title">How This Works</string>
     <string name="migrationHowItWorks_subtitle">Moving funds between Zcash pools reveals the amount of each transfer. Here\'s how we protect your privacy during migration.</string>
     <string name="migrationHowItWorks_splitScheduleTitle">Split and schedule</string>
     <string name="migrationHowItWorks_splitScheduleDescription">Your balance is divided into smaller amounts and spaced out over time, so they’re harder to link together.</string>
-    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
-    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
+    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
+    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
     <string name="migrationHowItWorks_ifSomethingFailsTitle">If something fails</string>
     <string name="migrationHowItWorks_ifSomethingFailsDescription">We’ll notify you so you can complete it manually.</string>
     <string name="migrationHowItWorks_largeBalanceTitle">Large balance</string>
@@ -1391,6 +1393,33 @@
     <string name="migrationReview_signing">Signing...</string>
     <string name="migrationReview_confirm">Confirm</string>
     <string name="migrationReview_confirmTransferPlanTitle">Confirm Transfer Plan</string>
+    <string name="migrationTimeline_ready">Ready now</string>
+    <string name="migrationTimeline_done">Done</string>
+    <string name="migrationTimeline_expired">Expired</string>
+    <string name="migrationTimeline_reschedule">Needs reschedule</string>
+    <string name="migrationTimeline_signature">Awaiting signature</string>
+    <string name="migrationTimeline_waiting">Waiting for previous split</string>
+    <string name="migrationTimeline_sent">Sent</string>
+    <string name="migrationTimeline_sentAgo">Sent %1$s ago</string>
+    <string name="migrationTimeline_inTime">in %1$s</string>
+    <string name="migrationTimeline_stepCount">%1$s · %2$d steps</string>
+    <string name="migrationTimeline_stepTitle">Transaction %1$d of %2$d</string>
+    <string name="migrationTimeline_waitOne">Waits on step %1$d</string>
+    <string name="migrationTimeline_waitMany">Waits on steps %1$s &amp; %2$d</string>
+    <string name="migrationTimeline_readyToSend">Ready to send</string>
+    <string name="migrationTimeline_preparing">Preparing</string>
+    <string name="migrationTimeline_allSent">All transfers sent (%1$d) · Waiting for confirmation</string>
+    <string name="migrationTimeline_planned">%1$d pending · scheduled over %2$s</string>
+    <string name="migrationTimeline_remaining">%1$d of %2$d left · %3$s remaining</string>
+    <string name="migrationTimeline_finishing">Finishing up… %1$d of %2$d left</string>
+    <string name="migrationReview_connection">Connection</string>
+    <string name="migrationReview_scheduledTor">Scheduled transfers require Tor.</string>
+    <string name="migrationReview_noTor">Scheduled transfers can be sent without Tor.</string>
+    <string name="migrationReview_torRequired">Tor required</string>
+    <string name="migrationReview_usual">Wallet setting</string>
+    <string name="migrationReview_alreadySigned">Already signed with Keystone. Resume to finish scheduling %1$d transfers over %2$s.</string>
+    <string name="migrationReview_resume">Resume migration</string>
+    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
     <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
     <string name="migrationReview_roundOfTotal">Round %1$d of %2$d</string>
     <string name="migrationReview_startMigration">Start Migration</string>
@@ -1428,6 +1457,10 @@
     <string name="migrationScheduled_backgroundActivityHint">Transfers run when you open the app — enable background activity in Settings for automatic sending.</string>
     <string name="migrationScheduled_transfersProgressPending">0 of %1$d</string>
 
+    <string name="migrationHome_details">Tap to review the details</string>
+    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
+    <string name="migrationHome_expired">A migration plan needs review</string>
+    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
     <string name="migrationHome_completeTitle">Migration complete</string>
     <string name="migrationHome_requiredTitle">Migration Required</string>
     <string name="migrationHome_readyToSendTitle">Transfer Ready</string>
@@ -1460,6 +1493,7 @@
     <string name="accountName_duplicate">An account with this name already exists</string>
     <string name="editAccount_save">Save changes</string>
 
+    <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
     <string name="private_swap_saved_update">Last saved update</string>
     <string name="private_swap_saved_output">Saved output</string>
@@ -1472,4 +1506,10 @@
     <string name="rejected_multiple">Transactions rejected</string>
     <string name="rejected_check_activity">Check Activity before sending again. Funds may remain unavailable until the transactions expire.</string>
     <string name="private_swap_status_unavailable">Unavailable</string>
+    <string name="receive_unavailable_title">Address unavailable</string>
+    <string name="receive_unavailable_message">We couldn’t load this address for the selected account. Go back and choose another address.</string>
+    <string name="activity_empty">No activity yet</string>
+    <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
+    <string name="activity_no_matches">Try a different search or change your filters.</string>
+    <string name="activity_clear_filters">Clear search and filters</string>
 </resources>

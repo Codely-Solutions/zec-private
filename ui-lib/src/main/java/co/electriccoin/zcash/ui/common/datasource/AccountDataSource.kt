@@ -32,18 +32,20 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.util.loggableNot
+import co.electriccoin.zcash.spackle.Twig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ClosedSendChannelException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -62,7 +64,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
@@ -82,12 +84,15 @@ interface AccountDataSource {
     suspend fun getZashiAccount(): ZodlAccount
 
     val selectionRevision: Long get() = 0
+    val selectionChecks: Flow<Unit> get() = flowOf(Unit)
 
     suspend fun isCommittedSelection(account: WalletAccount): Boolean
 
     suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? = null
 
     suspend fun selectAccount(account: Account)
+
+    suspend fun selectImportedAccount(account: Account, ownsImport: () -> Boolean): Boolean = false
 
     suspend fun selectAccount(account: WalletAccount)
 
@@ -164,9 +169,9 @@ class AccountDataSourceImpl(
     private val context: Context,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : AccountDataSource {
-    private val log = loggableNot("AccountDataSource")
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private val rotationMutex = Mutex()
     private val requestNextShieldedAddressChannel = MutableSharedFlow<AddressRequest>()
 
     /**
@@ -183,36 +188,13 @@ class AccountDataSourceImpl(
                 synchronizer
                     ?.accountsFlow
                     ?.filterNotNull()
-                    ?.flatMapLatest { allSdkAccounts ->
-                        allSdkAccounts
-                            .map { sdkAccount ->
-                                combine(
-                                    combine(
-                                        observeAccountBalance(synchronizer, sdkAccount),
-                                        observeUnifiedAddress(synchronizer, sdkAccount),
-                                        observeTransparentAddress(synchronizer, sdkAccount),
-                                        observeSaplingAddress(synchronizer, sdkAccount),
-                                        observeIsSelected(sdkAccount, allSdkAccounts),
-                                    ) {
-                                        balance,
-                                        unifiedAddress,
-                                        transparentAddress,
-                                        saplingAddress,
-                                        isSelected,
-                                        ->
-                                        AccountSnapshot(
-                                            balance = balance,
-                                            unifiedAddress = unifiedAddress,
-                                            transparentAddress = transparentAddress,
-                                            saplingAddress = saplingAddress,
-                                            isSelected = isSelected,
-                                        )
-                                    },
-                                    observeLedgerBinding(sdkAccount),
-                                ) { snapshot, ledgerBinding ->
-                                    createWalletAccount(sdkAccount, snapshot, ledgerBinding)
-                                }
-                            }.combineToFlow()
+                    ?.flatMapLatest accounts@{ sdkAccounts ->
+                        if (sdkAccounts.isEmpty()) return@accounts flowOf(emptyList<WalletAccount>())
+                        val snapshots = sdkAccounts.map { observeAccount(synchronizer, it) }.combineToFlow()
+                        snapshots.combine(selectedAccountUUIDProvider.uuid) { rows, saved ->
+                            val selected = selectedId(sdkAccounts, saved)
+                            rows.map { createWalletAccount(it, it.account.accountUuid == selected) }
+                        }
                     }
                     ?: flowOf(null)
             }.map { it?.sortedDescending() }
@@ -243,15 +225,11 @@ class AccountDataSourceImpl(
 
     override val selectionRevision get() = selectedAccountUUIDProvider.revision
 
-    override suspend fun isCommittedSelection(account: WalletAccount): Boolean {
-        val rows = allAccounts.value.orEmpty()
-        val id = account.sdkAccount.accountUuid
-        val stored = selectedAccountUUIDProvider.getUUID()?.takeIf { uuid ->
-            rows.any { it.sdkAccount.accountUuid == uuid }
-        }
-        return rows.any { it.sdkAccount.accountUuid == id } &&
-            (rows.size == 1 || stored == id || stored == null && !isOrchardOnlyAccount(account.sdkAccount))
-    }
+    override val selectionChecks: Flow<Unit>
+        get() = combine(synchronizerProvider.synchronizer, selectedAccountUUIDProvider.revisions) { _, _ -> }
+
+    override suspend fun isCommittedSelection(account: WalletAccount): Boolean =
+        runCatchingRecoverable { confirmSelection(account) }.getOrNull() != null
 
     override suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? =
         withContext(Dispatchers.IO) {
@@ -261,12 +239,24 @@ class AccountDataSourceImpl(
             val current = ConfirmedAccountSelection {
                 !selectedAccountUUIDProvider.selectionWritePending && selectionRevision == revision &&
                     synchronizerProvider.isCurrentSynchronizer(engine) &&
-                    allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
+                    allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid == id
             }
             if (!current.canOperate()) return@withContext null
-            val present = engine.getAccounts().any { it.accountUuid == id }
-            current.takeIf { present && isCommittedSelection(account) && it.canOperate() }
+            // UI rows can still omit a newly imported, already selected account.
+            val accounts = engine.getAccounts()
+            val committed = selectedId(accounts, selectedAccountUUIDProvider.getUUID())
+            current.takeIf { committed == id && it.canOperate() }
         }
+
+    // An SDK import can finish before allAccounts emits the new row.
+    override suspend fun selectImportedAccount(account: Account, ownsImport: () -> Boolean): Boolean {
+        val generation = walletWriteAccess.token()
+        return walletWriteAccess.write(generation) {
+            selectedAccountUUIDProvider.setUUIDIfAllowed(account.accountUuid) {
+                walletWriteAccess.permits(generation) && ownsImport()
+            }
+        } != null
+    }
 
     override suspend fun selectAccount(account: Account) {
         val version = walletWriteAccess.token()
@@ -347,7 +337,7 @@ class AccountDataSourceImpl(
             } catch (e: Exception) {
                 withContext(NonCancellable) {
                     runCatching { synchronizer.deleteAccount(created.accountUuid) }
-                        .onFailure { log("failed to roll back the Ledger account import", it) }
+                        .onFailure { Twig.warn { "Failed to roll back the Ledger account import" } }
                 }
                 throw e
             }
@@ -418,33 +408,40 @@ class AccountDataSourceImpl(
             throw ViewOnlyAccountImportException()
         }
 
-    @Suppress("TooGenericExceptionCaught")
     override suspend fun requestNextShieldedAddress(requireFresh: Boolean): String {
-        val owner = kotlinx.coroutines.currentCoroutineContext()[PaymentDraftOwner]
+        val owner = currentCoroutineContext()[PaymentDraftOwner]
         owner?.requireCurrent()
-        var result: String? = null
-        scope
-            .launch {
-                val accountUuid = (owner?.account ?: getSelectedAccount()).sdkAccount.accountUuid
-                log("requestNextShieldedAddress for $accountUuid")
-                val responseChannel = Channel<String>(1)
-                requestNextShieldedAddressChannel.emit(AddressRequest(accountUuid, responseChannel, owner))
+        val account = owner?.account ?: selectedAccount.filterNotNull().first()
+        val id = account.sdkAccount.accountUuid
+        val revision = selectionRevision
+        val engine = synchronizerProvider.synchronizer.value
+        fun current() = revision == selectionRevision && engine === synchronizerProvider.synchronizer.value &&
+            allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == id &&
+            owner?.permits() != false
+
+        // A previous SDK call can still occupy the collector. Bound delivery as well as the reply.
+        val result = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
+            rotationMutex.withLock {
+                val reply = CompletableDeferred<String?>()
                 try {
-                    val address = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) { responseChannel.receive() }
-                    if (address == null) {
-                        log("timed out waiting for address for $accountUuid")
-                    } else {
-                        log("received address $address for $accountUuid")
+                    requestNextShieldedAddressChannel.emit(AddressRequest(id, reply, ::current))
+                    val rotated = reply.await()
+                    // A quote consumes the reply directly. Receive and Request read the published
+                    // account. Keep later rotations queued until this exact address is visible.
+                    if (!requireFresh && rotated != null) {
+                        selectedAccount.first { !current() || it?.unifiedAddress == rotated }
                     }
-                    result = address
-                } catch (e: Exception) {
-                    log("failed to receive address for $accountUuid", e)
+                    rotated
+                } finally {
+                    reply.cancel()
                 }
-            }.join()
+            }
+        }
+        if (!current()) throw CancellationException("Account changed during address request")
         return result ?: if (requireFresh) {
             throw FreshShieldedAddressUnavailableException()
         } else {
-            getSelectedAccount().unifiedAddress
+            account.unifiedAddress
         }
     }
 
@@ -458,20 +455,18 @@ class AccountDataSourceImpl(
      * retry something that cannot be retried. An orphaned binding is keyed by an account UUID that no
      * longer resolves.
      *
-     * Between the cleared selection and the caller's next one there is a short window in which no
-     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
-     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
-     * returns, when the deleted account was the selected one. The order is deliberate: clearing the
-     * selection before the deletion would leave a failed deletion with its account deselected. A
-     * selection left naming the deleted account, when the clear never ran, falls back to the
-     * default account as well.
+     * A cleared or missing UUID selects the default account. Callers must leave any newer
+     * selection intact. A failed SDK deletion leaves the stored selection untouched.
      */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun deleteAccount(account: WalletAccount) =
         withContext(Dispatchers.IO) {
             val accountUuid = account.sdkAccount.accountUuid
             try {
-                val synchronizer = synchronizerProvider.getSynchronizer()
+                // Never wait for a replacement wallet inside the admitted removal.
+                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value)
+                check(synchronizer.getAccounts().any { it.accountUuid == accountUuid })
+                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
                 val deleted = synchronizer.deleteAccount(accountUuid)
                 if (!deleted) {
                     throw AccountDeletionException("Failed to delete account")
@@ -482,9 +477,7 @@ class AccountDataSourceImpl(
                 throw AccountDeletionException("Failed to delete account: ${e.message}", e)
             }
             bestEffort("failed to clear the selection of a deleted account") {
-                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
-                    selectedAccountUUIDProvider.clearUUID()
-                }
+                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
             }
             if (account is LedgerAccount) {
                 bestEffort("failed to clear the Ledger binding of a deleted account") {
@@ -519,8 +512,8 @@ class AccountDataSourceImpl(
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            log(failureMessage, e)
+        } catch (_: Exception) {
+            Twig.warn { failureMessage }
         }
     }
 
@@ -547,12 +540,9 @@ class AccountDataSourceImpl(
      * address that such an account does not have. Its name is the one stored in the wallet database,
      * else the default view-only name.
      */
-    private fun createWalletAccount(
-        sdkAccount: Account,
-        snapshot: AccountSnapshot,
-        ledgerBinding: LedgerAccountBindingData?,
-    ): WalletAccount =
-        when {
+    private fun createWalletAccount(snapshot: AccountSnapshot, isSelected: Boolean): WalletAccount {
+        val sdkAccount = snapshot.account
+        return when {
             isLedgerAccount(sdkAccount) -> {
                 LedgerAccount(
                     sdkAccount = sdkAccount,
@@ -561,9 +551,10 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    isSelected = snapshot.isSelected,
-                    deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
-                    zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
+                    pqBalance = snapshot.balance?.tpq,
+                    isSelected = isSelected,
+                    deviceIdentity = snapshot.ledgerBinding?.deviceIdentityEncoding,
+                    zip32AccountIndex = snapshot.ledgerBinding?.zip32AccountIndex,
                 )
             }
 
@@ -575,7 +566,8 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    isSelected = snapshot.isSelected,
+                    pqBalance = snapshot.balance?.tpq,
+                    isSelected = isSelected,
                 )
             }
 
@@ -589,7 +581,8 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    isSelected = snapshot.isSelected,
+                    pqBalance = snapshot.balance?.tpq,
+                    isSelected = isSelected,
                     name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
                     customName = customName,
                     icon = viewOnlyContent.accountIcon,
@@ -602,14 +595,17 @@ class AccountDataSourceImpl(
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     saplingAddress = snapshot.saplingAddress!!,
+                    supportsPq = snapshot.supportsPq,
                     orchardBalance = snapshot.balance?.orchard,
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
-                    isSelected = snapshot.isSelected,
+                    pqBalance = snapshot.balance?.tpq,
+                    isSelected = isSelected,
                 )
             }
         }
+    }
 
     private fun observeLedgerBinding(sdkAccount: Account): Flow<LedgerAccountBindingData?> =
         if (isLedgerAccount(sdkAccount)) {
@@ -618,36 +614,36 @@ class AccountDataSourceImpl(
             flowOf(null)
         }
 
-    /**
-     * A stored UUID that names none of [allAccounts] counts as no stored UUID, so the default account
-     * is selected. That heals a selection [deleteAccount] could not clear, for example when the
-     * process died between the SDK deletion and the clear.
-     */
-    private fun observeIsSelected(sdkAccount: Account, allAccounts: List<Account>) =
-        selectedAccountUUIDProvider
-            .uuid
-            .map { storedUuid ->
-                storedUuid?.takeIf { stored -> allAccounts.any { it.accountUuid == stored } }
-            }.map { uuid ->
-                if (isOrchardOnlyAccount(sdkAccount)) {
-                    sdkAccount.accountUuid == uuid || allAccounts.size == 1
-                } else {
-                    uuid == null || sdkAccount.accountUuid == uuid || allAccounts.size == 1
-                }
-            }
+    // Recover a deleted selection using the software wallet, or the only remaining account.
+    private fun selectedId(accounts: List<Account>, saved: AccountUuid?): AccountUuid? =
+        accounts.firstOrNull { it.accountUuid == saved }?.accountUuid
+            ?: accounts.singleOrNull()?.accountUuid
+            ?: accounts.firstOrNull { !isOrchardOnlyAccount(it) }?.accountUuid
+
+    private fun observeAccount(synchronizer: Synchronizer, account: Account): Flow<AccountSnapshot> =
+        combine(
+            observeAccountBalance(synchronizer, account),
+            observeUnifiedAddress(synchronizer, account),
+            observeTransparentAddress(synchronizer, account),
+            observeSaplingAddress(synchronizer, account),
+            observeLedgerBinding(account),
+        ) { balance, unified, transparent, sapling, binding ->
+            AccountSnapshot(
+                account = account,
+                balance = balance,
+                supportsPq = (balance?.tpq?.spendable?.value ?: 0L) > 0L && synchronizer.supportsTPQSpending,
+                unifiedAddress = unified,
+                transparentAddress = transparent,
+                saplingAddress = sapling,
+                ledgerBinding = binding,
+            )
+        }
 
     @Suppress("TooGenericExceptionCaught")
     private fun observeUnifiedAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> {
-        suspend fun rotateAddress(): String {
-            log("deriving unified address for ${sdkAccount.accountUuid}")
-
-            // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
-            val address = synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-
-            log("derived address $address for ${sdkAccount.accountUuid}")
-
-            return address
-        }
+        // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
+        suspend fun rotateAddress() =
+            synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
 
         return channelFlow {
             // Publish only after the replay-free rotation channel has registered this account.
@@ -656,8 +652,8 @@ class AccountDataSourceImpl(
                 .onSubscription { send(initial) }
                 .filter { it.accountUuid == sdkAccount.accountUuid }
                 .collect {
-                    if (it.owner?.permits() == false) {
-                        it.responseChannel.close()
+                    if (!it.reply.isActive || !it.current()) {
+                        it.reply.complete(null)
                         return@collect
                     }
                     val address =
@@ -666,22 +662,13 @@ class AccountDataSourceImpl(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            it.responseChannel.close(e)
+                            it.reply.complete(null)
                             throw e
                         }
-                    send(address)
-                    try {
-                        it.responseChannel.send(address)
-                        it.responseChannel.close()
-                    } catch (_: ClosedSendChannelException) {
-                        // ignore
-                    }
+                    if (it.reply.isActive && it.current()) send(address)
+                    it.reply.complete(address)
                 }
-        }.retryWhen { cause, attempt ->
-            log(
-                "retrying address derivation for ${sdkAccount.accountUuid}, attempt $attempt",
-                cause as? Exception
-            )
+        }.retryWhen { _, attempt ->
             delay(attempt.coerceAtMost(RETRY_DELAY).seconds)
             true
         }
@@ -729,20 +716,18 @@ class AccountDataSourceImpl(
 
 private data class AddressRequest(
     val accountUuid: AccountUuid,
-    val responseChannel: Channel<String>,
-    val owner: PaymentDraftOwner?,
+    val reply: CompletableDeferred<String?>,
+    val current: () -> Boolean,
 )
 
-/**
- * Everything one account's per-field flows contribute, bundled so the Ledger binding can be combined
- * in as a further source (kotlinx's typed [combine] tops out at five).
- */
 private data class AccountSnapshot(
+    val account: Account,
     val balance: AccountBalance?,
+    val supportsPq: Boolean,
     val unifiedAddress: String,
     val transparentAddress: String?,
     val saplingAddress: String?,
-    val isSelected: Boolean,
+    val ledgerBinding: LedgerAccountBindingData?,
 )
 
 private const val RETRY_DELAY = 3L
@@ -766,8 +751,8 @@ internal suspend fun resolveTransparentReceiver(
  * Upper bound on how long [AccountDataSourceImpl.requestNextShieldedAddress] waits for
  * [AccountDataSourceImpl.observeUnifiedAddress]'s collector to deliver a rotated address. The
  * collector can be unsubscribed during a [kotlinx.coroutines.flow.retryWhen] backoff, so an
- * unbounded wait can hang indefinitely; on timeout the caller falls back to the account's current
- * address.
+ * unbounded wait can hang indefinitely. This also bounds publication to Receive and Request.
+ * Only those screens can fall back to the current address. Quotes require fresh success.
  */
 private val ADDRESS_REQUEST_TIMEOUT = 15.seconds
 

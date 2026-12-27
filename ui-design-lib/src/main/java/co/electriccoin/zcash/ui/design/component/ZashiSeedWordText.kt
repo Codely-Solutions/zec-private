@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -33,18 +32,9 @@ fun ZashiSeedWordText(
         shape = RoundedCornerShape(12.dp),
         color = ZashiColors.Surfaces.bgSecondary,
     ) {
-        Box(
-            contentAlignment = Alignment.CenterStart
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             prefixContent(Modifier, prefix)
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                content(
-                    Modifier.weight(1f),
-                    state.text
-                )
-            }
+            content(Modifier.weight(1f), state.text)
         }
     }
 }
@@ -70,7 +60,7 @@ fun ZashiSeedWordTextContent(
     contentDescription: String? = null
 ) {
     Box(
-        modifier = modifier then Modifier.padding(start = 32.dp, top = 8.dp, bottom = 10.dp),
+        modifier = modifier then Modifier.padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
     ) {
         Text(
             // While hidden the visible text is a meaningless mask ("•••••"); override the
@@ -85,8 +75,6 @@ fun ZashiSeedWordTextContent(
             text = text,
             color = ZashiColors.Text.textPrimary,
             style = ZashiTypography.textMd,
-            maxLines = 1,
-            overflow = TextOverflow.Clip
         )
     }
 }

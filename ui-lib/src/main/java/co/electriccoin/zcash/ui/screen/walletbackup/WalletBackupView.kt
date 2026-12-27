@@ -147,12 +147,6 @@ private fun SeedRecoveryMainContent(
         Spacer(20.dp)
 
         ZashiSeedText(modifier = Modifier.fillMaxWidth(), state = state.seed)
-        state.copyPhrase?.let { CopyButton(it) }
-
-        Spacer(24.dp)
-
-        BDSecret(modifier = Modifier.fillMaxWidth(), state = state.birthday)
-        state.copyBirthday?.let { CopyButton(it) }
         if (state.copyPhrase != null || state.copyBirthday != null) {
             Spacer(8.dp)
             Text(
@@ -162,6 +156,12 @@ private fun SeedRecoveryMainContent(
             )
         }
 
+        state.copyPhrase?.let { CopyButton(it) }
+
+        Spacer(24.dp)
+
+        BDSecret(modifier = Modifier.fillMaxWidth(), state = state.birthday)
+        state.copyBirthday?.let { CopyButton(it) }
         Spacer(28.dp)
 
         Spacer(1f)

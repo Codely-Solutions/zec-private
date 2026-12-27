@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.R
@@ -54,7 +56,9 @@ private fun Content(state: AssetCardState, interactionSource: MutableInteraction
     val clickModifier =
         if (onClick != null) {
             Modifier.clickable(
-                onClick = onClick,
+                enabled = state.isEnabled,
+                role = Role.Button,
+                onClick = { if (state.isEnabled) onClick() },
                 indication = null,
                 interactionSource = interactionSource
             )
@@ -235,7 +239,7 @@ private fun Loading(
         if (state.onClick != null && state.isEnabled) {
             Image(
                 painter = painterResource(R.drawable.ic_chevron_down_small),
-                contentDescription = null
+                contentDescription = stringResource(R.string.swap_select_token)
             )
         }
     }

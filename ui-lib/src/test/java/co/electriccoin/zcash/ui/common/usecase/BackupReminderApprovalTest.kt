@@ -1,6 +1,14 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.usecase.WalletBackupDecisionUseCase.Decision.CONSENT_AND_POSTPONE
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
+import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -31,15 +39,91 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupReminderApprovalTest {
     @Test
+    fun committedConfirmationClosesOnlyTheCurrentReminderVisitAndSurvivesRestoration() = runTest {
+        val access = AppAccessSession().apply { unlock() }
+        val flag = MutableStateFlow(false)
+        val entry = mockk<NavBackStackEntry> { every { id } returns "backup" }
+        val router = mockk<NavigationRouter>()
+        val command = io.mockk.slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(command)) } just Runs
+        fun screen(reminder: Boolean) = WalletBackupViewModel(
+            walletBackupMessageUseCase = mockk { every { observe() } returns flowOf(WalletBackupData.Unavailable) },
+            getPersistableWallet = mockk { every { observe() } returns flowOf(null) },
+            args = WalletBackup(reminder),
+            walletAccess = WalletWriteAccess(),
+            backupFlag = mockk { every { observe() } returns flag },
+            navigationRouter = router,
+            saveDecision = mockk { every { grant } returns access.grant },
+            biometricRepository = mockk(),
+            copyRecoveryToClipboard = mockk(),
+        )
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val original = screen(true)
+            runCurrent()
+            assertEquals(false, original.confirmed.value)
+            flag.value = true
+            runCurrent()
+            assertEquals(true, original.confirmed.value)
+            val previous = ScreenVisit()
+            original.closeConfirmed("backup", previous, access.grant.value)
+            val pending = assertIs<NavigationCommand.FromEntry>(command.captured(entry))
+            previous.end()
+            assertNull(pending.resolve(entry))
+            val restored = screen(true)
+            val manual = screen(false)
+            runCurrent()
+            assertEquals(true, restored.confirmed.value)
+            assertEquals(false, manual.confirmed.value)
+            restored.closeConfirmed("backup", ScreenVisit(), access.grant.value)
+            val fresh = assertIs<NavigationCommand.FromEntry>(command.captured(entry))
+            assertEquals(NavigationCommand.BackToRoot, fresh.resolve(entry))
+            listOf(original, restored, manual).forEach { it.viewModelScope.cancel() }
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun leavingWhileConfirmingRefusesTheFlagAndCannotNavigateAwayFromAnotherScreen() = runTest {
+        val visit = ScreenVisit()
+        val access = AppAccessSession().apply { unlock() }
+        val router = mockk<NavigationRouter> { every { custom(any()) } just Runs }
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Boolean>()
+        val store = mockk<WalletBackupReminderStore> {
+            coEvery { confirm(any()) } coAnswers {
+                entered.complete(Unit)
+                resume.await()
+                firstArg<() -> Boolean>()().also { writes += it }
+            }
+        }
+        val save = WalletBackupDecisionUseCase(store, router, WalletWriteAccess(), access, mockk())
+        val decision = WalletBackupDecisionUseCase.Decision.CONFIRM
+        launch { save("backup", visit, access.grant.value, decision) { true } }
+        entered.await()
+        visit.end()
+        resume.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(false), writes)
+        verify(exactly = 0) { router.custom(any()) }
+        save("backup", ScreenVisit(), access.grant.value, decision) { true }
+        assertEquals(listOf(false, true), writes)
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
+    @Test
     fun aSecondConsentCheckCannotApproveTheEarlierTap() = runTest {
         val access = AppAccessSession().apply { unlock() }
         val visit = ScreenVisit()
         val entered = CompletableDeferred<Unit>()
         val continueWrite = CompletableDeferred<Unit>()
         var accepted: Boolean? = null
-        val reminder = mockk<RemindWalletBackupLaterUseCase> {
+        val reminder = mockk<WalletBackupDecisionUseCase> {
             every { grant } returns access.grant
-            coEvery { this@mockk("backup", visit, access.grant.value, true, any()) } coAnswers {
+            coEvery { this@mockk("backup", visit, access.grant.value, CONSENT_AND_POSTPONE, any()) } coAnswers {
                 entered.complete(Unit)
                 continueWrite.await()
                 accepted = arg<() -> Boolean>(4)()
@@ -92,9 +176,9 @@ class BackupReminderApprovalTest {
                 thirdArg<() -> Boolean>()().also { writes += it }
             }
         }
-        val postpone = RemindWalletBackupLaterUseCase(store, navigator, WalletWriteAccess(), access, mockk())
+        val postpone = WalletBackupDecisionUseCase(store, navigator, WalletWriteAccess(), access, mockk())
         var consent = true
-        launch { postpone("backup", visiting, grant, persistConsent = true) { consent } }
+        launch { postpone("backup", visiting, grant, CONSENT_AND_POSTPONE) { consent } }
         ready.await()
         consent = false
         continueWrite.complete(Unit)
@@ -103,11 +187,11 @@ class BackupReminderApprovalTest {
         verify(exactly = 0) { navigator.custom(any()) }
 
         consent = true
-        postpone("backup", visiting, grant, persistConsent = true) { consent }
+        postpone("backup", visiting, grant, CONSENT_AND_POSTPONE) { consent }
         assertEquals(listOf(false, true), writes)
         verify(exactly = 1) { navigator.custom(any()) }
 
-        postpone("backup", visiting, grant, persistConsent = true) { consent }
+        postpone("backup", visiting, grant, CONSENT_AND_POSTPONE) { consent }
         assertEquals(listOf(false, true), writes)
         verify(exactly = 2) { navigator.custom(any()) }
     }

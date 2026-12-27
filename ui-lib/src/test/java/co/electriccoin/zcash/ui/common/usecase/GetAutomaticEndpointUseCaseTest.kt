@@ -38,9 +38,15 @@ class GetAutomaticEndpointUseCaseTest {
     @Test
     fun prefersFastestWhenAvailable() {
         assertEquals(
-            endpoint("eu.zec.rocks"),
-            useCase(fastest = endpoint("eu.zec.rocks"), persisted = endpoint("na.zec.rocks"))
+            known.first(),
+            useCase(fastest = known.first(), persisted = endpoint("na.zec.rocks"))
         )
+    }
+
+    @Test
+    fun ignoresStaleCandidatesWhenLeavingCustomOrWhenTheServerWasRemoved() {
+        assertEquals(default, useCase(known.last(), endpoint("custom.example")))
+        assertEquals(known.last(), useCase(endpoint("removed.example"), known.last()))
     }
 
     @Test

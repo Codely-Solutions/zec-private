@@ -24,7 +24,7 @@ class SubmissionProgressStore(
     fun begin(proposal: TransactionProposal, owner: AccountUuid? = selectedAccount()): SubmissionProgress? {
         val wallet = walletWriteAccess.token()
         return if (owner != null && walletWriteAccess.permits(wallet)) {
-            SubmissionProgress(UUID.randomUUID().toString(), proposal, owner, wallet)
+            SubmissionProgress(UUID.randomUUID().toString(), proposal, owner, wallet, accounts.selectionRevision)
                 .also { current.value = it }
         } else {
             null
@@ -44,8 +44,14 @@ class SubmissionProgressStore(
         }
 
     internal fun canShow(id: String?): Boolean = current.value?.let { submission ->
-        submission.id == id && submission.owner == selectedAccount() && walletWriteAccess.permits(submission.wallet)
+        submission.id == id && submission.owner == selectedAccount() &&
+            submission.revision == accounts.selectionRevision && walletWriteAccess.permits(submission.wallet)
     } == true
+
+    internal fun ownsResult(id: String, result: SubmitResult): Boolean {
+        val displayed = current.value?.state?.value as? SubmitProposalState.Result ?: return false
+        return displayed.submitResult === result && canShow(id)
+    }
 
     internal fun discard(id: String?) {
         val submission = current.value
@@ -60,6 +66,7 @@ class SubmissionProgress internal constructor(
     internal val proposal: TransactionProposal,
     internal val owner: AccountUuid,
     internal val wallet: Long,
+    internal val revision: Long,
 ) {
     internal val state = MutableStateFlow<SubmitProposalState>(SubmitProposalState.Submitting)
 

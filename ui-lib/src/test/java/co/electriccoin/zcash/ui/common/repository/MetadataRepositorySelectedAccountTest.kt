@@ -1,11 +1,17 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import androidx.compose.ui.graphics.Color
+import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
+import co.electriccoin.zcash.ui.common.usecase.ActivityData
+import co.electriccoin.zcash.ui.common.usecase.GetActivitiesUseCase
+import co.electriccoin.zcash.ui.common.usecase.SwapActivityPolling
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -27,7 +33,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.math.BigDecimal
@@ -56,12 +64,18 @@ class MetadataRepositorySelectedAccountTest {
     private val assets =
         listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
 
+    private var failConfirmation = false
     private val repository =
         MetadataRepositoryImpl(
             accountDataSource =
                 mockk<AccountDataSource> {
                     every { selectedAccount } returns selection
-                    every { selectionRevision } returns 0L
+                    every { selectionChecks } returns selection.map { Unit }
+                    coEvery { confirmSelection(any()) } answers {
+                        check(!failConfirmation)
+                        val owner = firstArg<WalletAccount>()
+                        ConfirmedAccountSelection { selection.value === owner }.takeIf { it.canOperate() }
+                    }
                     every { allAccounts } returns MutableStateFlow(listOf(first, second))
                 },
             metadataDataSource =
@@ -95,6 +109,86 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun pendingPaymentsLeadHistoryEvenWhenBlockTimesPassUtcMidnight() = runTest {
+        fun row(index: Int, time: Instant?, tx: SendTransaction): SendTransaction {
+            every { tx.id } returns TransactionId.new(ByteArray(32) { index.toByte() })
+            every { tx.recipient } returns FIRST_SWAP
+            every { tx.accountUuid } returns FIRST_UUID
+            every { tx.timestamp } returns time
+            return tx
+        }
+        val mined = row(1, Instant.parse("2100-01-02T01:00:00Z"), mockk<SendTransaction.Success>())
+        val earlier = row(2, Instant.parse("2100-01-01T23:00:00Z"), mockk<SendTransaction.Success>())
+        val pending = row(3, null, mockk<SendTransaction.Pending>())
+        val other = row(4, null, mockk<SendTransaction.Pending>())
+        val failed = (5..9).map { row(it, null, mockk<SendTransaction.Failed>()) }
+        val rows = MutableStateFlow<List<Transaction>?>(failed + listOf(earlier, pending, mined, other))
+        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
+        val history = GetActivitiesUseCase(transactions, repository).observe().first { it != null }
+        assertEquals(
+            listOf(other, pending) + failed.reversed() + listOf(mined, earlier),
+            history?.map { (it as ActivityData.ByTransaction).transaction }
+        )
+    }
+
+    @Test
+    fun historyClearsWhileThePreviousAccountsTransactionsAreReplayed() = runTest {
+        val id = TransactionId.new(ByteArray(32))
+        fun row(owner: AccountUuid, address: String) = mockk<SendTransaction.Success> {
+            every { this@mockk.id } returns id
+            every { recipient } returns address
+            every { accountUuid } returns owner
+            every { timestamp } returns Instant.EPOCH
+        }
+        val rows = MutableStateFlow<List<Transaction>?>(listOf(row(FIRST_UUID, FIRST_SWAP)))
+        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
+        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it == null }
+            .produceIn(backgroundScope)
+        fun owner(list: List<ActivityData>?) =
+            (list?.single() as ActivityData.ByTransaction).metadata.noteOwner?.accountUuid
+        assertEquals(FIRST_UUID, owner(activity.receive()))
+        selection.value = second
+        assertEquals(null, activity.receive())
+        rows.value = listOf(row(SECOND_UUID, SECOND_SWAP))
+        assertEquals(SECOND_UUID, owner(activity.receive()))
+    }
+
+    @Test
+    fun historyIndexMatchesIndividualLookupsEvenForRepeatedKeys() = runTest {
+        val row = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        val id = row.id.txIdString()
+        val old = checkNotNull(firstMetadata.value)
+        firstMetadata.value = old.copy(
+            accountMetadata = old.accountMetadata.copy(
+                bookmarked = listOf(true, false).map { BookmarkMetadataV3(id, Instant.EPOCH, it) },
+                read = listOf(id),
+                annotations = listOf("first", "second").map { AnnotationMetadataV3(id, it, Instant.EPOCH) }
+            )
+        )
+        val snapshot = checkNotNull(repository.observeActivityMetadata().first { it != null })
+        val expected = repository.observeTransactionMetadata(row).first()
+        assertEquals("first", expected.note)
+        assertEquals(expected, snapshot.lookup(row))
+    }
+
+    @Test
+    fun openPickerReceivesTheNewOrderEvenWhenAccountsHaveTheSameAssets() = runTest {
+        firstMetadata.value = metadata(setOf(FIRST_ASSET, SECOND_ASSET), FIRST_SWAP, FIRST_COLOR)
+        secondMetadata.value = metadata(setOf(SECOND_ASSET, FIRST_ASSET), SECOND_SWAP, SECOND_COLOR)
+        val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
+        assertEquals(listOf(asset(FIRST_ASSET), asset(SECOND_ASSET)), seen.receive()?.toList())
+        repository.metadata.first { FIRST_UUID in it && SECOND_UUID in it }
+
+        selection.value = second
+
+        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
+    }
+
+    @Test
     fun swapHistoryFollowsTheSelectedAccount() =
         runTest {
             val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
@@ -110,15 +204,48 @@ class MetadataRepositorySelectedAccountTest {
     @Test
     fun swapMetadataOfTheNewSelectionReplacesTheOld() =
         runTest {
-            val seen = repository.observeSwapMetadata().dropWhile { it == null }.produceIn(backgroundScope)
-            assertEquals(listOf(FIRST_SWAP), seen.receive()?.depositAddresses())
+            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
+            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
             repository.metadata.first { FIRST_UUID in it && SECOND_UUID in it }
 
             selection.value = second
 
-            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
-            assertEquals(listOf(SECOND_SWAP), seen.receive()?.depositAddresses())
+            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
+            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
         }
+
+    @Test
+    fun unavailableEngineRetriesOnlyForTheOriginalSelection() = runTest {
+        every { first.isSelected } answers { selection.value === first }
+        every { second.isSelected } answers { selection.value === second }
+        // Keep the visible Activity subscription alive across virtual time and the real SDK dispatcher.
+        repository.metadata.dropWhile { FIRST_UUID !in it }.produceIn(backgroundScope).receive()
+        val polling = SwapActivityPolling(backgroundScope)
+        var attempts = 0
+        var resolved = 0
+        fun show() = polling.start(FIRST_UUID, 0, FIRST_SWAP, { selection.value === first }) {
+            attempts++
+            val tracked = repository.trackedSwap(FIRST_SWAP) ?: return@start false
+            if (tracked.current()) resolved++
+            false
+        }
+        failConfirmation = true
+        show()
+        runCurrent()
+        assertEquals(0, resolved)
+        failConfirmation = false
+        advanceTimeBy(18_000)
+        assertEquals(2, attempts)
+        assertEquals(1, resolved)
+        failConfirmation = true
+        show()
+        runCurrent()
+        selection.value = second
+        failConfirmation = false
+        advanceTimeBy(18_000)
+        assertEquals(3, attempts)
+        assertEquals(1, resolved)
+    }
 
     @Test
     fun statusPollingLosesAuthorityWhenSelectionChanges() = runTest {

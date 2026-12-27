@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.common.datasource.NEAR_SWAP_PROVIDER
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.matchesSelection
+import co.electriccoin.zcash.ui.common.model.resolveSelection
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
@@ -18,6 +20,8 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchException
 import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchType
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.model.isSame
+import co.electriccoin.zcash.ui.common.model.hasNativeZecUnits
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
 import co.electriccoin.zcash.ui.common.model.near.requireMatchingAsset
 import co.electriccoin.zcash.ui.common.model.near.requireQuoteMatchesUserAmount
@@ -151,7 +155,16 @@ data class SwapAssetsData(
     val zecAsset: SwapAsset? = null,
     val isLoading: Boolean = false,
     val error: Exception? = null,
+    internal val statusOnly: List<SwapAsset> = emptyList(),
 ) {
+    internal fun pricedZecFor(selected: SwapAsset): SwapAsset? {
+        val supported = data?.resolveSelection(selected)?.usdPrice?.signum() == 1
+        return zecAsset?.takeIf { supported && it.hasNativeZecUnits && it.usdPrice?.signum() == 1 }
+    }
+
+    internal fun statusAssets(): List<SwapAsset>? =
+        if (data == null || zecAsset == null) null else data + statusOnly + zecAsset
+
     val hasUsableLivePrices: Boolean
         get() =
             data?.any { asset -> asset.usdPrice?.let { it > BigDecimal.ZERO } == true } == true &&
@@ -256,40 +269,29 @@ class SwapRepositoryImpl(
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun refreshAssetsInternal() {
-        fun findZecSwapAsset(assets: List<SwapAsset>) = assets.find { asset -> asset.isZCashAsset }
-
-        fun filterSwapAssets(assets: List<SwapAsset>) =
-            assets
-                .toMutableList()
-                .apply {
-                    removeIf {
-                        val usdPrice = it.usdPrice
-                        it.isZCashAsset || usdPrice == null || usdPrice == BigDecimal.ZERO
-                    }
-                }.toList()
-
         assets.update { it.copy(isLoading = true, error = null) }
         try {
             val tokens = swapDataSource.getSupportedTokens()
-            val filtered = filterSwapAssets(tokens)
-            val zecAsset = findZecSwapAsset(tokens)
+            // Existing deposits still need their asset identities when market prices disappear.
+            val (filtered, statusOnly) = tokens.filterNot(SwapAsset::isZCashAsset).partition {
+                it.usdPrice?.signum() == 1
+            }
+            val zecAsset = tokens.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits }
+            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly)
             try {
                 // Persist only assets that the live path can actually offer. Prices themselves are
                 // stripped by the cache provider, but a cached selection will still exist in the
                 // next live catalog instead of becoming a permanently disabled orphan.
-                swapAssetCacheProvider.store(tokens.filter { it.isZCashAsset || it in filtered })
+                swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 GlobalCrashReporter.reportCaughtException(e)
             }
-            assets.update {
-                it.copy(
-                    data = filtered,
-                    zecAsset = zecAsset,
-                    error = null,
-                    isLoading = false
-                )
+            assets.value = if (live.hasUsableLivePrices) {
+                live
+            } else {
+                live.copy(error = SwapAssetsUnavailableException())
             }
         } catch (e: CancellationException) {
             throw e
@@ -312,7 +314,7 @@ class SwapRepositoryImpl(
         assets.update {
             it.copy(
                 data = cachedAssets.filterNot(SwapAsset::isZCashAsset),
-                zecAsset = cachedAssets.find(SwapAsset::isZCashAsset),
+                zecAsset = cachedAssets.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits },
                 error = null,
                 isLoading = true,
             )
@@ -367,7 +369,7 @@ class SwapRepositoryImpl(
         owner: IncomingOwner?,
     ) {
         launchQuoteRequest(owner?.permits ?: { true }) { generation ->
-            val destinationAsset = assets.value.zecAsset
+            val destinationAsset = assets.value.pricedZecFor(originAsset)
             if (destinationAsset == null) {
                 publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, SwapAssetsUnavailableException()))
                 return@launchQuoteRequest
@@ -447,7 +449,7 @@ class SwapRepositoryImpl(
         permitsWallet: () -> Boolean,
     ) {
         launchQuoteRequest(permitsWallet) { generation ->
-            val originAsset = assets.value.zecAsset
+            val originAsset = assets.value.pricedZecFor(destinationAsset)
             if (originAsset == null) {
                 publishQuote(generation, SwapQuoteData.Error(mode, SwapAssetsUnavailableException()))
                 return@launchQuoteRequest
@@ -541,7 +543,7 @@ class SwapRepositoryImpl(
         val result =
             swapDataSource.checkSwapStatus(
                 depositAddress = recovery.reference,
-                supportedTokens = getSupportedTokensForStatus()
+                supportedTokens = getSupportedTokensForStatus(swapMetadata)
             )
         requireMatchingAsset(
             name = "origin",
@@ -560,22 +562,16 @@ class SwapRepositoryImpl(
         return swapMetadata.verifySettlement(result)
     }
 
-    /**
-     * Resolves the supported-token list the status lookup needs to map asset ids back to [SwapAsset]s.
-     * Uses the already-loaded [assets] when present, otherwise refreshes once on demand. The ZEC asset
-     * (kept separately in [SwapAssetsData.zecAsset], filtered out of [SwapAssetsData.data]) is appended
-     * so both sides of a swap resolve.
-     */
-    private suspend fun getSupportedTokensForStatus(): List<SwapAsset> {
-        val loaded = assets.value
-        if (loaded.data != null && loaded.zecAsset != null) {
-            return loaded.data + loaded.zecAsset
-        }
+    private suspend fun getSupportedTokensForStatus(metadata: TransactionSwapMetadata): List<SwapAsset> {
+        // The picker cache can omit a deposit token. Refresh once before resolving provider IDs.
+        val loaded = assets.value.statusAssets()
+        if (loaded != null && listOf(metadata.origin, metadata.destination).all { side ->
+                loaded.any { side.isSame(it.tokenTicker, it.chainTicker) }
+            }
+        ) return loaded
         requestRefreshAssetsOnce()
         val refreshed = assets.firstOrNull { !it.isLoading }
-        if (refreshed?.data != null && refreshed.zecAsset != null) {
-            return refreshed.data + refreshed.zecAsset
-        }
+        refreshed?.statusAssets()?.let { return it }
         refreshed?.error?.let { throw it }
         throw SwapAssetsUnavailableException()
     }
@@ -648,7 +644,15 @@ class SwapRepositoryImpl(
     }
 
     override fun isReviewCurrent(result: SwapQuoteData): Boolean = synchronized(this) {
-        quote.value === result && result != SwapQuoteData.Loading && reviewPermitted()
+        if (quote.value !== result || result == SwapQuoteData.Loading || !reviewPermitted()) return@synchronized false
+        if (result is SwapQuoteData.Success) {
+            val quote = result.quote
+            val selected = if (quote.mode == FLEX_INPUT) quote.originAsset else quote.destinationAsset
+            val zec = if (quote.mode == FLEX_INPUT) quote.destinationAsset else quote.originAsset
+            assets.value.pricedZecFor(selected)?.matchesSelection(zec) == true
+        } else {
+            true
+        }
     }
 
     override fun clearQuote() {
@@ -668,25 +672,15 @@ val DEFAULT_SLIPPAGE = BigDecimal("2")
 
 private val ASSET_REFRESH_INTERVAL = 30.seconds
 
-/**
- * Asserts the quote's ZEC-side asset matches `expected` — an independent snapshot of the repository's
- * ZEC asset — a cross-check that the right ZEC asset was used. The user-selected side is validated more
- * strictly by [requireSupportedSelectedAsset].
- */
 private fun requireExpectedAsset(
     name: String,
     type: SwapQuoteMismatchType,
-    expected: SwapAsset?,
+    expected: SwapAsset,
     actual: SwapAsset
 ) {
-    if (expected == null) return
-    requireMatchingAsset(
-        name = name,
-        type = type,
-        expectedTokenTicker = expected.tokenTicker,
-        expectedChainTicker = expected.chainTicker,
-        actual = actual
-    )
+    if (!actual.matchesSelection(expected)) {
+        throw SwapQuoteMismatchException.Rejected(type, "Swap quote $name identity or units changed")
+    }
 }
 
 /**
@@ -704,17 +698,11 @@ private fun requireSupportedSelectedAsset(
     selectedAsset: SwapAsset,
     actual: SwapAsset
 ) {
-    val supported = supportedAssets?.firstOrNull { it.assetId == selectedAsset.assetId }
+    val supported = supportedAssets?.resolveSelection(selectedAsset)
     requireNotNull(supported) {
         "Swap quote asset mismatch: $name=${selectedAsset.assetId} is not a currently-supported swap asset"
     }
-    requireMatchingAsset(
-        name = name,
-        type = type,
-        expectedTokenTicker = supported.tokenTicker,
-        expectedChainTicker = supported.chainTicker,
-        actual = actual
-    )
+    requireExpectedAsset(name, type, supported, actual)
 }
 
 private fun requireMatchingAddress(

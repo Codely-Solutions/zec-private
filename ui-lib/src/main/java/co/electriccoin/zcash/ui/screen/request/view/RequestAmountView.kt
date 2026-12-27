@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -152,36 +154,17 @@ private fun RequestAmountWithMainFiatView(
             return@Column
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val zecText =
-                buildAnnotatedString {
-                    withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
-                        val confirmedAmount = state.request.amountState.validZecAmount(conversion)
-                        append(confirmedAmount?.formatRequestZec(context) ?: "\u2014")
-                    }
-                    append(" ") // Add an extra space between the texts
-                    withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
-                        append(state.zcashCurrency.localizedName(LocalContext.current))
-                    }
-                }
-
-            Text(
-                text = zecText,
-                style = ZashiTypography.textLg,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Image(
-                painter = painterResource(id = R.drawable.ic_switch),
-                contentDescription = null,
-                modifier = Modifier.clickable { onFiatPreferenceSwitch() }
-            )
+        val ticker = state.zcashCurrency.localizedName(context)
+        val confirmedAmount = state.request.amountState.validZecAmount(conversion)
+        val zecText = buildAnnotatedString {
+            withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
+                append(confirmedAmount?.formatRequestZec(context) ?: "—")
+            }
+            withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
+                append(" $ticker")
+            }
         }
+        RequestConversion(zecText, ticker, onFiatPreferenceSwitch)
     }
 }
 
@@ -217,42 +200,41 @@ private fun RequestAmountWithMainZecView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val fiatText =
-                buildAnnotatedString {
-                    withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
-                        append(state.exchangeRateState.expectedCurrency.symbol)
-                    }
-                    append(" ") // Add an extra space between the texts
-                    withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
-                        append(
-                            if (state.exchangeRateState.currencyConversion != null) {
-                                state.request.amountState.toFiatString(
-                                    LocalContext.current,
-                                    state.exchangeRateState.currencyConversion
-                                )
-                            } else {
-                                stringResource(id = R.string.request_amount_empty)
-                            }
-                        )
-                    }
-                }
-
+        val rate = state.exchangeRateState.currencyConversion
+        if (rate == null) {
             Text(
-                text = fiatText,
-                style = ZashiTypography.textLg,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                text = stringResource(R.string.request_fiat_rate_unavailable),
+                style = ZashiTypography.textMd,
+                color = ZashiColors.Text.textTertiary,
             )
+            return@Column
+        }
+        val currency = state.exchangeRateState.expectedCurrency
+        val fiatText = buildAnnotatedString {
+            withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
+                append(currency.symbol)
+                append(" ")
+            }
+            withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
+                append(state.request.amountState.toFiatString(LocalContext.current, rate))
+            }
+        }
+        RequestConversion(fiatText, currency.code, onFiatPreferenceSwitch)
+    }
+}
 
-            Spacer(modifier = Modifier.width(10.dp))
-
+@Composable
+private fun RequestConversion(text: AnnotatedString, currency: String, onSwitch: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AutoSizingText(
+            text = text,
+            modifier = Modifier.weight(1f, fill = false),
+            style = ZashiTypography.textLg.copy(fontWeight = FontWeight.Medium)
+        )
+        IconButton(onClick = onSwitch) {
             Image(
                 painter = painterResource(id = R.drawable.ic_switch),
-                contentDescription = null,
-                modifier = Modifier.clickable { onFiatPreferenceSwitch() }
+                contentDescription = stringResource(R.string.request_switch_currency, currency),
             )
         }
     }

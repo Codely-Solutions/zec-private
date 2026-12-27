@@ -1,6 +1,18 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import cash.z.ecc.android.sdk.type.AddressType
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.screen.send.model.AmountField
+import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.view.SendButton
+import io.mockk.every
+import io.mockk.mockk
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +22,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -44,6 +58,30 @@ class SendAddressBookAvailabilityTest {
 
     @Test
     fun rearCameraAllowsScanAsWellAsManualEntry() = checkContactActions(true)
+
+    @Test
+    fun pqRecipientShowsMinimumAndPublicPaymentNotice() {
+        var value by mutableStateOf(56L)
+        val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }
+        compose.setContent {
+            ZcashTheme {
+                Column {
+                    SendButton(
+                        AmountState.Valid(stringRes("0.000000$value"), stringRes(""), AmountField.ZEC, Zatoshi(value)),
+                        MemoState.new(""),
+                        { error("unexpected click") },
+                        RecipientAddressState("recipient", AddressType.Unified, isPqOnly = true),
+                        wallet
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Send at least", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsNotEnabled()
+        compose.runOnIdle { value = 57L }
+        compose.onNodeWithText("payment amount public", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsEnabled()
+    }
 
     private fun checkContactActions(rearCamera: Boolean) {
         val features = shadowOf(RuntimeEnvironment.getApplication().packageManager)
@@ -89,6 +127,7 @@ class SendAddressBookAvailabilityTest {
     @Test
     fun addressBookRemainsUsableWithoutACameraAndAnnouncesItsCurrentAction() {
         var hasCamera by mutableStateOf(false)
+        var imports = 0
         var mode by mutableStateOf(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK)
         val actions = mutableListOf<SendAddressBookState.Mode>()
         val context = RuntimeEnvironment.getApplication()
@@ -97,7 +136,7 @@ class SendAddressBookAvailabilityTest {
                 SendFormAddressTextField(
                     sendAddressBookState = SendAddressBookState(mode, false) { actions += mode },
                     hasCameraFeature = hasCamera,
-                    onQrScannerOpen = {},
+                    onQrScannerOpen = { imports++ },
                     recipientAddressState = RecipientAddressState.new(""),
                     setRecipientAddress = {},
                 )
@@ -106,7 +145,21 @@ class SendAddressBookAvailabilityTest {
 
         val addressBook = compose.onNodeWithTag(SendTag.SEND_ADDRESS_BOOK_BUTTON)
         val scanner = compose.onNodeWithTag(SendTag.SEND_SCAN_BUTTON)
+        fun checkTargets(tag: String) {
+            val contact = addressBook.getUnclippedBoundsInRoot()
+            val qr = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            for (target in listOf(contact, qr)) {
+                assertTrue(target.right - target.left >= 48.dp, target.toString())
+                assertTrue(target.bottom - target.top >= 48.dp, target.toString())
+            }
+            assertTrue(contact.right <= qr.left || qr.right <= contact.left)
+        }
         scanner.assertDoesNotExist()
+        checkTargets(SendTag.SEND_IMPORT_BUTTON)
+        val openImage = compose.onNodeWithTag(SendTag.SEND_IMPORT_BUTTON)
+        openImage.assertIsDisplayed().assertContentDescriptionEquals(context.getString(R.string.scan_open_qr_image))
+            .performClick()
+        assertEquals(1, imports)
         addressBook.assertIsDisplayed()
             .assertContentDescriptionEquals(context.getString(R.string.send_address_book_content_description))
             .performClick()
@@ -116,6 +169,8 @@ class SendAddressBookAvailabilityTest {
             assertEquals(SendAddressBookState.Mode.entries.toList(), actions.toList())
             hasCamera = true
         }
+        openImage.assertDoesNotExist()
+        checkTargets(SendTag.SEND_SCAN_BUTTON)
         scanner.assertIsDisplayed()
         addressBook.assertIsDisplayed()
     }

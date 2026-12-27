@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.common
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Modifier
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -25,6 +27,13 @@ fun <T : Any> LceRenderer(
 @Composable
 fun LceErrorRenderer(state: LceError) {
     when (state) {
-        is LceError.BottomSheet -> ZashiConfirmationBottomSheet(state.state)
+        is LceError.BottomSheet -> {
+            val scope = rememberCoroutineScope()
+            LifecycleResumeEffect(state) {
+                state.resume(scope)
+                onPauseOrDispose { state.pause() }
+            }
+            ZashiConfirmationBottomSheet(state.state)
+        }
     }
 }

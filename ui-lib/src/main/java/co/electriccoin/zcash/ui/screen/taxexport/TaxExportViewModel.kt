@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import co.electriccoin.zcash.ui.common.usecase.exportYears
 import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
+import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.SavedStateHandle
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -31,23 +33,34 @@ class TaxExportViewModel(
     private val exportTax: ExportTaxUseCase,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    internal enum class Progress { READY, BUSY, FAILED, MISSING_FEE, SHARED }
+    internal enum class Progress { READY, BUSY, FAILED, MISSING_FEE, MISSING_DATE, SHARED }
 
     val accounts = getSelectedWalletAccount.observe()
     private val status = MutableStateFlow(
         if (savedState.get<Boolean>(SHARED) == true) Progress.SHARED else Progress.READY
     )
     internal val progress = status.asStateFlow()
-    private var missingFeeOwner: AccountUuid? = null
+    private val years get() = exportYears
+    private val previousYear = (years.last - 1).coerceAtLeast(years.first)
+    internal val selectedYear = savedState.getStateFlow(YEAR, previousYear)
+
+    init {
+        if (selectedYear.value !in years) savedState[YEAR] = previousYear
+    }
+
+    private var errorOwner: AccountUuid? = null
     private var request: Job? = null
 
     internal fun createState(
         selectedAccount: WalletAccount?,
         progress: Progress,
         entryId: String,
+        year: Int = selectedYear.value,
         capture: () -> (() -> Boolean),
     ) =
         TaxExportState(
+            year = year,
+            onYear = { next -> selectYear(year, next, capture) },
             exportButton =
                 ButtonState(
                     text = stringRes(R.string.taxExport_download),
@@ -55,11 +68,11 @@ class TaxExportViewModel(
                     isEnabled = selectedAccount != null && progress != Progress.BUSY &&
                         progress != Progress.SHARED,
                     isLoading = progress == Progress.BUSY,
-                    onClick = { selectedAccount?.let { start(it, capture()) } }
+                    onClick = {
+                        if (year == selectedYear.value) selectedAccount?.let { start(it, year, capture()) }
+                    }
                 ),
-            failed = progress == Progress.FAILED,
-            missingFee = progress == Progress.MISSING_FEE && selectedAccount != null &&
-                selectedAccount.sdkAccount.accountUuid == missingFeeOwner,
+            error = errorMessage(progress, selectedAccount),
             onBack = {
                 val current = capture()
                 if (current()) {
@@ -79,14 +92,36 @@ class TaxExportViewModel(
                 )
         )
 
+    private fun selectYear(year: Int, next: Int, capture: () -> (() -> Boolean)) {
+        if (year != selectedYear.value || next == year || next !in years) return
+        if (status.value == Progress.BUSY || status.value == Progress.SHARED || !capture()()) return
+        savedState[YEAR] = next
+        status.value = Progress.READY
+    }
+
+    private fun errorMessage(progress: Progress, account: WalletAccount?) =
+        when (progress) {
+            Progress.FAILED -> stringRes(R.string.taxExport_failed)
+            Progress.MISSING_DATE, Progress.MISSING_FEE ->
+                if (account != null && account.sdkAccount.accountUuid == errorOwner) {
+                    stringRes(
+                        if (progress == Progress.MISSING_DATE) R.string.taxExport_missingDate
+                        else R.string.taxExport_missingFee
+                    )
+                } else {
+                    null
+                }
+            else -> null
+        }
+
     @Suppress("TooGenericExceptionCaught")
-    private fun start(account: WalletAccount, current: () -> Boolean) {
+    private fun start(account: WalletAccount, year: Int, current: () -> Boolean) {
         if (!current() || request?.isActive == true || status.value == Progress.SHARED) return
         status.value = Progress.BUSY
         request = viewModelScope.launch {
             try {
                 withTimeoutOrNull(EXPORT_TIMEOUT_MS) {
-                    exportTax(account, onShared = {
+                    exportTax(account, year = year, onShared = {
                         savedState[SHARED] = true
                         status.value = Progress.SHARED
                     }, ownsVisit = current)
@@ -94,20 +129,28 @@ class TaxExportViewModel(
                 if (status.value != Progress.SHARED && current()) status.value = Progress.FAILED
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: MissingExportFee) {
-                if (current()) {
-                    missingFeeOwner = account.sdkAccount.accountUuid
-                    status.value = Progress.MISSING_FEE
+            } catch (error: Exception) {
+                if (status.value != Progress.SHARED && current()) {
+                    status.value = failure(error, account)
                 }
-            } catch (_: Exception) {
-                if (status.value != Progress.SHARED) status.value = Progress.FAILED
             } finally {
                 if (status.value == Progress.BUSY) status.value = Progress.READY
             }
         }
     }
 
+    private fun failure(error: Exception, account: WalletAccount): Progress {
+        val result = when (error) {
+            is MissingExportFee -> Progress.MISSING_FEE
+            is MissingExportDate -> Progress.MISSING_DATE
+            else -> return Progress.FAILED
+        }
+        errorOwner = account.sdkAccount.accountUuid
+        return result
+    }
+
     private companion object {
+        const val YEAR = "tax_export_year"
         const val SHARED = "tax_handed_off"
         const val EXPORT_TIMEOUT_MS = 30_000L
     }

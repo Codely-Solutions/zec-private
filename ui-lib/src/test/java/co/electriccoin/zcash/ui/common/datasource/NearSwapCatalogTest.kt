@@ -57,6 +57,32 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun conflictingIdsAreRemovedBeforeDeduplicationEvenWhenTheConflictHasNoPrice() = runBlocking {
+        val btc = NearTokenDto(bitcoin.assetId, 8, "btc", "BTC", BigDecimal.ONE)
+        val native = NearTokenDto(zec.assetId, 8, "zec", "ZEC", BigDecimal.ONE)
+        val other = btc.copy(assetId = omni.assetId, symbol = "BTC(OMNI)")
+        val rows = listOf(
+            btc, native, other, other.copy(price = null),
+            btc.copy(contractAddress = "other"), native.copy(decimals = 6, price = null)
+        )
+        for (order in listOf(rows, rows.reversed())) {
+            coEvery { nearApiProvider.getSupportedTokens() } returns order
+            assertEquals(listOf(omni.assetId), dataSource.getSupportedTokens().map { it.assetId })
+        }
+    }
+
+    @Test
+    fun invalidZecPricesAreUnavailableWithoutLosingTheToken() = runBlocking {
+        for (price in listOf(BigDecimal("0.00"), BigDecimal("-1"))) {
+            val invalid = NearTokenDto(zec.assetId, zec.decimals, "zec", "ZEC", price)
+            coEvery { nearApiProvider.getSupportedTokens() } returns listOf(invalid)
+            val mapped = dataSource.getSupportedTokens().single()
+            assertEquals(zec.assetId, mapped.assetId)
+            assertEquals(null, mapped.usdPrice)
+        }
+    }
+
+    @Test
     fun catalogDecoderAndMapperPreserveEverySupportedIdentityWithExtraProviderEntries() = runBlocking {
         val frozen = checkNotNull(javaClass.getResourceAsStream("/swap-catalog.json"))
             .bufferedReader().use { it.readText() }
@@ -137,6 +163,46 @@ class NearSwapCatalogTest {
                 }
             }
         }
+
+    @Test
+    fun newQuotesRejectUnsupportedFundingTermsBeforeShowingAnAddress() = runBlocking {
+        val incoming = Route(bitcoin, zec, SwapType.FLEX_INPUT)
+        val outgoing = Route(zec, bitcoin, SwapType.EXACT_OUTPUT)
+        for ((route, mode) in listOf(incoming to SwapMode.FLEX_INPUT, outgoing to SwapMode.EXACT_OUTPUT)) {
+            val base = quoteJson(route)
+            val incompatible = listOf(
+                base.replace("\"quote\": {", "\"quote\": {\"depositMemo\":\"synthetic-tag\","),
+                base.replace("\"dry\": false", "\"dry\": true"),
+                base.replace("\"appFees\": []", """"appFees": [{"recipient":"synthetic","fee":5}]"""),
+            ) + listOf(
+                """"depositMode":"MEMO"""",
+                """"depositMode":"NEW_MODE"""",
+                """"depositType":"INTENTS"""",
+                """"refundType":"OTHER"""",
+                """"recipientType":"INTENTS"""",
+            ).map { base.replace("\"quoteRequest\": {", "\"quoteRequest\": {$it,") }
+            for (raw in incompatible) {
+                coEvery { nearApiProvider.requestQuote(any()) } returns Json.decodeFromString<QuoteResponseDto>(raw)
+                val rejected = assertFailsWith<SwapQuoteMismatchException.Rejected> { requestQuote(route, mode) }
+                assertEquals(SwapQuoteMismatchType.FUNDING_TERMS, rejected.type)
+                assertTrue("synthetic-tag" !in rejected.message.orEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun plainDepositRemainsAvailableAndStatusDoesNotAuthorizeNewFunding() = runBlocking {
+        val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
+        val simple = quoteJson(route).replace("\"quoteRequest\": {", "\"quoteRequest\": {\"depositMode\":\"SIMPLE\",")
+        coEvery { nearApiProvider.requestQuote(any()) } returns Json.decodeFromString<QuoteResponseDto>(simple)
+        assertEquals(route.deposit, requestQuote(route, SwapMode.FLEX_INPUT).depositAddress.address)
+        val status = statusResponse(route, ProviderSwapStatus.PROCESSING)
+        val response = status.quoteResponse
+        coEvery { nearApiProvider.checkSwapStatus(route.deposit) } returns status.copy(
+            quoteResponse = response.copy(quote = response.quote.copy(depositMemo = "synthetic-tag"))
+        )
+        assertEquals(SwapStatus.PROCESSING, dataSource.checkSwapStatus(route.deposit, catalog).status)
+    }
 
     @Test
     fun quoteRejectsAnEchoWithADifferentAssetIdentity() =

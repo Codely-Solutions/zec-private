@@ -1,143 +1,113 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
 import co.electriccoin.zcash.ui.common.repository.LedgerProposalRepository
-import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
-import co.electriccoin.zcash.ui.common.repository.SwapRepository
-import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/**
- * [SubmitLedgerProposalUseCase] submits the proposal the device has signed, off-thread, and replaces
- * the whole back stack with Transaction Progress in one command. Swap proposals additionally run
- * [ProcessSwapTransactionUseCase], and the send prefill is always cleared once submission settles,
- * success or failure.
- */
-@OptIn(ExperimentalCoroutinesApi::class)
 class SubmitLedgerProposalUseCaseTest {
-    @Test
-    fun submitsClearsSwapStateAndNavigatesToProgress() =
-        runTest {
-            val fx = useCase()
-            fx.givenProposal(mockk<TransactionProposal>())
-
-            fx.useCase()
-
-            coVerify(exactly = 1) { fx.ledgerProposalRepository.submit() }
-            verify(exactly = 1) { fx.swapRepository.clear() }
-            verify(exactly = 1) { fx.navigationRouter.replaceAll(TransactionProgressArgs) }
-        }
-
-    @Test
-    fun aSecondSignedAfterANewPcztSubmitsAgain() =
-        runTest {
-            val fx = useCase()
-            val submitState = MutableStateFlow<SubmitProposalState?>(null)
-            every { fx.ledgerProposalRepository.submitState } returns submitState
-            fx.givenProposal(mockk<TransactionProposal>())
-
-            fx.useCase()
-            submitState.value = SubmitProposalState.Result(mockk(relaxed = true))
-            fx.useCase()
-
-            coVerify(exactly = 2) { fx.ledgerProposalRepository.submit() }
-            verify(exactly = 2) { fx.navigationRouter.replaceAll(TransactionProgressArgs) }
-        }
-
-    @Test
-    fun anEmptyRepositoryFailsTheSessionInsteadOfSubmitting() =
-        runTest {
-            val fx = useCase()
-            every { fx.ledgerProposalRepository.transactionProposal } returns MutableStateFlow(null)
-
-            fx.useCase()
-
-            coVerify(exactly = 0) { fx.ledgerProposalRepository.getTransactionProposal() }
-            coVerify(exactly = 0) { fx.ledgerProposalRepository.submit() }
-            verify(exactly = 0) { fx.navigationRouter.replaceAll(*anyVararg()) }
-            verify(exactly = 1) { fx.ledgerProposalRepository.failSignedSessionWithoutProposal() }
-        }
-
-    @Test
-    fun swapProposalsRunPostProcessing() =
-        runTest {
-            val fx = useCase()
-            val proposal = mockk<SwapTransactionProposal>(relaxed = true)
-            val result = mockk<SubmitResult>(relaxed = true)
-            fx.givenProposal(proposal, result)
-
-            fx.useCase()
-
-            coVerify(exactly = 1) { fx.processSwapTransaction(proposal, result) }
-        }
-
-    @Test
-    fun nonSwapProposalsSkipPostProcessing() =
-        runTest {
-            val fx = useCase()
-            fx.givenProposal(mockk<TransactionProposal>())
-
-            fx.useCase()
-
-            coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
-        }
-
-    @Test
-    fun theSendPrefillIsClearedEvenWhenSubmitFails() =
-        runTest {
-            val fx = useCase()
-            fx.givenProposal(mockk<TransactionProposal>())
-            coEvery { fx.ledgerProposalRepository.submit() } throws RuntimeException("boom")
-
-            fx.useCase()
-
-            verify(exactly = 1) { fx.prefillSend.clear() }
-            verify(exactly = 1) { fx.navigationRouter.replaceAll(TransactionProgressArgs) }
-        }
-
-    private fun Fixtures.givenProposal(
-        proposal: TransactionProposal,
-        submitResult: SubmitResult = mockk(relaxed = true),
-    ) {
-        every { ledgerProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
-        coEvery { ledgerProposalRepository.submit() } returns submitResult
+    private val entry = mockk<NavBackStackEntry> { every { id } returns "sheet" }
+    private val ledger = mockk<LedgerProposalRepository>(relaxed = true)
+    private val approval = mockk<HardwarePaymentApproval>(relaxed = true) {
+        every { id } returns "owner"
+        every { reviewedQuote } returns null
     }
+    private val queue = mockk<QueueReviewedPaymentUseCase>()
+    private val router = mockk<NavigationRouter>()
+    private val progress = BoundTransactionProgressArgs("payment")
+    private val submit = SubmitLedgerProposalUseCase(ledger, router, queue)
+    private val permits = slot<() -> Boolean>()
+    private val finish = slot<() -> Unit>()
+    private val broadcast = slot<suspend (PaymentSubmissionAdmission) -> SubmitResult>()
+    private var delivered: NavigationCommand? = null
 
-    /** Pins the use case's off-thread submit scope to the test scheduler so it runs eagerly. */
-    private fun TestScope.useCase(): Fixtures {
-        val fx = Fixtures()
-        fx.useCase.scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
-        return fx
-    }
-
-    private class Fixtures {
-        val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-        val ledgerProposalRepository =
-            mockk<LedgerProposalRepository>(relaxed = true)
-        val swapRepository = mockk<SwapRepository>(relaxed = true)
-        val processSwapTransaction = mockk<ProcessSwapTransactionUseCase>(relaxed = true)
-        val prefillSend = mockk<PrefillSendUseCase>(relaxed = true)
-        val useCase =
-            SubmitLedgerProposalUseCase(
-                ledgerProposalRepository = ledgerProposalRepository,
-                navigationRouter = navigationRouter,
-                swapRepository = swapRepository,
-                processSwapTransaction = processSwapTransaction,
-                prefillSend = prefillSend,
+    private fun prepare(signed: Boolean = true, accepted: Boolean = true) {
+        every { ledger.hardwarePayments.hasSignature(approval) } returns signed
+        every { ledger.hardwarePayments.find("owner") } returns approval
+        every { router.custom(any()) } answers {
+            val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            val request = command(entry)
+            delivered = if (signed) {
+                assertIs<NavigationCommand.FromEntry>(request).resolve(entry)
+            } else {
+                assertNull(request)
+                null
+            }
+        }
+        val proposal = approval.proposal
+        val account = approval.account
+        val quote = approval.reviewedQuote
+        every {
+            queue.queue(
+                proposal, account, quote,
+                capture(permits), capture(finish), capture(broadcast)
             )
+        } returns progress.takeIf { accepted }
+    }
+
+    @Test
+    fun signedSwapQueuesItsReviewedQuoteAndRetiresOnlyItsPrefill() = runTest {
+        val quote = mockk<SwapQuoteData.Success>()
+        every { approval.proposal } returns mockk<SwapTransactionProposal>()
+        every { approval.reviewedQuote } returns quote
+        prepare()
+        submit.submitApproved(approval, "sheet")
+        assertEquals(NavigationCommand.ReplaceAll(listOf(progress)), delivered)
+        verify(exactly = 1) { approval.retirePrefillAfterHandoff() }
+        assertTrue(permits.captured())
+        val admission = mockk<PaymentSubmissionAdmission>()
+        coEvery { ledger.submitHardwarePayment(approval, admission) } returns mockk()
+        broadcast.captured(admission)
+        coVerify(exactly = 1) { ledger.submitHardwarePayment(approval, admission) }
+        finish.captured()
+        verify(exactly = 1) { ledger.finishApprovedSubmission(approval) }
+        verify(exactly = 0) { ledger.refusedApprovedSubmission(any()) }
+    }
+
+    @Test
+    fun replacingApprovalRevokesQueuedPermission() = runTest {
+        prepare()
+        submit.submitApproved(approval, "sheet")
+        assertTrue(permits.captured())
+        every { ledger.hardwarePayments.find("owner") } returns null
+        assertFalse(permits.captured())
+    }
+
+    @Test
+    fun missingSignatureCannotQueueOrClearPrefill() = runTest {
+        prepare(signed = false)
+        submit.submitApproved(approval, "sheet")
+        assertNull(delivered)
+        assertFalse(broadcast.isCaptured)
+        verify(exactly = 0) { approval.retirePrefillAfterHandoff() }
+        verify(exactly = 1) { ledger.refusedApprovedSubmission(approval) }
+    }
+
+    @Test
+    fun refusedQueueReturnsToReviewWithoutClearingPrefill() = runTest {
+        prepare(accepted = false)
+        submit.submitApproved(approval, "sheet")
+        assertEquals(NavigationCommand.Back, delivered)
+        verify(exactly = 0) { approval.retirePrefillAfterHandoff() }
+        verify(exactly = 1) { ledger.refusedApprovedSubmission(approval) }
     }
 }

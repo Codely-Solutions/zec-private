@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_copy_phrase">Copiar frase de recuperación</string>
+    <string name="recovery_copy_birthday">Copiar altura de creación de la billetera</string>
+    <string name="recovery_copy_notice">Quien tenga tu frase de recuperación puede gastar tus fondos. Otras apps podrían leer el portapapeles. Intentamos borrar la copia tras 60 segundos si la billetera está abierta.</string>
+    <string name="recovery_copy_failed">No se pudo copiar. Mantén la app abierta e inténtalo de nuevo.</string>
+</resources>
