@@ -172,6 +172,7 @@ class NearSwapDataSource(
                 destinationAddress = getDestinationAddress(response, originAsset),
                 refundAddress = getRefundAddress(response, originAsset),
                 expectedSlippageToleranceBps = slippageToleranceBps,
+                requestedDeadline = request.deadline,
             )
         } catch (e: SwapQuoteMismatchException) {
             throw e.withQuoteContext(

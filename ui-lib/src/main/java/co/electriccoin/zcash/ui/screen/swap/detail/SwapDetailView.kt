@@ -195,9 +195,11 @@ fun SwapDetailView(
                         Spacer(8.dp)
                         ZashiMessage(it)
                     }
-                    state.refresh?.let {
-                        Spacer(8.dp)
-                        ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
+                    if (isExpanded && state.refresh != null) {
+                        state.primaryButton?.let {
+                            Spacer(8.dp)
+                            ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
+                        }
                     }
                     if (state.explorerLinks.isNotEmpty()) {
                         Spacer(8.dp)
@@ -233,7 +235,7 @@ private fun BottomBar(
             Spacer(4.dp)
         }
 
-        state.primaryButton?.let {
+        (state.refresh ?: state.primaryButton)?.let {
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
                 state = it

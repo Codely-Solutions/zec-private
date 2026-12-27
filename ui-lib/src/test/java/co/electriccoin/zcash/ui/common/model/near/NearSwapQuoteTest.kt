@@ -33,6 +33,8 @@ class NearSwapQuoteTest {
         assertEquals(EPOCH, nearSwapQuote(response.copy(quote = response.quote.copy(deadline = later))).deadline)
         val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
         assertEquals(EPOCH, nearSwapQuote(extended).deadline)
+        val bothLater = extended.copy(quote = response.quote.copy(deadline = later))
+        assertEquals(EPOCH, nearSwapQuote(bothLater).copy(requestedDeadline = EPOCH).deadline)
     }
 
     @Test

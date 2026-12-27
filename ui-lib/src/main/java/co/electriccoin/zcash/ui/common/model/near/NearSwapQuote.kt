@@ -29,6 +29,7 @@ data class NearSwapQuote(
     override val destinationAddress: SwapAddress,
     override val refundAddress: SwapAddress,
     val expectedSlippageToleranceBps: Int? = null,
+    val requestedDeadline: Instant = response.quoteRequest.deadline,
 ) : SwapQuote {
     init {
         requireNearAssetIdentity(originAsset, response.quoteRequest.originAsset, SwapQuoteMismatchType.ORIGIN_ASSET)
@@ -124,8 +125,11 @@ data class NearSwapQuote(
 
     // A flexible deposit can enter refund processing before its address becomes inactive.
     override val deadline: Instant =
-        if (mode == SwapMode.FLEX_INPUT) minOf(response.quoteRequest.deadline, response.quote.deadline)
-        else response.quote.deadline
+        if (mode == SwapMode.FLEX_INPUT) {
+            minOf(requestedDeadline, response.quoteRequest.deadline, response.quote.deadline)
+        } else {
+            response.quote.deadline
+        }
 }
 
 internal fun requireConsistent(

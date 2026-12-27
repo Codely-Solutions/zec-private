@@ -22,10 +22,11 @@ import kotlin.time.Instant
 class SwapSupportMapperTest {
     @Test
     fun incompleteStatusDoesNotInventATopUpWhenDepositIsUnknownOrContradictory() {
-        for (amount in listOf(null, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.TEN)) {
+        for (amount in listOf(null, BigDecimal.ZERO, BigDecimal("0.999999999"), BigDecimal.ONE, BigDecimal.TEN)) {
             val quote = mockk<SwapQuoteStatus> {
                 every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
                 every { quotedAmountIn } returns BigDecimal.ONE
+                every { originAsset } returns SwapAssetTestFixture.zecAsset()
                 every { minimumAmountIn } returns BigDecimal.ONE
                 every { depositedAmountFormatted } returns amount
             }

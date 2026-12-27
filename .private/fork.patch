@@ -47361,7 +47361,7 @@ index c38424cc6..72fb411d6 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..d3e0c59cc 100644
+index a5bcffdcd..ac82d10c9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -16 +16 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
@@ -47465,21 +47465,23 @@ index a5bcffdcd..d3e0c59cc 100644
 +            require(depositType != AddressType.Tex) {
 +                "TEX swap deposits require an intermediate transparent wallet address and are not supported."
 +            }
-@@ -202,0 +195 @@ class NearSwapDataSource(
+@@ -182,0 +175 @@ class NearSwapDataSource(
++                requestedDeadline = request.deadline,
+@@ -202,0 +196 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
-@@ -209 +201,0 @@ class NearSwapDataSource(
+@@ -209 +202,0 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
-@@ -220,3 +211,0 @@ class NearSwapDataSource(
+@@ -220,3 +212,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +213 @@ class NearSwapDataSource(
+@@ -224,4 +214 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -244,3 +230,8 @@ class NearSwapDataSource(
+@@ -244,3 +231,8 @@ class NearSwapDataSource(
 -    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress =
 -        when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
 -            AddressType.Unified,
@@ -47491,9 +47493,9 @@ index a5bcffdcd..d3e0c59cc 100644
 +            } else {
 +                ZcashShieldedSwapAddress(address)
 +            }
-@@ -253,0 +245 @@ class NearSwapDataSource(
+@@ -253,0 +246 @@ class NearSwapDataSource(
 +    }
-@@ -256,2 +248,17 @@ class NearSwapDataSource(
+@@ -256,2 +249,17 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +// Only new funding is gated. Existing deposits must remain visible even when terms change.
@@ -47513,7 +47515,7 @@ index a5bcffdcd..d3e0c59cc 100644
 +        )
 +    }
 +}
-@@ -262,0 +270,4 @@ private const val QUOTE_WAITING_TIME = 3000
+@@ -262,0 +271,4 @@ private const val QUOTE_WAITING_TIME = 3000
 +
 +// Extract only a positive integer in atomic units. Never render free-form service text.
 +private val bridgeMinimum =
@@ -48403,7 +48405,7 @@ index b7227e48f..71d1dc349 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..232a1fd0c 100644
+index befe3b652..f8e6b8991 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -48416,12 +48418,14 @@ index befe3b652..232a1fd0c 100644
 +                SwapStatus.INCOMPLETE_DEPOSIT,
 @@ -81 +80,0 @@ class SwapSupportMapper {
 -                SwapStatus.INCOMPLETE_DEPOSIT,
-@@ -101,4 +100,10 @@ class SwapSupportMapper {
+@@ -101,4 +100,12 @@ class SwapSupportMapper {
 -        val missingAmount =
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
 -                .coerceAtLeast(BigDecimal.ZERO)
 -
-+        val deposited = quoteStatus.depositedAmountFormatted?.takeIf { it.signum() > 0 }
++        val deposited = quoteStatus.depositedAmountFormatted?.takeIf {
++            it.signum() > 0 && it.stripTrailingZeros().scale() <= quoteStatus.originAsset.decimals
++        }
 +        val minimum = quoteStatus.minimumAmountIn?.takeIf { it <= quoteStatus.quotedAmountIn }
 +        if (deposited == null || minimum == null || deposited >= minimum) {
 +            return ZashiMessageState(
@@ -48431,7 +48435,7 @@ index befe3b652..232a1fd0c 100644
 +            )
 +        }
 +        val missingAmount = minimum - deposited
-@@ -119 +124,2 @@ class SwapSupportMapper {
+@@ -119 +126,2 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
 +                    maxDecimals = quoteStatus.originAsset.decimals)
@@ -49875,7 +49879,7 @@ index f301e0286..980ca5f78 100644
 @@ -16,0 +17 @@ data class NearSwapAsset(
 +    override val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuote.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuote.kt
-index e5b3ebffe..caec80abe 100644
+index e5b3ebffe..bb6c26c59 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuote.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuote.kt
 @@ -3,6 +2,0 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -49887,27 +49891,29 @@ index e5b3ebffe..caec80abe 100644
 -import co.electriccoin.zcash.ui.common.datasource.AFFILIATE_FEE_BPS
 @@ -17 +10,0 @@ import co.electriccoin.zcash.ui.common.model.isSame
 -import co.electriccoin.zcash.ui.common.model.isZCashAsset
-@@ -41 +34,5 @@ data class NearSwapQuote(
+@@ -38,0 +32 @@ data class NearSwapQuote(
++    val requestedDeadline: Instant = response.quoteRequest.deadline,
+@@ -41 +35,5 @@ data class NearSwapQuote(
 -        // Guards zecExchangeRate (= amountInUsd / amountInFormatted) and the fee math below it against a
 +        requireNearAssetIdentity(originAsset, response.quoteRequest.originAsset, SwapQuoteMismatchType.ORIGIN_ASSET)
 +        requireNearAssetIdentity(
 +            destinationAsset, response.quoteRequest.destinationAsset, SwapQuoteMismatchType.DESTINATION_ASSET
 +        )
 +        // Guards input USD unit pricing (= amountInUsd / amountInFormatted) against a
-@@ -43 +40 @@ data class NearSwapQuote(
+@@ -43 +41 @@ data class NearSwapQuote(
 -        // clear message rather than letting an ArithmeticException surface from the property initializers.
 +        // clear message before presentation attempts to calculate a unit price.
-@@ -101,4 +97,0 @@ data class NearSwapQuote(
+@@ -101,4 +98,0 @@ data class NearSwapQuote(
 -    override val zecExchangeRate: BigDecimal =
 -        response.quote.amountInUsd
 -            .divide(response.quote.amountInFormatted, MathContext.DECIMAL128)
 -
-@@ -111,0 +105,4 @@ data class NearSwapQuote(
+@@ -111,0 +106,4 @@ data class NearSwapQuote(
 +    override val minimumAmountIn: BigDecimal?
 +        get() = response.quote.minAmountIn.takeIf {
 +            mode == SwapMode.FLEX_INPUT && it.isPositiveAtomic() && it <= amountIn
 +        }?.movePointLeft(originAsset.decimals)
-@@ -113,6 +110,8 @@ data class NearSwapQuote(
+@@ -113,6 +111,8 @@ data class NearSwapQuote(
 -    override val affiliateFee: BigDecimal =
 -        response.quote.amountInFormatted
 -            .multiply(
@@ -49922,7 +49928,7 @@ index e5b3ebffe..caec80abe 100644
 +            } else {
 +                null
 +            }
-@@ -120,17 +119 @@ data class NearSwapQuote(
+@@ -120,17 +120 @@ data class NearSwapQuote(
 -    override val affiliateFeeZatoshi: Zatoshi =
 -        if (originAsset.isZCashAsset) {
 -            response.quote.amountInFormatted
@@ -49941,7 +49947,7 @@ index e5b3ebffe..caec80abe 100644
 -                .convertZecToZatoshi()
 -        }
 +    override val affiliateFee: BigDecimal = BigDecimal.ZERO
-@@ -138,7 +121 @@ data class NearSwapQuote(
+@@ -138,7 +122 @@ data class NearSwapQuote(
 -    override val affiliateFeeUsd: BigDecimal =
 -        response.quote.amountInUsd
 -            .coerceAtLeast(BigDecimal(0))
@@ -49950,7 +49956,7 @@ index e5b3ebffe..caec80abe 100644
 -                MathContext.DECIMAL128
 -            )
 +    override val affiliateFeeUsd: BigDecimal = BigDecimal.ZERO
-@@ -148,15 +125,4 @@ data class NearSwapQuote(
+@@ -148,15 +126,7 @@ data class NearSwapQuote(
 -    override val deadline: Instant = response.quote.deadline
 -
 -    override fun getTotal(proposal: Proposal?) = amountInFormatted + (getZecFee(proposal) ?: BigDecimal.ZERO)
@@ -49968,12 +49974,15 @@ index e5b3ebffe..caec80abe 100644
 -        zecExchangeRate.multiply(getZecFee(proposal) ?: BigDecimal.ZERO, MathContext.DECIMAL128)
 +    // A flexible deposit can enter refund processing before its address becomes inactive.
 +    override val deadline: Instant =
-+        if (mode == SwapMode.FLEX_INPUT) minOf(response.quoteRequest.deadline, response.quote.deadline)
-+        else response.quote.deadline
-@@ -224 +190 @@ internal fun requireMatchingAsset(
++        if (mode == SwapMode.FLEX_INPUT) {
++            minOf(requestedDeadline, response.quoteRequest.deadline, response.quote.deadline)
++        } else {
++            response.quote.deadline
++        }
+@@ -224 +194 @@ internal fun requireMatchingAsset(
 - * worst-case guarantee (minAmountOut / minAmountIn) does not exceed the slippage the user requested.
 + * minimum output or included input allowance respects the slippage the user requested.
-@@ -264,4 +230,3 @@ internal fun requireWithinSlippage(
+@@ -264,4 +234,3 @@ internal fun requireWithinSlippage(
 -        // Input floats: the guaranteed input must not exceed amountIn * (1 + slippage).
 -        // Note: the server names this field `minAmountIn`, but for EXACT_OUTPUT it is the worst-case
 -        // *maximum* input you may pay, hence `maxInputGuarantee`. Round UP — the server's worst-case
@@ -49981,24 +49990,24 @@ index e5b3ebffe..caec80abe 100644
 +        // EXACT_OUTPUT amountIn includes the allowance; minAmountIn is the minimum needed.
 +        // https://docs.near-intents.org/integration/distribution-channels/1click-api/swap-types
 +        // Preserve the provider's integer floor; a stronger minimum (smaller allowance) is acceptable.
-@@ -269,2 +234,2 @@ internal fun requireWithinSlippage(
+@@ -269,2 +238,2 @@ internal fun requireWithinSlippage(
 -            val maxInputGuarantee = minAmountIn
 -            val ceiling =
 +            requireExactOutputAmounts(amountIn, minAmountIn, slippageToleranceBps)
 +            val floor =
-@@ -272,3 +237,3 @@ internal fun requireWithinSlippage(
+@@ -272,3 +241,3 @@ internal fun requireWithinSlippage(
 -                    .multiply(basisPointsDenominator.add(bps))
 -                    .divide(basisPointsDenominator, 0, RoundingMode.UP)
 -            if (maxInputGuarantee > ceiling) {
 +                    .multiply(basisPointsDenominator.subtract(bps))
 +                    .divide(basisPointsDenominator, 0, RoundingMode.DOWN)
 +            if (minAmountIn < floor) {
-@@ -278,2 +243,2 @@ internal fun requireWithinSlippage(
+@@ -278,2 +247,2 @@ internal fun requireWithinSlippage(
 -                        "Swap slippage exceeded: server-guaranteed minAmountIn=$maxInputGuarantee is above the " +
 -                            "slippage ceiling=$ceiling (amountIn=$amountIn, slippageBps=$slippageToleranceBps)"
 +                        "Swap input allowance exceeded: minAmountIn=$minAmountIn is below the " +
 +                            "slippage floor=$floor (amountIn=$amountIn, slippageBps=$slippageToleranceBps)"
-@@ -286,0 +252,19 @@ internal fun requireWithinSlippage(
+@@ -286,0 +256,19 @@ internal fun requireWithinSlippage(
 +
 +private const val MAX_SLIPPAGE_BPS = 10000
 +
@@ -83759,7 +83768,7 @@ index a874453ef..239f56c59 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..7377fa142 100644
+index 48d3039d5..ada254368 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -71,0 +72 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
@@ -83808,19 +83817,24 @@ index 48d3039d5..7377fa142 100644
 @@ -175 +192 @@ fun SwapDetailView(
 -                        TransactionDetailInfoRow(state = state.timestamp)
 +                        TransactionDetailInfoRow(state = state.timestamp, wrapMessage = true)
-@@ -180,0 +198,8 @@ fun SwapDetailView(
-+                    state.refresh?.let {
-+                        Spacer(8.dp)
-+                        ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
+@@ -180,0 +198,10 @@ fun SwapDetailView(
++                    if (isExpanded && state.refresh != null) {
++                        state.primaryButton?.let {
++                            Spacer(8.dp)
++                            ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
++                        }
 +                    }
 +                    if (state.explorerLinks.isNotEmpty()) {
 +                        Spacer(8.dp)
 +                        TransactionExplorerLinks(state.explorerLinks)
 +                    }
-@@ -299 +324 @@ private fun Preview() =
+@@ -211 +238 @@ private fun BottomBar(
+-        state.primaryButton?.let {
++        (state.refresh ?: state.primaryButton)?.let {
+@@ -299 +326 @@ private fun Preview() =
 -                            title = stringRes("Deposit to"),
 +                            title = stringRes(R.string.private_past_deposit),
-@@ -301 +325,0 @@ private fun Preview() =
+@@ -301 +327,0 @@ private fun Preview() =
 -                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
 index c243821bf..f393382a2 100644
@@ -86555,7 +86569,7 @@ index a7daa6d5b..fa86faf35 100644
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..559e24616 100644
+index 00fe60557..69669b9d8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -86799,16 +86813,23 @@ index 00fe60557..559e24616 100644
 -        )
 -    }
 -
-@@ -387 +437 @@ class TransactionDetailVM(
+@@ -370,0 +421,6 @@ class TransactionDetailVM(
++        if (data.swap?.status?.status == INCOMPLETE_DEPOSIT) {
++            return ButtonState(
++                text = stringRes(R.string.private_refresh_swap),
++                onClick = { data.reloadHandle.requestReload() },
++            )
++        }
+@@ -387 +443 @@ class TransactionDetailVM(
 -            data.swap != null -> {
 +            data.swap != null || data.metadata.swapMetadata != null || !data.contactLoaded -> {
-@@ -392 +442 @@ class TransactionDetailVM(
+@@ -392 +448 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction && !data.recipient?.address.isNullOrBlank()) {
-@@ -403 +453 @@ class TransactionDetailVM(
+@@ -403 +459 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.canSendAgain) {
-@@ -420,2 +470,10 @@ class TransactionDetailVM(
+@@ -420,2 +476,10 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -86821,7 +86842,7 @@ index 00fe60557..559e24616 100644
 +                owner.token,
 +            )
 +            return ButtonState(
-@@ -428 +486,8 @@ class TransactionDetailVM(
+@@ -428 +492,8 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    val current = this.transaction.value
@@ -86831,16 +86852,16 @@ index 00fe60557..559e24616 100644
 +                        navigationRouter.forward(route)
 +                    }
 +                }
-@@ -429,0 +495 @@ class TransactionDetailVM(
+@@ -429,0 +501 @@ class TransactionDetailVM(
 +        }
-@@ -444,2 +510,4 @@ class TransactionDetailVM(
+@@ -444,2 +516,4 @@ class TransactionDetailVM(
 -        transaction.recipient?.let {
 -            navigationRouter.forward(AddZashiABContactArgs(it.address))
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() } ?: return
 +        val (entry, current) = captureDetailVisit?.invoke() ?: return
 +        navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
 +            NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))
-@@ -449,2 +517,10 @@ class TransactionDetailVM(
+@@ -449,2 +523,10 @@ class TransactionDetailVM(
 -    private fun onSendAgainClick(transaction: DetailedTransactionData) =
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 +    internal var captureDetailVisit: HistoryVisit? = null
@@ -86853,11 +86874,11 @@ index 00fe60557..559e24616 100644
 +            }
 +        }
 +    }
-@@ -459 +535,2 @@ class TransactionDetailVM(
+@@ -459 +541,2 @@ class TransactionDetailVM(
 -                when (val transaction = data.transaction) {
 +                data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
 +                ?: when (val transaction = data.transaction) {
-@@ -520,12 +597,7 @@ class TransactionDetailVM(
+@@ -520,12 +603,7 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -86877,25 +86898,25 @@ index 00fe60557..559e24616 100644
 +                                    when (swapStatus) {
 +                                        PROCESSING,
 +                                        PENDING -> stringRes(R.string.swapStatus_swapping)
-@@ -533 +605 @@ class TransactionDetailVM(
+@@ -533 +611 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +607 @@ class TransactionDetailVM(
+@@ -535 +613 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
-@@ -537 +609 @@ class TransactionDetailVM(
+@@ -537 +615 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-@@ -539 +611 @@ class TransactionDetailVM(
+@@ -539 +617 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +613 @@ class TransactionDetailVM(
+@@ -541,2 +619 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +615 @@ class TransactionDetailVM(
+@@ -543,0 +621 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +617,5 @@ class TransactionDetailVM(
+@@ -545,4 +623,5 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
@@ -86905,31 +86926,31 @@ index 00fe60557..559e24616 100644
 +                                        PROCESSING,
 +                                        PENDING -> (info as? SendSwapState)?.pendingLabel
 +                                            ?: stringRes(R.string.swapStatus_paying)
-@@ -550 +623 @@ class TransactionDetailVM(
+@@ -550 +629 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -552 +625 @@ class TransactionDetailVM(
+@@ -552 +631 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
-@@ -554 +627 @@ class TransactionDetailVM(
+@@ -554 +633 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-@@ -556 +629 @@ class TransactionDetailVM(
+@@ -556 +635 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -558,2 +631 @@ class TransactionDetailVM(
+@@ -558,2 +637 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -560,0 +633 @@ class TransactionDetailVM(
+@@ -560,0 +639 @@ class TransactionDetailVM(
 +                                }
-@@ -562,3 +635,2 @@ class TransactionDetailVM(
+@@ -562,3 +641,2 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
 -                                    }
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
-@@ -590 +662,7 @@ class TransactionDetailVM(
+@@ -590 +668,7 @@ class TransactionDetailVM(
 -                                EXACT_OUTPUT -> imageRes(R.drawable.ic_transaction_paid)
 +                                EXACT_OUTPUT -> imageRes(
 +                                    when (info.status) {
@@ -86938,15 +86959,15 @@ index 00fe60557..559e24616 100644
 +                                        else -> R.drawable.ic_transaction_paying
 +                                    }
 +                                )
-@@ -626 +704 @@ class TransactionDetailVM(
+@@ -626 +710 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 +    private fun onBookmarkClick(owner: TransactionNoteOwner) =
-@@ -628 +706,3 @@ class TransactionDetailVM(
+@@ -628 +712,3 @@ class TransactionDetailVM(
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
 +            if (transaction.value?.metadata?.noteOwner == owner) {
 +                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
 +            }
-@@ -630,0 +711,2 @@ class TransactionDetailVM(
+@@ -630,0 +717,2 @@ class TransactionDetailVM(
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
@@ -99798,10 +99819,10 @@ index 000000000..bbf3c95c0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
-index 000000000..8f4a2e144
+index 000000000..163f5bd6f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,59 @@
 +package co.electriccoin.zcash.ui.common.mapper
 +
 +import co.electriccoin.zcash.ui.R
@@ -99826,10 +99847,11 @@ index 000000000..8f4a2e144
 +class SwapSupportMapperTest {
 +    @Test
 +    fun incompleteStatusDoesNotInventATopUpWhenDepositIsUnknownOrContradictory() {
-+        for (amount in listOf(null, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.TEN)) {
++        for (amount in listOf(null, BigDecimal.ZERO, BigDecimal("0.999999999"), BigDecimal.ONE, BigDecimal.TEN)) {
 +            val quote = mockk<SwapQuoteStatus> {
 +                every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
 +                every { quotedAmountIn } returns BigDecimal.ONE
++                every { originAsset } returns SwapAssetTestFixture.zecAsset()
 +                every { minimumAmountIn } returns BigDecimal.ONE
 +                every { depositedAmountFormatted } returns amount
 +            }
@@ -101181,7 +101203,7 @@ index 1f1b3f2c9..ea0ec793c 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt
-index a3e430b3c..d6ed64e6e 100644
+index a3e430b3c..239586e41 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -101195,7 +101217,7 @@ index a3e430b3c..d6ed64e6e 100644
 @@ -8,0 +15,2 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 +import io.mockk.every
 +import io.mockk.mockk
-@@ -20,0 +29,43 @@ class NearSwapQuoteTest {
+@@ -20,0 +29,45 @@ class NearSwapQuoteTest {
 +    @Test
 +    fun flexibleDepositUsesEarlierFundingCutoffWithoutExtendingAddressLifetime() {
 +        val response = quoteResponse(swapType = SwapType.FLEX_INPUT)
@@ -101203,6 +101225,8 @@ index a3e430b3c..d6ed64e6e 100644
 +        assertEquals(EPOCH, nearSwapQuote(response.copy(quote = response.quote.copy(deadline = later))).deadline)
 +        val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
 +        assertEquals(EPOCH, nearSwapQuote(extended).deadline)
++        val bothLater = extended.copy(quote = response.quote.copy(deadline = later))
++        assertEquals(EPOCH, nearSwapQuote(bothLater).copy(requestedDeadline = EPOCH).deadline)
 +    }
 +
 +    @Test
@@ -128807,10 +128831,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..d38609817
+index 000000000..e2e0ebee2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,505 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -129173,6 +129197,17 @@ index 000000000..d38609817
 +            store.clear()
 +        }
 +        verify(exactly = 0) { router.forward(any()) }
++    }
++
++    @Test
++    fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
++        val report = status(SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
++        val stale = SwapQuoteStatusData(report, isLoading = false, error = IllegalStateException("unavailable"))
++        val screen = state(data(sent, swapMetadata(SwapStatus.PENDING), stale))
++        val button = assertNotNull(screen.primaryButton)
++        assertEquals(stringRes(R.string.private_refresh_swap), button.text)
++        button.onClick()
++        verify(exactly = 1) { reload.requestReload() }
 +    }
 +
 +    @Test

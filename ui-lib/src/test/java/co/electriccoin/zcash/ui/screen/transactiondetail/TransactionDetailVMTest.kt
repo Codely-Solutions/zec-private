@@ -363,6 +363,17 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
+        val report = status(SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val stale = SwapQuoteStatusData(report, isLoading = false, error = IllegalStateException("unavailable"))
+        val screen = state(data(sent, swapMetadata(SwapStatus.PENDING), stale))
+        val button = assertNotNull(screen.primaryButton)
+        assertEquals(stringRes(R.string.private_refresh_swap), button.text)
+        button.onClick()
+        verify(exactly = 1) { reload.requestReload() }
+    }
+
+    @Test
     fun failedFundingUsesTheSameOutcomeInTheHeaderAndBadge() = runTest(dispatcher) {
         val rejected = SendTransaction.Failed(
             sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient,

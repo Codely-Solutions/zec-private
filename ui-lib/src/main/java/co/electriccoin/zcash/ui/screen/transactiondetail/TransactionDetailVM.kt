@@ -418,6 +418,12 @@ class TransactionDetailVM(
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
+        if (data.swap?.status?.status == INCOMPLETE_DEPOSIT) {
+            return ButtonState(
+                text = stringRes(R.string.private_refresh_swap),
+                onClick = { data.reloadHandle.requestReload() },
+            )
+        }
         val supportButton =
             getSwapMessage.getButton(data.swap?.status) {
                 onContactSupport(it)
