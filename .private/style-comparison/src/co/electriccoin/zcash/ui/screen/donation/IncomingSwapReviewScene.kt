@@ -18,7 +18,8 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 /** Synthetic saved state with inert actions; production state transitions have JVM coverage. */
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
-    if (screen !in setOf("incoming-saved-pending", "incoming-saved-completed")) return false
+    if (screen !in setOf("incoming-short", "incoming-saved-pending", "incoming-saved-completed")) return false
+    val short = screen == "incoming-short"
     val completed = screen == "incoming-saved-completed"
     val empty = TransactionDetailInfoRowState(stringRes(""), message = null)
     SwapDetailView(
@@ -35,10 +36,21 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
             quoteHeader = SwapQuoteHeaderState(null, null),
             status = TransactionDetailSwapStatusRowState(
                 title = stringRes(R.string.private_swap_saved_status),
-                status = if (completed) SwapStatus.SUCCESS else SwapStatus.PENDING,
+                status = if (short) SwapStatus.INCOMPLETE_DEPOSIT else if (completed) SwapStatus.SUCCESS else SwapStatus.PENDING,
                 mode = TransactionDetailSwapStatusRowState.Mode.SWAP_INTO_ZEC,
             ),
-            depositTo = TransactionDetailInfoRowState(
+            minimumDeposit = if (short) TransactionDetailInfoRowState(
+                stringRes(R.string.private_minimum_deposit), stringRes("0.0995 BTC").withStyle()
+            ) else null,
+            refresh = if (short) ButtonState(stringRes(R.string.private_refresh_swap)) else null,
+            depositTo = if (short) TransactionDetailInfoRowState(
+                stringRes(R.string.private_past_deposit),
+                co.electriccoin.zcash.ui.design.util.stringResByAddress(
+                    "demo0123456789012345678901234567890123456789", co.electriccoin.zcash.ui.design.util.Ellipsize.NONE
+                ),
+                trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+                onClick = {}
+            ) else TransactionDetailInfoRowState(
                 stringRes(R.string.swapToZec_depositTo), stringRes("Sample deposit").withStyle()
             ),
             recipient = empty,
@@ -47,11 +59,19 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
             timestamp = TransactionDetailInfoRowState(
                 stringRes(R.string.private_swap_saved_update), stringRes("20 November 2026, 12:00").withStyle()
             ),
-            message = null,
+            message = if (short) co.electriccoin.zcash.ui.design.component.ZashiMessageState(
+                title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+                text = co.electriccoin.zcash.ui.design.util.styledStringResource(
+                    R.string.transaction_detail_info_incomplete_deposit_message,
+                    co.electriccoin.zcash.ui.design.util.StyledStringStyle(),
+                    stringRes("0.0001 BTC").withStyle(), stringRes("12:00").withStyle(),
+                ),
+                type = co.electriccoin.zcash.ui.design.component.ZashiMessageState.Type.WARNING
+            ) else null,
             errorFooter = null,
-            infoFooter = stringRes(R.string.private_swap_refresh_unavailable),
+            infoFooter = if (short) null else stringRes(R.string.private_swap_refresh_unavailable),
             primaryButton = ButtonState(
-                text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
+                text = stringRes(if (short) R.string.errorPage_action_contactSupport else co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
                 onClick = {}, style = ButtonStyle.SECONDARY,
             ),
             onBack = {},

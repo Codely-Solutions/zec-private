@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.design.component.*
 import co.electriccoin.zcash.ui.design.util.*
 import co.electriccoin.zcash.ui.screen.swap.quote.*
+import co.electriccoin.zcash.ui.screen.swap.orconfirmation.*
 import co.electriccoin.zcash.ui.screen.transactiondetail.*
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 
@@ -18,7 +19,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
-        "sprint-mapper-crosspay", "sprint-mapper-missing", "price-normal" -> {
+        "deposit-review", "deposit-fund", "sprint-mapper-crosspay", "sprint-mapper-missing", "price-normal" -> {
             val now = kotlin.time.Clock.System.now()
             val account = co.electriccoin.zcash.ui.common.model.ZodlAccount(
                 sdkAccount = cash.z.ecc.android.sdk.model.Account.new(cash.z.ecc.android.sdk.model.AccountUuid.new(ByteArray(16))),
@@ -32,14 +33,17 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             )
             val destination = origin.copy(tokenTicker = "BTC", tokenName = stringRes("Bitcoin"), tokenIcon = btc.bigIcon,
                 assetId = "synthetic-btc", blockchain = co.electriccoin.zcash.ui.common.model.SwapBlockchain("btc", stringRes("Bitcoin"), btc.smallIcon))
+            val deposit = screen.startsWith("deposit-")
             val quote = object : co.electriccoin.zcash.ui.common.model.SwapQuote {
-                override val originAsset = origin
-                override val destinationAsset = destination
+                override val originAsset = if (deposit) destination else origin
+                override val destinationAsset = if (deposit) origin else destination
                 override val depositAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("Synthetic deposit")
                 override val destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("Synthetic destination")
                 override val refundAddress = depositAddress
                 override val provider = "synthetic"
-                override val mode = if (screen == "price-normal") SwapMode.EXACT_INPUT else SwapMode.EXACT_OUTPUT
+                override val minimumAmountIn = if (deposit) java.math.BigDecimal("0.09950000") else null
+                override val minimumAmountOut = if (deposit) java.math.BigDecimal("0.00013100") else null
+                override val mode = if (deposit) SwapMode.FLEX_INPUT else if (screen == "price-normal") SwapMode.EXACT_INPUT else SwapMode.EXACT_OUTPUT
                 override val amountIn = java.math.BigDecimal("10000000")
                 override val amountInFormatted = java.math.BigDecimal("0.1")
                 override val amountInUsd = java.math.BigDecimal("10")
@@ -58,7 +62,26 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             } else {
                 null
             }
-            SwapQuoteView(
+            if (screen == "deposit-fund") {
+                ORSwapConfirmationView(
+                    ORSwapConfirmationState(
+                        onBack = onBack,
+                        info = IconButtonState(R.drawable.ic_info) {},
+                        bigIcon = btc.bigIcon,
+                        smallIcon = btc.smallIcon,
+                        amount = stringRes("0.1"),
+                        amountFiat = stringRes("$10"),
+                        onAmountClick = {},
+                        qr = "Synthetic deposit",
+                        address = stringResByAddress("Synthetic deposit"),
+                        copyButton = BigIconButtonState(stringRes("Copy"), R.drawable.ic_copy) {},
+                        shareButton = BigIconButtonState(stringRes("Share QR"), R.drawable.ic_qr_code_other) {},
+                        footer = stringRes("BTC · Bitcoin").withStyle(),
+                        primaryButton = ButtonState(stringRes(R.string.swapToZec_sentTheFunds)),
+                        minimumDeposit = quote.minimumDepositInfo(),
+                    )
+                )
+            } else SwapQuoteView(
                 SwapQuoteVMMapper().createState(SwapQuoteInternalState(null, quote, account), onBack, {}, {}, priceCheck)
             )
         }

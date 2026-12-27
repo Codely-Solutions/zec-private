@@ -97,9 +97,9 @@ class SwapSupportMapper {
         }
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
-        val deposited = quoteStatus.depositedAmountFormatted
+        val deposited = quoteStatus.depositedAmountFormatted?.takeIf { it.signum() > 0 }
         val minimum = quoteStatus.minimumAmountIn?.takeIf { it <= quoteStatus.quotedAmountIn }
-        if (deposited == null || deposited.signum() <= 0 || minimum == null || deposited >= minimum) {
+        if (deposited == null || minimum == null || deposited >= minimum) {
             return ZashiMessageState(
                 title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
                 text = styledStringResource(R.string.incomplete_deposit_check_status),

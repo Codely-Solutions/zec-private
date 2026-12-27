@@ -48403,7 +48403,7 @@ index b7227e48f..71d1dc349 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..a9fd43919 100644
+index befe3b652..232a1fd0c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -48421,9 +48421,9 @@ index befe3b652..a9fd43919 100644
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
 -                .coerceAtLeast(BigDecimal.ZERO)
 -
-+        val deposited = quoteStatus.depositedAmountFormatted
++        val deposited = quoteStatus.depositedAmountFormatted?.takeIf { it.signum() > 0 }
 +        val minimum = quoteStatus.minimumAmountIn?.takeIf { it <= quoteStatus.quotedAmountIn }
-+        if (deposited == null || deposited.signum() <= 0 || minimum == null || deposited >= minimum) {
++        if (deposited == null || minimum == null || deposited >= minimum) {
 +            return ZashiMessageState(
 +                title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
 +                text = styledStringResource(R.string.incomplete_deposit_check_status),
