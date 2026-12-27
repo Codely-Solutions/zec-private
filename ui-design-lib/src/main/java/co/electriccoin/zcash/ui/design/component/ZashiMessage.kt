@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -67,7 +68,7 @@ fun ZashiMessage(state: ZashiMessageState) {
                 )
                 Spacer(8.dp)
                 Text(
-                    text = state.text.getValue(),
+                    text = state.visibleText(LocalBalancesAvailable.current).getValue(),
                     style = ZashiTypography.textXs,
                     color =
                         when (state.type) {
@@ -84,8 +85,12 @@ fun ZashiMessage(state: ZashiMessageState) {
 data class ZashiMessageState(
     val title: StringResource,
     val text: StyledStringResource,
-    val type: Type
+    val type: Type,
+    val hiddenText: StyledStringResource? = null,
 ) {
+    fun visibleText(balancesAvailable: Boolean): StyledStringResource =
+        if (balancesAvailable) text else hiddenText ?: text
+
     enum class Type {
         INFO,
         WARNING,

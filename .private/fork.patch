@@ -36276,6 +36276,23 @@ index 6742c1802..59d7d81e9 100644
 @@ -209 +215 @@ fun Modifier.zashiFrostSource(hazeState: HazeState): Modifier =
 -    if (hazeState.blurEnabled) {
 +    if (isZashiFrostBlurEnabled()) {
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiMessage.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiMessage.kt
+index 51f65a87e..deb61bd8b 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiMessage.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiMessage.kt
+@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -70 +71 @@ fun ZashiMessage(state: ZashiMessageState) {
+-                    text = state.text.getValue(),
++                    text = state.visibleText(LocalBalancesAvailable.current).getValue(),
+@@ -87 +88,2 @@ data class ZashiMessageState(
+-    val type: Type
++    val type: Type,
++    val hiddenText: StyledStringResource? = null,
+@@ -88,0 +91,3 @@ data class ZashiMessageState(
++    fun visibleText(balancesAvailable: Boolean): StyledStringResource =
++        if (balancesAvailable) text else hiddenText ?: text
++
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
 index f3f682346..51df6d433 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiNumberTextField.kt
@@ -48405,7 +48422,7 @@ index b7227e48f..71d1dc349 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..f8e6b8991 100644
+index befe3b652..92d9e49fa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -48439,6 +48456,8 @@ index befe3b652..f8e6b8991 100644
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
 +                    maxDecimals = quoteStatus.originAsset.decimals)
+@@ -123,0 +132 @@ class SwapSupportMapper {
++            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt
 new file mode 100644
 index 000000000..be28db8b8
@@ -99819,10 +99838,10 @@ index 000000000..bbf3c95c0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
-index 000000000..163f5bd6f
+index 000000000..5f5dc00b2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,63 @@
 +package co.electriccoin.zcash.ui.common.mapper
 +
 +import co.electriccoin.zcash.ui.R
@@ -99875,6 +99894,10 @@ index 000000000..163f5bd6f
 +        }
 +        val message = assertNotNull(SwapSupportMapper().getMessage(quoteStatus))
 +        val text = message.text as StyledStringResource.ByResource
++        val hidden = message.visibleText(balancesAvailable = false) as StyledStringResource.ByResource
++        assertEquals(R.string.incomplete_deposit_check_status, hidden.resource)
++        assertEquals(0, hidden.args.size)
++        assertEquals(text, message.visibleText(balancesAvailable = true))
 +        val required = text.args.first() as StyledStringResource.ByStringResource
 +        assertEquals(
 +            stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),

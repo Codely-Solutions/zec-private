@@ -50,6 +50,10 @@ class SwapSupportMapperTest {
         }
         val message = assertNotNull(SwapSupportMapper().getMessage(quoteStatus))
         val text = message.text as StyledStringResource.ByResource
+        val hidden = message.visibleText(balancesAvailable = false) as StyledStringResource.ByResource
+        assertEquals(R.string.incomplete_deposit_check_status, hidden.resource)
+        assertEquals(0, hidden.args.size)
+        assertEquals(text, message.visibleText(balancesAvailable = true))
         val required = text.args.first() as StyledStringResource.ByStringResource
         assertEquals(
             stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),

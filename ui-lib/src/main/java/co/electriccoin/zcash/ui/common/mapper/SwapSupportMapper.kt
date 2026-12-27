@@ -129,6 +129,7 @@ class SwapSupportMapper {
                 stringResByDateTime(deadline, true).withStyle(style),
             ),
             type = ZashiMessageState.Type.WARNING,
+            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
         )
     }
 
