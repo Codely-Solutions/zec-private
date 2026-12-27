@@ -286,17 +286,19 @@
     "Payment and Keystone QR scans share camera handling while keeping their separate rules for repeated frames."
   ],
   "v1.2.0-private.64": [
-    "On software accounts, tap Review max from shielded funds to review how much shielded ZEC you can send after the fee. Check the amount and recipient before approving.",
-    "Copy a payment link from Request and paste it from the QR menu in Send. You can open a QR image without a rear camera. Anyone with the link or QR code can read its memo.",
-    "Send checks exact ZEC amounts and warns about public recipients and public inputs. Balances now include public post-quantum coins and locked notes, with spending restrictions shown separately.",
-    "Choose Tor for an immediate Orchard migration and its retries without changing wallet settings. Review the connection, amount and fees before moving a remaining balance. Scheduled transfers wait after sync activity.",
-    "Ledger and Keystone signing requests stay tied to the approved payment and account. Interrupted Keystone migrations retain the reviewed schedule and connection choice.",
-    "Swap and CrossPay check asset precision, fees and deposit instructions before funding. Review the deposit address and privacy warnings. If a deposit looks incomplete, check its status before sending more.",
-    "Search Activity by transaction ID, deposit address or displayed amount. Choose a UTC year for CSV exports. Reopening a protected export after the wallet closes requires fresh approval.",
-    "If you do not know your wallet birthday, choose the earliest supported scan height during recovery. A longer scan can take more time.",
-    "Leaving backup or viewing key screens hides sensitive data. The wallet tries to clear sensitive clipboard copies when they still match. Diagnostic reports include less device and error detail.",
-    "If the first exchange rate lookup fails, retry from Home. Server checks respect pinned servers and show connection errors. OHTTP remains optional. Pending payments can retry through a new selection if the original server was never recorded.",
-    "Account switches clear stale payment, swap and recovery details. Removing a view-only account shows its name and explains how to add it back.",
-    "Improved Spanish translations, screen reader labels and large-text layouts for payment and recovery screens."
+    "**Ask a friend for 0.5 ZEC.** Open **Receive → Request**, enter 0.5 ZEC and tap **Copy payment link**. Send it in a message. Anyone with the link or QR code can read any note you include.",
+    "**Pay from a message.** No second screen needed. Copy the payment link, open **Send** and tap the QR icon beside the address, then **Paste link**. Check the address and amount before approving. You can also open a saved QR image.",
+    "**Send your full private balance.** The wallet works out the fee for you. In **Send**, tap **Review max from shielded funds** to see how much the recipient will get. Available for wallets that sign on your phone.",
+    "**Find a payment by amount.** Search **Activity** for the amount you remember, a transaction ID or a swap deposit address.",
+    "**Restore a wallet without knowing when you created it.** Choose the earliest starting point during recovery. Scanning more history takes longer.",
+    "**Export a year of transactions.** In **Advanced Settings → Data Export**, choose a year for your CSV file. Years follow UTC. After the wallet closes, you must unlock protected exports again.",
+    "**See when a payment could reveal information.** Send checks the exact amount and warns when you pay a public address or use public funds. Balances show locked funds and public post-quantum coins, with spending limits explained separately.",
+    "**Check a swap before sending funds.** Swap and CrossPay check decimal places, fees and deposit instructions. If a deposit looks incomplete, check its status before sending more.",
+    "**Keep sensitive details private.** Leaving backup or viewing key screens hides their contents. The wallet tries to clear sensitive text you copied if it is still on the clipboard. Reports include fewer device and error details.",
+    "**Switch accounts safely.** Switching clears old payment, swap and recovery details. Before you remove a view-only account, the wallet shows which one and how to add it back.",
+    "**Use Tor just for a move to Orchard.** You can route an immediate transfer and its retries through Tor without changing your usual connection. Scheduled transfers wait after syncing.",
+    "**Ledger and Keystone** keep the payment tied to the account you approved. Keystone remembers the schedule and connection if a move to Orchard is interrupted.",
+    "**Retry a failed exchange rate lookup from Home.** The wallet checks the server you selected and shows connection errors. OHTTP stays optional. A pending payment can retry through a newly selected server if the wallet never saved the original one.",
+    "**Easier reading.** Payment and recovery screens have improved Spanish translations, screen reader labels and large-text layouts."
   ]
 }
