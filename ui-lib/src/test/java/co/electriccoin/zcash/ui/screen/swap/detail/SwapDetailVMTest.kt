@@ -21,7 +21,9 @@ import co.electriccoin.zcash.ui.common.usecase.SwapData
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
@@ -317,6 +319,7 @@ class SwapDetailVMTest {
         runCurrent()
 
         assertEquals(previous.transactionHeader, harness.state().transactionHeader)
+        assertEquals(stringResByAddress("test-zec-recipient", Ellipsize.NONE), previous.recipient.message)
         assertEquals(previous.recipient.message, harness.state().recipient.message)
         assertNotNull(previous.recipient.onClick).invoke()
         verify(exactly = 0) { harness.clipboard(any()) }

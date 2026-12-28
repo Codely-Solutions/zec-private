@@ -32,9 +32,11 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
@@ -215,7 +217,7 @@ class TransactionDetailVMTest {
             recipient = WalletAddress.Unified.new("fixture-deposit")
         )
         val detail = state(payment)
-        assertNotNull(assertIs<SendSwapState>(detail.info).depositAddress)
+        assertEquals(stringResByAddress("fixture-deposit", Ellipsize.NONE), assertIs<SendSwapState>(detail.info).depositAddress)
         assertNull(detail.primaryButton)
         assertFalse(payment.canSendAgain)
     }
@@ -230,6 +232,7 @@ class TransactionDetailVMTest {
         val swap = SwapQuoteStatusData(status(SwapStatus.SUCCESS, zec, destination), isLoading = false)
         val detail = state(data(sent.copy(fee = null), metadata, swap))
         val info = assertIs<SendSwapState>(detail.info)
+        assertEquals(stringResByAddress("fixture-recipient", Ellipsize.NONE), info.recipientAddress)
         assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.totalFees)
         assertNull(info.donationBasisZec)
     }

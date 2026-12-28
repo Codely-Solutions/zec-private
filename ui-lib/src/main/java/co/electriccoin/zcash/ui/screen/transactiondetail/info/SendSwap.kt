@@ -95,6 +95,7 @@ fun SendSwap(
                     if (state.refundedAmount != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(
+                            stacked = true,
                             modifier = Modifier.fillMaxWidth(),
                             state =
                                 TransactionDetailInfoRowState(
@@ -106,6 +107,7 @@ fun SendSwap(
                     if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(
+                            stacked = true,
                             modifier = Modifier.fillMaxWidth(),
                             state =
                                 TransactionDetailInfoRowState(
@@ -129,6 +131,7 @@ fun SendSwap(
                     )
                     ZashiHorizontalDivider(thickness = 2.dp)
                     TransactionDetailInfoRow(
+                        stacked = true,
                         modifier = Modifier.fillMaxWidth(),
                         state =
                             TransactionDetailInfoRowState(
@@ -154,6 +157,7 @@ fun SendSwap(
                     }
                     ZashiHorizontalDivider(thickness = 2.dp)
                     TransactionDetailInfoRow(
+                        stacked = true,
                         modifier = Modifier.fillMaxWidth(),
                         state =
                             TransactionDetailInfoRowState(

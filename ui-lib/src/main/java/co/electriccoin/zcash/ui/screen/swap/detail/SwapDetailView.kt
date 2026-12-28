@@ -174,15 +174,15 @@ fun SwapDetailView(
                                 }
                                 if (state.showLiveDetails && state.recipient.message != null) {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.recipient)
+                                    TransactionDetailInfoRow(state.recipient, stacked = true)
                                 }
                                 state.refundedAmount?.let {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it)
+                                    TransactionDetailInfoRow(it, stacked = true)
                                 }
                                 if (state.showLiveDetails) {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.totalFees)
+                                    TransactionDetailInfoRow(state.totalFees, stacked = true)
                                     ZashiHorizontalDivider()
                                     CompositionLocalProvider(LocalBalancesAvailable provides true) {
                                         TransactionDetailInfoRow(state.maxSlippage)

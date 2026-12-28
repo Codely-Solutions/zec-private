@@ -10,6 +10,7 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
@@ -220,9 +221,9 @@ class TransactionDetailVM(
                                     originAsset = swap.originAsset,
                                     destinationAsset = swap.destinationAsset
                                 ),
-                            depositAddress = address?.let { stringResByAddress(it) },
+                            depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
                             totalFees = createFeeStringRes(transaction),
-                            recipientAddress = recipient?.let { stringResByAddress(it) },
+                            recipientAddress = recipient?.let { stringResByAddress(it, Ellipsize.NONE) },
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),

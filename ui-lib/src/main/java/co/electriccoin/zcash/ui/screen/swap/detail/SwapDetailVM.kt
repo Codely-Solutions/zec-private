@@ -184,7 +184,7 @@ class SwapDetailVM(
         val destinationAddress = swapData.data.recipientAddress
         return TransactionDetailInfoRowState(
             title = stringRes(R.string.swapAndPay_recipient),
-            message = destinationAddress?.let { stringResByAddress(it) },
+            message = destinationAddress?.let { stringResByAddress(it, Ellipsize.NONE) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
             onClick = destinationAddress?.let { address -> copyDisplayed(address) }
         )

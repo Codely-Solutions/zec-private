@@ -127,7 +127,11 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                             btc,
                         ),
                         depositAddress = stringRes("Synthetic deposit").withStyle(), totalFees = stringRes("0.0001 ZEC"),
-                        recipientAddress = stringRes("Synthetic recipient").withStyle(), transactionId = stringRes("abab…abab"),
+                        recipientAddress = co.electriccoin.zcash.ui.design.util.stringResByAddress(
+                            "demoRecipient" + "1234567890".repeat(5) + "end789",
+                            co.electriccoin.zcash.ui.design.util.Ellipsize.NONE
+                        ),
+                        transactionId = stringRes("abab…abab"),
                         refundedAmount = if (screen == "sprint-no-refund") null else stringRes(if (refunded) "0.01 ZEC" else "0.0002 ZEC"),
                         onTransactionIdClick = {}, onRecipientAddressClick = {},
                         maxSlippage = stringRes("0.5%"), note = null, isSlippageRealized = true,
