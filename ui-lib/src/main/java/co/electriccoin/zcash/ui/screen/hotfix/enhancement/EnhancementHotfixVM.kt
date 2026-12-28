@@ -25,6 +25,7 @@ class EnhancementHotfixVM(
 ) : ViewModel() {
     private var text = ""
     private var request: Job? = null
+    private var exit: Job? = null
     private var revision = 0L
     private val content: MutableStateFlow<EphemeralHotfixState> = MutableStateFlow(render())
     val state = content.asStateFlow()
@@ -46,13 +47,14 @@ class EnhancementHotfixVM(
 
     private fun onBack() {
         val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
+        if (exit?.isActive == true) return
         request?.cancel()
-        navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
+        exit = navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
     }
 
     private fun refresh(id: String) {
         val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
-        if (request?.isActive == true || !validTransactionId(id.trim())) return
+        if (exit?.isActive == true || request?.isActive == true || !validTransactionId(id.trim())) return
         request = viewModelScope.launch {
             content.value = render(loading = true)
             try {

@@ -75672,7 +75672,7 @@ index 4f3cef0c6..112379dd9 100644
 +fun EnhancementHotfixScreen(entry: NavBackStackEntry) {
 +    val vm = koinViewModel<EnhancementHotfixVM> { parametersOf(entry.id) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
-index 1c8689431..4119fffab 100644
+index 1c8689431..fed0c7531 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
 @@ -5 +5 @@ import androidx.lifecycle.viewModelScope
@@ -75700,14 +75700,15 @@ index 1c8689431..4119fffab 100644
 @@ -23 +24 @@ class EnhancementHotfixVM(
 -    private val fixEnhancement: FixEnhancementUseCase
 +    private val fixEnhancement: FixEnhancementUseCase,
-@@ -25 +26,5 @@ class EnhancementHotfixVM(
+@@ -25 +26,6 @@ class EnhancementHotfixVM(
 -    private val text = MutableStateFlow<String?>(null)
 +    private var text = ""
 +    private var request: Job? = null
++    private var exit: Job? = null
 +    private var revision = 0L
 +    private val content: MutableStateFlow<EphemeralHotfixState> = MutableStateFlow(render())
 +    val state = content.asStateFlow()
-@@ -27,33 +32,12 @@ class EnhancementHotfixVM(
+@@ -27,33 +33,12 @@ class EnhancementHotfixVM(
 -    private val isError = MutableStateFlow(false)
 -
 -    val state: StateFlow<EphemeralHotfixState?> =
@@ -75753,19 +75754,20 @@ index 1c8689431..4119fffab 100644
 +            },
 +            onRefresh = { if (version == revision && notice != R.string.private_tx_requested) refresh(text) },
 +            onBack = ::onBack,
-@@ -60,0 +45,7 @@ class EnhancementHotfixVM(
+@@ -60,0 +46,8 @@ class EnhancementHotfixVM(
 +    }
 +
 +    private fun onBack() {
 +        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
++        if (exit?.isActive == true) return
 +        request?.cancel()
-+        navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
++        exit = navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
 +    }
-@@ -62 +53,18 @@ class EnhancementHotfixVM(
+@@ -62 +55,18 @@ class EnhancementHotfixVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun refresh(id: String) {
 +        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
-+        if (request?.isActive == true || !validTransactionId(id.trim())) return
++        if (exit?.isActive == true || request?.isActive == true || !validTransactionId(id.trim())) return
 +        request = viewModelScope.launch {
 +            content.value = render(loading = true)
 +            try {
@@ -75781,7 +75783,7 @@ index 1c8689431..4119fffab 100644
 +        }
 +    }
 +}
-@@ -64 +72,27 @@ class EnhancementHotfixVM(
+@@ -64 +74,27 @@ class EnhancementHotfixVM(
 -    private fun onFetchDataClick() = viewModelScope.launch { fixEnhancement(text.value.orEmpty()) }
 +internal fun transactionRefreshState(
 +    text: String,
@@ -123526,10 +123528,10 @@ index 000000000..72b2b62fc
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
 new file mode 100644
-index 000000000..bbd928de0
+index 000000000..683cb560a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,143 @@
 +package co.electriccoin.zcash.ui.screen.hotfix.enhancement
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -123546,22 +123548,23 @@ index 000000000..bbd928de0
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
-+import kotlinx.coroutines.CompletableDeferred
-+import kotlinx.coroutines.Dispatchers
-+import kotlinx.coroutines.ExperimentalCoroutinesApi
-+import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.launch
-+import kotlinx.coroutines.test.StandardTestDispatcher
-+import kotlinx.coroutines.test.resetMain
-+import kotlinx.coroutines.test.runCurrent
-+import kotlinx.coroutines.test.runTest
-+import kotlinx.coroutines.test.setMain
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class EnhancementHotfixVMTest {
@@ -123611,6 +123614,20 @@ index 000000000..bbd928de0
 +        runCurrent()
 +        assertFalse(state().button.isEnabled)
 +        assertEquals(stringRes(R.string.private_tx_requested), state().info)
++        verify(exactly = 1) { engine.enhanceTransaction(any()) }
++    }
++
++    @Test
++    fun backSuppressesRequestsUntilTheNavigatorRefusesTheExit() = runTest {
++        val vm = EnhancementHotfixVM("refresh", router, fix)
++        vm.state.value.address.onValueChange(id)
++        vm.state.value.onBack()
++        vm.state.value.button.onClick()
++        runCurrent()
++        verify(exactly = 0) { engine.enhanceTransaction(any()) }
++        advanceTimeBy(2_001)
++        vm.state.value.button.onClick()
++        runCurrent()
 +        verify(exactly = 1) { engine.enhanceTransaction(any()) }
 +    }
 +

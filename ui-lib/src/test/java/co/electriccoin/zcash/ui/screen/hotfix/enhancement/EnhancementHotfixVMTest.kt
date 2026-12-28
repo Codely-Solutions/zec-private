@@ -14,22 +14,23 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EnhancementHotfixVMTest {
@@ -79,6 +80,20 @@ class EnhancementHotfixVMTest {
         runCurrent()
         assertFalse(state().button.isEnabled)
         assertEquals(stringRes(R.string.private_tx_requested), state().info)
+        verify(exactly = 1) { engine.enhanceTransaction(any()) }
+    }
+
+    @Test
+    fun backSuppressesRequestsUntilTheNavigatorRefusesTheExit() = runTest {
+        val vm = EnhancementHotfixVM("refresh", router, fix)
+        vm.state.value.address.onValueChange(id)
+        vm.state.value.onBack()
+        vm.state.value.button.onClick()
+        runCurrent()
+        verify(exactly = 0) { engine.enhanceTransaction(any()) }
+        advanceTimeBy(2_001)
+        vm.state.value.button.onClick()
+        runCurrent()
         verify(exactly = 1) { engine.enhanceTransaction(any()) }
     }
 
