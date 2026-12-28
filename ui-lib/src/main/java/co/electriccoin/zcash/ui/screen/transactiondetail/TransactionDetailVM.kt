@@ -456,10 +456,9 @@ class TransactionDetailVM(
     }
 
     private fun liveDiagnostics(data: DetailedTransactionData): ButtonState? {
-        val report = data.swap?.status ?: return null
-        val address = report.depositAddress.address
-        if (address != data.transaction.recipient) return null
-        return getSwapMessage.getButton(report) { onContactSupport(data, address) }
+        val report = data.swap?.status?.takeIf { it.depositAddress.address == data.transaction.recipient }
+            ?: return null
+        return getSwapMessage.getButton(report) { onContactSupport(data, report.depositAddress.address) }
     }
 
     private fun onContactSupport(data: DetailedTransactionData, depositAddress: String) {
