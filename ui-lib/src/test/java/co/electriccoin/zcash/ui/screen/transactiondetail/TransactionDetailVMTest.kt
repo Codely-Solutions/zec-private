@@ -217,7 +217,10 @@ class TransactionDetailVMTest {
             recipient = WalletAddress.Unified.new("fixture-deposit")
         )
         val detail = state(payment)
-        assertEquals(stringResByAddress("fixture-deposit", Ellipsize.NONE), assertIs<SendSwapState>(detail.info).depositAddress)
+        assertEquals(
+            stringResByAddress("fixture-deposit", Ellipsize.NONE),
+            assertIs<SendSwapState>(detail.info).depositAddress
+        )
         assertNull(detail.primaryButton)
         assertFalse(payment.canSendAgain)
     }

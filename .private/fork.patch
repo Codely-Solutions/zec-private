@@ -132266,10 +132266,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..e14ebe1d2
+index 000000000..57a1fb2ed
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,579 @@
+@@ -0,0 +1,582 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -132489,7 +132489,10 @@ index 000000000..e14ebe1d2
 +            recipient = WalletAddress.Unified.new("fixture-deposit")
 +        )
 +        val detail = state(payment)
-+        assertEquals(stringResByAddress("fixture-deposit", Ellipsize.NONE), assertIs<SendSwapState>(detail.info).depositAddress)
++        assertEquals(
++            stringResByAddress("fixture-deposit", Ellipsize.NONE),
++            assertIs<SendSwapState>(detail.info).depositAddress
++        )
 +        assertNull(detail.primaryButton)
 +        assertFalse(payment.canSendAgain)
 +    }
