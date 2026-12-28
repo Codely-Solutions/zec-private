@@ -87,7 +87,8 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 totalFees = empty,
                 maxSlippage = empty,
                 timestamp = TransactionDetailInfoRowState(
-                    stringRes(R.string.private_swap_saved_update), stringRes("20 November 2026, 12:00").withStyle()
+                    stringRes(if (withIds) R.string.private_swap_provider_update else R.string.private_swap_saved_update),
+                    stringRes("20 November 2026, 12:00").withStyle()
                 ),
                 message = if (providerFailure) {
                     co.electriccoin.zcash.ui.design.component.ZashiMessageState(

@@ -9,7 +9,9 @@ interface SwapQuoteStatus {
     val depositAddress: SwapAddress
     val destinationAddress: SwapAddress
 
+    /** Quote creation can precede the deposit by hours. */
     val timestamp: Instant
+    val statusUpdatedAt: Instant? get() = null
     val deadline: kotlin.time.Instant
 
     val status: SwapStatus

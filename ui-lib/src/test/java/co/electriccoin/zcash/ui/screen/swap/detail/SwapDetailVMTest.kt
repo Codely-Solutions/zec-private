@@ -279,6 +279,25 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun swapDatesDistinguishProviderUpdatesFromQuotesAndSavedHistory() = runTest {
+        val quote = status(SwapStatus.SUCCESS)
+        val latest = status(SwapStatus.SUCCESS)
+        every { latest.statusUpdatedAt } returns Instant.ofEpochSecond(3600)
+        fun live(report: SwapQuoteStatus) = SwapQuoteStatusData(status = report, isLoading = false)
+        val details = harness(live(quote))
+        val created = details.state().timestamp
+        assertEquals(stringRes(R.string.private_swap_quote_created), created.title)
+        details.emit(live(latest))
+        runCurrent()
+        val updated = details.state().timestamp
+        assertEquals(stringRes(R.string.private_swap_provider_update), updated.title)
+        assertNotEquals(created.message, updated.message)
+        details.emit(SwapQuoteStatusData(savedMetadata = saved(SwapStatus.SUCCESS)))
+        runCurrent()
+        assertEquals(stringRes(R.string.private_swap_saved_update), details.state().timestamp.title)
+    }
+
+    @Test
     fun refreshingSavedDataKeepsItsAmountAndStatusVisible() = runTest {
         val saved = saved(SwapStatus.PROCESSING)
         val harness = harness(SwapQuoteStatusData(isLoading = true, savedMetadata = saved))
@@ -513,6 +532,7 @@ class SwapDetailVMTest {
         every { depositAddress } returns mockk { every { address } returns DEPOSIT }
         every { destinationAddress } returns mockk { every { address } returns "test-zec-recipient" }
         every { timestamp } returns Instant.EPOCH
+        every { statusUpdatedAt } returns null
         every { status } returns value
         every { isSlippageRealized } returns false
         every { maxSlippage } returns BigDecimal.ONE

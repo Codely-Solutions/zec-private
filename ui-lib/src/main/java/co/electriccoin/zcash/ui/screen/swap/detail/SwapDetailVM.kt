@@ -115,25 +115,7 @@ class SwapDetailVM(
                     recipient = createRecipientState(swapData),
                     totalFees = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
-                    timestamp =
-                        TransactionDetailInfoRowState(
-                            title = stringRes(
-                                if (swapData.status == null && hasDetails) {
-                                    R.string.private_swap_saved_update
-                                } else {
-                                    R.string.transactionHistory_timestamp
-                                }
-                            ),
-                            message =
-                                (swapData.status?.timestamp ?: swapData.savedMetadata?.lastUpdated)
-                                    ?.atZone(ZoneId.systemDefault())
-                                    ?.let {
-                                        stringResByDateTime(
-                                            zonedDateTime = it,
-                                            useFullFormat = true
-                                        )
-                                    }?.withStyle(),
-                        ),
+                    timestamp = swapData.updateTimeRow(),
                     message = getSwapMessage.getMessage(
                         swapData.status,
                         refreshFailed = swapData.error != null,
@@ -338,6 +320,21 @@ class SwapDetailVM(
             if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
+}
+
+private fun SwapData.updateTimeRow(): TransactionDetailInfoRowState {
+    val report = status
+    val updated = report?.statusUpdatedAt
+    val label = when {
+        updated != null -> R.string.private_swap_provider_update
+        report != null -> R.string.private_swap_quote_created
+        else -> R.string.private_swap_saved_update
+    }
+    val date = updated ?: report?.timestamp ?: savedMetadata?.lastUpdated
+    return TransactionDetailInfoRowState(
+        title = stringRes(label),
+        message = date?.atZone(ZoneId.systemDefault())?.let { stringResByDateTime(it, true).withStyle() },
+    )
 }
 
 private fun SwapData.isOutgoingAttempt() = savedMetadata?.hasFundingReservation == true

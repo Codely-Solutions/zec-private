@@ -95,6 +95,14 @@ data class NearSwapQuoteStatus(
 
     override val timestamp: Instant = response.quoteResponse.timestamp.toJavaInstant()
 
+    override val statusUpdatedAt: Instant? =
+        try {
+            java.time.OffsetDateTime.parse(response.updatedAt).toInstant()
+                .takeIf { it >= timestamp && it <= Instant.now() }
+        } catch (_: java.time.format.DateTimeParseException) {
+            null
+        }
+
     override val status: ModelSwapStatus
         get() =
             when (response.status) {

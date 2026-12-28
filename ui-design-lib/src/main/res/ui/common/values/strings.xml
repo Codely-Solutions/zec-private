@@ -997,7 +997,7 @@
     <string name="transactionHistory_timestamp">Timestamp</string>
     <string name="swapAndPay_refundInfo">The provider reports a refund. Check the wallet that owns your refund address. Fees may reduce the amount.</string>
     <string name="swapAndPay_refundTitle">Refund reported</string>
-    <string name="swapAndPay_processingMsg">Your swap has been delayed. Swaps typically complete in minutes but may take longer depending on market conditions.</string>
+    <string name="swapAndPay_processingMsg">The provider has not updated this swap’s status for at least an hour.</string>
     <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>
     <string name="swapAndPay_failedTitle">Swap Failed</string>
     <string name="swapAndPay_expiredMsg">If you sent funds, tap Refresh status to check what happened to your deposit. Otherwise, no action is needed.</string>
@@ -1487,6 +1487,8 @@
     <string name="private_refresh_swap">Refresh status</string>
     <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
+    <string name="private_swap_provider_update">Last provider update</string>
+    <string name="private_swap_quote_created">Quote created</string>
     <string name="private_swap_saved_update">Last saved update</string>
     <string name="private_swap_saved_output">Saved output</string>
     <string name="private_swap_refresh_unavailable">Status refresh unavailable.</string>

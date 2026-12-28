@@ -239,6 +239,26 @@ class NearSwapQuoteStatusTest {
         }
     }
 
+    @Test
+    fun anOldQuoteCanHaveARecentProcessingUpdate() {
+        val quote = nearSwapQuoteStatus(SwapStatus.PROCESSING, EPOCH + 1.hours)
+        val mapper = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper()
+        fun report(value: String) = quote.copy(response = quote.response.copy(updatedAt = value))
+        val recent = report(java.time.Instant.now().minusSeconds(30).toString())
+        assertNotNull(recent.statusUpdatedAt)
+        assertNull(mapper.getMessage(recent))
+        val old = report("1970-01-01T02:00:00+01:00")
+        assertEquals(java.time.Instant.ofEpochSecond(3600), old.statusUpdatedAt)
+        assertNotNull(mapper.getMessage(old))
+        assertNull(mapper.getMessage(old, refreshFailed = true))
+        for (invalid in listOf("", "invalid", "1969-12-31T23:59:00Z", "2999-01-01T00:00:00Z")) {
+            val swap = report(invalid)
+            assertNull(swap.statusUpdatedAt)
+            assertNull(mapper.getMessage(swap))
+            assertEquals(ModelSwapStatus.PROCESSING, swap.status)
+        }
+    }
+
     private fun nearSwapQuoteStatus(serverStatus: SwapStatus, deadline: Instant) =
         NearSwapQuoteStatus(
             response =

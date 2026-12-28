@@ -52,7 +52,7 @@ class SwapSupportMapper {
             }
 
             SwapStatus.PROCESSING -> {
-                if (isProcessingLongEnough(quoteStatus)) {
+                if (!refreshFailed && isOld(quoteStatus.statusUpdatedAt)) {
                     ZashiMessageState(
                         title = stringRes(R.string.swapToZec_swapProcessing),
                         text = styledStringResource(R.string.swapAndPay_processingMsg),
@@ -70,8 +70,9 @@ class SwapSupportMapper {
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
         quoteStatus?.let {
+            // Missing update times must not remove access to diagnostics for older swaps.
             val eligible = canRefresh(it.status) ||
-                (it.status == SwapStatus.PROCESSING && isProcessingLongEnough(it))
+                (it.status == SwapStatus.PROCESSING && isOld(it.statusUpdatedAt ?: it.timestamp))
             if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
         }
 
@@ -130,12 +131,8 @@ class SwapSupportMapper {
         )
     }
 
-    private fun isProcessingLongEnough(quoteStatus: SwapQuoteStatus): Boolean {
-        val now = Instant.now()
-        val timestamp = quoteStatus.timestamp
-        val duration = Duration.between(timestamp, now)
-        return duration.toMinutes() >= PROCESSING_SUPPORT_DELAY
-    }
+    private fun isOld(time: Instant?): Boolean =
+        time != null && Duration.between(time, Instant.now()).toMinutes() >= PROCESSING_SUPPORT_DELAY
 
     companion object {
         const val PROCESSING_SUPPORT_DELAY = 60

@@ -29,7 +29,11 @@ class ExactPaymentSettlementTest {
         }
         assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
         every { report.refundedFormatted } returns BigDecimal("0.1")
+        val recent = java.time.Instant.now()
+        every { report.statusUpdatedAt } returns recent
         val partial = saved.verifySettlement(report)
+        assertEquals(recent, partial.statusUpdatedAt)
+        assertEquals(null, co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(partial))
         assertEquals(SwapStatus.PROCESSING, partial.status)
         assertEquals(BigDecimal("0.1"), partial.refundedFormatted)
         every { report.quotedAmountOut } returns BigDecimal("1.5")
