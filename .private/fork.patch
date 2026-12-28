@@ -72534,7 +72534,7 @@ index 50cce4a54..04ea9c147 100644
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
-index f4fada113..13c51bf7f 100644
+index f4fada113..e5d5bb096 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
 @@ -31,0 +32 @@ import androidx.compose.runtime.getValue
@@ -72580,8 +72580,9 @@ index f4fada113..13c51bf7f 100644
 -            when (target) {
 -                is VKContentState.Qr -> QrContent(content = target)
 -                is VKContentState.Key -> KeyContent(content = target)
-@@ -243 +246,0 @@ private fun QrContent(content: VKContentState.Qr) {
+@@ -243 +247 @@ private fun QrContent(content: VKContentState.Qr) {
 -                background = Color.Unspecified,
++                background = if (content.isRevealed) Color.White else ZashiColors.Surfaces.bgSecondary,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt
 deleted file mode 100644
 index fb2115fbe..000000000
@@ -97328,7 +97329,7 @@ index 000000000..f4b12c791
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..b791964d5 100644
+index 5c72d78d5..be8f68585 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -97351,30 +97352,31 @@ index 5c72d78d5..b791964d5 100644
 @@ -71,0 +74,2 @@ class AccountDataSourceImplTest {
 +        sdkRows: List<Account> = listOf(sdkAccount),
 +        selected: MutableStateFlow<AccountUuid?> = MutableStateFlow(null),
-@@ -72,0 +77,5 @@ class AccountDataSourceImplTest {
+@@ -72,0 +77,6 @@ class AccountDataSourceImplTest {
 +        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
 +        beforeAddress: suspend (Int) -> Unit = {},
 +        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
 +        versions: MutableStateFlow<Long> = MutableStateFlow(0L),
 +        committed: MutableStateFlow<AccountUuid?> = selected,
-@@ -76 +85,2 @@ class AccountDataSourceImplTest {
++        roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
+@@ -76 +86,2 @@ class AccountDataSourceImplTest {
 -                every { accountsFlow } returns MutableStateFlow(listOf(sdkAccount))
-+                every { accountsFlow } returns MutableStateFlow(sdkRows)
-+                coEvery { getAccounts() } returns sdkRows
-@@ -78 +88,5 @@ class AccountDataSourceImplTest {
++                every { accountsFlow } returns roster
++                coEvery { getAccounts() } answers { roster.value }
+@@ -78 +89,5 @@ class AccountDataSourceImplTest {
 -                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
 +                every { supportsTPQSpending } returns true
 +                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
 +                    beforeAddress(addressRequests.size)
 +                    "unified-address-${addressRequests.size}"
 +                }
-@@ -81,0 +96 @@ class AccountDataSourceImplTest {
+@@ -81,0 +97 @@ class AccountDataSourceImplTest {
 +        engines.value = synchronizer
-@@ -84 +99,2 @@ class AccountDataSourceImplTest {
+@@ -84 +100,2 @@ class AccountDataSourceImplTest {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 +                every { this@mockk.synchronizer } returns engines
 +                every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === engines.value }
-@@ -88 +104,13 @@ class AccountDataSourceImplTest {
+@@ -88 +105,13 @@ class AccountDataSourceImplTest {
 -                every { uuid } returns MutableStateFlow(null)
 +                every { uuid } returns selected
 +                coEvery { getUUID() } answers { committed.value }
@@ -97389,7 +97391,7 @@ index 5c72d78d5..b791964d5 100644
 +                }
 +                every { revisions } returns versions
 +                every { revision } answers { versions.value }
-@@ -107,0 +136,168 @@ class AccountDataSourceImplTest {
+@@ -107,0 +137,168 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun hardwareSelectionRechecksOwnershipEvenBeforeTheNewAccountIsListed() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -97558,7 +97560,7 @@ index 5c72d78d5..b791964d5 100644
 +        }
 +    }
 +
-@@ -155,0 +352,75 @@ class AccountDataSourceImplTest {
+@@ -155,0 +353,122 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun emptyAccountListDoesNotDependOnEncryptedSelection() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -97604,6 +97606,53 @@ index 5c72d78d5..b791964d5 100644
 +    }
 +
 +    @Test
++    fun removalRetiresTheReceiverBeforeReplacementAddressesFinish() = runBlocking {
++        val removedId = AccountUuid.new(ByteArray(16) { 7 })
++        val removed = mockk<Account> {
++            every { accountUuid } returns removedId
++            every { keySource } returns "ledger"
++            every { ufvk } returns null
++            every { hdAccountIndex } returns null
++        }
++        val roster = MutableStateFlow(listOf(account, removed))
++        val selected = MutableStateFlow<AccountUuid?>(removedId)
++        val blocked = CompletableDeferred<Unit>()
++        val resume = CompletableDeferred<Unit>()
++        val source = dataSource(
++            MutableStateFlow(null),
++            selected = selected,
++            roster = roster,
++            addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
++            beforeAddress = {
++                if (it > 2) {
++                    blocked.complete(Unit)
++                    resume.await()
++                }
++            },
++        )
++        try {
++            withTimeout(5000L) {
++                val previous = source.getSelectedAccount()
++                assertEquals(removedId, previous.sdkAccount.accountUuid)
++                val owner = assertNotNull(source.confirmSelection(previous))
++                roster.value = listOf(account)
++                blocked.await()
++                val remaining = source.allAccounts.filterNotNull().first { it.size == 1 }.single()
++                assertTrue(remaining.isSelected)
++                assertEquals(accountUuid, remaining.sdkAccount.accountUuid)
++                assertFalse(owner.canOperate())
++                assertFalse(source.isCommittedSelection(previous))
++                assertTrue(source.isCommittedSelection(remaining))
++                resume.complete(Unit)
++                source.selectedAccount.filterNotNull().first { it.unifiedAddress == "unified-address-3" }
++            }
++        } finally {
++            resume.complete(Unit)
++        }
++        Unit
++    }
++
++    @Test
 +    fun onePreferenceObserverSelectsAcrossSoftwareAndLedgerTogether() = runBlocking {
 +        val hardware = AccountUuid.new(ByteArray(16) { 7 })
 +        val ledger = mockk<Account> {
@@ -97634,7 +97683,7 @@ index 5c72d78d5..b791964d5 100644
 +        }
 +    }
 +
-@@ -277,245 +547,0 @@ class AccountDataSourceImplTest {
+@@ -277,245 +595,0 @@ class AccountDataSourceImplTest {
 -
 -    @Test
 -    fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
@@ -119457,27 +119506,56 @@ index 32b7d3625..b00c067bb 100644
 +                shareText = shareText,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt
 new file mode 100644
-index 000000000..f3d5ffea7
+index 000000000..d690d45d3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,63 @@
 +package co.electriccoin.zcash.ui.screen.exportvk.detail
 +
 +import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.graphics.luminance
++import androidx.compose.ui.graphics.toPixelMap
++import androidx.compose.ui.test.captureToImage
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
++import co.electriccoin.zcash.spackle.AndroidApiVersion
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import io.mockk.every
++import io.mockk.mockkObject
++import io.mockk.unmockkObject
++import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
 +import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class ViewingKeyContentTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    @GraphicsMode(GraphicsMode.Mode.NATIVE)
++    fun unblurredFallbackKeepsTheRevealHintOnADarkSurface() {
++        mockkObject(AndroidApiVersion)
++        try {
++            every { AndroidApiVersion.isAtLeastS } returns false
++            compose.setContent {
++                ZcashTheme(appearanceMode = AppearanceMode.DARK) { ViewingKeyContent(VKDetailState.preview.content) }
++            }
++            compose.onNodeWithText("Reveal key").assertExists()
++            val pixels = compose.onNodeWithContentDescription("Hidden viewing key").captureToImage().toPixelMap()
++            val row = pixels.height / 2
++            assertTrue(pixels[pixels.width / 4, row].luminance() < 0.2f)
++        } finally {
++            unmockkObject(AndroidApiVersion)
++        }
++    }
 +
 +    @Test
 +    fun hidingDuringTabSwitchRemovesTheOutgoingKeyImmediately() {

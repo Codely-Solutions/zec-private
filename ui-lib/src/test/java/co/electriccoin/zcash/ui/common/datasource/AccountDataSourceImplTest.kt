@@ -79,11 +79,12 @@ class AccountDataSourceImplTest {
         engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
         versions: MutableStateFlow<Long> = MutableStateFlow(0L),
         committed: MutableStateFlow<AccountUuid?> = selected,
+        roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
     ): AccountDataSourceImpl {
         val synchronizer =
             mockk<Synchronizer> {
-                every { accountsFlow } returns MutableStateFlow(sdkRows)
-                coEvery { getAccounts() } returns sdkRows
+                every { accountsFlow } returns roster
+                coEvery { getAccounts() } answers { roster.value }
                 every { this@mockk.walletBalances } returns walletBalances
                 every { supportsTPQSpending } returns true
                 coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
@@ -391,6 +392,53 @@ class AccountDataSourceImplTest {
         assertTrue(visible.isSelected)
         assertNull(source.confirmSelection(visible))
         assertFalse(source.isCommittedSelection(visible))
+    }
+
+    @Test
+    fun removalRetiresTheReceiverBeforeReplacementAddressesFinish() = runBlocking {
+        val removedId = AccountUuid.new(ByteArray(16) { 7 })
+        val removed = mockk<Account> {
+            every { accountUuid } returns removedId
+            every { keySource } returns "ledger"
+            every { ufvk } returns null
+            every { hdAccountIndex } returns null
+        }
+        val roster = MutableStateFlow(listOf(account, removed))
+        val selected = MutableStateFlow<AccountUuid?>(removedId)
+        val blocked = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            selected = selected,
+            roster = roster,
+            addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
+            beforeAddress = {
+                if (it > 2) {
+                    blocked.complete(Unit)
+                    resume.await()
+                }
+            },
+        )
+        try {
+            withTimeout(5000L) {
+                val previous = source.getSelectedAccount()
+                assertEquals(removedId, previous.sdkAccount.accountUuid)
+                val owner = assertNotNull(source.confirmSelection(previous))
+                roster.value = listOf(account)
+                blocked.await()
+                val remaining = source.allAccounts.filterNotNull().first { it.size == 1 }.single()
+                assertTrue(remaining.isSelected)
+                assertEquals(accountUuid, remaining.sdkAccount.accountUuid)
+                assertFalse(owner.canOperate())
+                assertFalse(source.isCommittedSelection(previous))
+                assertTrue(source.isCommittedSelection(remaining))
+                resume.complete(Unit)
+                source.selectedAccount.filterNotNull().first { it.unifiedAddress == "unified-address-3" }
+            }
+        } finally {
+            resume.complete(Unit)
+        }
+        Unit
     }
 
     @Test

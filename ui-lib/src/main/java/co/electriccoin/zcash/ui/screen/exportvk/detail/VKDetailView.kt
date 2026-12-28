@@ -244,6 +244,7 @@ private fun QrContent(content: VKContentState.Qr) {
         qrSize = QR_SIZE,
         colors =
             QrCodeDefaults.colors(
+                background = if (content.isRevealed) Color.White else ZashiColors.Surfaces.bgSecondary,
                 border = Color.Unspecified
             ),
         contentPadding = PaddingValues(QR_CONTENT_PADDING)
