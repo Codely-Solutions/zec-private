@@ -60,7 +60,9 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth(),
                 state =
                     TransactionDetailSwapStatusRowState(
-                        title = stringRes(R.string.swapAndPay_status),
+                        title = stringRes(
+                            if (state.isSavedStatus) R.string.private_swap_saved_status else R.string.swapAndPay_status
+                        ),
                         status = state.status,
                         pendingLabel = state.pendingLabel,
                     )

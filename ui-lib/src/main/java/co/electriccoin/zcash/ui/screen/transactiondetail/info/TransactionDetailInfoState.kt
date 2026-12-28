@@ -41,6 +41,7 @@ data class SendSwapState(
     val donationBasisZec: String? = null,
     val pendingLabel: StringResource? = null,
     val diagnostics: ButtonState? = null,
+    val isSavedStatus: Boolean = false,
 ) : TransactionDetailInfoState
 
 data class SendTransparentState(

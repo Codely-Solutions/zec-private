@@ -124,13 +124,14 @@ class TransactionDetailVM(
                             )
                         },
                     errorFooter = createErrorFooter(transaction),
-                    infoFooter =
-                        stringRes(R.string.deposits_info)
-                            .takeIf {
-                                transaction.swap?.status?.status == PENDING &&
-                                    (info as? SendSwapState)?.status == PENDING &&
-                                    transaction.metadata.swapMetadata?.fundingNotSubmitted != true
-                            }
+                    infoFooter = when {
+                        info !is SendSwapState -> null
+                        transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
+                        transaction.swap?.status?.status == PENDING && info.status == PENDING &&
+                            transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
+                            stringRes(R.string.deposits_info)
+                        else -> null
+                    }
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -204,6 +205,8 @@ class TransactionDetailVM(
                         }
                         SendSwapState(
                             status = outcome,
+                            isSavedStatus = outcome != null && (live == null || swap.error != null) &&
+                                outcome == saved?.recordedStatus,
                             pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
                             message = getSwapMessage.getMessage(swap.status, refreshFailed = swap.error != null),
                             diagnostics = expandedDiagnostics(transaction, swap),

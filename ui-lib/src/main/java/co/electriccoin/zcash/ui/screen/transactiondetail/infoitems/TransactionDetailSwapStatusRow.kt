@@ -51,7 +51,6 @@ fun TransactionDetailSwapStatusRow(
     ) {
         Text(
             modifier = Modifier.weight(1f),
-            maxLines = 1,
             text = state.title.getValue(),
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textTertiary

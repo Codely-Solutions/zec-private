@@ -55,6 +55,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -426,7 +427,10 @@ class TransactionDetailVMTest {
     @Test
     fun providerFailureKeepsDiagnosticsAndRefreshesWithoutSendingAgain() = runTest(dispatcher) {
         val remote = status(SwapStatus.FAILED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
-        val state = state(data(sent, swapMetadata(SwapStatus.PENDING), SwapQuoteStatusData(remote, false)))
+        val initial = data(sent, swapMetadata(SwapStatus.FAILED), SwapQuoteStatusData(remote, false))
+        val upstream = MutableStateFlow(initial)
+        val vm = viewModel(initial, upstream)
+        val state = withTimeout(10_000) { vm.state.first { it.info != null } }
         assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header.title)
         assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
         val info = assertIs<SendSwapState>(state.info)
@@ -440,6 +444,24 @@ class TransactionDetailVMTest {
         refresh.onClick()
         verify(exactly = 0) { router.forward(any()) }
         verify(exactly = 1) { reload.requestReload() }
+        assertFalse(info.isSavedStatus)
+        upstream.value = initial.copy(swap = SwapQuoteStatusData())
+        val loading = withTimeout(10_000) { vm.state.first { it.infoFooter != null } }
+        assertEquals(stringRes(R.string.private_swap_refreshing), loading.infoFooter)
+        assertTrue(assertIs<SendSwapState>(loading.info).isSavedStatus)
+        upstream.value = initial.copy(swap = SwapQuoteStatusData(isLoading = false, error = IllegalStateException()))
+        val offline = withTimeout(10_000) { vm.state.first { it.errorFooter != null } }
+        assertNull(offline.infoFooter)
+        assertTrue(assertIs<SendSwapState>(offline.info).isSavedStatus)
+        assertNotNull(offline.primaryButton).onClick()
+        verify(exactly = 2) { reload.requestReload() }
+        val fresh = status(SwapStatus.REFUNDED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        upstream.value = initial.copy(swap = SwapQuoteStatusData(fresh, false))
+        val updated = withTimeout(10_000) {
+            vm.state.first { (it.info as? SendSwapState)?.status == SwapStatus.REFUNDED }
+        }
+        assertFalse(assertIs<SendSwapState>(updated.info).isSavedStatus)
+        assertNull(updated.errorFooter)
     }
 
     private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {

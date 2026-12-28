@@ -163,10 +163,27 @@ class WalletOptionsVMTest {
         }
     }
 
+    @Test
+    fun confirmedRemovalDismissesEvenBeforeThePickerUpdates() = runTest {
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val rows = MutableStateFlow<List<WalletAccount>?>(null)
+        val vm = vm(ledger, navigation, resolved = rows)
+        collect(vm)
+        runCurrent()
+        verify(exactly = 0) { navigation.back() }
+        rows.value = listOf(ledger)
+        runCurrent()
+        verify(exactly = 0) { navigation.back() }
+        rows.value = emptyList()
+        runCurrent()
+        verify(exactly = 1) { navigation.back() }
+    }
+
     private fun vm(
         target: WalletAccount,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         visit: ScreenVisit = ScreenVisit(),
+        resolved: MutableStateFlow<List<WalletAccount>?>? = null,
     ): WalletOptionsVM {
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, keystone, ledger))
         return WalletOptionsVM(
@@ -175,7 +192,7 @@ class WalletOptionsVMTest {
                 mockk<GetWalletAccountsUseCase> {
                     every { observe() } returns accounts
                     every { require() } returns accounts.filterNotNull()
-                    every { resolvedRows(any()) } returns accounts.filterNotNull()
+                    every { resolvedRows(any()) } returns (resolved ?: accounts).filterNotNull()
                 },
             navigationRouter = navigationRouter,
             appAccess = AppAccessSession().apply { unlock() },

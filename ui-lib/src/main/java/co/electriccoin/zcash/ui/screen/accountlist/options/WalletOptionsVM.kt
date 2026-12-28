@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.screen.disconnect.DisconnectArgs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,6 +44,8 @@ internal class WalletOptionsVM(
 ) : ViewModel() {
     private val isHidden = MutableStateFlow(false)
     private val accounts = getWalletAccounts.observe()
+    private val resolved = getWalletAccounts.resolvedRows(args.accountKeyId)
+        .stateIn(this, started = SharingStarted.Eagerly)
     private val visits = MutableStateFlow<WalletsVisit?>(null)
     private val owners = walletActionOwners(visits, appAccess, walletAccess)
 
@@ -50,12 +53,12 @@ internal class WalletOptionsVM(
 
     init {
         viewModelScope.launch {
-            combine(getWalletAccounts.resolvedRows(args.accountKeyId), owners) { rows, owner ->
-                owner?.takeIf { rows.findAccount() == null }
+            combine(resolved, owners) { rows, owner ->
+                owner?.takeIf { rows != null && rows.findAccount() == null }
             }.distinctUntilChanged().collect { owner ->
                 if (owner != null) {
                     navigationRouter.navigateFromVisit(owner.entryId, owner::permits) {
-                        NavigationCommand.Back.takeIf { accounts.value?.findAccount() == null }
+                        NavigationCommand.Back.takeIf { resolved.value?.findAccount() == null }
                     }
                 }
             }

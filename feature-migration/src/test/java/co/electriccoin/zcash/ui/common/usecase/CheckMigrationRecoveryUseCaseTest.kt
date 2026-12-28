@@ -12,6 +12,7 @@ import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -40,9 +41,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class CheckMigrationRecoveryUseCaseTest {
-    // A single test account — mirrors the pattern used across the other migration VM/use-case
-    // tests (e.g. MigrationKeystoneScanVMTest) so accountDataSource.getAllAccounts() has exactly
-    // one account for the multi-account driver-start/worker-revival loop to iterate.
     private val testSdkAccount =
         AccountFixture.new(
             accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -68,6 +66,13 @@ class CheckMigrationRecoveryUseCaseTest {
             action = action,
         )
 
+    private fun roster(rows: List<WalletAccount>) = AccountMembership(
+        ids = rows.map { it.sdkAccount.accountUuid },
+        canConnectKeystone = false,
+        canConnectLedger = false,
+        spendableIds = rows.filter { it.isSpendable }.map { it.sdkAccount.accountUuid },
+    )
+
     private fun useCase(
         sdk: OrchardMigrationSdk?,
         navigationRouter: NavigationRouter,
@@ -87,10 +92,11 @@ class CheckMigrationRecoveryUseCaseTest {
         walletRead: (suspend () -> PersistableWallet?)? = null,
         accounts: List<WalletAccount> = if (sdk != null) listOf(testWalletAccount) else emptyList(),
         visibleAccounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
-        complete: MutableStateFlow<List<WalletAccount>?> = visibleAccounts,
+        members: MutableStateFlow<AccountMembership?> = MutableStateFlow(visibleAccounts.value?.let(::roster)),
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk<GetOrchardMigrationSdkUseCase> {
                 if (sdk != null) {
+                    coEvery { forRegisteredOwner(any()) } returns sdk
                     coEvery { fromHydratedAccounts(any()) } returns sdk
                 }
             },
@@ -106,9 +112,8 @@ class CheckMigrationRecoveryUseCaseTest {
             pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
             accountDataSource =
                 mockk<AccountDataSource>(relaxed = true) {
-                    coEvery { getAllAccounts() } returns accounts
                     every { allAccounts } returns visibleAccounts
-                    every { completeAccounts } returns complete
+                    every { membership } returns members
                 },
             context = mockk<Context>(relaxed = true),
             migrationTor = mockk { coEvery { this@mockk.get(any<String>()) } returns torEnabled },
@@ -139,6 +144,7 @@ class CheckMigrationRecoveryUseCaseTest {
     fun failedWalletReadKeepsForegroundRecoveryQuietAndCanRetry() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val migrationSdk = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
+        coEvery { migrationSdk.forRegisteredOwner(ownerKey) } returns sdk
         coEvery { migrationSdk.fromHydratedAccounts(ownerKey) } returns sdk
         var unreadable = true
         val recovery = useCase(
@@ -155,41 +161,42 @@ class CheckMigrationRecoveryUseCaseTest {
         coVerify(exactly = 0) { migrationSdk.fromHydratedAccounts(ownerKey) }
         unreadable = false
         recovery()
-        coVerify(exactly = 2) { migrationSdk.fromHydratedAccounts(ownerKey) }
+        coVerify(exactly = 1) { migrationSdk.forRegisteredOwner(ownerKey) }
+        coVerify(exactly = 1) { migrationSdk.fromHydratedAccounts(ownerKey) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun workerRepairWaitsForTheFullRosterBeforeThrottling() = runTest {
         val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
-        val complete = MutableStateFlow<List<WalletAccount>?>(null)
-        coEvery { lookup.fromHydratedAccounts(ownerKey) } returns null
+        val members = MutableStateFlow<AccountMembership?>(null)
+        coEvery { lookup.forRegisteredOwner(ownerKey) } returns null
         val recovery = useCase(
             sdk = mockk(relaxed = true),
             navigationRouter = mockk(relaxed = true),
             getOrchardMigrationSdk = lookup,
             visibleAccounts = MutableStateFlow(listOf(mockk(relaxed = true))),
-            complete = complete,
+            members = members,
         )
         val repair = async { recovery.repairScheduledWork() }
         runCurrent()
         assertFalse(repair.isCompleted)
-        complete.value = listOf(testWalletAccount)
+        members.value = roster(listOf(testWalletAccount))
         repair.await()
         recovery.repairScheduledWork()
-        coVerify(exactly = 2) { lookup.fromHydratedAccounts(ownerKey) }
+        coVerify(exactly = 2) { lookup.forRegisteredOwner(ownerKey) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun resetRetiresRecoveryWaitingForAccountHydration() = runTest {
+    fun resetRetiresRecoveryWaitingForMembership() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
-        val accounts = MutableStateFlow<List<WalletAccount>?>(null)
+        val members = MutableStateFlow<AccountMembership?>(null)
         val reset = MutableStateFlow(false)
         val recovery = useCase(
             sdk = sdk, navigationRouter = mockk(relaxed = true),
-            visibleAccounts = accounts, isResetPending = { reset.value }, resetPending = reset,
+            members = members, isResetPending = { reset.value }, resetPending = reset,
             getOrchardMigrationSdk = lookup,
         )
 
@@ -200,9 +207,31 @@ class CheckMigrationRecoveryUseCaseTest {
         recovering.await()
         recovery.awaitIdle()
         reset.value = false
-        accounts.value = listOf(testWalletAccount)
+        members.value = roster(listOf(testWalletAccount))
         runCurrent()
-        coVerify(exactly = 0) { lookup.fromHydratedAccounts(any()) }
+        coVerify(exactly = 0) { lookup.forRegisteredOwner(any()) }
+    }
+
+    @Test
+    fun removalDuringWorkerLookupCannotReviveThePreviousAccount() = runTest {
+        val members = MutableStateFlow<AccountMembership?>(roster(listOf(testWalletAccount)))
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+        }
+        val scheduled = mutableListOf<String>()
+        val recovery = useCase(
+            sdk = sdk,
+            navigationRouter = mockk(),
+            members = members,
+            getWorkerRunState = {
+                members.value = roster(emptyList())
+                MigrationWorkerRunState.ABSENT
+            },
+            scheduleNow = { scheduled += it },
+        )
+        recovery.repairScheduledWork()
+        coVerify(exactly = 1) { sdk.getMigrationStateUnreconciled() }
+        assertEquals(emptyList(), scheduled)
     }
 
     @Test
@@ -262,8 +291,8 @@ class CheckMigrationRecoveryUseCaseTest {
             coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
         }
         val lookup = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { fromHydratedAccounts(ownerKey) } throws java.io.IOException()
-            coEvery { fromHydratedAccounts(second.accountUuid.toStorageKeyId()) } returns sdk
+            coEvery { forRegisteredOwner(ownerKey) } throws java.io.IOException()
+            coEvery { forRegisteredOwner(second.accountUuid.toStorageKeyId()) } returns sdk
         }
         val scheduled = mutableListOf<String>()
         val recovery = useCase(
@@ -279,7 +308,7 @@ class CheckMigrationRecoveryUseCaseTest {
         recovery.repairScheduledWork()
         assertEquals(listOf(second.accountUuid.toStorageKeyId()), scheduled)
 
-        coEvery { lookup.fromHydratedAccounts(ownerKey) } returns sdk
+        coEvery { lookup.forRegisteredOwner(ownerKey) } returns sdk
         recovery.repairScheduledWork()
         assertEquals(listOf(second.accountUuid.toStorageKeyId(), ownerKey), scheduled)
     }
@@ -304,7 +333,8 @@ class CheckMigrationRecoveryUseCaseTest {
             sdk = sdk,
             navigationRouter = router,
             pendingMigrationTorFailure = true,
-            accounts = listOf(testWalletAccount, other),
+            visibleAccounts = MutableStateFlow(listOf(testWalletAccount)),
+            members = MutableStateFlow(roster(listOf(testWalletAccount, other))),
             getWorkerRunState = { MigrationWorkerRunState.ABSENT },
             scheduleNow = { scheduled += it },
         )
@@ -522,6 +552,7 @@ class CheckMigrationRecoveryUseCaseTest {
             )
         }
         val migrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { forRegisteredOwner(ownerKey) } returns first
             coEvery { fromHydratedAccounts(ownerKey) } returns first
             coEvery { fromHydratedAccounts(secondKey) } returns second
         }
@@ -686,6 +717,7 @@ class CheckMigrationRecoveryUseCaseTest {
                 }
             val getOrchardMigrationSdk =
                 mockk<GetOrchardMigrationSdkUseCase> {
+                    coEvery { forRegisteredOwner(any()) } returns sdk
                     coEvery { fromHydratedAccounts(any()) } returns sdk
                 }
             val startedAccountKeyIds = mutableListOf<String>()
@@ -707,7 +739,7 @@ class CheckMigrationRecoveryUseCaseTest {
 
             val spendableKeyId = testSdkAccount.accountUuid.toStorageKeyId()
             val viewOnlyKeyId = viewOnlySdkAccount.accountUuid.toStorageKeyId()
-            coVerify(exactly = 0) { getOrchardMigrationSdk.fromHydratedAccounts(viewOnlyKeyId) }
+            coVerify(exactly = 0) { getOrchardMigrationSdk.forRegisteredOwner(viewOnlyKeyId) }
             kotlin.test.assertEquals(listOf(spendableKeyId), startedAccountKeyIds)
             kotlin.test.assertEquals(listOf(spendableKeyId), scheduledAccountKeyIds)
         }

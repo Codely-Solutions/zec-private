@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -49,8 +50,6 @@ class MigrationBackgroundRecoveryScenarioTest {
     @get:Rule
     val walletStorage = TemporaryFolder()
 
-    // A single test account so accountDataSource.getAllAccounts() has exactly one account for the
-    // driver-start/worker-revival loop to iterate — mirrors CheckMigrationRecoveryUseCaseTest.
     private val testSdkAccount =
         AccountFixture.new(
             accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -111,6 +110,7 @@ class MigrationBackgroundRecoveryScenarioTest {
             migrationTor = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
             getOrchardMigrationSdk =
                 mockk<GetOrchardMigrationSdkUseCase> {
+                    coEvery { forRegisteredOwner(any()) } returns driver.sdk
                     coEvery { fromHydratedAccounts(any()) } returns driver.sdk
                 },
             persistableWalletProvider =
@@ -123,9 +123,9 @@ class MigrationBackgroundRecoveryScenarioTest {
                 },
             accountDataSource =
                 mockk<AccountDataSource>(relaxed = true) {
-                    coEvery { getAllAccounts() } returns listOf(testWalletAccount)
                     every { allAccounts } returns MutableStateFlow(listOf(testWalletAccount))
-                    every { completeAccounts } returns MutableStateFlow(listOf(testWalletAccount))
+                    val ids = listOf(testSdkAccount.accountUuid)
+                    every { membership } returns MutableStateFlow(AccountMembership(ids, true, true, ids))
                 },
             context = mockk<Context>(relaxed = true) {
                 every { noBackupFilesDir } returns walletStorage.root

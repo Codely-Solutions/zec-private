@@ -106,8 +106,8 @@ class GetOrchardMigrationSdkUseCase(
         return account?.let { buildFor(it) }
     }
 
-    // Sync reconciliation needs only a registered spendable owner, even during receiver derivation.
-    internal suspend fun forSync(accountKeyId: String): OrchardMigrationSdk? =
+    // Sync and worker repair need only a registered spendable owner, even during receiver derivation.
+    internal suspend fun forRegisteredOwner(accountKeyId: String): OrchardMigrationSdk? =
         accountDataSource.membership.value?.spendableIds
             ?.singleOrNull { it.toStorageKeyId() == accountKeyId }
             ?.let { buildFor(it) }

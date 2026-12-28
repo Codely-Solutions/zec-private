@@ -112,14 +112,16 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 onBack = onBack,
             ))
         }
-        "sprint-refund", "sprint-no-refund", "sprint-full-refund", "sprint-multiple-links" -> {
-            val refunded = screen == "sprint-full-refund"
+        "sprint-refund", "sprint-no-refund", "sprint-full-refund", "sprint-multiple-links", "sprint-refresh" -> {
+            val refreshing = screen == "sprint-refresh"
+            val refunded = screen == "sprint-full-refund" || refreshing
             TransactionDetailView(
                 state = TransactionDetailState(
                     onBack = onBack, bookmarkButton = null,
                     header = TransactionDetailHeaderState(stringRes(if (refunded) "Refunded" else "Paid"), stringRes("0.0101"), listOf(imageRes(R.drawable.ic_transaction_received))),
                     info = SendSwapState(
                         status = if (refunded) SwapStatus.REFUNDED else SwapStatus.SUCCESS,
+                        isSavedStatus = refreshing,
                         message = null, quoteHeader = SwapQuoteHeaderState(
                             if (screen == "sprint-refund" || screen == "sprint-multiple-links") zec.copy(amount = stringRes("0.0098"), fiatAmount = stringRes("$0.392")) else zec,
                             btc,
@@ -131,7 +133,9 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         maxSlippage = stringRes("0.5%"), note = null, isSlippageRealized = true,
                         isPending = false, completedTimestamp = stringRes("8 November 2026, 12:00"),
                     ),
-                    errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
+                    errorFooter = null,
+                    infoFooter = if (refreshing) stringRes(R.string.private_swap_refreshing) else null,
+                    primaryButton = null, secondaryButton = null,
                     explorerLinks = listOf(TransactionExplorerLink(stringRes("ZEC deposit"), "ab".repeat(32), {})) +
                         (if (refunded) emptyList() else listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), "cd".repeat(32), {}))) +
                         if (screen == "sprint-multiple-links") listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), "ef".repeat(32), {})) else emptyList(),

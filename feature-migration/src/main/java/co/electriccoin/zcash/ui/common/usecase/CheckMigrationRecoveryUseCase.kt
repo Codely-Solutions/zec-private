@@ -125,14 +125,14 @@ class CheckMigrationRecoveryUseCase(
     @Suppress("TooGenericExceptionCaught") // SDK and WorkManager failures are independent for each account.
     private suspend fun reviveWalletWorkers(): Boolean {
         // Reconcile every spendable account with live engine state, including workers lost on restart.
-        val accounts = combine(accountDataSource.completeAccounts, resetPending) { current, resetting ->
-            if (resetting) emptyList() else current
+        val owners = combine(accountDataSource.membership, resetPending) { roster, resetting ->
+            if (resetting) emptyList() else roster?.spendableIds
         }.filterNotNull().first()
         var complete = true
-        for (account in accounts.filter { it.isSpendable }) {
+        for (owner in owners) {
             if (isResetPending()) return false
             try {
-                if (!reviveWorker(account.sdkAccount.accountUuid.toStorageKeyId())) complete = false
+                if (!reviveWorker(owner.toStorageKeyId())) complete = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -145,16 +145,19 @@ class CheckMigrationRecoveryUseCase(
 
     private suspend fun reviveWorker(key: String): Boolean {
         val recover = MigrationScheduler(context).recoveryFor(key)
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key) ?: return false
-        if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && !isResetPending()) {
+        val sdk = getOrchardMigrationSdk.forRegisteredOwner(key) ?: return false
+        if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && canRepair(key)) {
             migrationLiveDriver.startIfNotRunning(key)
-            if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && !isResetPending()) {
+            if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && canRepair(key)) {
                 migrationLog("MigrationRecovery: reviving the absent migration worker.")
                 if (scheduleNow == null) recover() else scheduleNow.invoke(key)
             }
         }
         return true
     }
+
+    private fun canRepair(key: String) = !isResetPending() &&
+        accountDataSource.membership.value?.spendableIds?.any { it.toStorageKeyId() == key } == true
 
     companion object {
         private val RUN_THROTTLE: Duration = 10_000.milliseconds

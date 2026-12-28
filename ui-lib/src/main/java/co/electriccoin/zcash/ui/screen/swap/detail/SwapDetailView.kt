@@ -189,7 +189,9 @@ fun SwapDetailView(
                             }
                         }
                         ZashiHorizontalDivider()
-                        TransactionDetailInfoRow(state = state.timestamp, wrapMessage = true)
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            TransactionDetailInfoRow(state = state.timestamp, stacked = true)
+                        }
                     }
                     state.message?.let {
                         Spacer(8.dp)
