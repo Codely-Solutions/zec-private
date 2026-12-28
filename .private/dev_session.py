@@ -75,6 +75,23 @@ def diagnostic_xml(root, report):
     return data if len(data) <= 1048576 and b'<!DOCTYPE' not in data and b'\0' not in data else b''
 
 
+def nested_errors(trace):
+    """Keep exception types and source locations without nested messages or arguments."""
+    hints = []
+    for raw in (trace or '').splitlines():
+        line = raw.strip()
+        match = re.match(r'(?:Suppressed|Caused by): ([\w.$]+)(?:$|:)', line)
+        if match:
+            if len(hints) == 4:
+                break
+            hints.append(dict(type=match[1][:160]))
+        elif hints and 'source' not in hints:
+            frame = re.fullmatch(r'at co\.electriccoin\.zcash\.[\w.$-]+\(([\w.-]+\.(?:kt|java):[0-9]+)\)', line)
+            if frame:
+                hints[-1]['source'] = frame[1][:160]
+    return hints
+
+
 def failure_diagnostics(root, tasks, previous, outcomes):
     """Local hints only. Never attribute cached XML to a failed invocation."""
     failures = []
@@ -89,7 +106,7 @@ def failure_diagnostics(root, tasks, previous, outcomes):
                 for error in case:
                     if error.tag in ('failure', 'error'):
                         failures.append(dict(task=task, suite=report.stem[:256], test=case.get('name', '')[:256],
-                                             message=error.get('message', '')[:1024]))
+                                             message=error.get('message', '')[:1024], nested=nested_errors(error.text)))
                         if len(failures) == 8:
                             return failures
         except (OSError, ET.ParseError, ValueError, LookupError, RuntimeError):
@@ -192,6 +209,15 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
     env = dict(os.environ, JAVA_HOME=str(manifest.get('jdk', JDK)), ANDROID_HOME=str(manifest.get('sdk', SDK)),
                ANDROID_SDK_ROOT=str(manifest.get('sdk', SDK)), GRADLE_USER_HOME=str(manifest.get('gradle_home', Path.home()/'.gradle')),
                ANDROID_USER_HOME=str(root/'android-home'), CODEX_GUARD_OUTPUT=str(root))
+    if os.name == 'nt':
+        # Windows JDK selectors prefer transient AF_UNIX files, which are reparse
+        # points. Keep the guard's rejection intact and use the JDK's TCP fallback
+        # by selecting an owned, deliberately absent socket directory.
+        socket_directory = root/'unavailable-unix-sockets'
+        if socket_directory.exists():
+            raise ValueError('Unix socket fallback directory must remain absent')
+        env['JDK_JAVA_OPTIONS'] = (env.get('JDK_JAVA_OPTIONS', '') +
+                                   ' "-Djdk.net.unixdomain.tmpdir=' + str(socket_directory) + '"').strip()
     operations = iter(manifest.get('operations', []))
     index = 0
     previous = None
@@ -235,7 +261,8 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             tool = Path(env['JAVA_HOME'])/'bin/java.exe'
             receipt['java_sha256'] = hashlib.sha256(tool.read_bytes()).hexdigest() if tool.exists() else None
             receipt['binding'] = digest(dict(source=commit, config=config, environment={key:env[key] for key in
-                                             ('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'GRADLE_USER_HOME')}, java_sha256=receipt['java_sha256'],
+                                             ('JAVA_HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'GRADLE_USER_HOME')},
+                                             child_options=env.get('JDK_JAVA_OPTIONS'), java_sha256=receipt['java_sha256'],
                                              helper=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()))
             receipt['configuration_changed'] = previous is not None and previous != digest(config)
             previous = digest(config)

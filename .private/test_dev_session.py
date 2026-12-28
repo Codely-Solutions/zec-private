@@ -10,6 +10,22 @@ import dev_session as session
 
 
 class SessionTest(unittest.TestCase):
+    @unittest.skipUnless(session.os.name == 'nt', 'Windows selector sockets')
+    def test_java_socket_fallback_preserves_existing_child_options_and_keeps_directory_absent(self):
+        from test_support import patch_environment
+        options = []
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            value = kwargs['environment']['JDK_JAVA_OPTIONS']
+            self.assertTrue(value.startswith('-Dexisting.option=kept '))
+            self.assertIn('"-Djdk.net.unixdomain.tmpdir='+str(root/'unavailable-unix-sockets')+'"', value)
+            self.assertFalse((root/'unavailable-unix-sockets').exists())
+            options.append(value)
+            return dict(exitCode=0)
+        with patch_environment({'JDK_JAVA_OPTIONS': '-Dexisting.option=kept'}):
+            self.run_session([self.operation(self.first)], runner)
+            self.assertEqual(session.os.environ['JDK_JAVA_OPTIONS'], '-Dexisting.option=kept')
+        self.assertEqual(len(options), 1)
+
     def test_filters_bind_to_each_unit_task_before_other_task_options(self):
         tasks = [':ui-lib:testReleaseUnitTest', ':app:assembleDebug', ':wallet-foundation-lib:test', ':detektAll']
         command = session.gradle(self.root, dict(tasks=tasks, tests=['Fixture*']), session.JDK)
@@ -260,7 +276,9 @@ class SessionTest(unittest.TestCase):
             results.mkdir(parents=True, exist_ok=True)
             def report(path, message):
                 path.write_text('<testsuite><testcase name="screen"><failure message="' + message +
-                                '">trace</failure></testcase><system-out>ignored</system-out></testsuite>')
+                                '">trace\n Suppressed: example.Failure: private message\n'
+                                ' at co.electriccoin.zcash.ui.Fixture.test(Fixture.kt:42)\n'
+                                ' Caused by: example.Inner: private message</failure></testcase><system-out>ignored</system-out></testsuite>')
             if name == '0001':
                 report(results/'TEST-stale.xml', 'old')
                 return dict(exitCode=0)
@@ -285,6 +303,9 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(diagnostic['message'].startswith('clipped '))
         self.assertLessEqual(len(diagnostic['message']), 1024)
         self.assertNotIn('ignored', json.dumps(diagnostic))
+        self.assertNotIn('private message', json.dumps(diagnostic))
+        self.assertEqual(diagnostic['nested'], [dict(type='example.Failure', source='Fixture.kt:42'),
+                                                dict(type='example.Inner')])
 
     def test_initial_pin_failure_records_original_error(self):
         with self.assertRaisesRegex(ValueError, 'full commit hash'):
