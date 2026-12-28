@@ -24,6 +24,7 @@
     <string name="private_support_home_message">Help fund continued development and maintenance.</string>
     <string name="private_support_donate">Donate</string>
     <string name="private_support_later">Remind me later</string>
+    <string name="private_link_failed">Couldn’t open the link. Check that a browser is available.</string>
     <string name="private_updates_title">App updates</string>
     <string name="private_updates_check">Check for updates</string>
     <string name="private_updates_checking">Checking…</string>

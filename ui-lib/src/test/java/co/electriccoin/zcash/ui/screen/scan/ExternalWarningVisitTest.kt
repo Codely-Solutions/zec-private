@@ -70,7 +70,7 @@ class ExternalWarningVisitTest {
         val keyboard = mockk<KeyboardManager> {
             coEvery { close() } answers { access.lock() }
         }
-        val navigator = NavigatorImpl(mockk(), controller, keyboard, mockk(), mockk(), mockk())
+        val navigator = NavigatorImpl(mockk(), controller, keyboard, mockk(), mockk())
         navigator.executeCommand(CustomNavigationCommand(pending.captured))
         verify(exactly = 0) { controller.popBackStack() }
     }

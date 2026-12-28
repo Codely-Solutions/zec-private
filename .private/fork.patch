@@ -46095,13 +46095,16 @@ index 67c1e883c..b2d83bbae 100644
 +    ) : NavigationCommand
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..af27ade44 100644
+index 11ab4c65f..02ff06b3e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-@@ -4,0 +5 @@ import android.app.Activity
+@@ -4,0 +5,2 @@ import android.app.Activity
++import android.widget.Toast
 +import androidx.navigation.NavDestination.Companion.hasRoute
-@@ -7,0 +9 @@ import androidx.navigation.serialization.generateHashCode
+@@ -7,0 +10 @@ import androidx.navigation.serialization.generateHashCode
 +import androidx.navigation.toRoute
+@@ -9 +11,0 @@ import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 @@ -15,3 +17 @@ import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
 -import com.flexa.core.Flexa
@@ -46109,11 +46112,13 @@ index 11ab4c65f..af27ade44 100644
 +import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 @@ -31 +30,0 @@ class NavigatorImpl(
 -    private val flexaViewModel: FlexaViewModel,
-@@ -38 +37,2 @@ class NavigatorImpl(
+@@ -33 +31,0 @@ class NavigatorImpl(
+-    private val applicationStateProvider: ApplicationStateProvider,
+@@ -38 +36,2 @@ class NavigatorImpl(
 -        keyboardManager.close()
 +        executeWhen(command) { true }
 +    }
-@@ -40,5 +40,13 @@ class NavigatorImpl(
+@@ -40,5 +39,13 @@ class NavigatorImpl(
 -        when (command) {
 -            is NavigationCommand.Forward -> forward(command)
 -            is NavigationCommand.Replace -> replace(command)
@@ -46132,12 +46137,12 @@ index 11ab4c65f..af27ade44 100644
 +            is NavigationCommand.Replace -> replace(admitted)
 +            is NavigationCommand.ReplaceAll -> replaceAll(admitted)
 +            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted)
-@@ -46 +54 @@ class NavigatorImpl(
+@@ -46 +53 @@ class NavigatorImpl(
 -            is NavigationCommand.BackTo -> backTo(command)
 +            is NavigationCommand.BackTo -> backTo(admitted)
-@@ -48,0 +57 @@ class NavigatorImpl(
+@@ -48,0 +56 @@ class NavigatorImpl(
 +        return true
-@@ -80,16 +88,0 @@ class NavigatorImpl(
+@@ -80,16 +87,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.currentDestination?.parent?.startDestinationId?.let {
@@ -46154,7 +46159,19 @@ index 11ab4c65f..af27ade44 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -136,11 +128,0 @@ class NavigatorImpl(
+@@ -98 +90,2 @@ class NavigatorImpl(
+-                    if (index == 0) {
++                    requireLastRoute(index, command.routes)
++                    if (startWebBrowser(route) && index == 0) {
+@@ -106,7 +98,0 @@ class NavigatorImpl(
+-
+-                    if (index != command.routes.lastIndex) {
+-                        throw UnsupportedOperationException("External url can be opened as last screen only")
+-                    }
+-
+-                    applicationStateProvider.onThirdPartyUiShown()
+-                    startWebBrowser(route)
+@@ -136,11 +121,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
@@ -46166,7 +46183,19 @@ index 11ab4c65f..af27ade44 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -177,11 +158,0 @@ class NavigatorImpl(
+@@ -149 +124,2 @@ class NavigatorImpl(
+-                    if (index == 0) {
++                    requireLastRoute(index, command.routes)
++                    if (startWebBrowser(route) && index == 0) {
+@@ -152,7 +127,0 @@ class NavigatorImpl(
+-
+-                    if (index != command.routes.lastIndex) {
+-                        throw UnsupportedOperationException("External url can be opened as last screen only")
+-                    }
+-
+-                    applicationStateProvider.onThirdPartyUiShown()
+-                    startWebBrowser(route)
+@@ -177,11 +145,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack()
@@ -46178,20 +46207,44 @@ index 11ab4c65f..af27ade44 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -218 +188,0 @@ class NavigatorImpl(
+@@ -190 +148,2 @@ class NavigatorImpl(
+-                    if (index == 0) {
++                    requireLastRoute(index, command.routes)
++                    if (startWebBrowser(route) && index == 0) {
+@@ -193,7 +151,0 @@ class NavigatorImpl(
+-
+-                    if (index != command.routes.lastIndex) {
+-                        throw UnsupportedOperationException("External url can be opened as last screen only")
+-                    }
+-
+-                    applicationStateProvider.onThirdPartyUiShown()
+-                    startWebBrowser(route)
+@@ -218 +169,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> createFlexaFlow(flexaViewModel)
-@@ -219,0 +190 @@ class NavigatorImpl(
+@@ -219,0 +171 @@ class NavigatorImpl(
 +                is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
-@@ -224 +195 @@ class NavigatorImpl(
+@@ -222,0 +175 @@ class NavigatorImpl(
++    }
+@@ -224,2 +177,8 @@ class NavigatorImpl(
 -        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
-+        if (command.routes.lastOrNull() is ExternalUrl) {
-@@ -228,0 +200,5 @@ class NavigatorImpl(
+-            applicationStateProvider.onThirdPartyUiShown()
 +    private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
 +        route.isFromExternalLink && navController.currentBackStackEntry
 +            ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
 +            ?.toRoute<ScanGiftCardArgs>() == route
 +
-@@ -257,8 +232,0 @@ class NavigatorImpl(
++    private fun requireLastRoute(index: Int, routes: List<Any>) {
++        if (index != routes.lastIndex) {
++            throw UnsupportedOperationException("External url can be opened as last screen only")
+@@ -229,2 +188,2 @@ class NavigatorImpl(
+-    private suspend fun startWebBrowser(route: ExternalUrl) {
+-        WebBrowserUtil.startActivity(
++    private suspend fun startWebBrowser(route: ExternalUrl): Boolean {
++        val opened = WebBrowserUtil.startActivity(
+@@ -235,0 +195,2 @@ class NavigatorImpl(
++        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
++        return opened
+@@ -257,8 +217,0 @@ class NavigatorImpl(
 -    private fun createFlexaFlow(flexaViewModel: FlexaViewModel) {
 -        applicationStateProvider.onThirdPartyUiShown()
 -        Flexa
@@ -46352,7 +46405,7 @@ index 36840dcc5..28d5a612a 100644
 +
 +        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..622925fc0 100644
+index a93926c57..74d8f86c4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5,3 @@ import androidx.compose.runtime.Composable
@@ -46374,18 +46427,20 @@ index a93926c57..622925fc0 100644
 @@ -9,0 +21,2 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
 +import co.electriccoin.zcash.ui.screen.tor.settings.TorRestartRequiredView
 +import co.electriccoin.zcash.ui.util.SettingsUtil
-@@ -24 +36,0 @@ import co.electriccoin.zcash.ui.design.util.LocalNavController
+@@ -12 +24,0 @@ import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+@@ -24 +35,0 @@ import co.electriccoin.zcash.ui.design.util.LocalNavController
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
-@@ -25,0 +38,6 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+@@ -25,0 +37,6 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResumeWalletReset
 +import co.electriccoin.zcash.ui.screen.deletewallet.UnavailableWalletRecovery
 +import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import kotlinx.coroutines.flow.combine
-@@ -42,0 +61 @@ fun RootNavGraph(
+@@ -42,0 +60 @@ fun RootNavGraph(
 +    hasAppAccess: () -> Boolean,
-@@ -43,0 +63,25 @@ fun RootNavGraph(
+@@ -43,0 +62,25 @@ fun RootNavGraph(
 +    val reset = koinInject<ResetProgressStore>()
 +    val transportGate = koinInject<WalletSdkTransportGate>()
 +    val restartForTor by transportGate.restartRequired.collectAsStateWithLifecycle()
@@ -46411,16 +46466,22 @@ index a93926c57..622925fc0 100644
 +    hasAppAccess: () -> Boolean,
 +) {
 +    val currentAccess = rememberUpdatedState(hasAppAccess)
-@@ -45 +88,0 @@ fun RootNavGraph(
+@@ -45 +87,0 @@ fun RootNavGraph(
 -    val flexaViewModel = koinViewModel<FlexaViewModel>()
-@@ -55 +98 @@ fun RootNavGraph(
+@@ -47 +88,0 @@ fun RootNavGraph(
+-    val applicationStateProvider = koinInject<ApplicationStateProvider>()
+@@ -55 +96 @@ fun RootNavGraph(
 -    val navigator: Navigator =
 +    val navigator =
-@@ -59 +101,0 @@ fun RootNavGraph(
+@@ -59 +99,0 @@ fun RootNavGraph(
 -            flexaViewModel,
-@@ -68 +109,0 @@ fun RootNavGraph(
+@@ -61 +100,0 @@ fun RootNavGraph(
+-            applicationStateProvider,
+@@ -68 +106,0 @@ fun RootNavGraph(
 -                flexaViewModel = flexaViewModel,
-@@ -75,0 +117,23 @@ fun RootNavGraph(
+@@ -70 +107,0 @@ fun RootNavGraph(
+-                applicationStateProvider = applicationStateProvider,
+@@ -75,0 +113,23 @@ fun RootNavGraph(
 +    val access = koinInject<AppAccessSession>()
 +    DisposableEffect(navController, navigationRouter) {
 +        val stop = navigationRouter.origins?.observe(navController)
@@ -46444,17 +46505,17 @@ index a93926c57..622925fc0 100644
 +        }
 +    }
 +
-@@ -77,0 +142 @@ fun RootNavGraph(
+@@ -77,0 +138 @@ fun RootNavGraph(
 +            if (!currentAccess.value()) return@collect
-@@ -97 +162,2 @@ fun RootNavGraph(
+@@ -97 +158,2 @@ fun RootNavGraph(
 -            walletViewModel = walletViewModel
 +            walletViewModel = walletViewModel,
 +            hasAppAccess = { currentAccess.value() },
-@@ -103 +169,2 @@ fun RootNavGraph(
+@@ -103 +165,2 @@ fun RootNavGraph(
 -            navigationRouter = navigationRouter
 +            navigationRouter = navigationRouter,
 +            navController = navController,
-@@ -108,25 +175,2 @@ fun RootNavGraph(
+@@ -108,25 +171,2 @@ fun RootNavGraph(
 -        if (secretState == SecretState.READY &&
 -            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
 -        ) {
@@ -46482,11 +46543,11 @@ index a93926c57..622925fc0 100644
 -        }
 +        if (!currentAccess.value()) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
-@@ -134,0 +179,3 @@ fun RootNavGraph(
+@@ -134,0 +175,3 @@ fun RootNavGraph(
 +    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
 +    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
 +
-@@ -141 +188,70 @@ fun RootNavGraph(
+@@ -141 +184,70 @@ fun RootNavGraph(
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
 +        }
@@ -51872,6 +51933,88 @@ index 4847780f4..2b87e167b 100644
 @@ -44,0 +91,2 @@ private const val LEGACY_UNENCRYPTED_ADDRESS_BOOK_FILE_NAME = "address_book"
 +private const val LEGACY_QUARANTINE_PREFIX = "address_book-unbound-"
 +private val LEGACY_QUARANTINE_NAME = Regex("${LEGACY_QUARANTINE_PREFIX}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
+index 749467b89..9d24ba426 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
+@@ -4 +3,0 @@ import androidx.lifecycle.Lifecycle
+-import kotlinx.coroutines.channels.awaitClose
+@@ -7,2 +6,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.channelFlow
+-import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.drop
++import kotlinx.coroutines.flow.filter
+@@ -10,2 +9,0 @@ import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.update
+-import kotlinx.coroutines.launch
+@@ -16,2 +13,0 @@ interface ApplicationStateProvider {
+-    fun onThirdPartyUiShown()
+-
+@@ -24,14 +20,3 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
+-    // Default BACKGROUND, not foreground. The lifecycle observer (ApplicationStateRepository) replays
+-    // the real state on attach: a genuine foreground launch immediately gets ON_START → true. But a
+-    // COLD PROCESS START IN THE BACKGROUND (e.g. WorkManager waking the app for a migration lane) has
+-    // no Activity, so ProcessLifecycleOwner never reaches STARTED and ON_START never fires — with a
+-    // `true` default the app then believed it was foreground, called synchronizer.onForeground(), and
+-    // left the slipstream engine following the tip continuously in the background. That continuous
+-    // follow blew past Android's background-CPU cap → SIGKILL → restart → repeat, and starved the
+-    // migration broadcast lane of its privacy quiet-gap (observed live 2026-07-29). Defaulting to
+-    // background makes a headless start correctly `onBackground()` (engine stopped; only the bounded
+-    // Lane A sync bursts run). observeOnForeground()'s false→true edge now also fires on the first
+-    // real foreground, which is the correct behavior for its consumers.
+-    private val state = MutableStateFlow(ApplicationState(isAppInForeground = false, isThirdPartyUiShown = false))
+-
+-    override val isInForeground: Flow<Boolean> = state.map { it.isActuallyInForeground }.distinctUntilChanged()
++    // Workers start without an Activity. Opening a link cannot establish or extend foreground ownership.
++    private val foreground = MutableStateFlow(false)
++    override val isInForeground = foreground.asStateFlow()
+@@ -40,13 +25,4 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
+-        if (event == Lifecycle.Event.ON_START) {
+-            state.update {
+-                it.copy(
+-                    isAppInForeground = true,
+-                    isThirdPartyUiShown = false,
+-                )
+-            }
+-        } else if (event == Lifecycle.Event.ON_STOP) {
+-            state.update {
+-                it.copy(
+-                    isAppInForeground = it.isThirdPartyUiShown
+-                )
+-            }
++        when (event) {
++            Lifecycle.Event.ON_START -> foreground.value = true
++            Lifecycle.Event.ON_STOP -> foreground.value = false
++            else -> Unit
+@@ -56,26 +32 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
+-    override fun observeOnForeground(): Flow<Unit> =
+-        channelFlow {
+-            launch {
+-                var previous = state.value.isActuallyInForeground
+-                isInForeground.collect { isForeground ->
+-                    if (isForeground && !previous) {
+-                        send(Unit)
+-                    }
+-                    previous = isForeground
+-                }
+-            }
+-            awaitClose {
+-                // do nothing
+-            }
+-        }
+-
+-    override fun onThirdPartyUiShown() {
+-        state.update { it.copy(isThirdPartyUiShown = true) }
+-    }
+-}
+-
+-private data class ApplicationState(
+-    val isAppInForeground: Boolean,
+-    val isThirdPartyUiShown: Boolean,
+-) {
+-    val isActuallyInForeground = isAppInForeground || isThirdPartyUiShown
++    override fun observeOnForeground(): Flow<Unit> = foreground.drop(1).filter { it }.map { Unit }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BoundedResponse.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BoundedResponse.kt
 new file mode 100644
 index 000000000..77216c62c
@@ -66805,6 +66948,20 @@ index dcdbdb3cf..44221f4c5 100644
 +        }
 @@ -36,0 +47 @@ internal fun AboutScreen() {
 +@Suppress("MatchingDeclarationName")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/util/WebBrowserUtil.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/util/WebBrowserUtil.kt
+index 30edaefe8..1141d88ad 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/util/WebBrowserUtil.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/util/WebBrowserUtil.kt
+@@ -18 +18 @@ object WebBrowserUtil {
+-    ) {
++    ): Boolean {
+@@ -39 +39 @@ object WebBrowserUtil {
+-        runCatching {
++        return try {
+@@ -40,0 +41,3 @@ object WebBrowserUtil {
++            true
++        } catch (_: RuntimeException) {
++            false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt
 index 03a098e48..a70b14efe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt
@@ -94771,10 +94928,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..f9cea6a27
+index 000000000..8a954e48b
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,47 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -94803,6 +94960,7 @@ index 000000000..f9cea6a27
 +    <string name="private_support_home_message">Ayuda a financiar el desarrollo y el mantenimiento de la app.</string>
 +    <string name="private_support_donate">Donar</string>
 +    <string name="private_support_later">Recordar más tarde</string>
++    <string name="private_link_failed">No se pudo abrir el enlace. Comprueba que haya un navegador disponible.</string>
 +    <string name="private_updates_title">Actualizaciones de la app</string>
 +    <string name="private_updates_check">Buscar actualizaciones</string>
 +    <string name="private_updates_checking">Buscando…</string>
@@ -96954,10 +97112,10 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..646f73cf9
+index 000000000..1fc1cea01
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,46 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee">Zcash network fee</string>
 +    <string name="private_provider_costs">NEAR platform fee</string>
@@ -96984,6 +97142,7 @@ index 000000000..646f73cf9
 +    <string name="private_support_home_message">Help fund continued development and maintenance.</string>
 +    <string name="private_support_donate">Donate</string>
 +    <string name="private_support_later">Remind me later</string>
++    <string name="private_link_failed">Couldn’t open the link. Check that a browser is available.</string>
 +    <string name="private_updates_title">App updates</string>
 +    <string name="private_updates_check">Check for updates</string>
 +    <string name="private_updates_checking">Checking…</string>
@@ -97525,6 +97684,117 @@ index 000000000..f1403c28e
 +        assertEquals(listOf(true, false, true), values)
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
+new file mode 100644
+index 000000000..dc70b0f7b
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
+@@ -0,0 +1,105 @@
++package co.electriccoin.zcash.ui
++
++import android.app.Activity
++import android.content.ActivityNotFoundException
++import android.content.Intent
++import android.os.Bundle
++import androidx.lifecycle.Lifecycle
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.ComposeNavigator
++import androidx.navigation.compose.composable
++import androidx.navigation.createGraph
++import androidx.navigation.toRoute
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProviderImpl
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.ExternalUrl
++import co.electriccoin.zcash.ui.screen.about.AboutArgs
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import io.mockk.coEvery
++import io.mockk.mockk
++import kotlinx.coroutines.flow.take
++import kotlinx.coroutines.flow.toList
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.yield
++import org.junit.runner.RunWith
++import org.robolectric.Robolectric
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.shadows.ShadowToast
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertSame
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class BrowserNavigationTest {
++    class BrowserHost : Activity() {
++        var failure: RuntimeException? = null
++        var opened: String? = null
++
++        override fun startActivity(intent: Intent, options: Bundle?) {
++            failure?.let { throw it }
++            opened = intent.dataString
++        }
++    }
++
++    @Test
++    fun rejectedLinksKeepTheCurrentScreenAndAllowRetry() = runTest {
++        val controller = Robolectric.buildActivity(BrowserHost::class.java).setup()
++        try {
++            val activity = controller.get()
++            val nav = NavHostController(activity).apply {
++                navigatorProvider.addNavigator(ComposeNavigator())
++                graph = createGraph(startDestination = HomeArgs) {
++                    composable<HomeArgs> {}
++                    composable<AboutArgs> {}
++                }
++                navigate(AboutArgs)
++            }
++            val about = checkNotNull(nav.currentBackStackEntry)
++            val navigator = NavigatorImpl(
++                activity, nav, KeyboardManager(false, null),
++                mockk { coEvery { get() } returns null }, mockk { coEvery { get() } returns null },
++            )
++            val link = ExternalUrl("https://example.invalid/update")
++            val routes = listOf(link)
++            activity.failure = ActivityNotFoundException()
++            navigator.executeCommand(NavigationCommand.Forward(routes))
++            activity.failure = SecurityException()
++            navigator.executeCommand(NavigationCommand.Replace(routes))
++            navigator.executeCommand(NavigationCommand.ReplaceFrom(AboutArgs::class, routes))
++            navigator.executeCommand(NavigationCommand.ReplaceAll(routes))
++            assertSame(about, nav.currentBackStackEntry)
++            assertEquals(4, ShadowToast.shownToastCount())
++            assertEquals(activity.getString(R.string.private_link_failed), ShadowToast.getTextOfLatestToast())
++            activity.failure = null
++            navigator.executeCommand(NavigationCommand.Replace(routes))
++            assertEquals(link.url, activity.opened)
++            assertEquals(HomeArgs, nav.currentBackStackEntry?.toRoute<HomeArgs>())
++        } finally {
++            controller.pause().stop().destroy()
++        }
++    }
++
++    @Test
++    fun onlyRealStartsRestoreForegroundAfterLeavingTheWallet() = runTest {
++        val provider = ApplicationStateProviderImpl()
++        val arrivals = mutableListOf<Unit>()
++        assertFalse(provider.isInForeground.value)
++        backgroundScope.launch { provider.observeOnForeground().take(2).toList(arrivals) }
++        yield()
++        repeat(2) {
++            provider.onApplicationLifecycleChanged(Lifecycle.Event.ON_START)
++            provider.onApplicationLifecycleChanged(Lifecycle.Event.ON_RESUME)
++            yield()
++            assertTrue(provider.isInForeground.value)
++            provider.onApplicationLifecycleChanged(Lifecycle.Event.ON_STOP)
++            yield()
++            assertFalse(provider.isInForeground.value)
++        }
++        assertEquals(2, arrivals.size)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/DebugRegistrationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/DebugRegistrationTest.kt
 new file mode 100644
 index 000000000..c8030ea00
@@ -97585,7 +97855,7 @@ index 000000000..c8030ea00
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt
 new file mode 100644
-index 000000000..dc1c7cc2b
+index 000000000..a52431285
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt
 @@ -0,0 +1,80 @@
@@ -97637,7 +97907,7 @@ index 000000000..dc1c7cc2b
 +            }
 +            val origin = checkNotNull(nav.currentBackStackEntry)
 +            val router = NavigationRouterImpl()
-+            val navigator = NavigatorImpl(mockk(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk())
++            val navigator = NavigatorImpl(mockk(), nav, KeyboardManager(false, null), mockk(), mockk())
 +            val store = GiftCardLinkStoreImpl()
 +            val open = NavigateToRedeemGiftCardUseCase(mockk(), store, router)
 +            backgroundScope.launch {
@@ -98318,7 +98588,7 @@ index 000000000..4f41b05e7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 new file mode 100644
-index 000000000..f868e39fa
+index 000000000..5e453ec45
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 @@ -0,0 +1,306 @@
@@ -98590,7 +98860,7 @@ index 000000000..f868e39fa
 +                    controller = nav
 +                    val navigator = remember(nav) {
 +                        NavigatorImpl(
-+                            mockk<Activity>(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk(),
++                            mockk<Activity>(), nav, KeyboardManager(false, null), mockk(), mockk(),
 +                        )
 +                    }
 +                    LaunchedEffect(navigator) {
@@ -126936,7 +127206,7 @@ index 000000000..a77e5fc56
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningVisitTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningVisitTest.kt
 new file mode 100644
-index 000000000..32b8b4b68
+index 000000000..5a515c58d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningVisitTest.kt
 @@ -0,0 +1,77 @@
@@ -127012,7 +127282,7 @@ index 000000000..32b8b4b68
 +        val keyboard = mockk<KeyboardManager> {
 +            coEvery { close() } answers { access.lock() }
 +        }
-+        val navigator = NavigatorImpl(mockk(), controller, keyboard, mockk(), mockk(), mockk())
++        val navigator = NavigatorImpl(mockk(), controller, keyboard, mockk(), mockk())
 +        navigator.executeCommand(CustomNavigationCommand(pending.captured))
 +        verify(exactly = 0) { controller.popBackStack() }
 +    }

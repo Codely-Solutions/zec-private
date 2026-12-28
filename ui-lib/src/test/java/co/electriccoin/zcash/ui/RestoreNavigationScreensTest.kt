@@ -266,7 +266,7 @@ class RestoreNavigationScreensTest {
                     controller = nav
                     val navigator = remember(nav) {
                         NavigatorImpl(
-                            mockk<Activity>(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk(),
+                            mockk<Activity>(), nav, KeyboardManager(false, null), mockk(), mockk(),
                         )
                     }
                     LaunchedEffect(navigator) {

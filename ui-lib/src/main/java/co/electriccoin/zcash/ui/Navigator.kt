@@ -2,13 +2,13 @@ package co.electriccoin.zcash.ui
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.widget.Toast
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.serialization.generateHashCode
 import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
-import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.getOrSystem
 import co.electriccoin.zcash.ui.design.KeyboardManager
@@ -29,7 +29,6 @@ class NavigatorImpl(
     private val activity: Activity,
     private val navController: NavHostController,
     private val keyboardManager: KeyboardManager,
-    private val applicationStateProvider: ApplicationStateProvider,
     private val appearanceModeStorageProvider: AppearanceModeStorageProvider,
     private val isOledEnabledStorageProvider: IsOledEnabledStorageProvider,
 ) : Navigator {
@@ -88,7 +87,8 @@ class NavigatorImpl(
             when (route) {
 
                 is ExternalUrl -> {
-                    if (index == 0) {
+                    requireLastRoute(index, command.routes)
+                    if (startWebBrowser(route) && index == 0) {
                         navController.currentDestination?.parent?.startDestinationId?.let {
                             navController.popBackStack(
                                 route = it,
@@ -96,13 +96,6 @@ class NavigatorImpl(
                             )
                         }
                     }
-
-                    if (index != command.routes.lastIndex) {
-                        throw UnsupportedOperationException("External url can be opened as last screen only")
-                    }
-
-                    applicationStateProvider.onThirdPartyUiShown()
-                    startWebBrowser(route)
                 }
 
                 else -> {
@@ -128,16 +121,10 @@ class NavigatorImpl(
             when (route) {
 
                 is ExternalUrl -> {
-                    if (index == 0) {
+                    requireLastRoute(index, command.routes)
+                    if (startWebBrowser(route) && index == 0) {
                         navController.popBackStack(destinationId = popUpToId, inclusive = true)
                     }
-
-                    if (index != command.routes.lastIndex) {
-                        throw UnsupportedOperationException("External url can be opened as last screen only")
-                    }
-
-                    applicationStateProvider.onThirdPartyUiShown()
-                    startWebBrowser(route)
                 }
 
                 else -> {
@@ -158,16 +145,10 @@ class NavigatorImpl(
             when (route) {
 
                 is ExternalUrl -> {
-                    if (index == 0) {
+                    requireLastRoute(index, command.routes)
+                    if (startWebBrowser(route) && index == 0) {
                         navController.popBackStack()
                     }
-
-                    if (index != command.routes.lastIndex) {
-                        throw UnsupportedOperationException("External url can be opened as last screen only")
-                    }
-
-                    applicationStateProvider.onThirdPartyUiShown()
-                    startWebBrowser(route)
                 }
 
                 else -> {
@@ -191,10 +172,6 @@ class NavigatorImpl(
                 else -> navController.executeNavigation(route = route)
             }
         }
-
-        if (command.routes.lastOrNull() is ExternalUrl) {
-            applicationStateProvider.onThirdPartyUiShown()
-        }
     }
 
     private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
@@ -202,13 +179,21 @@ class NavigatorImpl(
             ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
             ?.toRoute<ScanGiftCardArgs>() == route
 
-    private suspend fun startWebBrowser(route: ExternalUrl) {
-        WebBrowserUtil.startActivity(
+    private fun requireLastRoute(index: Int, routes: List<Any>) {
+        if (index != routes.lastIndex) {
+            throw UnsupportedOperationException("External url can be opened as last screen only")
+        }
+    }
+
+    private suspend fun startWebBrowser(route: ExternalUrl): Boolean {
+        val opened = WebBrowserUtil.startActivity(
             activity = activity,
             url = route.url,
             appearanceMode = appearanceModeStorageProvider.getOrSystem(),
             isOledEnabled = isOledEnabledStorageProvider.get() == true
         )
+        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
+        return opened
     }
 
     private fun NavHostController.executeNavigation(

@@ -22,7 +22,6 @@ import co.electriccoin.zcash.ui.screen.tor.settings.TorRestartRequiredView
 import co.electriccoin.zcash.ui.util.SettingsUtil
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
-import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStore
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
@@ -87,7 +86,6 @@ private fun WalletNavHost(
     val currentAccess = rememberUpdatedState(hasAppAccess)
     val keyboardManager = LocalKeyboardManager.current
     val navigationRouter = koinInject<NavigationRouter>()
-    val applicationStateProvider = koinInject<ApplicationStateProvider>()
     val appearanceModeStorageProvider = koinInject<AppearanceModeStorageProvider>()
     val isOledEnabledStorageProvider = koinInject<IsOledEnabledStorageProvider>()
     val migrationAppHooks = koinInject<MigrationAppHooks>()
@@ -100,7 +98,6 @@ private fun WalletNavHost(
             activity,
             navController,
             keyboardManager,
-            applicationStateProvider,
             appearanceModeStorageProvider,
             isOledEnabledStorageProvider
         ) {
@@ -108,7 +105,6 @@ private fun WalletNavHost(
                 activity = activity,
                 navController = navController,
                 keyboardManager = keyboardManager,
-                applicationStateProvider = applicationStateProvider,
                 appearanceModeStorageProvider = appearanceModeStorageProvider,
                 isOledEnabledStorageProvider = isOledEnabledStorageProvider
             )

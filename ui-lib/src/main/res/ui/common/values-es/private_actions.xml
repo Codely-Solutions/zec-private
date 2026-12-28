@@ -26,6 +26,7 @@
     <string name="private_support_home_message">Ayuda a financiar el desarrollo y el mantenimiento de la app.</string>
     <string name="private_support_donate">Donar</string>
     <string name="private_support_later">Recordar más tarde</string>
+    <string name="private_link_failed">No se pudo abrir el enlace. Comprueba que haya un navegador disponible.</string>
     <string name="private_updates_title">Actualizaciones de la app</string>
     <string name="private_updates_check">Buscar actualizaciones</string>
     <string name="private_updates_checking">Buscando…</string>

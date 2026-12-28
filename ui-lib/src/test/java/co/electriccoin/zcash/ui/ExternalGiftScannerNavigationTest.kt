@@ -46,7 +46,7 @@ class ExternalGiftScannerNavigationTest {
             }
             val origin = checkNotNull(nav.currentBackStackEntry)
             val router = NavigationRouterImpl()
-            val navigator = NavigatorImpl(mockk(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk())
+            val navigator = NavigatorImpl(mockk(), nav, KeyboardManager(false, null), mockk(), mockk())
             val store = GiftCardLinkStoreImpl()
             val open = NavigateToRedeemGiftCardUseCase(mockk(), store, router)
             backgroundScope.launch {
