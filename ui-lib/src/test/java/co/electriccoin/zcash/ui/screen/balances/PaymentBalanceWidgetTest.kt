@@ -46,11 +46,11 @@ class PaymentBalanceWidgetTest {
         val zero = Zatoshi(0)
         val empty = WalletBalance(zero, zero, zero)
         val router = mockk<NavigationRouter>(relaxed = true)
-        fun widget(remainder: Long): BalanceWidgetState {
+        fun widget(remainder: Long, orchard: WalletBalance = empty): BalanceWidgetState {
             val account = ZodlAccount(
                 sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
                 unifiedAddress = "unified", transparentAddress = "public", saplingAddress = "legacy",
-                orchardBalance = empty, ironwoodBalance = empty, saplingBalance = empty,
+                orchardBalance = orchard, ironwoodBalance = empty, saplingBalance = empty,
                 transparentBalance = Zatoshi(remainder), isSelected = true,
             )
             val accounts = mockk<AccountDataSource> {
@@ -71,6 +71,7 @@ class PaymentBalanceWidgetTest {
         }
 
         assertNull(widget(0).button)
+        assertEquals(zero, widget(0, WalletBalance(zero, zero, Zatoshi(500_000), zero)).button?.amount)
         assertEquals(zero, widget(1).button?.amount)
         val state = widget(SHIELDING_THRESHOLD_ZATOSHI)
         assertEquals(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI), state.totalBalance)

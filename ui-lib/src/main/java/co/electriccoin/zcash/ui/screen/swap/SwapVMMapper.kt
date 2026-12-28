@@ -264,7 +264,6 @@ internal class SwapVMMapper {
 
         val b = state.account?.loadedBalances ?: return loadingState
 
-        if (b.waitingForFunds) return loadingState
         val amount = when (state.currencyType) {
             TOKEN -> stringRes(b.paymentBalance, TickerLocation.HIDDEN)
             FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
@@ -273,7 +272,7 @@ internal class SwapVMMapper {
         }
         return ButtonState(
             text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
-            isLoading = false,
+            isEnabled = !state.isRequestingQuote,
             onClick = onBalanceButtonClick
         )
     }

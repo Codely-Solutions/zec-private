@@ -160,6 +160,7 @@ class SendFiatFieldTest {
         compose.runOnIdle { currentRate.value = stale }
         compose.onNodeWithText("0.02 USD", substring = true).assertDoesNotExist()
         compose.onNodeWithText("The ZEC amount is rounded down. Check it before sending.").assertIsDisplayed()
+        compose.runOnIdle { currentRate.value = rate }
         val fiat = compose.onAllNodes(hasSetTextAction())[1]
         assertEquals("0.03", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }

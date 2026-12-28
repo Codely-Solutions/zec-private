@@ -97,9 +97,6 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
      */
     val pendingShieldedBalance: Zatoshi?
 
-    val isShieldedPending: Boolean?
-        get() = pendingShieldedBalance?.let { it > Zatoshi(0) }
-
     val isShieldingAvailable: Boolean?
         get() = totalTransparentBalance?.let { it > Zatoshi(SHIELDING_THRESHOLD_ZATOSHI) }
 
@@ -144,7 +141,6 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                 totalTransparentBalance = totalTransparentBalance ?: return null,
                 spendableShieldedBalance = spendableShieldedBalance ?: return null,
                 pendingShieldedBalance = pendingShieldedBalance ?: return null,
-                isShieldedPending = isShieldedPending ?: return null,
                 isShieldingAvailable = isShieldingAvailable ?: return null,
                 transparentBalance = transparentBalance ?: return null,
                 spendablePq = spendablePq,
@@ -165,7 +161,6 @@ data class LoadedAccountBalances(
     val totalTransparentBalance: Zatoshi,
     val spendableShieldedBalance: Zatoshi,
     val pendingShieldedBalance: Zatoshi,
-    val isShieldedPending: Boolean,
     val isShieldingAvailable: Boolean,
     val transparentBalance: Zatoshi,
     val spendablePq: Zatoshi = Zatoshi(0),
@@ -173,10 +168,6 @@ data class LoadedAccountBalances(
     val pqTotal: Zatoshi = Zatoshi(0),
 ) {
     val paymentBalance get() = spendableShieldedBalance + spendablePq
-
-    val waitingForFunds: Boolean
-        get() = paymentBalance.value == 0L && totalShieldedBalance.value > 0L &&
-            (isShieldedPending || totalTransparentBalance.value == 0L)
 }
 
 /**

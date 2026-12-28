@@ -326,7 +326,7 @@ class AccountDataSourceImplTest {
             assertNull(zashiAccount.totalTransparentBalance)
             assertNull(zashiAccount.spendableShieldedBalance)
             assertNull(zashiAccount.pendingShieldedBalance)
-            assertNull(zashiAccount.isShieldedPending)
+            assertNull(zashiAccount.loadedBalances)
             assertNull(zashiAccount.isShieldingAvailable)
             assertNull(zashiAccount.isAllShielded)
             assertNull(zashiAccount.canSpend(Zatoshi(0)))

@@ -185,12 +185,18 @@ class SwapVMTest {
         }
 
     @Test
-    fun spendableBreakdownKeepsTheSwapFormAndIgnoresAnIncomingTap() = runTest {
-        val harness = harness()
+    fun pendingFundsAllowSpendableBreakdownWithoutChangingTheSwapFormOrAcceptingIncomingTaps() = runTest {
+        val zero = Zatoshi(0)
+        val pending = WalletBalance(zero, zero, Zatoshi(500_000), zero)
+        val wallet = (account(isSpendable = true) as ZodlAccount).copy(orchardBalance = pending)
+        assertEquals(Zatoshi(500_000), wallet.pendingShieldedBalance)
+        assertEquals(zero, wallet.paymentBalance)
+        val harness = harness(account = wallet)
         harness.collectState(this)
         harness.onChangeButtonClick()
         val before = harness.capturedState
         val button = assertNotNull(harness.vm.state.value?.amountTextField?.max)
+        assertEquals(false, button.isLoading)
         button.onClick()
         assertEquals(before, harness.capturedState)
         harness.onChangeButtonClick()

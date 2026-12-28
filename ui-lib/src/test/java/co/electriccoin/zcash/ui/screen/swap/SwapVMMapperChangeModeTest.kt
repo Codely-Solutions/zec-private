@@ -137,7 +137,6 @@ class SwapVMMapperChangeModeTest {
         val spendable = Zatoshi(100_000_000)
         val wallet = account(isSpendable = true)
         val balances = mockk<co.electriccoin.zcash.ui.common.model.LoadedAccountBalances> {
-            every { waitingForFunds } returns false
             every { paymentBalance } returns spendable
         }
         every { wallet.loadedBalances } returns balances
@@ -146,7 +145,11 @@ class SwapVMMapperChangeModeTest {
             swapDirection = SwapDirection.SWAP_FROM_ZEC,
             swapAssets = SwapAssetTestFixture.assetsData(zecAsset = null),
         )
-        val label = assertNotNull(mapper.createState(input, callbacks).amountTextField.max).text
+        val button = assertNotNull(mapper.createState(input, callbacks).amountTextField.max)
+        assertTrue(button.isEnabled)
+        val busy = mapper.createState(input.copy(isRequestingQuote = true), callbacks)
+        assertFalse(assertNotNull(busy.amountTextField.max).isEnabled)
+        val label = button.text
         assertEquals(stringRes(R.string.swapAndPay_max, stringRes(spendable).asPrivacySensitive()), label)
     }
 

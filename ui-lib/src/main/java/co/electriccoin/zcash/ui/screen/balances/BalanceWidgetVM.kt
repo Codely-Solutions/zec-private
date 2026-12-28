@@ -68,7 +68,7 @@ class BalanceWidgetVM(
         return BalanceButtonState(
             icon = R.drawable.ic_balances_expand,
             text = stringRes(R.string.widget_balances_button_spendable),
-            amount = balances.paymentBalance.takeUnless { balances.waitingForFunds },
+            amount = balances.paymentBalance,
             onClick = ::onBalanceButtonClick
         )
     }

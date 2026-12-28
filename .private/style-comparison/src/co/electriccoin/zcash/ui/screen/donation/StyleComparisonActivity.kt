@@ -107,7 +107,7 @@ private fun ComparisonScreens(requested: String) {
             button = co.electriccoin.zcash.ui.screen.balances.BalanceButtonState(
                 icon = R.drawable.ic_balances_expand,
                 text = co.electriccoin.zcash.ui.design.util.stringRes(R.string.widget_balances_button_spendable),
-                amount = account.paymentBalance,
+                amount = requireNotNull(account.paymentBalance),
                 onClick = {}
             )
         ) else BalanceWidgetState.emptyPreview.copy(totalBalance = balance, exchangeRate = exchangeRate)

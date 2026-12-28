@@ -230,7 +230,7 @@ private fun SpendableBalanceButton(state: SwapAmountTextFieldState) {
     Row(
         modifier =
             Modifier.clickable(
-                enabled = !state.max.isLoading && state.isSwapChangeEnabled,
+                enabled = !state.max.isLoading && state.max.isEnabled,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClick = state.max.onClick,
                 indication = null,

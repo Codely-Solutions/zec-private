@@ -86,7 +86,6 @@ class SpendableBalanceVMTest {
                 totalBalance = Zatoshi(1_200_000),
                 totalShieldedBalance = Zatoshi(1_200_000),
                 pendingShieldedBalance = Zatoshi(200_000),
-                isShieldedPending = true,
                 isShieldingAvailable = false,
                 totalTransparentBalance = Zatoshi(0),
                 transparentBalance = Zatoshi(0)
@@ -222,7 +221,6 @@ class SpendableBalanceVMTest {
                 totalTransparentBalance = TRANSPARENT,
                 spendableShieldedBalance = SHIELDED,
                 pendingShieldedBalance = Zatoshi(0),
-                isShieldedPending = false,
                 isShieldingAvailable = true,
                 transparentBalance = TRANSPARENT,
             )

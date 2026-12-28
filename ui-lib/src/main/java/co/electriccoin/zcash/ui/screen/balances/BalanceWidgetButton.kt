@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -22,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankSurface
-import co.electriccoin.zcash.ui.design.component.LottieProgress
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.toButtonColors
@@ -77,29 +75,22 @@ internal fun BalanceWidgetButton(
                     style = ZashiTypography.textSm,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (state.amount != null) {
-                    Spacer(6.dp)
-                    Image(
-                        modifier = Modifier.padding(top = 1.dp),
-                        painter = painterResource(R.drawable.ic_balance_zec_small),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
-                    )
-                    Spacer(3.dp)
-                    Text(
-                        text =
-                            stringRes(state.amount, HIDDEN) orHiddenString
-                                stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
-                        color = ZashiColors.Btns.Tertiary.btnTertiaryFg,
-                        style = ZashiTypography.textSm,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                } else {
-                    Spacer(6.dp)
-                    LottieProgress(
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Spacer(6.dp)
+                Image(
+                    modifier = Modifier.padding(top = 1.dp),
+                    painter = painterResource(R.drawable.ic_balance_zec_small),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
+                )
+                Spacer(3.dp)
+                Text(
+                    text =
+                        stringRes(state.amount, HIDDEN) orHiddenString
+                            stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+                    color = ZashiColors.Btns.Tertiary.btnTertiaryFg,
+                    style = ZashiTypography.textSm,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     )
@@ -108,7 +99,7 @@ internal fun BalanceWidgetButton(
 data class BalanceButtonState(
     @field:DrawableRes val icon: Int,
     val text: StringResource,
-    val amount: Zatoshi?,
+    val amount: Zatoshi,
     val onClick: () -> Unit
 )
 

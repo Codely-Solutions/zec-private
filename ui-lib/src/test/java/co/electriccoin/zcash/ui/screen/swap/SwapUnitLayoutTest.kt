@@ -5,12 +5,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import co.electriccoin.zcash.ui.design.component.AssetCardState
+import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
 import co.electriccoin.zcash.ui.design.util.stringRes
 import androidx.compose.ui.test.performClick
@@ -55,7 +57,9 @@ class SwapUnitLayoutTest {
     @Test
     fun currencySwitchAnnouncesItsTargetAndDisabledState() {
         var changes = 0
-        val field = SwapState.previewViewOnly.amountTextField
+        var visits = 0
+        val spendable = ButtonState(stringRes("Disponible"), onClick = { visits++ })
+        val field = SwapState.previewViewOnly.amountTextField.copy(max = spendable)
         val current = mutableStateOf(field.copy(onSwapChange = { changes++ }))
         compose.setContent { ZcashTheme { SwapAmountTextField(current.value) } }
         val context = RuntimeEnvironment.getApplication()
@@ -67,5 +71,12 @@ class SwapUnitLayoutTest {
         }
         compose.onNodeWithContentDescription(context.getString(R.string.swap_enter_token))
             .assertIsDisplayed().assertIsNotEnabled()
+        val balance = compose.onNodeWithText("Disponible")
+        balance.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, visits)
+            current.value = current.value.copy(max = spendable.copy(isEnabled = false))
+        }
+        balance.assertIsNotEnabled()
     }
 }

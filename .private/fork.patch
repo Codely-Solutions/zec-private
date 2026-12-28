@@ -50595,7 +50595,7 @@ index d22757d80..e06e38186 100644
 +    ) { content, loading, error ->
 +        LceState(content = content, isLoading = loading, error = error)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
-index 01a2a6fa5..62b0ed68e 100644
+index 01a2a6fa5..a7c31f86f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Account
@@ -50609,16 +50609,19 @@ index 01a2a6fa5..62b0ed68e 100644
 +    val transparentAddress: String?
 @@ -46,0 +51 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 +    val pqBalance: TPQBalance?
-@@ -98 +102,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -95,4 +99,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+-    val isShieldedPending: Boolean?
+-        get() = pendingShieldedBalance?.let { it > Zatoshi(0) }
+-
 -    @Suppress("MagicNumber")
-@@ -100 +104 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -100 +101 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -        get() = totalTransparentBalance?.let { it > Zatoshi(100000L) }
 +        get() = totalTransparentBalance?.let { it > Zatoshi(SHIELDING_THRESHOLD_ZATOSHI) }
-@@ -117 +121,2 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -117 +118,2 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -            return isAllShielded || isAllShieldedWithTransparentDustLeft
 +            val hasPq = (pqBalance?.total?.value ?: 0L) > 0L
 +            return !hasPq && lockedTotal().value == 0L && (isAllShielded || isAllShieldedWithTransparentDustLeft)
-@@ -120,6 +125,8 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -120,6 +122,8 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -    /**
 -     * Whether [amount] can currently be spent from this account. Null while the spendable shielded
 -     * balance has not loaded yet — not enough information to answer, never coerced to true or
@@ -50633,35 +50636,35 @@ index 01a2a6fa5..62b0ed68e 100644
 +        get() = spendableShieldedBalance?.plus(spendablePq)
 +
 +    fun canSpend(amount: Zatoshi): Boolean? = paymentBalance?.let { it >= amount }
-@@ -142,0 +150,3 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -140 +143,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+-                isShieldedPending = isShieldedPending ?: return null,
+@@ -142,0 +146,3 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 +                spendablePq = spendablePq,
 +                locked = lockedTotal(),
 +                pqTotal = pqBalance?.total ?: Zatoshi(0),
-@@ -161 +171,10 @@ data class LoadedAccountBalances(
+@@ -158 +163,0 @@ data class LoadedAccountBalances(
+-    val isShieldedPending: Boolean,
+@@ -161 +166,6 @@ data class LoadedAccountBalances(
 -)
 +    val spendablePq: Zatoshi = Zatoshi(0),
 +    val locked: Zatoshi = Zatoshi(0),
 +    val pqTotal: Zatoshi = Zatoshi(0),
 +) {
 +    val paymentBalance get() = spendableShieldedBalance + spendablePq
-+
-+    val waitingForFunds: Boolean
-+        get() = paymentBalance.value == 0L && totalShieldedBalance.value > 0L &&
-+            (isShieldedPending || totalTransparentBalance.value == 0L)
 +}
-@@ -212,0 +232,2 @@ data class ZodlAccount(
+@@ -212,0 +223,2 @@ data class ZodlAccount(
 +    override val pqBalance: TPQBalance? = null,
 +    val supportsPq: Boolean = false,
-@@ -246,0 +268 @@ data class KeystoneAccount(
+@@ -246,0 +259 @@ data class KeystoneAccount(
 +    override val pqBalance: TPQBalance? = null,
-@@ -314,0 +337 @@ data class LedgerAccount(
+@@ -314,0 +328 @@ data class LedgerAccount(
 +    override val pqBalance: TPQBalance? = null,
-@@ -396 +419 @@ data class ViewOnlyAccount(
+@@ -396 +410 @@ data class ViewOnlyAccount(
 -    override val transparentAddress: String,
 +    override val transparentAddress: String?,
-@@ -404,0 +428 @@ data class ViewOnlyAccount(
+@@ -404,0 +419 @@ data class ViewOnlyAccount(
 +    override val pqBalance: TPQBalance? = null,
-@@ -439,6 +463 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
+@@ -439,6 +454 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
 -/**
 - * The single spendability primitive the whole app validates against, so a typing-time check and the
 - * proposal-time check in the SDK can never disagree. A null receiver (no account selected yet)
@@ -50669,7 +50672,7 @@ index 01a2a6fa5..62b0ed68e 100644
 - * answers null — not yet known, never coerced to a definitive answer.
 - */
 +// No selection cannot pay. A selected account may still be waiting for balances.
-@@ -447,5 +466,7 @@ fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false
+@@ -447,5 +457,7 @@ fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false
 -/**
 - * Whether a Keystone wallet can still be connected: the wallet holds at most one account per
 - * hardware vendor.
@@ -50682,7 +50685,7 @@ index 01a2a6fa5..62b0ed68e 100644
 +    val canConnectLedger: Boolean,
 +    val spendableIds: List<cash.z.ecc.android.sdk.model.AccountUuid> = emptyList(),
 +)
-@@ -453,5 +474,3 @@ internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none
+@@ -453,5 +465,3 @@ internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none
 -/**
 - * Whether a Ledger wallet can still be connected: the wallet holds at most one account per hardware
 - * vendor.
@@ -50691,7 +50694,7 @@ index 01a2a6fa5..62b0ed68e 100644
 +/** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
 +internal fun WalletAccount.ownedTotal(): Zatoshi? =
 +    totalBalance?.let { it + (pqBalance?.total ?: Zatoshi(0)) + lockedTotal() }
-@@ -459,5 +478,3 @@ internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none {
+@@ -459,5 +469,3 @@ internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none {
 -/**
 - * Whether any hardware vendor is still left to connect. A view-only account is not a hardware wallet
 - * and does not count.
@@ -68097,8 +68100,59 @@ index 6324b056d..eeba2c70a 100644
 -        state.button?.let {
 +        val visible = LocalBalancesAvailable.current
 +        state.button?.takeIf { visible }?.let {
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetButton.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetButton.kt
+index ead94ba5d..211fd2783 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetButton.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetButton.kt
+@@ -9 +8,0 @@ import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.size
+@@ -25 +23,0 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
+-import co.electriccoin.zcash.ui.design.component.LottieProgress
+@@ -80,23 +78,16 @@ internal fun BalanceWidgetButton(
+-                if (state.amount != null) {
+-                    Spacer(6.dp)
+-                    Image(
+-                        modifier = Modifier.padding(top = 1.dp),
+-                        painter = painterResource(R.drawable.ic_balance_zec_small),
+-                        contentDescription = null,
+-                        colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
+-                    )
+-                    Spacer(3.dp)
+-                    Text(
+-                        text =
+-                            stringRes(state.amount, HIDDEN) orHiddenString
+-                                stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+-                        color = ZashiColors.Btns.Tertiary.btnTertiaryFg,
+-                        style = ZashiTypography.textSm,
+-                        fontWeight = FontWeight.SemiBold
+-                    )
+-                } else {
+-                    Spacer(6.dp)
+-                    LottieProgress(
+-                        modifier = Modifier.size(20.dp),
+-                    )
+-                }
++                Spacer(6.dp)
++                Image(
++                    modifier = Modifier.padding(top = 1.dp),
++                    painter = painterResource(R.drawable.ic_balance_zec_small),
++                    contentDescription = null,
++                    colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
++                )
++                Spacer(3.dp)
++                Text(
++                    text =
++                        stringRes(state.amount, HIDDEN) orHiddenString
++                            stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
++                    color = ZashiColors.Btns.Tertiary.btnTertiaryFg,
++                    style = ZashiTypography.textSm,
++                    fontWeight = FontWeight.SemiBold
++                )
+@@ -111 +102 @@ data class BalanceButtonState(
+-    val amount: Zatoshi?,
++    val amount: Zatoshi,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-index b0370b7b4..ca1024948 100644
+index b0370b7b4..bffad0ed1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 @@ -5 +4,0 @@ import androidx.lifecycle.viewModelScope
@@ -68186,7 +68240,7 @@ index b0370b7b4..ca1024948 100644
 +        return BalanceButtonState(
 +            icon = R.drawable.ic_balances_expand,
 +            text = stringRes(R.string.widget_balances_button_spendable),
-+            amount = balances.paymentBalance.takeUnless { balances.waitingForFunds },
++            amount = balances.paymentBalance,
 +            onClick = ::onBalanceButtonClick
 +        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
@@ -84657,7 +84711,7 @@ index 79f574053..fcfa8092f 100644
 +                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
 +                else state.copy(swapAsset = current)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
-index d7080a80c..9bac0b4c3 100644
+index d7080a80c..e4f91bddc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.ext.Conversions
@@ -84731,7 +84785,7 @@ index d7080a80c..9bac0b4c3 100644
 -            isSwapChangeEnabled = !state.isRequestingQuote
 +            enterFiat = state.currencyType == TOKEN,
 +            isSwapChangeEnabled = canSwitch
-@@ -290,37 +267,6 @@ internal class SwapVMMapper {
+@@ -290,37 +267,5 @@ internal class SwapVMMapper {
 -        return when {
 -            b.totalBalance > b.spendableShieldedBalance &&
 -                b.isShieldedPending &&
@@ -84769,16 +84823,15 @@ index d7080a80c..9bac0b4c3 100644
 -                    onClick = onBalanceButtonClick
 -                )
 -            }
-+        if (b.waitingForFunds) return loadingState
 +        val amount = when (state.currencyType) {
 +            TOKEN -> stringRes(b.paymentBalance, TickerLocation.HIDDEN)
 +            FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
 +                stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +            } ?: stringRes(b.paymentBalance)
-@@ -327,0 +274,20 @@ internal class SwapVMMapper {
+@@ -327,0 +273,20 @@ internal class SwapVMMapper {
 +        return ButtonState(
 +            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
-+            isLoading = false,
++            isEnabled = !state.isRequestingQuote,
 +            onClick = onBalanceButtonClick
 +        )
 +    }
@@ -84796,7 +84849,7 @@ index d7080a80c..9bac0b4c3 100644
 +            onClick = onClick,
 +            isEnabled = !state.isRequestingQuote
 +        )
-@@ -334,5 +300,4 @@ internal class SwapVMMapper {
+@@ -334,5 +299,4 @@ internal class SwapVMMapper {
 -        val fiatText =
 -            stringResByDynamicCurrencyNumber(
 -                amount = state.getOriginFiatAmount() ?: 0,
@@ -84806,7 +84859,7 @@ index d7080a80c..9bac0b4c3 100644
 +        val unavailable = destination == null && state.amountTextState.amount?.signum() == 1
 +        val displayAmount = destination ?: BigDecimal.ZERO
 +        val fiatText = stringResByDynamicCurrencyNumber(state.getOriginFiatAmount() ?: 0, FiatCurrency.USD.symbol)
-@@ -344,15 +309 @@ internal class SwapVMMapper {
+@@ -344,15 +308 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -84823,7 +84876,7 @@ index d7080a80c..9bac0b4c3 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -372,22 +323,14 @@ internal class SwapVMMapper {
+@@ -372,22 +322,14 @@ internal class SwapVMMapper {
 -            text =
 -                when (state.currencyType) {
 -                    TOKEN -> stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
@@ -84860,18 +84913,18 @@ index d7080a80c..9bac0b4c3 100644
 +                    displayAmount, state.destinationAsset?.tokenTicker.orEmpty()
 +                )
 +            }
-@@ -448 +391 @@ internal class SwapVMMapper {
+@@ -448 +390 @@ internal class SwapVMMapper {
 -        val amount = textField.textField.innerState.amount
 +        val amount = state.getOriginTokenAmount()
-@@ -477 +420 @@ internal class SwapVMMapper {
+@@ -477 +419 @@ internal class SwapVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 }?.let {
-@@ -495,2 +438,2 @@ internal class SwapVMMapper {
+@@ -495,2 +437,2 @@ internal class SwapVMMapper {
 -                            state.swapAsset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.swapAsset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -501 +444,7 @@ internal class SwapVMMapper {
+@@ -501 +443,7 @@ internal class SwapVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedContact?.address ?: state.addressText) &&
 +                            validateSwapRecipient(
 +                                state.selectedContact?.address ?: state.addressText,
@@ -84880,7 +84933,7 @@ index d7080a80c..9bac0b4c3 100644
 +                                state.selectedContact?.blockchain?.chainTicker,
 +                                allowPaymentAmount = false
 +                            ).isValid &&
-@@ -517,6 +466,7 @@ internal class SwapVMMapper {
+@@ -517,6 +465,7 @@ internal class SwapVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -84894,7 +84947,7 @@ index d7080a80c..9bac0b4c3 100644
 +                    state.selectedContact?.blockchain?.chainTicker,
 +                    allowPaymentAmount = false
 +                ).errorText(state.swapAsset?.chainTicker),
-@@ -594,12 +544,3 @@ private data class SwapInternalState(
+@@ -594,12 +543,3 @@ private data class SwapInternalState(
 -    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
 -        fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
 -            BigDecimal(this, MathContext.DECIMAL128)
@@ -84910,25 +84963,25 @@ index d7080a80c..9bac0b4c3 100644
 +    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal? {
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return paymentAmount.value.toBigDecimal().divide(Conversions.ONE_ZEC_IN_ZATOSHI).multiply(price)
-@@ -612 +553 @@ private data class SwapInternalState(
+@@ -612 +552 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val usdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -616 +557 @@ private data class SwapInternalState(
+@@ -616 +556 @@ private data class SwapInternalState(
 -                    tokenAmount.multiply(usdPrice, MathContext.DECIMAL128)
 +                    tokenAmount.multiply(usdPrice)
-@@ -633 +574,2 @@ private data class SwapInternalState(
+@@ -633 +573,2 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val asset = originAsset ?: return null
 +                val usdPrice = asset.usdPrice?.takeIf { it.signum() > 0 }
-@@ -637 +579 @@ private data class SwapInternalState(
+@@ -637 +578 @@ private data class SwapInternalState(
 -                    fiatAmount.divide(usdPrice, MathContext.DECIMAL128)
 +                    fiatAmount.divide(usdPrice, asset.decimals, RoundingMode.DOWN)
-@@ -645,2 +587,2 @@ private data class SwapInternalState(
+@@ -645,2 +586,2 @@ private data class SwapInternalState(
 -        val originUsdPrice = originAsset?.usdPrice
 -        val destinationUsdPrice = destinationAsset?.usdPrice
 +        val originUsdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        val destinationUsdPrice = destinationAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -657,23 +599,3 @@ private data class SwapInternalState(
+@@ -657,23 +598,3 @@ private data class SwapInternalState(
 -        if (originAsset == null || destinationAsset == null) return null
 -
 -        return when (swapDirection) {
@@ -87838,7 +87891,7 @@ index e9a82f687..b00147c17 100644
 -        viewModelScope.launch { navigateToSlippage.onSelectionCancelled(args) }
 +        navigateToSlippage.onSelectionCancelled(args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
-index 9ab88c494..8ff158b53 100644
+index 9ab88c494..3c4b7899b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 @@ -27,0 +28,2 @@ import androidx.compose.ui.res.painterResource
@@ -87870,7 +87923,7 @@ index 9ab88c494..8ff158b53 100644
 +                    ),
 +                    alpha = if (state.isSwapChangeEnabled) 1f else 0.38f
 @@ -231,0 +233,2 @@ private fun SpendableBalanceButton(state: SwapAmountTextFieldState) {
-+                enabled = !state.max.isLoading && state.isSwapChangeEnabled,
++                enabled = !state.max.isLoading && state.max.isEnabled,
 +                role = androidx.compose.ui.semantics.Role.Button,
 @@ -258,0 +262 @@ data class SwapAmountTextFieldState(
 +    val enterFiat: Boolean = true,
@@ -98831,7 +98884,7 @@ index 000000000..f4b12c791
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..434587464 100644
+index 5c72d78d5..0fe6c046b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -99087,6 +99140,9 @@ index 5c72d78d5..434587464 100644
 +        }
 +    }
 +
+@@ -127 +329 @@ class AccountDataSourceImplTest {
+-            assertNull(zashiAccount.isShieldedPending)
++            assertNull(zashiAccount.loadedBalances)
 @@ -155,0 +358,266 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun emptyAccountListDoesNotDependOnEncryptedSelection() = runBlocking {
@@ -118623,10 +118679,10 @@ index 1f92edd40..fbf9e1b10 100644
 -            navigateToExportPrivateData = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/PaymentBalanceWidgetTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/PaymentBalanceWidgetTest.kt
 new file mode 100644
-index 000000000..ab58dbdfe
+index 000000000..d5a367a9e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/PaymentBalanceWidgetTest.kt
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,92 @@
 +package co.electriccoin.zcash.ui.screen.balances
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -118675,11 +118731,11 @@ index 000000000..ab58dbdfe
 +        val zero = Zatoshi(0)
 +        val empty = WalletBalance(zero, zero, zero)
 +        val router = mockk<NavigationRouter>(relaxed = true)
-+        fun widget(remainder: Long): BalanceWidgetState {
++        fun widget(remainder: Long, orchard: WalletBalance = empty): BalanceWidgetState {
 +            val account = ZodlAccount(
 +                sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
 +                unifiedAddress = "unified", transparentAddress = "public", saplingAddress = "legacy",
-+                orchardBalance = empty, ironwoodBalance = empty, saplingBalance = empty,
++                orchardBalance = orchard, ironwoodBalance = empty, saplingBalance = empty,
 +                transparentBalance = Zatoshi(remainder), isSelected = true,
 +            )
 +            val accounts = mockk<AccountDataSource> {
@@ -118700,6 +118756,7 @@ index 000000000..ab58dbdfe
 +        }
 +
 +        assertNull(widget(0).button)
++        assertEquals(zero, widget(0, WalletBalance(zero, zero, Zatoshi(500_000), zero)).button?.amount)
 +        assertEquals(zero, widget(1).button?.amount)
 +        val state = widget(SHIELDING_THRESHOLD_ZATOSHI)
 +        assertEquals(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI), state.totalBalance)
@@ -118802,7 +118859,7 @@ index 000000000..e9eda2e8c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
-index 32d01648d..39ba04555 100644
+index 32d01648d..1c582085d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -118831,7 +118888,7 @@ index 32d01648d..39ba04555 100644
 +            assertEquals(stringRes(co.electriccoin.zcash.ui.R.string.private_shield_after_sync), state.message)
 +        }
 +
-@@ -70 +82,107 @@ class SpendableBalanceVMTest {
+@@ -70 +82,106 @@ class SpendableBalanceVMTest {
 -    private fun TestScope.stateFor(account: WalletAccount): SpendableBalanceState {
 +    @Test
 +    fun sdkPendingBalanceIsShownWithoutRecoveredTransactionHistory() =
@@ -118840,7 +118897,6 @@ index 32d01648d..39ba04555 100644
 +                totalBalance = Zatoshi(1_200_000),
 +                totalShieldedBalance = Zatoshi(1_200_000),
 +                pendingShieldedBalance = Zatoshi(200_000),
-+                isShieldedPending = true,
 +                isShieldingAvailable = false,
 +                totalTransparentBalance = Zatoshi(0),
 +                transparentBalance = Zatoshi(0)
@@ -118940,24 +118996,26 @@ index 32d01648d..39ba04555 100644
 +    }
 +
 +    private fun TestScope.stateFor(account: WalletAccount, syncing: Boolean = false): SpendableBalanceState {
-@@ -76,4 +193,0 @@ class SpendableBalanceVMTest {
+@@ -76,4 +192,0 @@ class SpendableBalanceVMTest {
 -        val getTransactions =
 -            mockk<GetTransactionsUseCase> {
 -                every { observe() } returns MutableStateFlow<List<ListTransactionData>?>(emptyList())
 -            }
-@@ -83 +196,0 @@ class SpendableBalanceVMTest {
+@@ -83 +195,0 @@ class SpendableBalanceVMTest {
 -                getTransactions = getTransactions,
-@@ -86,0 +200 @@ class SpendableBalanceVMTest {
+@@ -86,0 +199 @@ class SpendableBalanceVMTest {
 +        vm.shieldVisit.value = co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit(syncing) { true }
-@@ -91 +205 @@ class SpendableBalanceVMTest {
+@@ -91 +204 @@ class SpendableBalanceVMTest {
 -    private fun account(isSpendable: Boolean): WalletAccount =
 +    private fun account(isSpendable: Boolean, balances: LoadedAccountBalances = BALANCES): WalletAccount =
-@@ -95 +209 @@ class SpendableBalanceVMTest {
+@@ -95 +208 @@ class SpendableBalanceVMTest {
 -            every { loadedBalances } returns BALANCES
 +            every { loadedBalances } returns balances
-@@ -106 +220 @@ class SpendableBalanceVMTest {
+@@ -106 +219 @@ class SpendableBalanceVMTest {
 -                totalBalance = SHIELDED,
 +                totalBalance = SHIELDED + TRANSPARENT,
+@@ -111 +223,0 @@ class SpendableBalanceVMTest {
+-                isShieldedPending = false,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceViewTest.kt
 new file mode 100644
 index 000000000..b01b71941
@@ -127649,10 +127707,10 @@ index 000000000..d67f82c39
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
 new file mode 100644
-index 000000000..d62286a48
+index 000000000..60f353ccc
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,256 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import android.text.InputType
@@ -127815,6 +127873,7 @@ index 000000000..d62286a48
 +        compose.runOnIdle { currentRate.value = stale }
 +        compose.onNodeWithText("0.02 USD", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("The ZEC amount is rounded down. Check it before sending.").assertIsDisplayed()
++        compose.runOnIdle { currentRate.value = rate }
 +        val fiat = compose.onAllNodes(hasSetTextAction())[1]
 +        assertEquals("0.03", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
 +    }
@@ -128573,10 +128632,10 @@ index 000000000..5ea41a2da
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..d13743ae6
+index 000000000..35feb698a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -128584,12 +128643,14 @@ index 000000000..d13743ae6
 +import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithContentDescription
++import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.onNodeWithTag
 +import androidx.compose.ui.test.performTouchInput
 +import androidx.compose.ui.test.click
 +import androidx.compose.ui.platform.testTag
 +import androidx.compose.ui.Modifier
 +import co.electriccoin.zcash.ui.design.component.AssetCardState
++import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import androidx.compose.ui.test.performClick
@@ -128634,7 +128695,9 @@ index 000000000..d13743ae6
 +    @Test
 +    fun currencySwitchAnnouncesItsTargetAndDisabledState() {
 +        var changes = 0
-+        val field = SwapState.previewViewOnly.amountTextField
++        var visits = 0
++        val spendable = ButtonState(stringRes("Disponible"), onClick = { visits++ })
++        val field = SwapState.previewViewOnly.amountTextField.copy(max = spendable)
 +        val current = mutableStateOf(field.copy(onSwapChange = { changes++ }))
 +        compose.setContent { ZcashTheme { SwapAmountTextField(current.value) } }
 +        val context = RuntimeEnvironment.getApplication()
@@ -128646,10 +128709,17 @@ index 000000000..d13743ae6
 +        }
 +        compose.onNodeWithContentDescription(context.getString(R.string.swap_enter_token))
 +            .assertIsDisplayed().assertIsNotEnabled()
++        val balance = compose.onNodeWithText("Disponible")
++        balance.assertIsDisplayed().performClick()
++        compose.runOnIdle {
++            assertEquals(1, visits)
++            current.value = current.value.copy(max = spendable.copy(isEnabled = false))
++        }
++        balance.assertIsNotEnabled()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
-index 35abdfd66..b8ed65b91 100644
+index 35abdfd66..177d31005 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -128675,7 +128745,7 @@ index 35abdfd66..b8ed65b91 100644
 +        val next = mapper.createState(other, callbacks)
 +        assertEquals(stringRes(R.string.swap_receive_zec), assertNotNull(next.changeModeButton).contentDescription)
 +        assertFalse(next.amountTextField.enterFiat)
-@@ -62,0 +80,130 @@ class SwapVMMapperChangeModeTest {
+@@ -62,0 +80,133 @@ class SwapVMMapperChangeModeTest {
 +    @Test
 +    fun fiatQuoteFloorsExactTokenAmountInBothDirections() {
 +        val price = BigDecimal("1.00000000000000000000000000000000000001")
@@ -128736,7 +128806,6 @@ index 35abdfd66..b8ed65b91 100644
 +        val spendable = Zatoshi(100_000_000)
 +        val wallet = account(isSpendable = true)
 +        val balances = mockk<co.electriccoin.zcash.ui.common.model.LoadedAccountBalances> {
-+            every { waitingForFunds } returns false
 +            every { paymentBalance } returns spendable
 +        }
 +        every { wallet.loadedBalances } returns balances
@@ -128745,7 +128814,11 @@ index 35abdfd66..b8ed65b91 100644
 +            swapDirection = SwapDirection.SWAP_FROM_ZEC,
 +            swapAssets = SwapAssetTestFixture.assetsData(zecAsset = null),
 +        )
-+        val label = assertNotNull(mapper.createState(input, callbacks).amountTextField.max).text
++        val button = assertNotNull(mapper.createState(input, callbacks).amountTextField.max)
++        assertTrue(button.isEnabled)
++        val busy = mapper.createState(input.copy(isRequestingQuote = true), callbacks)
++        assertFalse(assertNotNull(busy.amountTextField.max).isEnabled)
++        val label = button.text
 +        assertEquals(stringRes(R.string.swapAndPay_max, stringRes(spendable).asPrivacySensitive()), label)
 +    }
 +
@@ -128830,7 +128903,7 @@ index 23393674d..6c082a48b 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
-index bf5467055..4ea781b20 100644
+index bf5467055..93b595ad6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.screen.swap
@@ -128937,14 +129010,20 @@ index bf5467055..4ea781b20 100644
 @@ -101 +184 @@ class SwapVMTest {
 -            assertEquals("eth", harness.capturedState.swapAsset?.tokenTicker)
 +            assertEquals(asset, harness.capturedState.swapAsset)
-@@ -103,0 +187,16 @@ class SwapVMTest {
+@@ -103,0 +187,22 @@ class SwapVMTest {
 +    @Test
-+    fun spendableBreakdownKeepsTheSwapFormAndIgnoresAnIncomingTap() = runTest {
-+        val harness = harness()
++    fun pendingFundsAllowSpendableBreakdownWithoutChangingTheSwapFormOrAcceptingIncomingTaps() = runTest {
++        val zero = Zatoshi(0)
++        val pending = WalletBalance(zero, zero, Zatoshi(500_000), zero)
++        val wallet = (account(isSpendable = true) as ZodlAccount).copy(orchardBalance = pending)
++        assertEquals(Zatoshi(500_000), wallet.pendingShieldedBalance)
++        assertEquals(zero, wallet.paymentBalance)
++        val harness = harness(account = wallet)
 +        harness.collectState(this)
 +        harness.onChangeButtonClick()
 +        val before = harness.capturedState
 +        val button = assertNotNull(harness.vm.state.value?.amountTextField?.max)
++        assertEquals(false, button.isLoading)
 +        button.onClick()
 +        assertEquals(before, harness.capturedState)
 +        harness.onChangeButtonClick()
@@ -128954,89 +129033,89 @@ index bf5467055..4ea781b20 100644
 +        }
 +    }
 +
-@@ -151,2 +250,4 @@ class SwapVMTest {
+@@ -151,2 +256,4 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 -            coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any()) }
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
 +            coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(),
 +                any()) }
-@@ -154 +255 @@ class SwapVMTest {
+@@ -154 +261 @@ class SwapVMTest {
 -                harness.requestSwapQuote.requestFlexInputIntoZec(any(), "refund-address", asset, any(), any())
 +                harness.requestSwapQuote.requestFlexInputIntoZec(any(), BTC_ADDRESS, asset, any(), any(), null)
-@@ -178 +279,3 @@ class SwapVMTest {
+@@ -178 +285,3 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -184 +287 @@ class SwapVMTest {
+@@ -184 +293 @@ class SwapVMTest {
 -                    refundAddress = "refund-address",
 +                    refundAddress = BTC_ADDRESS,
-@@ -187 +290,2 @@ class SwapVMTest {
+@@ -187 +296,2 @@ class SwapVMTest {
 -                    canNavigateToSwapQuote = any()
 +                    canNavigateToSwapQuote = any(),
 +                    contactNetwork = null
-@@ -200 +304,2 @@ class SwapVMTest {
+@@ -200 +310,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -205 +310 @@ class SwapVMTest {
+@@ -205 +316 @@ class SwapVMTest {
 -                    address = "destination-address",
 +                    address = BTC_ADDRESS,
-@@ -208 +313,2 @@ class SwapVMTest {
+@@ -208 +319,2 @@ class SwapVMTest {
 -                    canNavigateToSwapQuote = any()
 +                    canNavigateToSwapQuote = any(),
 +                    contactNetwork = null
-@@ -230 +336 @@ class SwapVMTest {
+@@ -230 +342 @@ class SwapVMTest {
 -    fun pickingAbContactOnNewChainWithSingleAssetSelectsThatAsset() =
 +    fun pickingAbContactWithoutSelectedAssetSelectsOnlyCompatibleAsset() =
-@@ -235 +341 @@ class SwapVMTest {
+@@ -235 +347 @@ class SwapVMTest {
 -                    preselect = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
 +                    preselect = null,
-@@ -247 +353 @@ class SwapVMTest {
+@@ -247 +359 @@ class SwapVMTest {
 -    fun pickingAbContactOnNewChainWithMultipleAssetsClearsSelection() =
 +    fun pickingAbContactWithoutSelectedAssetKeepsMultipleAssetsExplicit() =
-@@ -248,0 +355 @@ class SwapVMTest {
+@@ -248,0 +361 @@ class SwapVMTest {
 +            val pending = CompletableDeferred<SwapAsset>()
-@@ -251 +358 @@ class SwapVMTest {
+@@ -251 +364 @@ class SwapVMTest {
 -                    preselect = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
 +                    pendingDefault = pending,
-@@ -264,0 +372 @@ class SwapVMTest {
+@@ -264,0 +378 @@ class SwapVMTest {
 +            pending.complete(SwapAssetTestFixture.asset("eth", "eth"))
-@@ -266 +374 @@ class SwapVMTest {
+@@ -266 +380 @@ class SwapVMTest {
 -            // The chain has more than one asset, so the VM cannot disambiguate and clears the selection.
 +            // The contact supplies the network; choosing between its compatible assets stays explicit.
-@@ -278 +386,3 @@ class SwapVMTest {
+@@ -278 +392,3 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -282 +392 @@ class SwapVMTest {
+@@ -282 +398 @@ class SwapVMTest {
 -                harness.requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any())
 +                harness.requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
-@@ -293 +403,3 @@ class SwapVMTest {
+@@ -293 +409,3 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -306 +418,3 @@ class SwapVMTest {
+@@ -306 +424,3 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), BTC_ADDRESS)
-@@ -309 +423 @@ class SwapVMTest {
+@@ -309 +429 @@ class SwapVMTest {
 -                harness.requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any())
 +                harness.requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
-@@ -320 +434,3 @@ class SwapVMTest {
+@@ -320 +440,3 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), BTC_ADDRESS)
-@@ -326 +442,2 @@ class SwapVMTest {
+@@ -326 +448,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), BTC_ADDRESS)
-@@ -333,0 +451,52 @@ class SwapVMTest {
+@@ -333,0 +457,52 @@ class SwapVMTest {
 +    @Test
 +    fun renderedQuoteCallbackRejectsAmountEditUntilCurrentButtonIsUsed() =
 +        runTest {
@@ -129089,23 +129168,23 @@ index bf5467055..4ea781b20 100644
 +            }
 +        }
 +
-@@ -354 +523,2 @@ class SwapVMTest {
+@@ -354 +529,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -367 +537,2 @@ class SwapVMTest {
+@@ -367 +543,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -383 +554,2 @@ class SwapVMTest {
+@@ -383 +560,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -402 +574,2 @@ class SwapVMTest {
+@@ -402 +580,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -417,0 +591,17 @@ class SwapVMTest {
+@@ -417,0 +597,17 @@ class SwapVMTest {
 +    @Test
 +    fun aSecondTapCannotTreatTheSameConvertedDollarAmountAsTokens() = runTest {
 +        val harness = harness()
@@ -129123,7 +129202,7 @@ index bf5467055..4ea781b20 100644
 +        assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amountTextState.amount))
 +    }
 +
-@@ -431,0 +622,36 @@ class SwapVMTest {
+@@ -431,0 +628,36 @@ class SwapVMTest {
 +    @Test
 +    fun computedTokenInputKeepsDisplayedAndStoredAmountIdentical() =
 +        runTest {
@@ -129160,7 +129239,7 @@ index bf5467055..4ea781b20 100644
 +            assertEquals(0, BigDecimal("0.12345678").compareTo(harness.capturedState.amountTextState.amount))
 +        }
 +
-@@ -477 +703,6 @@ class SwapVMTest {
+@@ -477 +709,6 @@ class SwapVMTest {
 -                    recipient = mockk(relaxed = true) { every { blockchain } returns null }
 +                    recipient = EnhancedABContact(
 +                        AddressBookContact(
@@ -129168,34 +129247,34 @@ index bf5467055..4ea781b20 100644
 +                        ),
 +                        null
 +                    )
-@@ -487 +718 @@ class SwapVMTest {
+@@ -487 +724 @@ class SwapVMTest {
 -    fun scanResultAppliesAddressAndAmountAndClearsContact() =
 +    fun scanResultPreservesRawRequestWithoutApplyingDestinationAmountToInput() =
-@@ -492 +723,5 @@ class SwapVMTest {
+@@ -492 +729,5 @@ class SwapVMTest {
 -                    scanResult = ScanResult(address = "scanned-address", amount = BigDecimal("2.5"))
 +                    scanResult = ScanResult(
 +                        address = BTC_ADDRESS,
 +                        amount = BigDecimal("2.5"),
 +                        rawInput = "bitcoin:$BTC_ADDRESS?amount=2.5"
 +                    )
-@@ -499,2 +734,2 @@ class SwapVMTest {
+@@ -499,2 +740,2 @@ class SwapVMTest {
 -            assertEquals("scanned-address", harness.capturedState.addressText)
 -            assertEquals(0, BigDecimal("2.5").compareTo(harness.capturedState.amountTextState.amount))
 +            assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.addressText)
 +            assertNull(harness.capturedState.amountTextState.amount)
-@@ -502 +737 @@ class SwapVMTest {
+@@ -502 +743 @@ class SwapVMTest {
 -            verify { harness.navigationRouter.back() }
 +            verify(exactly = 0) { harness.navigationRouter.back() }
-@@ -520 +755 @@ class SwapVMTest {
+@@ -520 +761 @@ class SwapVMTest {
 -    fun assetPickerIsFilteredBySelectedContactChain() =
 +    fun assetPickerRemainsEditableAfterSelectingContact() =
-@@ -525,0 +761 @@ class SwapVMTest {
+@@ -525,0 +767 @@ class SwapVMTest {
 +                    preselect = eth,
-@@ -533 +769,2 @@ class SwapVMTest {
+@@ -533 +775,2 @@ class SwapVMTest {
 -            coVerify { harness.navigateToSwapAssetPicker(onlyChainTicker = "eth") }
 +            coVerify { harness.navigateToSwapAssetPicker() }
 +            coVerify { harness.navigateToSelectSwapRecipient(network = "eth") }
-@@ -553,3 +790,125 @@ class SwapVMTest {
+@@ -553,3 +796,125 @@ class SwapVMTest {
 -    /** A relaxed account mock reports `isSpendable = false`, so the spend authority is always stubbed explicitly. */
 -    private fun account(isSpendable: Boolean): WalletAccount =
 -        mockk(relaxed = true) { every { this@mockk.isSpendable } returns isSpendable }
@@ -129324,7 +129403,7 @@ index bf5467055..4ea781b20 100644
 +            )
 +        }
 +    }
-@@ -558 +917,9 @@ class SwapVMTest {
+@@ -558 +923,9 @@ class SwapVMTest {
 -        mockk(relaxed = true) { every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker) }
 +        EnhancedABContact(
 +            contact = AddressBookContact(
@@ -129335,39 +129414,39 @@ index bf5467055..4ea781b20 100644
 +            ),
 +            blockchain = SwapAssetTestFixture.blockchain(chainTicker),
 +        )
-@@ -561,0 +929 @@ class SwapVMTest {
+@@ -561,0 +935 @@ class SwapVMTest {
 +        pendingDefault: CompletableDeferred<SwapAsset>? = null,
-@@ -580 +948 @@ class SwapVMTest {
+@@ -580 +954 @@ class SwapVMTest {
 -            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke() } returns recipient }
 +            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke(any()) } returns recipient }
-@@ -585 +953,3 @@ class SwapVMTest {
+@@ -585 +959,3 @@ class SwapVMTest {
 -                if (preselect != null) {
 +                if (pendingDefault != null) {
 +                    coEvery { this@mockk.invoke() } coAnswers { pendingDefault.await() }
 +                } else if (preselect != null) {
-@@ -596,0 +967,2 @@ class SwapVMTest {
+@@ -596,0 +973,2 @@ class SwapVMTest {
 +        coEvery { requestSwapQuote.captureWarningOwner() } returns
 +            co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { true }
-@@ -599,0 +972 @@ class SwapVMTest {
+@@ -599,0 +978 @@ class SwapVMTest {
 +        val repositoryAssets = MutableStateFlow(assets)
-@@ -602,2 +975,2 @@ class SwapVMTest {
+@@ -602,2 +981,2 @@ class SwapVMTest {
 -                every { observe() } returns MutableStateFlow(assets)
 -                every { this@mockk() } returns assets
 +                every { observe() } returns repositoryAssets
 +                every { this@mockk() } answers { repositoryAssets.value }
-@@ -610 +983 @@ class SwapVMTest {
+@@ -610 +989 @@ class SwapVMTest {
 -        val mapper = mockk<SwapVMMapper>()
 +        val mapper = SwapVMMapper()
-@@ -612 +985 @@ class SwapVMTest {
+@@ -612 +991 @@ class SwapVMTest {
 -            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns MutableStateFlow(assets) }
 +            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns repositoryAssets }
-@@ -615,0 +989 @@ class SwapVMTest {
+@@ -615,0 +995 @@ class SwapVMTest {
 +                navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-@@ -623 +997,2 @@ class SwapVMTest {
+@@ -623 +1003,2 @@ class SwapVMTest {
 -                selectedAccount = selectedAccount
 +                selectedAccount = selectedAccount,
 +                repositoryAssets = repositoryAssets
-@@ -626,19 +1000,0 @@ class SwapVMTest {
+@@ -626,19 +1006,0 @@ class SwapVMTest {
 -        // The VM exposes its callbacks only through SwapVMMapper.createState; capture the callbacks
 -        // object and pull each handler out by name, so the tests can drive the VM the same way the
 -        // View would — and adding/reordering a callback can't silently misroute the others.
@@ -129387,11 +129466,11 @@ index bf5467055..4ea781b20 100644
 -            mockk()
 -        }
 -
-@@ -666,0 +1023 @@ class SwapVMTest {
+@@ -666,0 +1029 @@ class SwapVMTest {
 +        val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
-@@ -674,0 +1032 @@ class SwapVMTest {
+@@ -674,0 +1038 @@ class SwapVMTest {
 +        val repositoryAssets: MutableStateFlow<SwapAssetsData>,
-@@ -677,11 +1035,26 @@ class SwapVMTest {
+@@ -677,11 +1041,26 @@ class SwapVMTest {
 -        lateinit var capturedState: InternalState
 -        var onBack: () -> Unit = {}
 -        var onSlippageClick: (BigDecimal?) -> Unit = {}
@@ -129429,7 +129508,7 @@ index bf5467055..4ea781b20 100644
 +        val onAddressClick get() = callbacks.onAddressClick
 +        val onTextFieldChange get() = callbacks.onTextFieldChange
 +        val onRequestSwapQuoteClick get() = callbacks.onRequestSwapQuoteClick
-@@ -693 +1066 @@ class SwapVMTest {
+@@ -693 +1072 @@ class SwapVMTest {
 -                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any())
 +                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt
