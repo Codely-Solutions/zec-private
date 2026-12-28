@@ -1,6 +1,6 @@
 # Swap amounts and costs
 
-The quote is an estimate of output. Its minimum output is the provider's base-unit guarantee converted using the destination asset's decimals. Token amounts, deposit totals and that minimum retain exact asset precision; compact fiat formatting is not suitable for a token guarantee because it may round upward. The review shows the minimum for floating-output swaps.
+The quote is an estimate of output. Its minimum output is the provider's base-unit guarantee converted using the destination asset's decimals. Token amounts, deposit totals and that minimum retain exact asset precision; compact fiat formatting is not suitable for a token guarantee because it may round upward. For new floating-output quotes, require positive whole base units for both output and minimum. Reject a minimum above the quoted output before review.
 
 For new incoming FLEX_INPUT quotes, require a positive whole number of base units in `minAmountIn` no greater than `amountIn`. Review and funding show **Minimum deposit** at full asset precision. Keep older status reports readable without a valid minimum. The deposit must arrive after fees by the earlier of the request and quote deadlines. The suggested amount is still `amountIn`.
 

@@ -173,14 +173,7 @@ class NearSwapDataSource(
                 refundAddress = getRefundAddress(response, originAsset),
                 expectedSlippageToleranceBps = slippageToleranceBps,
                 requestedDeadline = request.deadline,
-            ).also { quote ->
-                if (swapMode == SwapMode.FLEX_INPUT && quote.minimumAmountIn == null) {
-                    throw SwapQuoteMismatchException.Rejected(
-                        type = SwapQuoteMismatchType.FUNDING_TERMS,
-                        message = "Incoming swap has no usable deposit minimum"
-                    )
-                }
-            }
+            ).also { it.requireFundableAmounts() }
         } catch (e: SwapQuoteMismatchException) {
             throw e.withQuoteContext(
                 depositAddress = response.quote.depositAddress,

@@ -191,6 +191,30 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun floatingOutputCannotPromiseMoreThanTheQuoteOrUsePartialUnits() = runBlocking {
+        val incoming = Route(bitcoin, zec, SwapType.FLEX_INPUT)
+        val outgoing = Route(zec, bitcoin, SwapType.EXACT_INPUT)
+        for ((route, mode) in listOf(incoming to SwapMode.FLEX_INPUT, outgoing to SwapMode.EXACT_INPUT)) {
+            val response = Json.decodeFromString<QuoteResponseDto>(quoteJson(route))
+            val quote = response.quote
+            val invalid = listOf(
+                quote.copy(minAmountOut = quote.amountOut + BigDecimal.ONE),
+                quote.copy(minAmountOut = quote.amountOut - BigDecimal("0.5")),
+                quote.copy(
+                    amountOut = BigDecimal.ZERO,
+                    amountOutFormatted = BigDecimal.ZERO,
+                    minAmountOut = BigDecimal.ZERO,
+                ),
+            )
+            for (terms in invalid) {
+                coEvery { nearApiProvider.requestQuote(any()) } returns response.copy(quote = terms)
+                val error = assertFailsWith<SwapQuoteMismatchException.Rejected> { requestQuote(route, mode) }
+                assertEquals(SwapQuoteMismatchType.OUTPUT_AMOUNT, error.type)
+            }
+        }
+    }
+
+    @Test
     fun malformedMinimumBlocksNewFundingButKeepsExistingHistoryReadable() = runBlocking {
         val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
         val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)

@@ -258,6 +258,7 @@ internal class PayVM(
             val snapshot = internalState.value
             if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
             val asset = snapshot.asset ?: return@launch
+            if (!amount.fitsAsset(asset)) return@launch
             val slippage = snapshot.slippage
             val contactNetwork = snapshot.selectedABContact?.blockchain?.chainTicker
             val currentAddress = snapshot.selectedABContact?.address ?: snapshot.address

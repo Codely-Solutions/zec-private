@@ -118,6 +118,27 @@ class ExactOutputVMMapperGiftCardLinkTest {
     }
 
     @Test
+    fun tokenChangeCannotSilentlyRoundAnExactPayment() {
+        val asset = SwapAssetTestFixture.asset(decimals = 6)
+        fun mapped(value: String) = mapper.createState(
+            internalState("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu").copy(
+                asset = asset,
+                amount = NumberTextFieldInnerState.fromAmount(BigDecimal(value)),
+            ),
+            callbacks.copy(onRequestSwapQuoteClick = { _, _, _ -> error("Invalid payment requested") })
+        )
+        val invalid = mapped("0.0000019")
+        assertNotNull(invalid.amountError)
+        assertTrue(invalid.amount.isError)
+        val button = assertNotNull(invalid.primaryButton)
+        assertFalse(button.isEnabled)
+        button.onClick()
+        val exact = mapped("0.00000100")
+        assertNull(exact.amountError)
+        assertTrue(assertNotNull(exact.primaryButton).isEnabled)
+    }
+
+    @Test
     fun computedTokenInputMatchesRequestedAtomicAmount() {
         val asset = SwapAssetTestFixture.asset(usdPrice = nearBoundaryPrice, decimals = 8)
         val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE)

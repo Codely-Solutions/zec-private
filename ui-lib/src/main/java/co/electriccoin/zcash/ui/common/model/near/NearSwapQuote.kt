@@ -117,6 +117,25 @@ data class NearSwapQuote(
                 null
             }
 
+    // Historical responses describe a past attempt and never authorize funding a new deposit.
+    internal fun requireFundableAmounts() {
+        if (mode == SwapMode.FLEX_INPUT && minimumAmountIn == null) {
+            throw SwapQuoteMismatchException.Rejected(
+                type = SwapQuoteMismatchType.FUNDING_TERMS,
+                message = "Incoming swap has no usable deposit minimum"
+            )
+        }
+        val minimum = response.quote.minAmountOut
+        if (mode != SwapMode.EXACT_OUTPUT &&
+            (!amountOut.isPositiveAtomic() || !minimum.isPositiveAtomic() || minimum > amountOut)
+        ) {
+            throw SwapQuoteMismatchException.Rejected(
+                type = SwapQuoteMismatchType.OUTPUT_AMOUNT,
+                message = "Swap quote has an invalid output or minimum"
+            )
+        }
+    }
+
     override val affiliateFee: BigDecimal = BigDecimal.ZERO
 
     override val affiliateFeeUsd: BigDecimal = BigDecimal.ZERO

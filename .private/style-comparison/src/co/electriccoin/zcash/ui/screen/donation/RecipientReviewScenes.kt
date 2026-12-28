@@ -38,7 +38,8 @@ internal fun RecipientReviewScene(
 ): Boolean {
     if (screen !in setOf(
             "recipient-swap-mismatch", "recipient-swap-corrected", "recipient-pay-mismatch",
-            "recipient-pay-corrected", "recipient-pay-typed", "recipient-qr-mismatch", "recipient-swap-empty"
+            "recipient-pay-precision", "recipient-pay-corrected", "recipient-pay-typed",
+            "recipient-qr-mismatch", "recipient-swap-empty"
         )) return false
     val btcIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc)
     val btcChain = SwapBlockchain("btc", stringRes("Bitcoin"), btcIcon)
@@ -63,7 +64,8 @@ internal fun RecipientReviewScene(
     val address = "0x1111111111111111111111111111111111111111"
     val empty = screen == "recipient-swap-empty"
     val qr = screen == "recipient-qr-mismatch"
-    val corrected = screen.endsWith("corrected") || screen == "recipient-pay-typed"
+    val precision = screen == "recipient-pay-precision"
+    val corrected = precision || screen.endsWith("corrected") || screen == "recipient-pay-typed"
     val selected = if (corrected) wbtc else btc
     val contact = if (qr || empty || screen == "recipient-pay-typed") null else EnhancedABContact(
         AddressBookContact("Synthetic WBTC contact", address, Instant.fromEpochMilliseconds(0), "eth"),
@@ -74,7 +76,7 @@ internal fun RecipientReviewScene(
     if (screen.startsWith("recipient-pay")) {
         val state = PayInternalState(
             address = recipient, selectedABContact = contact, asset = selected,
-            amount = NumberTextFieldInnerState.fromAmount(BigDecimal("0.00001")),
+            amount = NumberTextFieldInnerState.fromAmount(BigDecimal(if (precision) "0.000010009" else "0.00001")),
             fiatAmount = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE), slippage = BigDecimal("2"),
             isRequestingQuote = false, account = account, swapAssets = assets, isEphemeralAddressLocked = false,
         )

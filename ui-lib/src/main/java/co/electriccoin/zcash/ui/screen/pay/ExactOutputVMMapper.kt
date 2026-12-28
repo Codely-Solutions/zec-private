@@ -166,7 +166,9 @@ internal class ExactOutputVMMapper {
     }
 
     private fun createAmountErrorState(state: ExactOutputInternalState): StringResource? =
-        if (state.isInsufficientFunds) {
+        if (state.precisionError != null) {
+            state.precisionError
+        } else if (state.isInsufficientFunds) {
             stringRes(R.string.send_error_insufficientFunds)
         } else {
             null
@@ -188,7 +190,7 @@ internal class ExactOutputVMMapper {
             },
             isEnabled = !state.isRequestingQuote,
             explicitError =
-                if (state.isInsufficientFunds) {
+                if (state.precisionError != null || state.isInsufficientFunds) {
                     stringRes("")
                 } else {
                     null
@@ -333,7 +335,7 @@ internal class ExactOutputVMMapper {
                     onTryAgainClick()
                 } else {
                     val address = state.selectedABContact?.address ?: state.address
-                    amount?.takeIf { it.signum() > 0 }?.let {
+                    amount?.takeIf { it.signum() > 0 && state.precisionError == null }?.let {
                         onRequestSwapQuoteClick(it, state.getOriginFiatAmount(), address)
                     }
                 }
@@ -393,6 +395,8 @@ internal class ExactOutputVMMapper {
     }
 }
 
+internal fun BigDecimal.fitsAsset(asset: SwapAsset): Boolean = stripTrailingZeros().scale() <= asset.decimals
+
 private data class ExactOutputInternalState(
     override val address: String,
     override val selectedABContact: EnhancedABContact?,
@@ -424,6 +428,10 @@ private data class ExactOutputInternalState(
      * between them.
      */
     val isInsufficientFunds: Boolean = getZatoshi()?.let { canSpend(it) == false } == true
+
+    val precisionError = asset?.takeIf { amount.amount?.fitsAsset(it) == false }?.let {
+        stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
+    }
 
     fun getOriginFiatAmount(): BigDecimal? {
         val price = asset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
