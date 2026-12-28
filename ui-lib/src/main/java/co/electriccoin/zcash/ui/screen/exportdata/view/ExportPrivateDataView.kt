@@ -113,7 +113,7 @@ private fun ExportPrivateDataContent(
 
         Text(
             modifier = Modifier.testTag(ExportPrivateDataScreenTag.WARNING_TEXT_TAG),
-            text = stringResource(R.string.export_data_text),
+            text = stringResource(R.string.export_data_text, stringResource(R.string.taxExport_taxFile)),
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textPrimary
         )

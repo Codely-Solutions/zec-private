@@ -119,14 +119,14 @@
     <!-- ===== advanced_settings ===== -->
     <string name="settings_advanced">Configuración avanzada</string>
     <string name="settings_recoveryPhrase">Frase de recuperación de ZEC Private</string>
-    <string name="settings_exportPrivateData">Exportar datos privados</string>
+    <string name="settings_exportPrivateData">Exportar base de datos</string>
     <string name="settings_chooseServer">Elegir un servidor</string>
     <string name="settings_private">Protección con Tor</string>
     <string name="currencyConversion_title">Conversión de Moneda</string>
     <string name="advanced_settings_crash_reporting">Reporte de fallos</string>
     <string name="settings_deleteZashiWarning">Se te pedirá confirmación en la siguiente pantalla</string>
     <string name="settings_deleteZashi">Restablecer ZEC Private</string>
-    <string name="taxExport_taxFile">Exportar archivo fiscal</string>
+    <string name="taxExport_taxFile">Exportar historial (CSV)</string>
     <string name="resyncWallet_title">Resincronizar Billetera</string>
     <string name="disconnect_hardware_wallet_biometric_message">Confirma para desconectar tu hardware wallet</string>
     <string name="deleteKeystoneTitle">Desconectar Keystone</string>
@@ -153,11 +153,11 @@
         Usa biometría o credenciales del dispositivo para acceder a <xliff:g id="use_case" example="Frase de Recuperación">%1$s</xliff:g>.
     </string>
     <string name="authentication_use_case_delete_wallet">Función de Eliminar Billetera</string>
-    <string name="authentication_use_case_export_data">Función de Exportar Datos Privados</string>
+    <string name="authentication_use_case_export_data">la base de datos privada</string>
     <string name="authentication_use_case_seed_recovery">Función de Recuperación de Frase Semilla</string>
     <string name="authentication_use_case_send_funds">Función de Enviar Fondos</string>
     <string name="authentication_use_case_vote_submission">Envío de voto</string>
-    <string name="authentication_use_case_tax_export">Exportación de Impuestos</string>
+    <string name="authentication_use_case_tax_export">tu historial de transacciones (CSV)</string>
     <string name="authentication_toast_canceled">Autenticación cancelada</string>
     <string name="authentication_toast_failed">Autenticación fallida</string>
     <string name="authentication_error_title">Error de autenticación</string>
@@ -345,13 +345,11 @@
     <string name="currencyConversion_pickerErrorDesc">No pudimos cargar las monedas. Verifica tu conexión e inténtalo de nuevo.</string>
 
     <!-- ===== export_data ===== -->
-    <string name="privateDataConsent_screenTitle">Exportar Datos</string>
-    <string name="privateDataConsent_title">Consentimiento para Exportar Datos Privados</string>
-    <string name="export_data_text">
-        Al hacer clic en “Estoy de acuerdo” a continuación, das tu consentimiento para exportar todos los datos privados de tus billeteras, como el historial completo de tus billeteras, incluidas las billeteras de hardware conectadas. Toda la información privada, como notas, montos y direcciones de destinatarios, incluso para tu actividad protegida, será exportada.*\n\nEstos datos privados también permiten la capacidad de ver ciertas acciones futuras que realices con ZEC Private.\n\nCompartir estos datos privados es irrevocable: una vez que hayas compartido estos datos privados con alguien, no hay forma de revocar su acceso.\n\n*Ten en cuenta que estos datos privados no les dan la capacidad de gastar tus fondos, solo la posibilidad de ver lo que haces con ellos.
-    </string>
+    <string name="privateDataConsent_screenTitle">Base de datos</string>
+    <string name="privateDataConsent_title">Compartirás datos de todas las cuentas</string>
+    <string name="export_data_text">Para obtener un CSV, vuelve atrás y elige «%1$s».\n\nEste archivo contiene toda la base de datos de la billetera, incluida la actividad protegida y las cuentas de dispositivos conectados. Quien lo reciba podrá ver importes, notas y direcciones de destino. También podría ver actividad futura.\n\nNo podrás revocar el acceso a una copia compartida. El archivo por sí solo no permite gastar tus fondos.</string>
     <string name="privateDataConsent_confirmation">Estoy de acuerdo con las Políticas de Exportación de Datos Privados y la Política de Privacidad de ZEC Private</string>
-    <string name="export_data_export_data_chooser_title">Compartir datos internos de ZEC Private con:</string>
+    <string name="export_data_export_data_chooser_title">Compartir base de datos privada</string>
     <string name="export_data_unable_to_share">No se pudieron compartir los datos privados. Inténtalo de nuevo.</string>
     <!-- ===== feedback ===== -->
     <string name="support_header">Soporte</string>
@@ -881,7 +879,7 @@
     <string name="depositFunds_bulletPoint3">Es mejor enviar desde una wallet que sea tuya. Enviar desde un exchange puede causar demoras o reembolsos.</string>
 
     <!-- ===== tax_export ===== -->
-    <string name="taxExport_title">Exportación de Datos</string>
+    <string name="taxExport_title">Historial de transacciones</string>
     <string name="taxExport_desc">Exporta la actividad de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> en formato CSV. Las fechas usan UTC. El archivo contiene importes sin cifrar. Compártelo solo con una aplicación de confianza.</string>
     <string name="taxExport_year">Año · %s</string>
     <string name="taxExport_ytd">%s (hasta hoy)</string>

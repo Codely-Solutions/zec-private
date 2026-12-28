@@ -120,12 +120,25 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 }, isLoading = false, onBack = onBack,
             ), appBarState = appBar,
         )
+        "csv-history" -> co.electriccoin.zcash.ui.screen.taxexport.TaxExportView(
+            co.electriccoin.zcash.ui.screen.taxexport.TaxExportState(
+                text = stringRes(R.string.taxExport_desc, stringRes(R.string.accounts_zashi)),
+                exportButton = ButtonState(stringRes(R.string.taxExport_download), onClick = {}),
+                onBack = onBack,
+            )
+        )
+        "wallet-database" -> co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData(
+            snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() },
+            onBack = onBack, onAgree = {}, onConfirm = {},
+        )
         "settings" -> AdvancedSettings(
             AdvancedSettingsState(
                 onBack = onBack,
                 items = listOf(
                     ListItemState(title = stringRes(R.string.settings_recoveryPhrase), bigIcon = imageRes(R.drawable.ic_advanced_settings_recovery), onClick = {}),
                     ListItemState(title = stringRes(R.string.settings_exportPrivateData), bigIcon = imageRes(R.drawable.ic_advanced_settings_export), onClick = {}),
+                    ListItemState(title = stringRes(R.string.exportViewingKey_settingsItem), bigIcon = imageRes(R.drawable.ic_advanced_settings_viewing_key), onClick = {}),
+                    ListItemState(title = stringRes(R.string.taxExport_taxFile), bigIcon = imageRes(R.drawable.ic_advanced_settings_tax), onClick = {}),
                     ListItemState(title = stringRes(R.string.settings_chooseServer), bigIcon = imageRes(R.drawable.ic_advanced_settings_choose_server), onClick = {}),
                     ListItemState(title = stringRes(R.string.currencyConversion_title), bigIcon = imageRes(R.drawable.ic_advanced_settings_currency_conversion), onClick = {}),
                 ),

@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -8,6 +10,10 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,13 +21,39 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h720dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TaxExportViewTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun databaseWarningPointsToTheActualCsvAction() = checkExportWarning()
+
+    @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    fun spanishDatabaseWarningPointsToTheActualCsvAction() = checkExportWarning()
+
+    private fun checkExportWarning() {
+        val app = RuntimeEnvironment.getApplication()
+        val csv = app.getString(R.string.taxExport_taxFile)
+        val database = app.getString(R.string.settings_exportPrivateData)
+        assertTrue("CSV" in csv && "CSV" !in database)
+        assertNotEquals(app.getString(R.string.taxExport_title), app.getString(R.string.privateDataConsent_screenTitle))
+        compose.setContent {
+            ZcashTheme {
+                ExportPrivateData(
+                    snackbarHostState = androidx.compose.runtime.remember { SnackbarHostState() },
+                    onBack = {},
+                    onAgree = {},
+                    onConfirm = {},
+                )
+            }
+        }
+        compose.onNodeWithText(csv, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(database).assertIsNotEnabled()
+    }
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp")

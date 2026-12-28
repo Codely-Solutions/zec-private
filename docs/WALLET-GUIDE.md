@@ -88,7 +88,9 @@ Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan 
 
 ## Export transaction history
 
-Select the account you want, wait for sync to finish, then open Data Export in Advanced Settings. Authenticate and tap Download to share a CSV for the previous calendar year in UTC. Check the destination in the Android share chooser. Anyone you share the file with can read its contents.
+Select the account and wait for sync to finish. Open **Advanced Settings → Export history (CSV)** and authenticate. Under **Year**, choose a calendar year or the current year to date. Dates use UTC. Tap **Share CSV** and choose a trusted app. Anyone with the file can read the amounts.
+
+**Export wallet database** shares much more, including private activity across accounts. Use the CSV option for a yearly report.
 
 If the account or sync state changes while the report is being prepared, check the selected account and retry after sync finishes. If a payment fee is missing, the wallet cannot separate the payment amount from the fee and stops the export. Check that payment in Activity.
 

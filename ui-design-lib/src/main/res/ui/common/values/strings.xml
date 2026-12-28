@@ -125,14 +125,14 @@
     <!-- ===== advanced_settings ===== -->
     <string name="settings_advanced">Advanced Settings</string>
     <string name="settings_recoveryPhrase">ZEC Private Recovery Phrase</string>
-    <string name="settings_exportPrivateData">Export Private Data</string>
+    <string name="settings_exportPrivateData">Export wallet database</string>
     <string name="settings_chooseServer">Choose a Server</string>
     <string name="settings_private">Tor Protection</string>
     <string name="currencyConversion_title">Currency Conversion</string>
     <string name="advanced_settings_crash_reporting">Crash Reporting</string>
     <string name="settings_deleteZashiWarning">You will be asked to confirm on the next screen</string>
     <string name="settings_deleteZashi">Reset ZEC Private</string>
-    <string name="taxExport_taxFile">Export Tax File</string>
+    <string name="taxExport_taxFile">Export history (CSV)</string>
     <string name="resyncWallet_title">Resync Wallet</string>
     <string name="disconnect_hardware_wallet_biometric_message">Confirm to disconnect your hardware wallet</string>
     <string name="disconnectHWWallet_title">DISCONNECT</string>
@@ -160,11 +160,11 @@
         Use biometric or device credential to access <xliff:g id="use_case" example="Recovery Phrase">%1$s</xliff:g>.
     </string>
     <string name="authentication_use_case_delete_wallet">Delete Wallet feature</string>
-    <string name="authentication_use_case_export_data">Export Private Data feature</string>
+    <string name="authentication_use_case_export_data">the private wallet database</string>
     <string name="authentication_use_case_seed_recovery">Seed Recovery feature</string>
     <string name="authentication_use_case_send_funds">Send Funds feature</string>
     <string name="authentication_use_case_vote_submission">Vote submission</string>
-    <string name="authentication_use_case_tax_export">Tax export</string>
+    <string name="authentication_use_case_tax_export">your transaction history (CSV)</string>
     <string name="authentication_toast_canceled">Authentication canceled</string>
     <string name="authentication_toast_failed">Authentication failed</string>
     <string name="authentication_error_title">Authentication error</string>
@@ -359,19 +359,11 @@
     <string name="currencyConversion_pickerErrorDesc">We couldn\’t load the currencies. Please check your connection and try again.</string>
 
     <!-- ===== export_data ===== -->
-    <string name="privateDataConsent_screenTitle">Data Export</string>
-    <string name="privateDataConsent_title">Consent for Exporting Private Data</string>
-    <string name="export_data_text">
-        By clicking “I Agree” below, you give your consent to export all of your wallets’ private data such as the
-        entire history of your wallet(s), including any connected hardware wallets. All private information, memos,
-        amounts, and recipient addresses, even for your shielded activity will be exported.*\n\nThe private data also
-        gives the ability to see certain future actions you take with ZEC Private.\n\nSharing this private data is
-        irrevocable - once you have shared this private data with someone, there is no way to revoke their
-        access.\n\n*Note that this private data does not give them the ability to spend your funds, only the ability
-        to see what you do with your funds.
-    </string>
+    <string name="privateDataConsent_screenTitle">Wallet database</string>
+    <string name="privateDataConsent_title">This shares data from all accounts</string>
+    <string name="export_data_text">For a CSV, go back and choose “%1$s”.\n\nThis file contains the full wallet database, including shielded activity and connected hardware accounts. Anyone with the file can see amounts, memos and recipient addresses. They may also see future activity.\n\nYou cannot revoke access to a shared copy. The file alone cannot be used to spend your funds.</string>
     <string name="privateDataConsent_confirmation">I agree to ZEC Private\'s Export Private Data Policies and Privacy Policy</string>
-    <string name="export_data_export_data_chooser_title">Share internal ZEC Private data with:</string>
+    <string name="export_data_export_data_chooser_title">Share private wallet database</string>
     <string name="export_data_unable_to_share">Could not share private data. Please try again.</string>
 
     <!-- ===== feedback ===== -->
@@ -931,7 +923,7 @@
     <string name="depositFunds_bulletPoint3">It’s best to send from a wallet you own. Sending from an exchange may result in delays or refunds.</string>
 
     <!-- ===== tax_export ===== -->
-    <string name="taxExport_title">Data Export</string>
+    <string name="taxExport_title">Transaction history</string>
     <string name="taxExport_desc">Export activity for <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> as a CSV file. Dates use UTC. The file contains unencrypted transaction amounts. Share it only with a trusted app.</string>
     <string name="taxExport_failed">Could not export history. Check the selected account and wait for sync to finish, then try again.</string>
     <string name="taxExport_year">Year · %s</string>
