@@ -171,7 +171,7 @@ private fun ComparisonScreens(requested: String) {
         else -> {
             val blocked = screen == "home-warning"
             val support = HomeDonationSupportState(
-                showInvitation = !blocked && !invitationDismissed,
+                showInvitation = !blocked && !invitationDismissed && !screen.startsWith("privacy-"),
                 onDonate = { screen = "donation" },
                 onLater = { invitationDismissed = true },
                 onNever = { invitationDismissed = true },
@@ -208,22 +208,35 @@ private fun ComparisonScreens(requested: String) {
                 ),
                 thirdButton = BigIconButtonState(stringRes("Pay"), R.drawable.ic_home_pay, onClick = {}),
                 fourthButton = BigIconButtonState(stringRes("Swap"), R.drawable.ic_home_swap, onClick = {}),
-                message = if (blocked) WalletBackupMessageState({}, {}) else null,
+                message = when {
+                    blocked -> WalletBackupMessageState({}, {})
+                    screen.startsWith("privacy-shield") ->
+                        co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState(
+                            stringRes("Public funds"), {}, {}
+                        )
+                    screen.startsWith("privacy-restore") ->
+                        co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState(true, 50f) {}
+                    else -> null
+                },
             )
-            HomeView(
-                appBarState = appBar,
-                balanceWidgetState = balanceState,
-                transactionWidgetState = activity,
-                state = home,
-                supportAction = { DonationShortcut(support) },
-                supportInvitation = if (support.showInvitation) ({ HomeDonationInvitation(support) }) else null,
-                updateNotice = if (screen == "home-update" && !invitationDismissed) ({
-                    co.electriccoin.zcash.ui.screen.updates.AppUpdateNotice(
-                        tag = "v3.19.0-private.17", onOpen = {},
-                        onDismiss = { invitationDismissed = true },
-                    )
-                }) else null,
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable provides !screen.endsWith("-hidden")
+            ) {
+                HomeView(
+                    appBarState = appBar,
+                    balanceWidgetState = balanceState,
+                    transactionWidgetState = activity,
+                    state = home,
+                    supportAction = { DonationShortcut(support) },
+                    supportInvitation = if (support.showInvitation) ({ HomeDonationInvitation(support) }) else null,
+                    updateNotice = if (screen == "home-update" && !invitationDismissed) ({
+                        co.electriccoin.zcash.ui.screen.updates.AppUpdateNotice(
+                            tag = "v3.19.0-private.17", onOpen = {},
+                            onDismiss = { invitationDismissed = true },
+                        )
+                    }) else null,
+                )
+            }
         }
     }
 }

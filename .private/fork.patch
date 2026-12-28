@@ -118807,6 +118807,91 @@ index 000000000..f3d5ffea7
 +        key.assertDoesNotExist()
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
+new file mode 100644
+index 000000000..4108ec7b6
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
+@@ -0,0 +1,79 @@
++package co.electriccoin.zcash.ui.screen.home
++
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
++class HomeMessagePrivacyTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun hidingDuringExitDiscardsShieldContentAndActions() {
++        var clicks = 0
++        val visible = mutableStateOf(false)
++        val banner = ShieldFundsMessageState(stringRes("Public funds"), { clicks++ }, { clicks++ })
++        val message = mutableStateOf<HomeMessageState?>(banner)
++        compose.setContent {
++            ZcashTheme {
++                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
++                    HomeMessage(message.value)
++                }
++            }
++        }
++        assertShieldAbsent()
++        visible.value = true
++        compose.onNodeWithText("Unshielded Balance").performClick()
++        compose.onNodeWithText("Shield").performClick()
++        assertEquals(2, clicks)
++        compose.mainClock.autoAdvance = false
++        message.value = null
++        compose.mainClock.advanceTimeBy(100)
++        compose.onNodeWithText("Shield").assertExists()
++        visible.value = false
++        compose.mainClock.advanceTimeByFrame()
++        assertShieldAbsent()
++        visible.value = true
++        compose.mainClock.advanceTimeByFrame()
++        assertShieldAbsent()
++    }
++
++    @Test
++    fun restoringKeepsProgressWithoutRevealingSpendability() {
++        val visible = mutableStateOf(true)
++        val restoring = WalletRestoringMessageState(true, 50f) {}
++        compose.setContent {
++            ZcashTheme {
++                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
++                    HomeMessage(restoring)
++                }
++            }
++        }
++        compose.onNodeWithText("Funds available", substring = true).assertIsDisplayed()
++        visible.value = false
++        compose.onNodeWithText("Funds available", substring = true, useUnmergedTree = true).assertDoesNotExist()
++        compose.onNodeWithText("Keep ZEC Private open", substring = true).assertIsDisplayed()
++    }
++
++    private fun assertShieldAbsent() {
++        for (text in listOf("Unshielded Balance", "Public funds", "Shield")) {
++            compose.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeSeedMismatchNoticeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeSeedMismatchNoticeTest.kt
 new file mode 100644
 index 000000000..7a287e9a2
