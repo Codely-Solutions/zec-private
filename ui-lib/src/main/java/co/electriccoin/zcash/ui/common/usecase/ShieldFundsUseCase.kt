@@ -79,7 +79,7 @@ class ShieldFundsUseCase(
                         )
                     }
 
-                    is ZodlAccount -> shieldZashiFunds(account, current, confirm)
+                    is ZodlAccount -> shieldZashiFunds(account, current, matches, confirm)
                 }
             }
     }
@@ -105,37 +105,53 @@ class ShieldFundsUseCase(
     private suspend fun shieldZashiFunds(
         account: ZodlAccount,
         current: () -> Boolean,
+        matches: (WalletAccount) -> Boolean,
         confirm: ReviewShield,
     ) {
-        val selection =
-            try {
-                accountDataSource.confirmSelection(account)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (current()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
-                return
-            }
-        val permitted = { current() && selection?.canOperate() == true }
-        if (!permitted()) {
-            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
-            if (current()) showShieldUnavailable(current)
-            return
-        }
+        var approved = false
+        val reportable = { current() && (approved || selectedAccount(matches) != null) }
+        val permitted = softwarePermission(account, current, reportable) ?: return
         try {
-            val result = zashiProposalRepository.submitShield(account, { confirm(it, permitted) }, permitted)
+            val result = zashiProposalRepository.submitShield(account, {
+                confirm(it, permitted).also { decision -> approved = decision }
+            }, permitted)
             if (result != null && result !is SubmitResult.Success && current()) {
                 navigateToError(ErrorArgs.ShieldingError(result, current))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!reportable()) return
             if (permitted()) {
-                navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
-            } else if (current()) {
-                showShieldUnavailable(current)
+                navigateToError(ErrorArgs.ShieldingGeneralError(e, reportable))
+            } else {
+                showShieldUnavailable(reportable)
             }
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun softwarePermission(
+        account: ZodlAccount,
+        current: () -> Boolean,
+        reportable: () -> Boolean,
+    ): (() -> Boolean)? {
+        val selection =
+            try {
+                accountDataSource.confirmSelection(account)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (reportable()) navigateToError(ErrorArgs.ShieldingGeneralError(e, reportable))
+                return null
+            }
+        val permitted = { current() && selection?.canOperate() == true }
+        if (!permitted()) {
+            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
+            if (reportable()) showShieldUnavailable(reportable)
+            return null
+        }
+        return permitted
     }
 
     private fun showShieldUnavailable(current: () -> Boolean) {

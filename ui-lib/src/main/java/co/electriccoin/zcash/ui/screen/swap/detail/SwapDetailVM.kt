@@ -140,6 +140,7 @@ class SwapDetailVM(
                         swapData.status?.status == PENDING -> stringRes(R.string.deposits_info)
                         else -> null
                     },
+                    offlineSupport = offlineSupport(swapData),
                     primaryButton = createPrimaryButtonState(swapData, swapData.error),
                     onBack = ::onBack,
                     showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
@@ -213,6 +214,18 @@ class SwapDetailVM(
                     }?.withStyle(),
         )
 
+    private fun offlineSupport(data: SwapData): ButtonState? {
+        val saved = data.savedMetadata ?: return null
+        if (data.error == null || saved.depositAddress != args.depositAddress) return null
+        val live = data.status
+        if (live != null && live.depositAddress.address != args.depositAddress) return null
+        return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
+            if (captureDetailVisit?.invoke()?.second?.invoke() == true && viewModelScope.isActive) {
+                onContactSupport(address)
+            }
+        }
+    }
+
     private fun createPrimaryButtonState(
         swapData: SwapData,
         error: Exception?
@@ -249,6 +262,8 @@ class SwapDetailVM(
     private fun createTransactionHeaderState(swapData: SwapData): TransactionDetailHeaderState =
         TransactionDetailHeaderState(
             title = createHeaderTitle(swapData),
+            ticker = swapData.status?.destinationAsset?.tokenTicker
+                ?: swapData.savedMetadata?.destination?.tokenTicker.orEmpty(),
             amount =
                 (swapData.status?.amountOutFormatted
                     ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })

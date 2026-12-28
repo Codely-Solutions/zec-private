@@ -81,7 +81,7 @@ class GetHomeMessageUseCase(
                     observeRuntimeMessage().combine(flow {
                         emit(true)
                         emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
-                    }) { runtime, hidden -> runtime.forHomePriority(hidden) },
+                    }) { runtime, hidden -> runtime.forHomePriority(hidden, cache) },
                     walletBackupMessageUseCase.observe(),
                     observeIsTorMessageVisible(),
                     observeIsExchangeRateMessageVisible(),
@@ -390,5 +390,9 @@ internal fun syncingMessageFor(
 }
 
 // A hidden offer must not displace another eligible notice or enter the shown-message cache.
-internal fun RuntimeMessage?.forHomePriority(hidden: Boolean): RuntimeMessage? =
-    takeUnless { hidden && it is HomeMessageData.ShieldFunds }
+internal fun RuntimeMessage?.forHomePriority(hidden: Boolean, cache: HomeMessageCacheRepository): RuntimeMessage? {
+    if (!hidden) return this
+    if (cache.lastShownMessage is HomeMessageData.ShieldFunds) cache.lastShownMessage = null
+    if (cache.lastMessage is HomeMessageData.ShieldFunds) cache.lastMessage = null
+    return takeUnless { it is HomeMessageData.ShieldFunds }
+}

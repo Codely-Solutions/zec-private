@@ -70,31 +70,27 @@ class SwapSupportMapper {
         }
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
-        if (when (quoteStatus?.status) {
-                SwapStatus.INCOMPLETE_DEPOSIT,
-                SwapStatus.REFUNDED,
-                SwapStatus.FAILED,
-                SwapStatus.EXPIRED -> true
-
-                SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
-
-                SwapStatus.PENDING,
-                SwapStatus.SUCCESS,
-                null -> false
-            }
-        ) {
-            ButtonState(
-                text = stringRes(R.string.errorPage_action_contactSupport),
-                style = ButtonStyle.TERTIARY,
-                onClick = {
-                    quoteStatus?.depositAddress?.address?.let {
-                        onSupportClicked(it)
-                    }
-                }
-            )
-        } else {
-            null
+        quoteStatus?.let {
+            val eligible = supportsDiagnostics(it.status) ||
+                (it.status == SwapStatus.PROCESSING && isProcessingLongEnough(it))
+            if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
         }
+
+    fun savedButton(status: SwapStatus, address: String, onSupportClicked: (String) -> Unit): ButtonState? =
+        if (supportsDiagnostics(status)) supportButton { onSupportClicked(address) } else null
+
+    private fun supportsDiagnostics(status: SwapStatus) =
+        when (status) {
+            SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
+            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS -> false
+        }
+
+    private fun supportButton(onClick: () -> Unit) =
+        ButtonState(
+            text = stringRes(R.string.errorPage_action_contactSupport),
+            style = ButtonStyle.TERTIARY,
+            onClick = onClick
+        )
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
         val deposited = quoteStatus.depositedAmountFormatted?.takeIf {

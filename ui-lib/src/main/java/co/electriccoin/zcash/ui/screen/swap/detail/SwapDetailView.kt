@@ -195,8 +195,8 @@ fun SwapDetailView(
                         Spacer(8.dp)
                         ZashiMessage(it)
                     }
-                    if (isExpanded && state.refresh != null) {
-                        state.primaryButton?.let {
+                    if (isExpanded) {
+                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
                             Spacer(8.dp)
                             ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
                         }

@@ -75,7 +75,7 @@ fun TransactionDetailHeader(
                         } else {
                             val header =
                                 state.amount.withStyle() +
-                                    stringRes(" ZEC").withStyle(StyledStringStyle(color = QUARTERNARY))
+                                    stringRes(" ${state.ticker}").withStyle(StyledStringStyle(color = QUARTERNARY))
                             header orHiddenString stringRes(R.string.general_hideBalancesMost)
                         },
                     shimmerWidth = 178.dp,
@@ -92,7 +92,8 @@ data class TransactionDetailHeaderState(
     val title: StringResource?,
     val amount: StringResource?,
     val icons: List<ImageResource>,
-    val onLongClick: (() -> Unit)? = null
+    val onLongClick: (() -> Unit)? = null,
+    val ticker: String = "ZEC",
 )
 
 @PreviewScreens

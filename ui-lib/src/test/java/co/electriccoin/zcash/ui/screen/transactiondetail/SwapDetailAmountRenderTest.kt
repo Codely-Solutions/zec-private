@@ -32,6 +32,28 @@ class SwapDetailAmountRenderTest {
     val compose = createComposeRule()
 
     @Test
+    fun headerKeepsTheOutputCurrencyWithTheAmountUntilHidden() {
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        val state = TransactionDetailHeaderState(
+            title = stringRes("Output"),
+            amount = stringRes("100"),
+            icons = listOf(imageRes(R.drawable.ic_chain_placeholder)),
+            ticker = "USDC",
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable provides visible.value
+                ) { TransactionDetailHeader(state) }
+            }
+        }
+        compose.onNodeWithText("100 USDC").assertIsDisplayed()
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText("100", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("USDC", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun missingFiatKeepsTheTokenAmountAndKnownZeroFiatVisible() {
         val tokenIcon = imageRes(R.drawable.ic_chain_placeholder)
         val observed = SwapTokenAmountState(

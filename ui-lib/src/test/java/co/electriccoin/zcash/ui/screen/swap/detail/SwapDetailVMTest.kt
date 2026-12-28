@@ -106,6 +106,25 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun offlineDiagnosticsKeepRetryAndRequireTheCurrentSavedSwap() = runTest {
+        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT)
+        val offline = SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved)
+        val harness = harness(offline)
+        assertNotNull(harness.state().primaryButton).onClick()
+        assertEquals(1, harness.reloadRequests())
+        assertNotNull(harness.state().offlineSupport).onClick()
+        harness.emit(offline.copy(status = status(SwapStatus.INCOMPLETE_DEPOSIT)))
+        runCurrent()
+        val export = assertNotNull(harness.state().offlineSupport)
+        harness.vm.captureDetailVisit = { "detail" to { false } }
+        export.onClick()
+        verify(exactly = 1) { harness.router.forward(SwapSupportArgs(DEPOSIT)) }
+        harness.emit(offline.copy(savedMetadata = saved.copy(depositAddress = "other")))
+        runCurrent()
+        assertNull(harness.state().offlineSupport)
+    }
+
+    @Test
     fun incompleteDepositShowsMinimumAndOffersStatusSupportAndCopy() = runTest {
         val harness = harness(SwapQuoteStatusData(
             status = status(SwapStatus.INCOMPLETE_DEPOSIT), savedMetadata = saved(SwapStatus.INCOMPLETE_DEPOSIT),
@@ -121,6 +140,28 @@ class SwapDetailVMTest {
         harness.vm.captureDetailVisit = { "detail" to { false } }
         copy()
         verify(exactly = 1) { harness.clipboard(DEPOSIT) }
+    }
+
+    @Test
+    fun outgoingHeaderUsesTheOutputAssetForSavedAndLiveAmounts() = runTest {
+        val saved = saved(
+            SwapStatus.PENDING,
+            SwapAssetTestFixture.zecSimpleAsset(),
+            SwapAssetTestFixture.simpleAsset("USDC", "eth"),
+        ).copy(hasFundingReservation = true)
+        val harness = harness(SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable()))
+        assertEquals("USDC", harness.state().transactionHeader.ticker)
+        assertEquals(stringResByNumber(OUTPUT), harness.state().transactionHeader.amount)
+        val live = status(
+            SwapStatus.SUCCESS,
+            SwapAssetTestFixture.zecAsset(),
+            SwapAssetTestFixture.asset("USDC", "eth"),
+            BigDecimal.TEN,
+        )
+        harness.emit(SwapQuoteStatusData(isLoading = false, status = live))
+        runCurrent()
+        assertEquals("USDC", harness.state().transactionHeader.ticker)
+        assertEquals(stringResByNumber(BigDecimal.TEN), harness.state().transactionHeader.amount)
     }
 
     @Test

@@ -329,6 +329,19 @@ class ShieldFundsUseCaseTest {
     }
 
     @Test
+    fun abandonedSoftwarePreparationCannotOpenAnErrorOnAnotherScreen() = runTest(dispatcher) {
+        val errors = mockk<NavigateToErrorUseCase>(relaxed = true)
+        val shield = useCase(SubmitResult.Success(listOf("a")), errors)
+        var active = true
+        shield({ _, _ ->
+            active = false
+            error("Review unavailable")
+        }, true) { active }
+        advanceUntilIdle()
+        verify(exactly = 0) { errors(any(), any()) }
+    }
+
+    @Test
     fun softwareClosesOnlyTheApprovedOriginWhileCurrent() = runTest(dispatcher) {
         val router = mockk<NavigationRouter>(relaxed = true)
         val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)

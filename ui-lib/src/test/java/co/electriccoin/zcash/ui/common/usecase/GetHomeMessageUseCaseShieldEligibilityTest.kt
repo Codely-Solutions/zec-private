@@ -54,17 +54,23 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
     @Test
     fun hiddenOfferCannotDisplaceTorSetupOrSuppressAnError() {
         val offer = HomeMessageData.ShieldFunds(SHIELDABLE, sdkAccount.accountUuid)
-        assertEquals(offer, offer.forHomePriority(false))
-        assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true))
+        val cache = co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepositoryImpl(mockk())
+        cache.lastMessage = offer
+        cache.lastShownMessage = offer
+        assertEquals(offer, offer.forHomePriority(false, cache))
+        assertEquals(offer, cache.lastShownMessage)
         val notice = createHomeMessage(
-            runtimeMessage = offer.forHomePriority(true),
+            runtimeMessage = offer.forHomePriority(true, cache),
             backup = WalletBackupData.Unavailable,
             isTorVisible = true,
             isCurrencyConversionEnabled = false,
             isCoinholderPollingVisible = false,
             isCrashReportingVisible = false,
         )
-        assertEquals(HomeMessageData.EnableTor, notice)
+        assertEquals(HomeMessageData.EnableTor, prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage))
+        cache.lastShownMessage = HomeMessageData.EnableTor
+        assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true, cache))
+        assertEquals(HomeMessageData.EnableTor, cache.lastShownMessage)
     }
 
     @Test
