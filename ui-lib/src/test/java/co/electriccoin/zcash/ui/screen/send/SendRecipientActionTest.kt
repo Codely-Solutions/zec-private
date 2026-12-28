@@ -7,7 +7,9 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.ContactLookup
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
@@ -33,7 +35,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
-import co.electriccoin.zcash.ui.common.usecase.ContactLookup
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -125,6 +126,7 @@ class SendRecipientActionTest {
         val full = CompletableDeferred<AddressType>()
         val scan = CompletableDeferred<AddressType>()
         val saved = SavedStateHandle()
+        val completeRows = MutableStateFlow<List<WalletAccount>?>(null)
         fun create(handle: SavedStateHandle) = SendViewModel(
             savedStateHandle = handle,
             exchangeRateRepository = mockk(relaxed = true),
@@ -133,7 +135,7 @@ class SendRecipientActionTest {
                 every { this@mockk.invoke("pending") } returns flowOf(null)
             },
             createProposal = mockk(),
-            observeWalletAccounts = mockk { every { require() } returns flowOf(emptyList()) },
+            observeWalletAccounts = mockk { every { complete() } returns completeRows },
             navigateToSelectRecipient = navigate,
             validateAddress = mockk {
                 coEvery { this@mockk.invoke(any()) } coAnswers { awaitCancellation() }
@@ -149,6 +151,10 @@ class SendRecipientActionTest {
             backgroundScope.launch { vm.sendAddressBookState.collect {} }
             runCurrent()
             val origin = PaymentReviewOrigin("send", mockk()) { true }
+            assertEquals(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, vm.sendAddressBookState.value.mode)
+            assertFalse(vm.sendAddressBookState.value.isHintVisible)
+            completeRows.value = emptyList()
+            runCurrent()
             val old = vm.bindAddressBook(vm.sendAddressBookState.value) { origin }
             assertEquals(SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK, old.mode)
             val delayed = async { vm.acceptPrefill("full", wholeDraft = true) }

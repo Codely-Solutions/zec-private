@@ -38,9 +38,6 @@ class SendEmailUseCase(
         return { unlocked() && revision == selection.revision }
     }
 
-    internal fun sendBlankSupport(isAllowed: () -> Boolean): Boolean =
-        sendSupportEmail(context.getString(R.string.app_name), "", isAllowed)
-
     /**
      * Sends a generic email with custom recipient, subject and message.
      */

@@ -50,7 +50,7 @@ class ErrorMapperUseCase(
         secondaryStyle: ButtonStyle? = null,
         isSupportFirst: Boolean = false,
         @DrawableRes icon: Int? = null,
-        blankSupportAllowed: (() -> Boolean)? = null,
+        recoveryAccess: (() -> Boolean)? = null,
     ): LceError.BottomSheet {
         val unsupported = (error.cause as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
         val isMigrationPaused = error.cause.isMigrationPausedUntilNetworkUpgrade()
@@ -98,7 +98,7 @@ class ErrorMapperUseCase(
             secondaryStyle = secondaryStyle,
             isSupportFirst = isSupportFirst,
             icon = icon,
-            blankSupportAllowed = blankSupportAllowed,
+            recoveryAccess = recoveryAccess,
         )
     }
 
@@ -110,32 +110,34 @@ class ErrorMapperUseCase(
         secondaryStyle: ButtonStyle?,
         isSupportFirst: Boolean,
         @DrawableRes icon: Int?,
-        blankSupportAllowed: (() -> Boolean)?,
+        recoveryAccess: (() -> Boolean)?,
     ) = LceError.BottomSheet(
         share = { current ->
-            if (blankSupportAllowed != null) {
-                sendEmail.sendBlankSupport { current() && blankSupportAllowed() }
-            } else {
-                sendEmail(error.cause as? Exception ?: Exception(error.cause), current)
-            }
+            recoveryAccess == null && sendEmail(error.cause as? Exception ?: Exception(error.cause), current)
         }
     ) { support, cancel ->
         ZashiConfirmationState.error(
             title = title,
             message = message,
-            primaryStyle = primaryStyle ?: ButtonStyle.TERTIARY,
-            secondaryStyle = secondaryStyle ?: ButtonStyle.PRIMARY,
+            primaryStyle = primaryStyle ?: if (recoveryAccess == null) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
+            secondaryStyle = secondaryStyle ?: if (recoveryAccess == null) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
+            secondaryText = stringRes(
+                if (recoveryAccess == null) co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_contactSupport
+                else co.electriccoin.zcash.ui.design.R.string.general_close
+            ),
             isSecondaryFirst = isSupportFirst,
             icon = icon ?: R.drawable.ic_reset_zashi_warning,
             onPrimary = {
                 cancel()
-                error.restart()
+                if (recoveryAccess?.invoke() != false) error.restart()
             },
             onBack = {
                 cancel()
                 error.dismiss()
             },
-            onSecondary = support,
+            onSecondary = if (recoveryAccess == null) support else {
+                { if (recoveryAccess()) error.dismiss() }
+            },
         )
     }
 }

@@ -306,46 +306,20 @@ class DiagnosticShareTest {
         assertEquals(1, restarted)
         sheet.pause()
 
-        val reset = mapper.mapToState(error, isSupportFirst = true, blankSupportAllowed = { true })
-        every { reports.sendBlankSupport(any()) } returnsMany listOf(false, true)
+        var authorized = true
+        val reset = mapper.mapToState(error, recoveryAccess = { authorized })
         reset.resume(this)
-        reset.state.primaryAction.onClick()
-        runCurrent()
-        assertEquals(0, dismissed)
+        val close = assertNotNull(reset.state.secondaryAction)
+        close.onClick()
+        assertEquals(1, dismissed)
+        authorized = false
+        close.onClick()
         reset.state.primaryAction.onClick()
         runCurrent()
         assertEquals(1, dismissed)
+        assertEquals(1, restarted)
         coVerify(exactly = 3) { reports(cause, any()) }
         reset.pause()
-    }
-
-    @Test
-    fun blankWalletSupportChecksAccessAndSharesNoWalletData() {
-        val context = RuntimeEnvironment.getApplication()
-        val diagnostics = mockk<GetSupportUseCase>()
-        val useCase = SendEmailUseCase(context, diagnostics, mockk(), mockk(), mockk())
-        val app = shadowOf(context)
-        useCase.sendBlankSupport { false }
-        assertNull(app.nextStartedActivity)
-
-        useCase.sendBlankSupport { true }
-        val chooser = app.nextStartedActivity
-        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
-        @Suppress("DEPRECATION")
-        val shared = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
-        assertEquals("", shared.getStringExtra(Intent.EXTRA_TEXT))
-        // Android may mirror the empty EXTRA_TEXT in a text-only ClipData item.
-        shared.clipData?.let {
-            assertEquals(1, it.itemCount)
-            val item = it.getItemAt(0)
-            assertEquals("", item.text.toString())
-            assertNull(item.uri)
-            assertNull(item.intent)
-            assertNull(item.htmlText)
-        }
-        assertFalse(shared.hasExtra(Intent.EXTRA_STREAM))
-        assertFalse(shared.hasExtra(Intent.EXTRA_EMAIL))
-        coVerify(exactly = 0) { diagnostics() }
     }
 
     @Test(timeout = 30_000)

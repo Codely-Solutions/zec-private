@@ -15,7 +15,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
-import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.AppAlertDialog
@@ -28,7 +27,6 @@ internal fun UnavailableWalletRecovery(
     hasAppAccess: () -> Boolean,
 ) {
     val appState = koinInject<ApplicationStateProvider>()
-    val support = koinInject<SendEmailUseCase>()
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val foreground by appState.isInForeground.collectAsStateWithLifecycle(initialValue = false)
@@ -63,8 +61,8 @@ internal fun UnavailableWalletRecovery(
             },
             confirmButtonText = stringResource(R.string.wallet_initialization_retry),
             onConfirmButtonClick = { walletViewModel.retryWalletRead(canAct) },
-            dismissButtonText = stringResource(R.string.support_header),
-            onDismissButtonClick = { support.sendBlankSupport(canAct) },
+            dismissButtonText = stringResource(R.string.private_wallet_close_app),
+            onDismissButtonClick = { if (canAct()) activity.finish() },
         )
     }
 }

@@ -14,9 +14,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationUIState
 import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationViewModel
 import co.electriccoin.zcash.ui.design.component.AppAlertDialog
@@ -33,9 +33,9 @@ internal fun HomeSeedMismatchNotice(
     canDismiss: Boolean,
     content: @Composable () -> Unit,
 ) {
+    val activity = LocalActivity.current
     val auth = koinActivityViewModel<AuthenticationViewModel>()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val support = koinInject<SendEmailUseCase>()
     val appState = koinInject<ApplicationStateProvider>()
     val reset = koinInject<ResetProgressStore>()
     val walletWriteAccess = koinInject<WalletWriteAccess>()
@@ -67,7 +67,7 @@ internal fun HomeSeedMismatchNotice(
             mismatch = mismatch,
             authorized = originalGrant != null && allowMismatchNotice(authentication, welcome, lifecycleState),
             canDismiss = canDismiss,
-            onSupport = { support.sendBlankSupport(canAct) },
+            onExit = { if (canAct()) activity.finish() },
             onReset = { if (canAct()) resetWalletVersion = walletWriteAccess.token() },
         )
     }
@@ -90,7 +90,7 @@ internal fun SeedMismatchNotice(
     mismatch: Boolean,
     authorized: Boolean,
     canDismiss: Boolean,
-    onSupport: () -> Unit,
+    onExit: () -> Unit,
     onReset: (() -> Unit)? = null,
 ) {
     var dismissed by remember(mismatch) { mutableStateOf(false) }
@@ -107,9 +107,9 @@ internal fun SeedMismatchNotice(
                     }
                 }
             },
-            confirmButtonText = stringResource(R.string.private_wallet_contact_support),
-            onConfirmButtonClick = onSupport,
-            dismissButtonText = if (canDismiss) stringResource(DesignR.string.general_close) else null,
+            confirmButtonText = stringResource(R.string.private_wallet_close_app),
+            onConfirmButtonClick = onExit,
+            dismissButtonText = if (canDismiss) stringResource(DesignR.string.general_cancel) else null,
             onDismissButtonClick = dismiss,
         )
     }

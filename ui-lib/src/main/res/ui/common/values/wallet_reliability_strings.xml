@@ -10,8 +10,8 @@
     <string name="private_balance_unavailable_row">Not yet spendable</string>
     <string name="private_restore_funds_available">Funds available. Recovering transaction history.</string>
     <string name="private_wallet_local_data_unavailable">Wallet data unavailable</string>
-    <string name="private_wallet_reopen_for_data">Close and reopen the app. If this continues, contact support.</string>
-    <string name="private_wallet_contact_support">Contact support</string>
+    <string name="private_wallet_reopen_for_data">Close the app and open it again. Do not delete the wallet or clear app data without your recovery phrase and wallet birthday.</string>
+    <string name="private_wallet_close_app">Close app</string>
     <string name="private_insufficient_spendable_balance">Your spendable balance cannot cover the amount and Zcash network fee. Lower the amount and try again.</string>
     <string name="private_shield_after_sync">You can shield funds once your wallet finishes syncing.</string>
     <string name="private_review_shield">Review shielding</string>

@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.donation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.Modifier
+import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,12 +58,16 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
     fun feature(name: String, type: String = "string") =
         context.resources.getIdentifier(name, type, context.packageName).also { check(it != 0) }
     when (screen) {
+        "reliability-wallet-recovery" -> co.electriccoin.zcash.ui.screen.home.SeedMismatchNotice(
+            mismatch = true, authorized = true, canDismiss = true, onExit = {}, onReset = {},
+        )
         "reliability-sync-retry" -> co.electriccoin.zcash.ui.screen.error.SyncErrorContent(
             state = co.electriccoin.zcash.ui.screen.error.SyncErrorState.create(
                 retry = {}, server = {}, tor = {}, support = {}, back = {},
                 status = co.electriccoin.zcash.ui.screen.error.ReportStatus.FAILED,
             ),
             contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.background(ZashiColors.Surfaces.bgSecondary),
         )
         "reliability-wallet-switch" -> co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarWithAccountSelection(
             co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new(

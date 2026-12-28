@@ -4,7 +4,7 @@
     <string name="wallet_initialization_retry">Try again</string>
     <string name="wallet_initialization_continue">Continue wallet setup</string>
     <string name="wallet_store_unavailable_title">Wallet could not open</string>
-    <string name="wallet_store_unavailable_message">The stored wallet could not be read. Try again or contact support.</string>
+    <string name="wallet_store_unavailable_message">Try again or close and reopen the app. Do not delete the wallet or clear app data without your recovery phrase and wallet birthday.</string>
     <string name="tor_protection_save_failed">Could not save Tor protection. Try again.</string>
     <string name="tor_protection_wallet_busy">Finish the current wallet operation or close the gift card, then try again.</string>
     <string name="tor_protection_restart_title">Reopen to apply Tor setting</string>

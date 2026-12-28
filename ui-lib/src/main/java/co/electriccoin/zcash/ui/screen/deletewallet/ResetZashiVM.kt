@@ -51,7 +51,7 @@ class ResetZashiVM(
             errorStateMapper.mapToState(
                 error,
                 message = stringRes(R.string.wallet_reset_failed),
-                blankSupportAllowed = currentSupportGrant(),
+                recoveryAccess = currentRecoveryGrant(),
             )
         }.combine(pendingFailure) { state, failure ->
             val current = state.content
@@ -73,7 +73,7 @@ class ResetZashiVM(
             )
         )
 
-    private fun currentSupportGrant(): () -> Boolean {
+    private fun currentRecoveryGrant(): () -> Boolean {
         val grant = appAccess.grant.value
         return { appAccess.permits(grant) }
     }
@@ -93,7 +93,7 @@ class ResetZashiVM(
             dismiss = { if (canReview()) resetZashi.dismissFailure(failure) },
         ),
         message = stringRes(R.string.wallet_reset_failed),
-        blankSupportAllowed = currentSupportGrant(),
+        recoveryAccess = currentRecoveryGrant(),
     )
 
     private fun createState(

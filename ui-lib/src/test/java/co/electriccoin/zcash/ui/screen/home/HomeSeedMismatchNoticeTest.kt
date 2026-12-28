@@ -24,11 +24,11 @@ class HomeSeedMismatchNoticeTest {
     val compose = createComposeRule()
 
     @Test
-    fun aMismatchWaitsForTheUnlockedResumedHomeAndOffersSupport() {
+    fun aMismatchWaitsForTheUnlockedResumedHomeAndOffersLocalRecovery() {
         val access = mutableStateOf<AuthenticationUIState>(AuthenticationUIState.Required)
         val welcome = mutableStateOf(true)
         val resumed = mutableStateOf(Lifecycle.State.RESUMED)
-        var opened = 0
+        var exits = 0
         var resetReviews = 0
         val resetLabel = RuntimeEnvironment.getApplication().getString(R.string.deleteWallet_title)
         compose.setContent {
@@ -37,7 +37,7 @@ class HomeSeedMismatchNoticeTest {
                     mismatch = true,
                     authorized = allowMismatchNotice(access.value, welcome.value, resumed.value),
                     canDismiss = false,
-                    onSupport = { opened++ },
+                    onExit = { exits++ },
                     onReset = { resetReviews++ },
                 )
             }
@@ -52,11 +52,12 @@ class HomeSeedMismatchNoticeTest {
             welcome.value = false
         }
         compose.onNodeWithText(TITLE).assertIsDisplayed()
-        compose.onNodeWithText("Close").assertDoesNotExist()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("recovery phrase", substring = true).assertIsDisplayed()
         compose.onNodeWithText(resetLabel).assertIsDisplayed().performClick()
-        compose.onNodeWithText("Contact support").performClick()
+        compose.onNodeWithText("Close app").performClick()
         compose.runOnIdle {
-            assertEquals(1, opened)
+            assertEquals(1, exits)
             assertEquals(1, resetReviews)
             resumed.value = Lifecycle.State.STARTED
         }
@@ -73,13 +74,13 @@ class HomeSeedMismatchNoticeTest {
         val mismatch = mutableStateOf(false)
         compose.setContent {
             ZcashTheme {
-                SeedMismatchNotice(mismatch.value, authorized = true, canDismiss = true, onSupport = {})
+                SeedMismatchNotice(mismatch.value, authorized = true, canDismiss = true, onExit = {})
             }
         }
         compose.onNodeWithText(TITLE).assertDoesNotExist()
         compose.runOnIdle { mismatch.value = true }
         compose.onNodeWithText(TITLE).assertIsDisplayed()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText(TITLE).assertDoesNotExist()
         compose.runOnIdle { mismatch.value = false }
         compose.onNodeWithText(TITLE).assertDoesNotExist()

@@ -2,46 +2,52 @@ package co.electriccoin.zcash.ui.screen.reviewtransaction
 
 import androidx.compose.ui.graphics.Color
 import androidx.navigation.NavBackStackEntry
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.ScreenVisit
-import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
-import io.mockk.slot
-import io.mockk.verify
-import kotlin.test.assertIs
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
-import cash.z.ecc.android.sdk.model.FiatCurrency
-import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
-import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import kotlin.time.Clock
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
-import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
+import co.electriccoin.zcash.ui.common.model.AccountMembership
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
-import co.electriccoin.zcash.ui.common.model.AppAccessSession
-import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -52,11 +58,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 
 /**
  * The sending account's row shows the account's icon as the rest of the app does: the Zodl mark on
@@ -79,6 +80,24 @@ class ReviewTransactionVMTest {
     private val preparation = mockk<PreparePaymentReviewUseCase>(relaxed = true)
 
     private val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, EditAccountFixtures.viewOnly()))
+
+    private val roster = MutableStateFlow<AccountMembership?>(
+        AccountMembership(accounts.value.orEmpty().map { it.sdkAccount.accountUuid }, true, true)
+    )
+
+    @Test
+    fun senderVisibilityUsesRegisteredAccountsEvenBeforeTheirAddressesLoad() = runTest {
+        accounts.value = listOf(zodl)
+        val vm = vm(emptyMap())
+        collect(vm)
+        sender(vm)
+        roster.value = null
+        runCurrent()
+        sender(vm)
+        roster.value = AccountMembership(listOf(zodl.sdkAccount.accountUuid), true, true)
+        runCurrent()
+        assertEquals(0, assertNotNull(vm.state.value).items.filterIsInstance<SenderState>().size)
+    }
 
     @BeforeTest
     fun setUp() {
@@ -256,7 +275,9 @@ class ReviewTransactionVMTest {
         val owner = PaymentDraftOwner(zodl, "send", { grant() && currentEngine() }) { true }
         val prepared = reviews.bind(proposal, owner)
         return ReviewTransactionVM(
-            getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
+            getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts).also { wallets ->
+                every { wallets.membership() } returns roster
+            },
             observeContactByAddress =
                 ObserveContactByAddressUseCase(mockk {
                     every { this@mockk.contacts } returns this@ReviewTransactionVMTest.contacts
