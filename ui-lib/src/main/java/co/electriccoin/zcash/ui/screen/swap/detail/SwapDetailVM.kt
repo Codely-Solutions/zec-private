@@ -3,7 +3,9 @@ package co.electriccoin.zcash.ui.screen.swap.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
@@ -164,8 +166,18 @@ class SwapDetailVM(
                 initialValue = null
             )
 
-    private fun onContactSupport(depositAddress: String) {
-        navigationRouter.forward(SwapSupportArgs(depositAddress))
+    private fun supportAction(): () -> Unit = object : () -> Unit {
+        override fun invoke() {
+            val (entry, current) = captureDetailVisit?.invoke() ?: return
+            val active = {
+                val shown = state.value
+                current() && viewModelScope.isActive &&
+                    (shown?.primaryButton?.onClick === this || shown?.offlineSupport?.onClick === this)
+            }
+            navigationRouter.navigateFromVisit(entry, active) {
+                NavigationCommand.Forward(listOf(SwapSupportArgs(args.depositAddress)))
+            }
+        }
     }
 
     private fun createQuotedOutputState(swapData: SwapData): TransactionDetailInfoRowState =
@@ -213,11 +225,7 @@ class SwapDetailVM(
                 it.depositAddress == args.depositAddress &&
                 (live == null || live.depositAddress.address == args.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
-            if (captureDetailVisit?.invoke()?.second?.invoke() == true && viewModelScope.isActive) {
-                onContactSupport(address)
-            }
-        }
+        return getSwapMessage.savedButton(live?.status ?: saved.status, supportAction())
     }
 
     private fun createPrimaryButtonState(
@@ -238,8 +246,8 @@ class SwapDetailVM(
             )
         }
         val supportButton =
-            getSwapMessage.getButton(swapData.status) {
-                onContactSupport(it)
+            swapData.status?.takeIf { it.depositAddress.address == args.depositAddress }?.let {
+                getSwapMessage.getButton(it, supportAction())
             }
         return when {
             supportButton != null -> {

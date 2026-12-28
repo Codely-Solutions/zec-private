@@ -393,6 +393,28 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun processingSupportRequiresTheSameDetailWhenNavigationArrives() = runTest(dispatcher) {
+        val remote = status(SwapStatus.PROCESSING, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val initial = data(sent, swapMetadata(SwapStatus.PROCESSING), SwapQuoteStatusData(remote, false))
+        val vm = viewModel(initial, flowOf(initial))
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(commands)) } returns Unit
+        val entry = mockk<NavBackStackEntry> { every { id } returns "details" }
+        var visible = true
+        vm.captureDetailVisit = { "details" to { visible } }
+        backgroundScope.launch { vm.state.collect {} }
+        val screen = withTimeout(10_000) { vm.state.first { it.info != null } }
+        assertNotNull(screen.primaryButton).onClick()
+        val route = assertIs<NavigationCommand.FromEntry>(commands.single()(entry))
+        assertEquals(
+            listOf(SwapSupportArgs("fixture-deposit")),
+            assertIs<NavigationCommand.Forward>(route.resolve(entry)).routes
+        )
+        visible = false
+        assertNull(route.resolve(entry))
+    }
+
+    @Test
     fun savedDiagnosticsRequireTheSameFundingTransactionAndVisit() = runTest(dispatcher) {
         val saved = swapMetadata(SwapStatus.REFUNDED)
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("offline"))

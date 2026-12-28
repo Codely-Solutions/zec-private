@@ -68,15 +68,15 @@ class SwapSupportMapper {
             null -> if (refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT) unverifiedDeposit() else null
         }
 
-    fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
+    fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
         quoteStatus?.let {
             // Missing update times must not remove access to diagnostics for older swaps.
             val eligible = canRefresh(it.status) || it.processingNotice()?.diagnostics == true
-            if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
+            if (eligible) supportButton(onSupportClicked) else null
         }
 
-    fun savedButton(status: SwapStatus, address: String, onSupportClicked: (String) -> Unit): ButtonState? =
-        if (canRefresh(status)) supportButton { onSupportClicked(address) } else null
+    fun savedButton(status: SwapStatus, onSupportClicked: () -> Unit): ButtonState? =
+        if (canRefresh(status)) supportButton(onSupportClicked) else null
 
     internal fun canRefresh(status: SwapStatus?) =
         when (status) {

@@ -397,13 +397,8 @@ class TransactionDetailVM(
             it.depositAddress == data.transaction.recipient &&
                 (live == null || live.depositAddress.address == it.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
-            val visit = captureDetailVisit?.invoke()
-            if (visit != null) {
-                navigationRouter.navigateFromVisit(visit.first, { visit.second() && transaction.value === data }) {
-                    NavigationCommand.Forward(listOf(SwapSupportArgs(address)))
-                }
-            }
+        return getSwapMessage.savedButton(live?.status ?: saved.status) {
+            onContactSupport(data, saved.depositAddress)
         }
     }
 
@@ -420,8 +415,8 @@ class TransactionDetailVM(
             )
         }
         val supportButton =
-            getSwapMessage.getButton(data.swap?.status) {
-                onContactSupport(it)
+            data.swap?.status?.let { report ->
+                getSwapMessage.getButton(report) { onContactSupport(data, report.depositAddress.address) }
             }
         return when {
             supportButton != null -> {
@@ -463,8 +458,13 @@ class TransactionDetailVM(
         }
     }
 
-    private fun onContactSupport(depositAddress: String) {
-        navigationRouter.forward(SwapSupportArgs(depositAddress))
+    private fun onContactSupport(data: DetailedTransactionData, depositAddress: String) {
+        if (data.transaction.recipient != depositAddress) return
+        val (entry, current) = captureDetailVisit?.invoke() ?: return
+        val active = { current() && viewModelScope.isActive && transaction.value === data }
+        navigationRouter.navigateFromVisit(entry, active) {
+            NavigationCommand.Forward(listOf(SwapSupportArgs(depositAddress)))
+        }
     }
 
     private fun createSecondaryButtonState(transaction: DetailedTransactionData): ButtonState? {

@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -51,6 +53,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -133,15 +136,16 @@ class SwapDetailVMTest {
         val harness = harness(offline)
         assertNotNull(harness.state().primaryButton).onClick()
         assertEquals(1, harness.reloadRequests())
-        assertNotNull(harness.state().offlineSupport).onClick()
+        val command = harness.supportRoute(assertNotNull(harness.state().offlineSupport))
+        assertNotNull(command())
         harness.emit(offline.copy(status = status(SwapStatus.INCOMPLETE_DEPOSIT)))
         runCurrent()
         assertNull(harness.state().minimumDeposit)
         assertNull(harness.state().refresh)
         val export = assertNotNull(harness.state().offlineSupport)
         harness.vm.captureDetailVisit = { "detail" to { false } }
-        export.onClick()
-        verify(exactly = 1) { harness.router.forward(SwapSupportArgs(DEPOSIT)) }
+        assertNull(command())
+        assertNull(harness.supportRoute(export)())
         harness.emit(offline.copy(savedMetadata = saved.copy(depositAddress = "other")))
         runCurrent()
         assertNull(harness.state().offlineSupport)
@@ -440,8 +444,12 @@ class SwapDetailVMTest {
             assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
             refresh.onClick()
             assertEquals(1, harness.reloadRequests())
-            harness.state().primaryButton!!.onClick()
-            verify(exactly = 1) { harness.router.forward(SwapSupportArgs(DEPOSIT)) }
+            val route = harness.supportRoute(assertNotNull(harness.state().primaryButton))
+            val delivered = assertIs<NavigationCommand.Forward>(route())
+            assertEquals(listOf(SwapSupportArgs(DEPOSIT)), delivered.routes)
+            harness.emit(SwapQuoteStatusData(status = status(SwapStatus.SUCCESS), isLoading = false))
+            runCurrent()
+            assertNull(route())
         }
     }
 
@@ -499,6 +507,15 @@ class SwapDetailVMTest {
         fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)
         fun emit(data: SwapQuoteStatusData) {
             upstream.value = SwapData(data, reload)
+        }
+
+        fun supportRoute(button: co.electriccoin.zcash.ui.design.component.ButtonState): () -> NavigationCommand? {
+            val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
+            val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+            every { router.custom(capture(commands)) } returns Unit
+            button.onClick()
+            val pending = commands.single()(entry) as? NavigationCommand.FromEntry
+            return { pending?.resolve(entry) }
         }
 
         fun close() {
