@@ -84,7 +84,7 @@ Hardware firmware may call its companion app “Zodl”; that label is used in p
 
 ## Gifts
 
-Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep the original gift link private until redemption finishes. Resetting the wallet clears links waiting to open. Never include gift links in diagnostics or public issue reports.
+Gift links contain spending secrets. Tap **More** (the three dots on Home), then **Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep the original gift link private until redemption finishes. Resetting the wallet clears links waiting to open. Never include gift links in diagnostics or public issue reports.
 
 ## Export transaction history
 

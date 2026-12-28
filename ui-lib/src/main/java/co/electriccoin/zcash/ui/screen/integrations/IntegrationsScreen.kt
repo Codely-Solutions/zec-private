@@ -1,18 +1,21 @@
 package co.electriccoin.zcash.ui.screen.integrations
 
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.design.util.LocalNavController
+import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import kotlinx.serialization.Serializable
-import org.koin.androidx.compose.koinViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+// Android may restore the former two-item sheet from an earlier installation.
 @Composable
-fun IntegrationsScreen() {
-    val vm = koinViewModel<IntegrationsVM>()
-    val state by vm.state.collectAsStateWithLifecycle()
-    IntegrationsDialogView(state)
+internal fun IntegrationsScreen(entry: NavBackStackEntry) {
+    val nav = LocalNavController.current
+    LaunchedEffect(entry) {
+        if (nav.currentBackStackEntry === entry) {
+            nav.navigate(MoreArgs) { popUpTo(entry.destination.id) { inclusive = true } }
+        }
+    }
 }
 
 @Serializable

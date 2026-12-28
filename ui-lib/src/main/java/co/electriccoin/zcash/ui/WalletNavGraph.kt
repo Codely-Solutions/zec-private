@@ -274,7 +274,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
             co.electriccoin.zcash.ui.screen.donation.DonationScreen(it)
         }
-        dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
+        dialogComposable<IntegrationsArgs> { IntegrationsScreen(it) }
         composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen() }
         composable(NavigationTargets.CRASH_REPORTING_OPT_IN) { AndroidCrashReportingOptIn() }
         composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest(it) }

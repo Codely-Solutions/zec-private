@@ -271,8 +271,8 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
         action('assert_text',text='Seed Recovery Phrase')
         back('Create New Wallet')
         click('Create New Wallet','More')
-        click('More','More...')
-        click('More...','Address Book')
+        click('More','Address Book')
+        action('assert_text',text='Redeem Gift Card')
         tor_enabled = set_quote_tor_mode(use_tor, action, click, wait, back)
         click('Address Book','Add New Contact')
         click('Add New Contact','Manual entry')
@@ -363,13 +363,16 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
         if len(reference_states) < 3:
             raise RuntimeError('Three readable quote reviews and dismissals required')
         back('More')
-        click('More','More...')
-        click('More...','Address Book')
+        click('More','Address Book')
+        action('assert_text',text='Redeem Gift Card')
         state=wait('Advanced Settings')
         current=labels(state)
+        action('assert_text',text='Advanced Settings')
+        if 'about' not in current:
+            action('scroll')
+            current.update(labels(wait('About', timeout=15)))
         forbidden={'beta: coinholder polling','send us feedback','pay with flexa'}
         if current & forbidden:raise RuntimeError('Excluded menu entries remain')
-        action('assert_text',text='Advanced Settings')
         action('assert_text',text='About')
         action('assert_text',text="What's New")
         result={'passed':True,'freshIsolatedWallet':True,'quotesReviewedAndDismissed':len(reference_states),

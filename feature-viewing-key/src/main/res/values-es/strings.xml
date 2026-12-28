@@ -10,7 +10,6 @@
     <string name="view_only_receive_shielded_title">Dirección protegida de Zcash</string>
     <string name="view_only_receive_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
     <string name="view_only_receive_transparent_title">Dirección transparente de Zcash</string>
-    <string name="view_only_integrations_disabled_info">Cambia de una cuenta de solo lectura a ZEC Private para usar Flexa.</string>
 
     <string name="view_only_add_account_hardware_title">Conectar billetera de hardware</string>
     <string name="view_only_add_account_hardware_subtitle">Vincula tu billetera de hardware</string>

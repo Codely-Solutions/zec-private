@@ -104,9 +104,6 @@ interface ViewOnlyContent {
     /** Title of the account's transparent receive address. */
     val receiveTransparentTitle: StringResource
 
-    /** Why the integrations are disabled while a view-only account is selected. */
-    val integrationsDisabledInfo: StringResource
-
     /**
      * The logo, copy and test tags of the shared birthday screens while they take a view-only
      * account's birthday; see `brandingOf`. It has no new-or-active copy, because a view-only import

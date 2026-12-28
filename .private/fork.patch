@@ -2254,7 +2254,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..0431f8297
+index 000000000..81c367f88
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,103 @@
@@ -2344,7 +2344,7 @@ index 000000000..0431f8297
 +
 +## Gifts
 +
-+Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep the original gift link private until redemption finishes. Resetting the wallet clears links waiting to open. Never include gift links in diagnostics or public issue reports.
++Gift links contain spending secrets. Tap **More** (the three dots on Home), then **Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep the original gift link private until redemption finishes. Resetting the wallet clears links waiting to open. Never include gift links in diagnostics or public issue reports.
 +
 +## Export transaction history
 +
@@ -21254,7 +21254,7 @@ index 3fcfe6745..294c58e8d 100644
 +        checkJob.cancelChildren()
 +        exitJob = navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
-index 38c9b840b..fa9634849 100644
+index 38c9b840b..53be5352b 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 @@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
@@ -21265,10 +21265,11 @@ index 38c9b840b..fa9634849 100644
 +
 @@ -54,0 +59 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
 +    override val receiveNotice = stringRes(R.string.view_only_receive_notice)
-@@ -60,2 +64,0 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
--    override val taxExportFileNamePrefix = "View_Only"
+@@ -58,3 +62,0 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
+-    override val integrationsDisabledInfo = stringRes(R.string.view_only_integrations_disabled_info)
 -
-@@ -100,5 +103,9 @@ internal class ViewOnlyAccountImporterImpl(
+-    override val taxExportFileNamePrefix = "View_Only"
+@@ -100,5 +102,9 @@ internal class ViewOnlyAccountImporterImpl(
 -    override fun hasPendingImport(): Boolean = pendingImportRepository.get() != null
 -
 -    override fun continueWithBirthday(birthday: BlockHeight?) {
@@ -21283,55 +21284,53 @@ index 38c9b840b..fa9634849 100644
 +        if (snapshot.id != importId || !pendingImportRepository.replace(pending, pending.copy(birthday = birthday))) {
 +            throw ViewOnlyPendingImportMissingException()
 +        }
-@@ -112 +119 @@ internal class ViewOnlyNavigatorImpl(
+@@ -112 +118 @@ internal class ViewOnlyNavigatorImpl(
 -    override fun forwardToAddAccount() = navigationRouter.forward(AddVKAccountArgs)
 +    override fun addAccountRoute() = AddVKAccountArgs
-@@ -124,2 +131,2 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+@@ -124,2 +130,2 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
 -            composable<ImportVKArgs> { ImportVKScreen() }
 -            composable<ScanVKArgs> { ScanVKScreen() }
 +            composable<ImportVKArgs> { ImportVKScreen(it.id) }
 +            composable<ScanVKArgs> { ScanVKScreen(it.id) }
 diff --git a/feature-viewing-key/src/main/res/values-es/strings.xml b/feature-viewing-key/src/main/res/values-es/strings.xml
-index 466001360..56708dd08 100644
+index 466001360..d38b4d785 100644
 --- a/feature-viewing-key/src/main/res/values-es/strings.xml
 +++ b/feature-viewing-key/src/main/res/values-es/strings.xml
 @@ -10,0 +11 @@
 +    <string name="view_only_receive_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
-@@ -12 +13 @@
+@@ -12 +12,0 @@
 -    <string name="view_only_integrations_disabled_info">Cambia de una cuenta de solo lectura a Zodl para usar Flexa.</string>
-+    <string name="view_only_integrations_disabled_info">Cambia de una cuenta de solo lectura a ZEC Private para usar Flexa.</string>
-@@ -32 +33 @@
+@@ -32 +32 @@
 -    <string name="view_only_invalid_key_message">Una clave de visualización completa unificada empieza por “%1$s” y tiene más de 300 caracteres. Comprueba que no falten ni sobren caracteres y vuelve a pegarla.</string>
 +    <string name="view_only_invalid_key_message">Introduce una clave de visualización completa válida para esta red, que empiece por “%1$s” y contenga un receptor Orchard.</string>
-@@ -54 +55 @@
+@@ -54 +54 @@
 -    <string name="view_only_keep_open_description">Zodl está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="view_only_keep_open_description">ZEC Private está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
-@@ -63 +64,2 @@
+@@ -63 +63,2 @@
 -    <string name="view_only_remove_message">Al eliminar esta cuenta se borran sus datos de Zodl en este dispositivo, pero se conservan tus contactos de la libreta de direcciones y los demás metadatos de la cuenta. Eliminar la cuenta no elimina su historial en la cadena. Puedes recuperarla cuando quieras volviendo a agregar la cuenta.</string>
 +    <string name="view_only_remove_named_title">¿Eliminar «%1$s»?</string>
 +    <string name="view_only_remove_message">Necesitarás la clave de visualización completa para volver a añadir esta cuenta. Al eliminarla del dispositivo, se conservan tus contactos, los metadatos de la cuenta y su historial en la cadena.</string>
-@@ -65,0 +68 @@
+@@ -65,0 +67 @@
 +    <string name="view_only_gift_destination">Este regalo se enviará a %1$s, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
 diff --git a/feature-viewing-key/src/main/res/values/strings.xml b/feature-viewing-key/src/main/res/values/strings.xml
-index 96a911cd4..6438541de 100644
+index 96a911cd4..48647119f 100644
 --- a/feature-viewing-key/src/main/res/values/strings.xml
 +++ b/feature-viewing-key/src/main/res/values/strings.xml
 @@ -10,0 +11 @@
 +    <string name="view_only_receive_notice">View only. You can track payments here, but you can’t spend them from this account.</string>
-@@ -12 +13 @@
+@@ -12 +12,0 @@
 -    <string name="view_only_integrations_disabled_info">Switch from a view-only account to Zodl to use Flexa.</string>
-+    <string name="view_only_integrations_disabled_info">Switch from a view-only account to ZEC Private to use Flexa.</string>
-@@ -32 +33 @@
+@@ -32 +32 @@
 -    <string name="view_only_invalid_key_message">A Unified Full Viewing Key starts with “%1$s” and runs 300+ characters. Check for missing or extra characters, then paste it again.</string>
 +    <string name="view_only_invalid_key_message">Enter a valid full viewing key for this network, starting with “%1$s” and containing an Orchard receiver.</string>
-@@ -54 +55 @@
+@@ -54 +54 @@
 -    <string name="view_only_keep_open_description">Zodl is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
 +    <string name="view_only_keep_open_description">ZEC Private is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
-@@ -63 +64,2 @@
+@@ -63 +63,2 @@
 -    <string name="view_only_remove_message">Removing this account clears its data from Zodl on this device, but your address book contacts and other account metadata are kept. Removing the account does not remove the on-chain history. You can bring it back anytime by re-adding the account.</string>
 +    <string name="view_only_remove_named_title">Remove “%1$s”?</string>
 +    <string name="view_only_remove_message">You’ll need the full viewing key to add this account again. Removing it from this device keeps your contacts, account metadata and on-chain history.</string>
-@@ -65,0 +68 @@
+@@ -65,0 +67 @@
 +    <string name="view_only_gift_destination">This gift goes to %1$s, a view-only account. You can see the funds here but cannot spend them from this account. The amount shown is after fees.</string>
 diff --git a/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt b/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt
 index 0aa3a0379..596f81efe 100644
@@ -22223,13 +22222,15 @@ index a559fccaa..a9815a843 100644
 @@ -222,0 +336 @@ class ScanVKVMTest {
 +            entryId = "import-source",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt
-index a2e0e7547..4afa4535f 100644
+index a2e0e7547..792792bd1 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt
 @@ -33,0 +34 @@ class ViewingKeyResourcesTest {
 +                content.giftDestination(content.defaultAccountName),
 @@ -40,0 +42 @@ class ViewingKeyResourcesTest {
 +                content.receiveNotice,
+@@ -42 +43,0 @@ class ViewingKeyResourcesTest {
+-                content.integrationsDisabledInfo,
 diff --git a/gradle.properties b/gradle.properties
 index ec56161b5..5f4b4f806 100644
 --- a/gradle.properties
@@ -45481,7 +45482,7 @@ index c9262f680..335797231 100644
 +            factoryOf(::SimulateSeedNotRelevantUseCase)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
-index 50bcc0da8..792a1fec2 100644
+index 50bcc0da8..d5dc16125 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.di
@@ -45491,17 +45492,20 @@ index 50bcc0da8..792a1fec2 100644
 @@ -43,2 +42,0 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailVM
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackVM
 -import co.electriccoin.zcash.ui.screen.flexa.FlexaViewModel
-@@ -90 +87,0 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoVM
+@@ -54 +51,0 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsVM
+-import co.electriccoin.zcash.ui.screen.integrations.IntegrationsVM
+@@ -90 +86,0 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoVM
 -import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockVM
-@@ -113 +109,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+@@ -113 +108,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 -import co.electriccoin.zcash.ui.screen.whatsnew.viewmodel.WhatsNewViewModel
-@@ -128 +123,0 @@ val viewModelModule =
+@@ -128 +122,0 @@ val viewModelModule =
 -        viewModelOf(::WhatsNewViewModel)
-@@ -138 +132,0 @@ val viewModelModule =
+@@ -137,2 +130,0 @@ val viewModelModule =
+-        viewModelOf(::IntegrationsVM)
 -        viewModelOf(::FlexaViewModel)
-@@ -141 +134,0 @@ val viewModelModule =
+@@ -141 +132,0 @@ val viewModelModule =
 -        viewModelOf(::FeedbackVM)
-@@ -214,4 +207,4 @@ val viewModelModule =
+@@ -214,4 +205,4 @@ val viewModelModule =
 -        viewModelOf(::EphemeralLockVM)
 -        viewModelOf(::DebugVM)
 -        viewModelOf(::DebugDBVM)
@@ -46815,7 +46819,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..f776170b3 100644
+index 4b540bea1..dbf05a1dc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -46854,11 +46858,13 @@ index 4b540bea1..f776170b3 100644
 -        composable<ResetZashiArgs> { ResetZashiScreen() }
 +        composable<WalletBackup> { entry -> AndroidWalletBackup(entry.toRoute(), entry) }
 +        composable<ResetZashiArgs> { ResetZashiScreen(it) }
-@@ -272 +274,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -272,2 +274,4 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable(NavigationTargets.WHATS_NEW) { WrapWhatsNew() }
+-        dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
 +        composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
 +            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it)
 +        }
++        dialogComposable<IntegrationsArgs> { IntegrationsScreen(it) }
 @@ -276,8 +280,18 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
 -        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest() }
@@ -47045,14 +47051,23 @@ index a999acbcf..4a98eaf28 100644
 -    val icon: ImageResource,
 +    val icon: ImageResource?,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
-index 6450a970f..76a2013c5 100644
+index 6450a970f..9b4f9affa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
-@@ -21 +20,0 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -11 +10,0 @@ import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
+-import co.electriccoin.zcash.ui.BuildConfig
+@@ -13,2 +11,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.model.DistributionDimension
+-import co.electriccoin.zcash.ui.common.model.HWWalletAccount
+@@ -20,2 +16,0 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+-import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 -import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
-@@ -49 +47,0 @@ class ZashiTopAppBarVM(
+@@ -31 +25,0 @@ import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
+-import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
+@@ -48,2 +41,0 @@ class ZashiTopAppBarVM(
+-    private val getVersionInfo: GetVersionInfoProvider,
 -    private val configurationRepository: ConfigurationRepository,
-@@ -87,0 +86,7 @@ class ZashiTopAppBarVM(
+@@ -87,0 +80,7 @@ class ZashiTopAppBarVM(
 +                } ?: accounts?.takeIf { it.isNotEmpty() }?.let {
 +                    AccountSwitchState(
 +                        icon = null,
@@ -47060,11 +47075,26 @@ index 6450a970f..76a2013c5 100644
 +                        subtitle = null,
 +                        onAccountTypeClick = ::onAccountTypeClicked,
 +                    )
-@@ -130 +134,0 @@ class ZashiTopAppBarVM(
+@@ -109,2 +108 @@ class ZashiTopAppBarVM(
+-                    onClick = { onInfoClick(accounts) },
+-                    onDoubleClick = { navigationRouter.forward(MoreArgs) }.takeIf { BuildConfig.DEBUG },
++                    onClick = { navigationRouter.forward(MoreArgs) },
+@@ -127,15 +124,0 @@ class ZashiTopAppBarVM(
+-    private fun onInfoClick(accounts: List<WalletAccount>?) =
+-        viewModelScope.launch {
+-            if (getVersionInfo().distribution == DistributionDimension.FOSS) {
 -                val isFlexaAvailable = configurationRepository.isFlexaAvailable()
-@@ -132 +136 @@ class ZashiTopAppBarVM(
+-                val isHWWalletConnected = accounts.orEmpty().any { it is HWWalletAccount }
 -                if (!isFlexaAvailable && isHWWalletConnected) {
-+                if (isHWWalletConnected) {
+-                    navigationRouter.forward(MoreArgs)
+-                } else {
+-                    navigationRouter.forward(IntegrationsArgs)
+-                }
+-            } else {
+-                navigationRouter.forward(IntegrationsArgs)
+-            }
+-        }
+-
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarWithAccountSelection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarWithAccountSelection.kt
 index 5ec410de8..a2a7c6efc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarWithAccountSelection.kt
@@ -66762,7 +66792,7 @@ index 7e103c534..d26918058 100644
 -// TODO [#529]: Localize Synchronizer Errors
 -// TODO [#529]: https://github.com/Electric-Coin-Company/zashi-android/issues/529
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
-index e348d65c6..9c986c2ad 100644
+index e348d65c6..7dde5a3df 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
 @@ -20,2 +20,2 @@ interface ViewOnlyNavigator {
@@ -66781,7 +66811,10 @@ index e348d65c6..9c986c2ad 100644
 +
 @@ -99,0 +102 @@ interface ViewOnlyContent {
 +    val receiveNotice: StringResource
-@@ -107,3 +109,0 @@ interface ViewOnlyContent {
+@@ -104,6 +106,0 @@ interface ViewOnlyContent {
+-    /** Why the integrations are disabled while a view-only account is selected. */
+-    val integrationsDisabledInfo: StringResource
+-
 -    /** The prefix of the tax export file name, which is not translated. */
 -    val taxExportFileNamePrefix: String
 -
@@ -75956,34 +75989,130 @@ index 035170813..726b03f85 100644
 @@ -48 +48 @@ fun InsufficientFundsView(
 -            text = stringResource(R.string.sheet_insufficientBalance_msg),
 +            text = stringResource(R.string.private_insufficient_spendable_balance),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
+index b92a86f6d..b0e903acb 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.integrations
+-import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -5,2 +4,4 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.compose.runtime.LaunchedEffect
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.design.util.LocalNavController
++import co.electriccoin.zcash.ui.screen.more.MoreArgs
+@@ -8 +8,0 @@ import kotlinx.serialization.Serializable
+-import org.koin.androidx.compose.koinViewModel
+@@ -10 +10 @@ import org.koin.androidx.compose.koinViewModel
+-@OptIn(ExperimentalMaterial3Api::class)
++// Android may restore the former two-item sheet from an earlier installation.
+@@ -12,4 +12,7 @@ import org.koin.androidx.compose.koinViewModel
+-fun IntegrationsScreen() {
+-    val vm = koinViewModel<IntegrationsVM>()
+-    val state by vm.state.collectAsStateWithLifecycle()
+-    IntegrationsDialogView(state)
++internal fun IntegrationsScreen(entry: NavBackStackEntry) {
++    val nav = LocalNavController.current
++    LaunchedEffect(entry) {
++        if (nav.currentBackStackEntry === entry) {
++            nav.navigate(MoreArgs) { popUpTo(entry.destination.id) { inclusive = true } }
++        }
++    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsState.kt
+deleted file mode 100644
+index 1fbc1b9f7..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsState.kt
++++ /dev/null
+@@ -1,12 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.integrations
+-
+-import co.electriccoin.zcash.ui.design.component.ModalBottomSheetState
+-import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
+-import co.electriccoin.zcash.ui.design.util.StringResource
+-
+-data class IntegrationsState(
+-    val disabledInfo: StringResource?,
+-    val items: List<ListItemState>,
+-    val showFooter: Boolean = true,
+-    override val onBack: () -> Unit,
+-) : ModalBottomSheetState
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVM.kt
-index 6575cd179..ca5bcfe7f 100644
+deleted file mode 100644
+index 6575cd179..000000000
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVM.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVM.kt
-@@ -8,2 +7,0 @@ import co.electriccoin.zcash.ui.R
++++ /dev/null
+@@ -1,129 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.integrations
+-
+-import androidx.lifecycle.ViewModel
+-import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+-import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.R
 -import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 -import co.electriccoin.zcash.ui.common.model.LedgerAccount
-@@ -13,2 +10,0 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+-import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+-import co.electriccoin.zcash.ui.common.model.WalletAccount
+-import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 -import co.electriccoin.zcash.ui.common.model.ZodlAccount
 -import co.electriccoin.zcash.ui.common.usecase.GetFlexaStatusUseCase
-@@ -17,4 +12,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+-import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
 -import co.electriccoin.zcash.ui.common.usecase.Status
 -import co.electriccoin.zcash.ui.common.usecase.Status.DISABLED
 -import co.electriccoin.zcash.ui.common.usecase.Status.ENABLED
 -import co.electriccoin.zcash.ui.common.usecase.Status.UNAVAILABLE
-@@ -25 +16,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+-import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
+-import co.electriccoin.zcash.ui.design.util.imageRes
+-import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.screen.flexa.Flexa
-@@ -37 +27,0 @@ class IntegrationsVM(
+-import co.electriccoin.zcash.ui.screen.more.MoreArgs
+-import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.stateIn
+-
+-class IntegrationsVM(
+-    getWalletRestoringState: GetWalletRestoringStateUseCase,
+-    getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
 -    getFlexaStatus: GetFlexaStatusUseCase,
-@@ -47,2 +37 @@ class IntegrationsVM(
+-    private val navigationRouter: NavigationRouter,
+-    private val viewOnlyContent: ViewOnlyContent,
+-) : ViewModel() {
+-    private val isRestoring = getWalletRestoringState.observe().map { it == WalletRestoringState.RESTORING }
+-
+-    val state =
+-        combine(
+-            isRestoring,
+-            getSelectedWalletAccount.observe(),
 -            getFlexaStatus.observe(),
 -        ) { isRestoring, selectedAccount, flexaStatus ->
-+        ) { isRestoring, selectedAccount ->
-@@ -52 +40,0 @@ class IntegrationsVM(
+-            createState(
+-                isRestoring = isRestoring,
+-                selectedAccount = selectedAccount,
 -                flexaStatus = flexaStatus,
-@@ -63 +50,0 @@ class IntegrationsVM(
+-            )
+-        }.stateIn(
+-            scope = viewModelScope,
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-            initialValue = null
+-        )
+-
+-    private fun createState(
+-        isRestoring: Boolean,
+-        selectedAccount: WalletAccount?,
 -        flexaStatus: Status
-@@ -71,8 +57,0 @@ class IntegrationsVM(
+-    ) = IntegrationsState(
+-        disabledInfo =
+-            when {
+-                isRestoring -> {
+-                    stringRes(R.string.integrations_disabled_info)
+-                }
+-
 -                selectedAccount is KeystoneAccount -> {
 -                    stringRes(R.string.integrations_disabled_info_flexa)
 -                }
@@ -75992,7 +76121,17 @@ index 6575cd179..ca5bcfe7f 100644
 -                    stringRes(R.string.integrations_disabled_info_flexa_ledger)
 -                }
 -
-@@ -90,16 +68,0 @@ class IntegrationsVM(
+-                selectedAccount is ViewOnlyAccount -> {
+-                    viewOnlyContent.integrationsDisabledInfo
+-                }
+-
+-                else -> {
+-                    null
+-                }
+-            },
+-        onBack = ::onBack,
+-        items =
+-            listOfNotNull(
 -                ListItemState(
 -                    // Set the wallet currency by app build is more future-proof, although we hide it from
 -                    // the UI in the Testnet build
@@ -76009,19 +76148,220 @@ index 6575cd179..ca5bcfe7f 100644
 -                    subtitle = stringRes(R.string.settings_flexaDesc),
 -                    onClick = ::onFlexaClicked
 -                ).takeIf { flexaStatus != UNAVAILABLE },
-@@ -124 +86,0 @@ class IntegrationsVM(
+-                ListItemState(
+-                    title = stringRes(R.string.integrations_redeemGift),
+-                    subtitle = stringRes(R.string.integrations_redeemGift_subtitle),
+-                    bigIcon = imageRes(R.drawable.ic_integrations_gift),
+-                    onClick = ::onRedeemGiftClick
+-                ),
+-                ListItemState(
+-                    title =
+-                        stringRes(co.electriccoin.zcash.ui.design.R.string.general_more) +
+-                            stringRes("..."),
+-                    bigIcon = imageRes(R.drawable.ic_integrations_more),
+-                    onClick = ::onMoreClick
+-                ),
+-            ),
+-    )
+-
+-    private fun onBack() = navigationRouter.back()
+-
 -    private fun onFlexaClicked() = navigationRouter.replace(Flexa)
+-
+-    private fun onMoreClick() = navigationRouter.forward(MoreArgs)
+-
+-    private fun onRedeemGiftClick() = navigationRouter.replace(ScanGiftCardArgs())
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsView.kt
-index df410c53e..a33848695 100644
+deleted file mode 100644
+index df410c53e..000000000
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsView.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsView.kt
-@@ -176,3 +176,3 @@ private fun IntegrationSettings() =
++++ /dev/null
+@@ -1,184 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.integrations
+-
+-import androidx.compose.foundation.Image
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.PaddingValues
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.ExperimentalMaterial3Api
+-import androidx.compose.material3.SheetState
+-import androidx.compose.material3.SheetValue
+-import androidx.compose.material3.Text
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.graphics.ColorFilter
+-import androidx.compose.ui.res.painterResource
+-import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.style.TextAlign
+-import androidx.compose.ui.unit.dp
+-import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.design.component.Spacer
+-import co.electriccoin.zcash.ui.design.component.ZashiFrostedSheetHeader
+-import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
+-import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
+-import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
+-import co.electriccoin.zcash.ui.design.component.listitem.ZashiListItem
+-import co.electriccoin.zcash.ui.design.component.listitem.ZashiListItemDefaults
+-import co.electriccoin.zcash.ui.design.component.rememberModalBottomSheetState
+-import co.electriccoin.zcash.ui.design.component.rememberScreenModalBottomSheetState
+-import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
+-import co.electriccoin.zcash.ui.design.component.zashiFrostSource
+-import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
+-import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
+-import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+-import co.electriccoin.zcash.ui.design.util.getValue
+-import co.electriccoin.zcash.ui.design.util.imageRes
+-import co.electriccoin.zcash.ui.design.util.stringRes
+-import kotlinx.collections.immutable.persistentListOf
+-
+-@Composable
+-@OptIn(ExperimentalMaterial3Api::class)
+-internal fun IntegrationsDialogView(
+-    state: IntegrationsState?,
+-    sheetState: SheetState = rememberScreenModalBottomSheetState(),
+-) {
+-    ZashiScreenModalBottomSheet(
+-        state = state,
+-        sheetState = sheetState,
+-        dragHandle = null,
+-        content = { state, contentPadding ->
+-            BottomSheetContent(
+-                state = state,
+-                contentPadding = contentPadding,
+-                modifier = Modifier.weight(1f, false)
+-            )
+-        },
+-    )
+-}
+-
+-@Composable
+-fun BottomSheetContent(
+-    state: IntegrationsState,
+-    contentPadding: PaddingValues,
+-    modifier: Modifier = Modifier
+-) {
+-    val hazeState = rememberZashiFrostState()
+-    var headerHeight by remember { mutableStateOf(0.dp) }
+-    Box(modifier = modifier) {
+-        Column(
+-            modifier =
+-                Modifier
+-                    .fillMaxWidth()
+-                    .zashiFrostSource(hazeState)
+-                    .verticalScroll(rememberScrollState())
+-                    .padding(
+-                        top = headerHeight,
+-                        bottom = contentPadding.calculateBottomPadding()
+-                    )
+-        ) {
+-            IntegrationItems(state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp))
+-            if (state.showFooter) {
+-                Spacer(16.dp)
+-                Row(
+-                    modifier =
+-                        Modifier
+-                            .padding(horizontal = 24.dp)
+-                            .fillMaxWidth(),
+-                ) {
+-                    Image(
+-                        modifier = Modifier,
+-                        painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_info),
+-                        contentDescription = null,
+-                        colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
+-                    )
+-                    Spacer(8.dp)
+-                    Text(
+-                        modifier = Modifier.weight(1f),
+-                        text = stringResource(id = R.string.integrations_dialog_info),
+-                        textAlign = TextAlign.Start,
+-                        style = ZashiTypography.textXs,
+-                        color = ZashiColors.Text.textTertiary
+-                    )
+-                }
+-            }
+-        }
+-
+-        ZashiFrostedSheetHeader(
+-            hazeState = hazeState,
+-            modifier = Modifier.align(Alignment.TopCenter),
+-            onHeightChanged = { headerHeight = it },
+-            title = null
+-        )
+-    }
+-}
+-
+-@Composable
+-private fun IntegrationItems(
+-    state: IntegrationsState,
+-    contentPadding: PaddingValues = ZashiListItemDefaults.contentPadding
+-) {
+-    state.items.forEachIndexed { index, item ->
+-        ZashiListItem(
+-            state = item,
+-            modifier = Modifier.padding(horizontal = 4.dp),
+-            leading =
+-                item.bigIcon?.let { icon ->
+-                    {
+-                        ZashiListItemDefaults.LeadingItem(
+-                            modifier = Modifier.size(40.dp),
+-                            icon = icon,
+-                            badge = item.smallIcon,
+-                            contentDescription = item.title.getValue()
+-                        )
+-                    }
+-                },
+-            contentPadding = contentPadding
+-        )
+-        if (index != state.items.lastIndex) {
+-            ZashiHorizontalDivider(
+-                modifier = Modifier.padding(horizontal = 4.dp)
+-            )
+-        }
+-    }
+-}
+-
+-@OptIn(ExperimentalMaterial3Api::class)
+-@PreviewScreens
+-@Composable
+-private fun IntegrationSettings() =
+-    ZcashTheme {
+-        IntegrationsDialogView(
+-            sheetState =
+-                rememberModalBottomSheetState(
+-                    skipHiddenState = true,
+-                    skipPartiallyExpanded = true,
+-                    initialValue = SheetValue.Expanded,
+-                    confirmValueChange = { true }
+-                ),
+-            state =
+-                IntegrationsState(
+-                    onBack = {},
+-                    disabledInfo = stringRes("Disabled info"),
+-                    items =
+-                        persistentListOf(
+-                            ListItemState(
 -                                title = stringRes(R.string.settings_flexa),
 -                                subtitle = stringRes(R.string.settings_flexa),
 -                                bigIcon = imageRes(R.drawable.ic_integrations_flexa),
-+                                title = stringRes(R.string.integrations_redeemGift),
-+                                subtitle = stringRes(R.string.integrations_redeemGift),
-+                                bigIcon = imageRes(R.drawable.ic_integrations_gift),
+-                                onClick = {}
+-                            ),
+-                        ),
+-                ),
+-        )
+-    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/ironwood/IronwoodAnnouncementVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/ironwood/IronwoodAnnouncementVM.kt
 index c54f279c6..e3205bb55 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/ironwood/IronwoodAnnouncementVM.kt
@@ -76122,7 +76462,7 @@ index 16af70b03..077674a3c 100644
 +
 +    private fun continueAfterSave() {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
-index 607e89dcb..cbc05aee3 100644
+index 607e89dcb..e0c4fee3d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
 @@ -4 +3,0 @@ import androidx.lifecycle.ViewModel
@@ -76139,39 +76479,50 @@ index 607e89dcb..cbc05aee3 100644
 +import co.electriccoin.zcash.ui.screen.addressbook.AddressBookArgs
 @@ -18 +14,0 @@ import co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSetting
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
-@@ -25 +20,0 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -20,0 +17 @@ import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixArgs
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+@@ -25 +21,0 @@ import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.launch
-@@ -30,3 +24,0 @@ class MoreVM(
+@@ -30,3 +25,0 @@ class MoreVM(
 -    private val navigateToAddressBook: NavigateToAddressBookUseCase,
 -    private val navigateToVoting: NavigateToVotingUseCase,
 -    private val votingSettingsEntry: VotingSettingsEntry,
-@@ -52,5 +43,0 @@ class MoreVM(
+@@ -41 +34 @@ class MoreVM(
+-                listOfNotNull(
++                listOf(
+@@ -46,0 +40,5 @@ class MoreVM(
++                    ListItemState(
++                        title = stringRes(R.string.integrations_redeemGift),
++                        bigIcon = imageRes(R.drawable.ic_integrations_gift),
++                        onClick = { navigationRouter.replace(ScanGiftCardArgs()) },
++                    ),
+@@ -52,5 +49,0 @@ class MoreVM(
 -                    ListItemState(
 -                        title = stringRes(R.string.settings_coinholderPolling),
 -                        bigIcon = imageRes(R.drawable.ic_settings_voting),
 -                        onClick = ::onVotingClick
 -                    ).takeIf { votingSettingsEntry.isEnabled },
-@@ -73 +60 @@ class MoreVM(
+@@ -73 +66 @@ class MoreVM(
 -                        title = stringRes(R.string.settings_about),
 +                        title = stringRes(R.string.private_support_title),
-@@ -75 +62 @@ class MoreVM(
+@@ -75 +68 @@ class MoreVM(
 -                        onClick = ::onAboutUsClick
 +                        onClick = { navigationRouter.forward(co.electriccoin.zcash.ui.screen.donation.DonationArgs()) }
-@@ -78,3 +65,3 @@ class MoreVM(
+@@ -78,3 +71,3 @@ class MoreVM(
 -                        title = stringRes(R.string.settings_feedback),
 -                        bigIcon = imageRes(R.drawable.ic_settings_feedback),
 -                        onClick = ::onSendUsFeedbackClick
 +                        title = stringRes(R.string.settings_about),
 +                        bigIcon = imageRes(R.drawable.ic_settings_info),
 +                        onClick = ::onAboutUsClick
-@@ -95 +81,0 @@ class MoreVM(
+@@ -95 +87,0 @@ class MoreVM(
 -    private fun onVotingClick() = viewModelScope.launch { navigateToVoting() }
-@@ -103 +88,0 @@ class MoreVM(
+@@ -103 +94,0 @@ class MoreVM(
 -    private fun onSendUsFeedbackClick() = navigationRouter.forward(FeedbackArgs)
-@@ -105 +90 @@ class MoreVM(
+@@ -105 +96 @@ class MoreVM(
 -    private fun onAddressBookClick() = viewModelScope.launch { navigateToAddressBook() }
 +    private fun onAddressBookClick() = navigationRouter.forward(AddressBookArgs)
-@@ -107 +92,2 @@ class MoreVM(
+@@ -107 +98,2 @@ class MoreVM(
 -    private fun onWhatsNewClick() = navigationRouter.forward(WHATS_NEW)
 +    private fun onWhatsNewClick() =
 +        navigationRouter.forward(ExternalUrl("https://github.com/Codely-Solutions/zec-private/releases"))
@@ -99717,17 +100068,23 @@ index 000000000..8cda41b73
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
-index 4e28ba3d9..a4711ddd0 100644
+index 4e28ba3d9..20d075d2a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
-@@ -15 +14,0 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -7 +6,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.model.DistributionDimension
+@@ -14,2 +12,0 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+-import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 -import co.electriccoin.zcash.ui.common.repository.ConfigurationRepository
-@@ -29 +27,0 @@ import co.electriccoin.zcash.ui.screen.more.MoreArgs
+@@ -26,2 +22,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
+-import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
+@@ -29 +23,0 @@ import co.electriccoin.zcash.ui.screen.more.MoreArgs
 -import io.mockk.coEvery
-@@ -101 +99 @@ class ZashiTopAppBarVMTest {
+@@ -101 +95 @@ class ZashiTopAppBarVMTest {
 -    fun theSwitchShimmersUntilAnAccountIsSelected() {
 +    fun theSwitchOpensWalletsWhenOnlyUnselectedAccountsAreReady() {
-@@ -103 +101,6 @@ class ZashiTopAppBarVMTest {
+@@ -103 +97,6 @@ class ZashiTopAppBarVMTest {
 -        assertNull(vm(listOf(zodl(isSelected = false))).state.value.accountSwitchState)
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val bar = vm(listOf(zodl(isSelected = false)), navigationRouter = router)
@@ -99735,7 +100092,23 @@ index 4e28ba3d9..a4711ddd0 100644
 +        assertNull(switch.icon)
 +        assertNotNull(switch.onAccountTypeClick).invoke()
 +        verify(exactly = 1) { router.forward(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs) }
-@@ -210,4 +212,0 @@ class ZashiTopAppBarVMTest {
+@@ -107 +106 @@ class ZashiTopAppBarVMTest {
+-    fun aViewOnlyAccountDoesNotCountAsAConnectedHardwareWallet() =
++    fun viewOnlyAccountsOpenSettingsDirectly() =
+@@ -118,3 +117 @@ class ZashiTopAppBarVMTest {
+-
+-            verify(exactly = 1) { navigationRouter.forward(IntegrationsArgs) }
+-            verify(exactly = 0) { navigationRouter.forward(MoreArgs) }
++            verify(exactly = 1) { navigationRouter.forward(MoreArgs) }
+@@ -124 +121 @@ class ZashiTopAppBarVMTest {
+-    fun aConnectedHardwareWalletStillSkipsTheEmptyIntegrations() =
++    fun connectedHardwareWalletsOpenTheSameSettings() =
+@@ -205,9 +201,0 @@ class ZashiTopAppBarVMTest {
+-        getVersionInfo =
+-            mockk<GetVersionInfoProvider> {
+-                every { this@mockk() } returns
+-                    VersionInfoFixture.new(distributionDimension = DistributionDimension.FOSS)
+-            },
 -        configurationRepository =
 -            mockk<ConfigurationRepository> {
 -                coEvery { isFlexaAvailable() } returns false
@@ -123754,48 +124127,169 @@ index 000000000..683cb560a
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt
-index acc8741c2..430fc754d 100644
+deleted file mode 100644
+index acc8741c2..000000000
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt
-+++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt
-@@ -13 +12,0 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
++++ /dev/null
+@@ -1,158 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.integrations
+-
+-import cash.z.ecc.android.sdk.model.Account
+-import cash.z.ecc.android.sdk.model.AccountUuid
+-import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+-import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+-import co.electriccoin.zcash.ui.common.model.LedgerAccount
+-import co.electriccoin.zcash.ui.common.model.WalletAccount
+-import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+-import co.electriccoin.zcash.ui.common.model.ZodlAccount
 -import co.electriccoin.zcash.ui.common.usecase.GetFlexaStatusUseCase
-@@ -16 +14,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+-import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
 -import co.electriccoin.zcash.ui.common.usecase.Status
-@@ -37 +35 @@ import kotlin.test.assertNull
+-import co.electriccoin.zcash.ui.design.util.StringResource
+-import io.mockk.every
+-import io.mockk.mockk
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.launch
+-import kotlinx.coroutines.test.TestScope
+-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+-import kotlinx.coroutines.test.resetMain
+-import kotlinx.coroutines.test.runTest
+-import kotlinx.coroutines.test.setMain
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertNull
+-
+-/**
 - * Flexa is unavailable on a hardware wallet, and the explanation names the one the user has.
-+ * Gift redemption and settings remain available after merchant integration removal.
-@@ -54 +52 @@ class IntegrationsVMTest {
+- */
+-@OptIn(ExperimentalCoroutinesApi::class)
+-class IntegrationsVMTest {
+-    private val sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { it.toByte() }))
+-
+-    @BeforeTest
+-    fun setUp() {
+-        Dispatchers.setMain(UnconfinedTestDispatcher())
+-    }
+-
+-    @AfterTest
+-    fun tearDown() {
+-        Dispatchers.resetMain()
+-    }
+-
+-    @Test
 -    fun aLedgerAccountGetsTheLedgerWording() =
-+    fun aLedgerAccountHasNoRemovedMerchantNotice() =
-@@ -59,4 +57 @@ class IntegrationsVMTest {
+-        runTest {
+-            val vm = vm(ledger())
+-            collect(vm)
+-
 -            assertEquals(
 -                R.string.integrations_disabled_info_flexa_ledger,
 -                assertNotNull(vm.state.value?.disabledInfo).resourceId()
 -            )
-+            assertNull(vm.state.value?.disabledInfo)
-@@ -66 +61 @@ class IntegrationsVMTest {
+-        }
+-
+-    @Test
 -    fun aKeystoneAccountKeepsTheKeystoneWording() =
-+    fun aKeystoneAccountHasNoRemovedMerchantNotice() =
-@@ -71,4 +66 @@ class IntegrationsVMTest {
+-        runTest {
+-            val vm = vm(keystone())
+-            collect(vm)
+-
 -            assertEquals(
 -                R.string.integrations_disabled_info_flexa,
 -                assertNotNull(vm.state.value?.disabledInfo).resourceId()
 -            )
-+            assertNull(vm.state.value?.disabledInfo)
-@@ -87 +79 @@ class IntegrationsVMTest {
+-        }
+-
+-    @Test
+-    fun theSoftwareWalletHasNoDisabledNotice() =
+-        runTest {
+-            val vm = vm(zashi())
+-            collect(vm)
+-
+-            assertNull(vm.state.value?.disabledInfo)
+-        }
+-
+-    @Test
 -    fun theSheetListsFlexaGiftCardAndMoreButNoHardwareWalletEntry() =
-+    fun theSheetKeepsGiftCardAndMoreButNoMerchantEntry() =
-@@ -93,3 +85,2 @@ class IntegrationsVMTest {
+-        runTest {
+-            val vm = vm(zashi())
+-            collect(vm)
+-
+-            val items = assertNotNull(vm.state.value).items
 -            assertEquals(3, items.size)
 -            assertEquals(R.string.settings_flexa, items[0].title.resourceId())
 -            assertEquals(R.string.integrations_redeemGift, items[1].title.resourceId())
-+            assertEquals(2, items.size)
-+            assertEquals(R.string.integrations_redeemGift, items[0].title.resourceId())
-@@ -108,4 +98,0 @@ class IntegrationsVMTest {
+-        }
+-
+-    private fun vm(selectedAccount: WalletAccount) =
+-        IntegrationsVM(
+-            getWalletRestoringState =
+-                mockk<GetWalletRestoringStateUseCase> {
+-                    every { observe() } returns MutableStateFlow(WalletRestoringState.SYNCING)
+-                },
+-            getSelectedWalletAccount =
+-                mockk<GetSelectedWalletAccountUseCase> {
+-                    every { observe() } returns MutableStateFlow(selectedAccount)
+-                },
 -            getFlexaStatus =
 -                mockk<GetFlexaStatusUseCase> {
 -                    every { observe() } returns MutableStateFlow(Status.DISABLED)
 -                },
+-            navigationRouter = mockk<NavigationRouter>(relaxed = true),
+-            viewOnlyContent = mockk(relaxed = true),
+-        )
+-
+-    private fun zashi() =
+-        ZodlAccount(
+-            sdkAccount = sdkAccount,
+-            unifiedAddress = "u",
+-            transparentAddress = "t",
+-            saplingAddress = "s",
+-            orchardBalance = null,
+-            saplingBalance = null,
+-            ironwoodBalance = null,
+-            transparentBalance = null,
+-            isSelected = true,
+-        )
+-
+-    private fun keystone() =
+-        KeystoneAccount(
+-            sdkAccount = sdkAccount,
+-            unifiedAddress = "u",
+-            transparentAddress = "t",
+-            orchardBalance = null,
+-            ironwoodBalance = null,
+-            transparentBalance = null,
+-            isSelected = true,
+-        )
+-
+-    private fun ledger() =
+-        LedgerAccount(
+-            sdkAccount = sdkAccount,
+-            unifiedAddress = "u",
+-            transparentAddress = "t",
+-            orchardBalance = null,
+-            ironwoodBalance = null,
+-            transparentBalance = null,
+-            isSelected = true,
+-            deviceIdentity = null,
+-            zip32AccountIndex = Zip32AccountIndex.new(0L),
+-        )
+-
+-    private fun TestScope.collect(vm: IntegrationsVM) {
+-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+-    }
+-
+-    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
+-}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt
 index 3b41d249a..48c90758a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt
@@ -123904,6 +124398,44 @@ index 3b41d249a..48c90758a 100644
 @@ -154 +243 @@ class KeepOpenVMTest {
 -    )
 +    ).apply { onVisit(ScreenVisit()) }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt
+new file mode 100644
+index 000000000..151ef9f67
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt
+@@ -0,0 +1,32 @@
++package co.electriccoin.zcash.ui.screen.more
++
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
++import co.electriccoin.zcash.ui.screen.about.AboutArgs
++import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class MoreMenuTest {
++    @Test
++    fun settingsKeepAllActionsAndOpenTheGiftScannerWithoutAnIntermediateMenu() {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val vm = MoreVM(mockk { every { this@mockk() } returns VersionInfoFixture.new() }, router)
++        val items = vm.state.value.items
++        val expected = listOf(
++            R.string.settings_addressBook, R.string.integrations_redeemGift, R.string.currencyConversion_title,
++            R.string.settings_theme, R.string.settings_advanced, R.string.settings_whats_new,
++            R.string.private_support_title, R.string.settings_about,
++        )
++        assertEquals(expected.map { stringRes(it) }.toSet(), items.map { it.title }.toSet())
++        items.single { it.title == stringRes(R.string.integrations_redeemGift) }.onClick?.invoke()
++        verify(exactly = 1) { router.replace(ScanGiftCardArgs()) }
++        items.single { it.title == stringRes(R.string.settings_about) }.onClick?.invoke()
++        verify(exactly = 1) { router.forward(AboutArgs) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt
 new file mode 100644
 index 000000000..faaf27442

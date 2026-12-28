@@ -4,14 +4,12 @@ import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.DistributionDimension
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
-import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -22,8 +20,6 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
-import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -107,7 +103,7 @@ class ZashiTopAppBarVMTest {
     }
 
     @Test
-    fun aViewOnlyAccountDoesNotCountAsAConnectedHardwareWallet() =
+    fun viewOnlyAccountsOpenSettingsDirectly() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm =
@@ -118,13 +114,11 @@ class ZashiTopAppBarVMTest {
 
             val moreButton = vm.state.value.moreButton
             moreButton.onClick()
-
-            verify(exactly = 1) { navigationRouter.forward(IntegrationsArgs) }
-            verify(exactly = 0) { navigationRouter.forward(MoreArgs) }
+            verify(exactly = 1) { navigationRouter.forward(MoreArgs) }
         }
 
     @Test
-    fun aConnectedHardwareWalletStillSkipsTheEmptyIntegrations() =
+    fun connectedHardwareWalletsOpenTheSameSettings() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm =
@@ -205,11 +199,6 @@ class ZashiTopAppBarVMTest {
             },
         standardPreferenceProvider = mockk(relaxed = true),
         navigationRouter = navigationRouter,
-        getVersionInfo =
-            mockk<GetVersionInfoProvider> {
-                every { this@mockk() } returns
-                    VersionInfoFixture.new(distributionDimension = DistributionDimension.FOSS)
-            },
         viewOnlyContent =
             mockk<ViewOnlyContent> {
                 every { topBarSubtitle } returns VIEW_ONLY_LABEL

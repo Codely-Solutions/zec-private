@@ -41,7 +41,6 @@ class ViewingKeyResourcesTest {
                 content.receiveShieldedTitle,
                 content.receiveNotice,
                 content.receiveTransparentTitle,
-                content.integrationsDisabledInfo,
                 content.keepOpenDescription,
                 content.keepOpenSubtitle,
                 content.keepOpenDisclaimer,

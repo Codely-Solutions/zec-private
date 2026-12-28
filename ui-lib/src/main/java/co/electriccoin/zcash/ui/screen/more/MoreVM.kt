@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.AdvancedSettingsArgs
 import co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSettingsArgs
 import co.electriccoin.zcash.ui.screen.hotfix.enhancement.EnhancementHotfixArgs
 import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixArgs
+import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 import co.electriccoin.zcash.ui.screen.theme.settings.ThemeSettingsArgs
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,11 +31,16 @@ class MoreVM(
             version = stringRes(R.string.settings_version, getVersionInfo().versionName),
             onBack = ::onBack,
             items =
-                listOfNotNull(
+                listOf(
                     ListItemState(
                         title = stringRes(R.string.settings_addressBook),
                         bigIcon = imageRes(R.drawable.ic_settings_address_book),
                         onClick = ::onAddressBookClick
+                    ),
+                    ListItemState(
+                        title = stringRes(R.string.integrations_redeemGift),
+                        bigIcon = imageRes(R.drawable.ic_integrations_gift),
+                        onClick = { navigationRouter.replace(ScanGiftCardArgs()) },
                     ),
                     ListItemState(
                         title = stringRes(R.string.currencyConversion_title),

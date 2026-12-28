@@ -8,16 +8,12 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
-import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.DistributionDimension
-import co.electriccoin.zcash.ui.common.model.HWWalletAccount
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
-import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
@@ -27,7 +23,6 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
-import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +39,6 @@ class ZashiTopAppBarVM(
     getWalletAccountsUseCase: GetWalletAccountsUseCase,
     private val standardPreferenceProvider: StandardPreferenceProvider,
     private val navigationRouter: NavigationRouter,
-    private val getVersionInfo: GetVersionInfoProvider,
     private val viewOnlyContent: ViewOnlyContent,
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
@@ -111,8 +105,7 @@ class ZashiTopAppBarVM(
             moreButton =
                 IconButtonState(
                     icon = co.electriccoin.zcash.ui.R.drawable.ic_home_more,
-                    onClick = { onInfoClick(accounts) },
-                    onDoubleClick = { navigationRouter.forward(MoreArgs) }.takeIf { BuildConfig.DEBUG },
+                    onClick = { navigationRouter.forward(MoreArgs) },
                     contentDescription = stringRes(R.string.general_more)
                 )
         )
@@ -128,20 +121,6 @@ class ZashiTopAppBarVM(
         }
 
     private fun onAccountTypeClicked() = navigationRouter.forward(AccountListArgs)
-
-    private fun onInfoClick(accounts: List<WalletAccount>?) =
-        viewModelScope.launch {
-            if (getVersionInfo().distribution == DistributionDimension.FOSS) {
-                val isHWWalletConnected = accounts.orEmpty().any { it is HWWalletAccount }
-                if (isHWWalletConnected) {
-                    navigationRouter.forward(MoreArgs)
-                } else {
-                    navigationRouter.forward(IntegrationsArgs)
-                }
-            } else {
-                navigationRouter.forward(IntegrationsArgs)
-            }
-        }
 
     private fun onShowOrHideBalancesClicked() =
         viewModelScope.launch {

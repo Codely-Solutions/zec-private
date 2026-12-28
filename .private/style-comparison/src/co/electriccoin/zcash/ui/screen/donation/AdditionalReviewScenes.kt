@@ -65,6 +65,16 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 false, null, {}, {}, onBack,
             )
         )
+        "wallet-menu" -> {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
+            val menu = remember(app) {
+                co.electriccoin.zcash.ui.screen.more.MoreVM(
+                    co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider(app),
+                    co.electriccoin.zcash.ui.NavigationRouterImpl(),
+                ).state.value
+            }
+            co.electriccoin.zcash.ui.screen.more.MoreView(menu.copy(onBack = onBack))
+        }
         "server-badged" -> co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerView(
             co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerState(
                 connectionMode = co.electriccoin.zcash.ui.screen.chooseserver.ServerConnectionModeState(

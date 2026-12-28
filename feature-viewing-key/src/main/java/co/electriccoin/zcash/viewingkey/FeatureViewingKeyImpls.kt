@@ -60,7 +60,6 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
 
     override val receiveTransparentTitle = stringRes(R.string.view_only_receive_transparent_title)
 
-    override val integrationsDisabledInfo = stringRes(R.string.view_only_integrations_disabled_info)
 
     override val enrollmentBranding =
         HWWalletBranding(
