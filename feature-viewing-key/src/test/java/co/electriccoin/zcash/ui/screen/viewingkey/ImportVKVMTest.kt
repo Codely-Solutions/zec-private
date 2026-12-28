@@ -1,8 +1,8 @@
 package co.electriccoin.zcash.ui.screen.viewingkey
 
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKeyComponents
 import cash.z.ecc.android.sdk.model.ZcashNetwork
-import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationOrigin
@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.UfvkDescriber
@@ -19,16 +20,25 @@ import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
+import co.electriccoin.zcash.ui.screen.error.ErrorDialog
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.importvk.ImportVKVM
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
-import co.electriccoin.zcash.ui.common.usecase.PasteOwner
-import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,15 +52,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * The paste screen enables Continue for any text, submits it once, and routes by the outcome: an
@@ -166,8 +167,8 @@ class ImportVKVMTest {
             assertNull(vm.invalidKeySheet.value)
             val allowed = io.mockk.slot<() -> Boolean>()
             verify(exactly = 1) {
-                navigateToError.showFromVisit(
-                    "import-source", capture(allowed), match { it.exception is ViewOnlyKeyCheckException }
+                navigateToError.queueFromVisit(
+                    any(), "import-source", capture(allowed), match { it.exception is ViewOnlyKeyCheckException }
                 )
             }
             assertTrue(allowed.captured())
@@ -191,7 +192,7 @@ class ImportVKVMTest {
             runCurrent()
 
             assertNotNull(vm.invalidKeySheet.value)
-            verify(exactly = 0) { navigateToError.showFromVisit(any(), any(), any()) }
+            verify(exactly = 0) { navigateToError.queueFromVisit(any(), any(), any(), any()) }
             assertNull(repository.get())
             assertTrue(vm.state.value.continueButton.isEnabled)
             assertFalse(vm.state.value.continueButton.isLoading)
@@ -310,6 +311,24 @@ class ImportVKVMTest {
         vm.state.value.scanButton.onClick()
         advanceTimeBy(1_100)
         assertEquals(listOf(ScanVKArgs), assertIs<NavigationCommand.Forward>(delivered.single()).routes)
+
+        coEvery { submit.invoke(any(), any(), any()) } throws ViewOnlyKeyCheckException()
+        for (start in listOf(vm.state.value.scanButton.onClick, vm.state.value.continueButton.onClick)) {
+            delivered.clear()
+            start()
+            runCurrent()
+            vm.state.value.continueButton.onClick()
+            advanceTimeBy(1_100)
+            assertIs<ErrorDialog>(assertIs<NavigationCommand.Forward>(delivered.single()).routes.single())
+        }
+        delivered.clear()
+        vm.state.value.scanButton.onClick()
+        runCurrent()
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        type(vm, "replacement")
+        advanceTimeBy(1_100)
+        assertTrue(delivered.isEmpty())
     }
 
     @Test

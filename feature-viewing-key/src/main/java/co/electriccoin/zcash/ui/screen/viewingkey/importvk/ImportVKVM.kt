@@ -139,7 +139,9 @@ internal class ImportVKVM(
                         }
                     }
                 } catch (e: ViewOnlyKeyCheckException) {
-                    if (permits()) navigateToError.showFromVisit(entryId, permits, ErrorArgs.General(e))
+                    if (permits()) {
+                        navigateToError.queueFromVisit(viewModelScope, entryId, permits, ErrorArgs.General(e))
+                    }
                 } finally {
                     isSubmitting.update { false }
                 }

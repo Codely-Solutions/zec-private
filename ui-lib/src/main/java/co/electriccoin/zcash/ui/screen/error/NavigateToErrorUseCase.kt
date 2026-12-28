@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.error
 
 import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+import co.electriccoin.zcash.ui.queueFromVisit
+import kotlinx.coroutines.CoroutineScope
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -75,7 +77,13 @@ class NavigateToErrorUseCase(
                 }
             }
 
-    fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
+    fun queueFromVisit(scope: CoroutineScope, entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
+        navigationRouter.queueFromVisit(scope, entryId, permits) {
+            NavigationCommand.Forward(listOf(routeFor(failure)))
+        }
+    }
+
+    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
         navigationRouter.navigateFromVisit(entryId, permits) {
             NavigationCommand.Forward(listOf(routeFor(failure)))
         }
