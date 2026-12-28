@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.transactiondetail.SwapTransactionIds
+import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.Spacer
@@ -40,7 +42,11 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 
 @Composable
-fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+fun SendSwap(
+    state: SendSwapState,
+    modifier: Modifier = Modifier,
+    links: List<TransactionExplorerLink> = emptyList(),
+) {
     Column(
         modifier = modifier
     ) {
@@ -84,6 +90,7 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
+                    SwapTransactionIds(links)
                     if (state.refundedAmount != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(

@@ -22,6 +22,22 @@ class TransactionExplorerTest {
     }
 
     @Test
+    fun unsupportedNetworksCopyOnlyPlainIdsWithoutCreatingLinks() {
+        val digest = "2".repeat(44)
+        val examples = mapOf(
+            "avax" to "0x$hash", "bch" to hash, "dash" to hash, "ltc" to hash, "tron" to hash, "xrp" to hash,
+            "near" to digest, "sui" to digest,
+        )
+        for ((chain, id) in examples) {
+            assertEquals(true, TransactionExplorer.canCopy(chain, id))
+            assertNull(TransactionExplorer.url(chain, id))
+            assertEquals(false, TransactionExplorer.canCopy(chain, "$id/other"))
+            assertEquals(false, TransactionExplorer.canCopy(chain, "https://example.com/$id"))
+        }
+        assertEquals(false, TransactionExplorer.canCopy("unknown", hash))
+    }
+
+    @Test
     fun identifiersCannotSupplyUrlOrChangeItsPath() {
         listOf("", "https://example.com", "$hash/other", "$hash?x=y", " $hash", "$hash#fragment").forEach {
             assertNull(TransactionExplorer.url("zec", it))

@@ -260,6 +260,8 @@ class TransactionDetailVMTest {
     fun linkedOutgoingSwapKeepsItsSavedRefundOffline() = runTest(dispatcher) {
         val metadata = swapMetadata(SwapStatus.REFUNDED).copy(refund = BigDecimal("0.00123"))
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = metadata)
+        val idle = state(data(sent, metadata, offline.copy(error = null)))
+        assertEquals(stringRes(R.string.private_refresh_swap), assertNotNull(idle.primaryButton).text)
         val info = assertIs<SendSwapState>(state(data(sent, metadata, offline)).info)
         assertEquals(SwapStatus.REFUNDED, info.status)
         assertNotNull(info.refundedAmount)
@@ -462,6 +464,26 @@ class TransactionDetailVMTest {
         }
         assertFalse(assertIs<SendSwapState>(updated.info).isSavedStatus)
         assertNull(updated.errorFooter)
+    }
+
+    @Test
+    fun linkedPaymentCopiesTheDestinationIdOnlyFromTheCurrentVisit() = runTest(dispatcher) {
+        val id = "cd".repeat(32)
+        val remote = status(
+            SwapStatus.SUCCESS, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset("ltc", "ltc")
+        )
+        val report = object : SwapQuoteStatus by remote {
+            override val destinationTransactionIds = listOf(id)
+        }
+        val initial = data(sent, swapMetadata(SwapStatus.SUCCESS), SwapQuoteStatusData(report, false))
+        val vm = viewModel(initial, flowOf(initial))
+        backgroundScope.launch { vm.state.collect {} }
+        val displayed = withTimeout(10_000) { vm.state.first { it.info != null } }
+        val copy = displayed.explorerLinks.mapNotNull { it.onCopy }.single()
+        copy()
+        vm.captureDetailVisit = { "detail" to { false } }
+        copy()
+        verify(exactly = 1) { clipboard(id) }
     }
 
     private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {

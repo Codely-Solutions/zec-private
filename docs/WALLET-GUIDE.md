@@ -50,7 +50,7 @@ Follow the instructions on the deposit screen. If you close it before sending, g
 
 For a reported refund, check the wallet that owns your refund address. Fees can reduce the amount.
 
-Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
+Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If the wallet has no explorer for a network, tap the transaction ID under **More** to copy it when available. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
 
 [NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 

@@ -102,7 +102,10 @@ class SwapDetailVM(
                             )
                         } else null
                     },
-                    refresh = if (getSwapMessage.canRefresh(swapData.status?.status) && swapData.error == null) {
+                    refresh = if (swapData.error == null &&
+                        (getSwapMessage.canRefresh(swapData.status?.status) ||
+                            swapData.data.hasIdleRefund(args.depositAddress))
+                    ) {
                         ButtonState(
                             text = stringRes(R.string.private_refresh_swap),
                             style = ButtonStyle.SECONDARY,
@@ -157,13 +160,15 @@ class SwapDetailVM(
                             ids = status.originTransactionIds,
                             label = stringRes(R.string.private_explorer_deposit, status.originAsset.chainName),
                             testnet = testnet,
-                            router = navigationRouter
+                            router = navigationRouter,
+                            copy = ::copySwapId,
                         ) + co.electriccoin.zcash.ui.screen.transactiondetail.explorerLinks(
                             chain = status.destinationAsset.blockchain.chainTicker,
                             ids = status.destinationTransactionIds,
                             label = stringRes(R.string.private_explorer_destination, status.destinationAsset.chainName),
                             testnet = testnet,
-                            router = navigationRouter
+                            router = navigationRouter,
+                            copy = ::copySwapId,
                         )
                     }.orEmpty(),
                     refundedAmount = swapData.refundRow(),
@@ -222,7 +227,8 @@ class SwapDetailVM(
     private fun offlineSupport(data: SwapData): ButtonState? {
         val live = data.status
         val saved = data.savedMetadata?.takeIf {
-            data.error != null && it.depositAddress == args.depositAddress &&
+            (data.error != null || data.data.hasIdleRefund(args.depositAddress)) &&
+                it.depositAddress == args.depositAddress &&
                 (live == null || live.depositAddress.address == args.depositAddress)
         } ?: return null
         return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
@@ -322,6 +328,14 @@ class SwapDetailVM(
     private fun onBack() = navigationRouter.back()
 
     internal var captureDetailVisit: HistoryVisit? = null
+
+    private fun copySwapId(id: String): () -> Unit = object : () -> Unit {
+        override fun invoke() {
+            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
+            val displayed = state.value?.explorerLinks?.any { it.onCopy === this } == true
+            if (viewModelScope.isActive && displayed) copyToClipboard(id)
+        }
+    }
 
     private fun copyAddress(address: String, deposit: Boolean = false): () -> Unit = object : () -> Unit {
         override fun invoke() {

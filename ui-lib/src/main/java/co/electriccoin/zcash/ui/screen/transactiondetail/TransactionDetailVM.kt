@@ -97,7 +97,9 @@ class TransactionDetailVM(
                 if (transaction == null) return@mapLatest createEmptyState()
                 val info = createTransactionInfoState(transaction)
                 TransactionDetailState(
-                    explorerLinks = navigationRouter.createExplorerLinks(transaction),
+                    explorerLinks = navigationRouter.createExplorerLinks(transaction) { id ->
+                        { copyCurrent(transaction, id) }
+                    },
                     onBack = ::onBack,
                     info = info,
                     header = createTransactionHeaderState(transaction, info),
@@ -172,14 +174,16 @@ class TransactionDetailVM(
             secondaryButton = null,
         )
 
+    private fun copyCurrent(transaction: DetailedTransactionData, text: String) {
+        if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
+        if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
+            copyToClipboard(text)
+        }
+    }
+
     @Suppress("CyclomaticComplexMethod")
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
-        fun onCopyToClipboard(text: String) {
-            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-            if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
-                copyToClipboard(text)
-            }
-        }
+        fun onCopyToClipboard(text: String) = copyCurrent(transaction, text)
 
         val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
         return when (transaction.transaction) {
@@ -407,7 +411,9 @@ class TransactionDetailVM(
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (getSwapMessage.canRefresh(data.swap?.status?.status)) {
+        if (getSwapMessage.canRefresh(data.swap?.status?.status) ||
+            data.swap?.hasIdleRefund(data.transaction.recipient) == true
+        ) {
             return ButtonState(
                 text = stringRes(R.string.private_refresh_swap),
                 onClick = { data.reloadHandle.requestReload() },

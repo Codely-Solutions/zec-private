@@ -114,6 +114,11 @@ data class SwapQuoteStatusData(
     val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)
         ?.takeIf { it.signum() > 0 }
 
+    // Another observer can settle a refund while this screen finishes polling an older failure.
+    internal fun hasIdleRefund(address: String?) =
+        !isLoading && error == null && status == null && savedMetadata?.recordedStatus == SwapStatus.REFUNDED &&
+            savedMetadata.depositAddress == address && !address.isNullOrBlank()
+
     internal fun withReport(result: SwapQuoteStatus) = copy(
         status = result,
         isLoading = false,

@@ -19,11 +19,12 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
-        "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
+        "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
     )
     if (screen !in examples) return false
-    val providerFailure = screen == "incoming-provider-failure"
+    val withIds = screen == "incoming-provider-ids"
+    val providerFailure = screen == "incoming-provider-failure" || withIds
     val outgoing = screen.startsWith("outgoing-")
     val short = screen == "incoming-short" || screen == "incoming-hidden"
     val canRefresh = short || providerFailure
@@ -46,7 +47,13 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     amount = stringRes(if (outgoing) "0.01" else "0.07799797"),
                     ticker = if (outgoing) "BTC" else "ZEC",
                     icons = listOf(
-                        imageRes(if (outgoing) co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec else co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc),
+                        imageRes(
+                            when {
+                                withIds -> co.electriccoin.zcash.ui.design.R.drawable.ic_token_ltc
+                                outgoing -> co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec
+                                else -> co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc
+                            }
+                        ),
                         imageRes(if (outgoing) R.drawable.ic_transaction_sent else R.drawable.ic_transaction_received),
                         imageRes(if (outgoing) co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc else co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
                     ),
@@ -115,6 +122,12 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     text = stringRes(R.string.errorPage_action_contactSupport), style = ButtonStyle.TERTIARY,
                 ) else null,
                 onBack = {},
+                explorerLinks = if (withIds) listOf(
+                    co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink(
+                        stringRes(R.string.private_explorer_deposit, stringRes("Litecoin")),
+                        "ab".repeat(32), onOpen = null, onCopy = {},
+                    )
+                ) else emptyList(),
                 showLiveDetails = false,
             ),
             appBarState = null,

@@ -174,6 +174,7 @@ fun TransactionDetailView(
 
                         is SendSwapState -> {
                             SendSwap(
+                                links = state.explorerLinks,
                                 modifier = Modifier.fillMaxWidth(),
                                 state = state.info
                             )

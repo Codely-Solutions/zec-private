@@ -19,6 +19,16 @@ object TransactionExplorer {
         "pol" to Explorer("https://polygonscan.com/tx/", evm),
     )
 
+    private val digest = Regex("[1-9A-HJ-NP-Za-km-z]{32,44}")
+
+    // Copy only plain identifiers. Never pass an unrecognized provider value to a browser.
+    internal fun canCopy(chain: String, id: String) = when (chain.lowercase()) {
+        "avax" -> evm.matches(id)
+        "bch", "dash", "ltc", "tron", "xrp" -> hex.matches(id)
+        "near", "sui" -> digest.matches(id)
+        else -> false
+    }
+
     fun url(chain: String, id: String, testnet: Boolean = false): String? {
         val explorer = explorers[chain.lowercase()] ?: return null
         val prefix = if (testnet) explorer.testnetPrefix else explorer.prefix

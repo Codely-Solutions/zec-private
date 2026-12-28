@@ -77,6 +77,23 @@ class TransactionExplorerLinksTest {
         compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
     }
 
+    @Test
+    fun unsupportedChainDetailsCopyOnlyTheSelectedIdAndNeverOpenALink() {
+        val copied = mutableListOf<String>()
+        val links = explorerLinks(
+            "ltc", listOf(TRANSACTION_ID, SECOND_TRANSACTION_ID, TRANSACTION_ID, "bad-id"),
+            stringRes("Litecoin payment"), false, io.mockk.mockk(),
+        ) { id -> { copied.add(id) } }
+        compose.setContent {
+            ZcashTheme {
+                androidx.compose.foundation.layout.Column { SwapTransactionIds(links) }
+            }
+        }
+        compose.onNodeWithText("Copy Litecoin payment ID 2").performClick()
+        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(2)
+        compose.runOnIdle { assertEquals(listOf(SECOND_TRANSACTION_ID), copied) }
+    }
+
     private fun showLinks(links: List<TransactionExplorerLink>) {
         compose.setContent {
             ZcashTheme {

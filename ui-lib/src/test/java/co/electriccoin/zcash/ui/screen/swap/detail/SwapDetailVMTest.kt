@@ -106,6 +106,25 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun onlyDisplayedProviderIdentifiersCanBeCopiedWithoutAnExplorer() = runTest {
+        val id = "ab".repeat(32)
+        val report = status(SwapStatus.FAILED, SwapAssetTestFixture.asset("ltc", "ltc"))
+        every { report.originTransactionIds } returns listOf(id, id, "https://example.org/$id")
+        val harness = harness(SwapQuoteStatusData(report, false))
+        val links = harness.state().explorerLinks
+        assertEquals(0, links.count { it.onOpen != null })
+        val copy = links.mapNotNull { it.onCopy }.single()
+        copy()
+        harness.vm.captureDetailVisit = { "detail" to { false } }
+        copy()
+        harness.vm.captureDetailVisit = { "detail" to { true } }
+        harness.emit(SwapQuoteStatusData())
+        runCurrent()
+        copy()
+        verify(exactly = 1) { harness.clipboard(id) }
+    }
+
+    @Test
     fun offlineDiagnosticsKeepRetryAndRequireTheCurrentSavedSwap() = runTest {
         val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT)
         val offline = SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved)
@@ -232,6 +251,22 @@ class SwapDetailVMTest {
             val details = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
             assertNotNull(details.state().refundedAmount)
         }
+    }
+
+    @Test
+    fun idleRefundKeepsRefreshAndDiagnosticsOnlyForThisDeposit() = runTest {
+        val refund = saved(SwapStatus.REFUNDED)
+        val idle = SwapQuoteStatusData(isLoading = false, savedMetadata = refund)
+        val details = harness(idle)
+        assertNotNull(details.state().offlineSupport)
+        assertNotNull(details.state().refresh).onClick()
+        assertEquals(1, details.reloadRequests())
+        details.emit(idle.copy(isLoading = true))
+        runCurrent()
+        assertNull(details.state().refresh)
+        details.emit(idle.copy(savedMetadata = refund.copy(depositAddress = "other")))
+        runCurrent()
+        assertNull(details.state().refresh)
     }
 
     @Test

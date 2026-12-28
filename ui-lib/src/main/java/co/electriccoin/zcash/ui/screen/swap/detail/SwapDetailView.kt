@@ -69,6 +69,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeader
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
+import co.electriccoin.zcash.ui.screen.transactiondetail.SwapTransactionIds
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLinks
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoContainer
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
@@ -166,6 +167,7 @@ fun SwapDetailView(
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
                             Column {
+                                SwapTransactionIds(state.explorerLinks)
                                 state.depositTo?.let {
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(it, stacked = true)
