@@ -15,6 +15,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,12 +34,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 /**
  * The scanner takes the first importable key and replaces itself with the birthday date screen; a
@@ -169,13 +170,21 @@ class ScanVKVMTest {
             vm.onScanned(GARBAGE)
             runCurrent()
 
+            val queue = mutableListOf<() -> Unit>()
+            navigationRouter.collectImportCommands(queue = queue)
             assertNotNull(assertNotNull(vm.invalidQrSheet.value).secondaryAction).onClick()
             runCurrent()
             assertNull(vm.invalidQrSheet.value)
             verify(exactly = 0) { navigationRouter.back() }
 
+            assertFalse(vm.canPickImage)
+            vm.onScanned(KEY)
             advanceTimeBy(HIDE_DELAY_MS)
             runCurrent()
+            vm.onScanned(UNREADABLE)
+            runCurrent()
+            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
+            queue.single().invoke()
             verify(exactly = 1) { navigationRouter.back() }
         }
 
@@ -265,7 +274,16 @@ class ScanVKVMTest {
         runTest {
             val vm = vm()
             collect(vm)
+            val queue = mutableListOf<() -> Unit>()
+            navigationRouter.collectImportCommands(queue = queue)
             vm.state.value.onBack()
+            vm.onScanned(KEY)
+            runCurrent()
+            coVerify(exactly = 0) { submit.invoke(any(), any(), any()) }
+            advanceTimeBy(2_001)
+            queue.single().invoke()
+            verify(exactly = 0) { navigationRouter.back() }
+            navigationRouter.collectImportCommands()
             vm.onScanned(KEY)
             runCurrent()
             verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }

@@ -58,14 +58,16 @@ internal class ScanVKVM(
     val gallery = ScanImageRequest()
     private val mutex = Mutex()
 
-    private val accepting get() = !hasBeenScannedSuccessfully && !hasCheckFailed && !isInvalidQrSheetVisible.value
+    private val accepting
+        get() = exitJob?.isActive != true && !hasBeenScannedSuccessfully &&
+            !hasCheckFailed && !isInvalidQrSheetVisible.value
     val canPickImage get() = !mutex.isLocked && accepting && checkJob.isActive
 
     private var hasBeenScannedSuccessfully = false
 
     private var hasCheckFailed = false
 
-    private var sheetJob: Job? = null
+    private var exitJob: Job? = null
 
     private val checkJob = SupervisorJob(viewModelScope.coroutineContext.job)
     private val checkScope = CoroutineScope(viewModelScope.coroutineContext + checkJob)
@@ -137,15 +139,13 @@ internal class ScanVKVM(
      * Hides the sheet, then returns to the paste screen, which is what opened the scanner.
      */
     private fun onPasteClick() {
-        if (sheetJob?.isActive == true) return
+        if (exitJob?.isActive == true) return
         val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-        sheetJob =
+        exitJob =
             viewModelScope.launch {
                 hideInvalidQrSheet()
                 delay(350.milliseconds)
-                navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) {
-                    NavigationCommand.Back
-                }
+                navigationRouter.queueFromVisit(this, entryId, origin.isCurrent) { NavigationCommand.Back }.join()
             }
     }
 
@@ -154,9 +154,9 @@ internal class ScanVKVM(
      */
     private fun onBack() {
         val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-        sheetJob?.cancel()
+        exitJob?.cancel()
         checkJob.cancelChildren()
-        navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
+        exitJob = navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }

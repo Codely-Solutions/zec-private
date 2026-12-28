@@ -56,7 +56,12 @@ fun NavigationRouter.queueFromVisit(
     command: () -> NavigationCommand?,
 ) = scope.launch(start = CoroutineStart.UNDISPATCHED) {
     withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) {
-        sendVisit(visitCommand(entryId, { scope.isActive && isCurrent() }, command))
+        // A camera must stay paused until the navigator resolves the exit, even after admission.
+        val resolved = CompletableDeferred<Unit>()
+        sendVisit(visitCommand(entryId, { isActive && isCurrent() }) {
+            command().also { resolved.complete(Unit) }
+        })
+        resolved.await()
     }
 }
 

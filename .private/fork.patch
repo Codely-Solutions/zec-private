@@ -21149,7 +21149,7 @@ index 51193fc1e..3c53fd21e 100644
 +            if (permits != null && vm.canPickImage) gallery.begin(permits, consume) else null
 +        },
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
-index 3fcfe6745..69299e6cf 100644
+index 3fcfe6745..294c58e8d 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -21174,40 +21174,45 @@ index 3fcfe6745..69299e6cf 100644
 +    private val entryId: String,
 @@ -52,0 +58 @@ internal class ScanVKVM(
 +    val gallery = ScanImageRequest()
-@@ -54,0 +61,3 @@ internal class ScanVKVM(
-+    private val accepting get() = !hasBeenScannedSuccessfully && !hasCheckFailed && !isInvalidQrSheetVisible.value
+@@ -54,0 +61,5 @@ internal class ScanVKVM(
++    private val accepting
++        get() = exitJob?.isActive != true && !hasBeenScannedSuccessfully &&
++            !hasCheckFailed && !isInvalidQrSheetVisible.value
 +    val canPickImage get() = !mutex.isLocked && accepting && checkJob.isActive
 +
-@@ -61,0 +71 @@ internal class ScanVKVM(
+@@ -59 +70 @@ internal class ScanVKVM(
+-    private var sheetJob: Job? = null
++    private var exitJob: Job? = null
+@@ -61,0 +73 @@ internal class ScanVKVM(
 +    private val checkScope = CoroutineScope(viewModelScope.coroutineContext + checkJob)
-@@ -81 +91,2 @@ internal class ScanVKVM(
+@@ -81 +93,2 @@ internal class ScanVKVM(
 -    fun onScanned(result: String) = viewModelScope.launch(checkJob) { handle(result) }
 +    fun onScanned(result: String, permits: () -> Boolean = gallery.cameraPermission()) =
 +        checkScope.launch { handle(result, permits) }
-@@ -84 +95 @@ internal class ScanVKVM(
+@@ -84 +97 @@ internal class ScanVKVM(
 -        viewModelScope.launch(checkJob) {
 +        checkScope.launch {
-@@ -92 +103,2 @@ internal class ScanVKVM(
+@@ -92 +105,2 @@ internal class ScanVKVM(
 -    private suspend fun handle(text: String) =
 +    private suspend fun handle(text: String, permits: () -> Boolean = { true }) {
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-@@ -94 +106,5 @@ internal class ScanVKVM(
+@@ -94 +108,5 @@ internal class ScanVKVM(
 -            if (hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value) return@withLock
 +            if (!origin.isCurrent() || !permits() || !accepting) {
 +                return@withLock
 +            }
 +            val attempt = currentCoroutineContext().job
 +            val active = { attempt.isActive && origin.isCurrent() && permits() }
-@@ -97 +113 @@ internal class ScanVKVM(
+@@ -97 +115 @@ internal class ScanVKVM(
 -                    submitViewOnlyKey(text)
 +                    submitViewOnlyKey(text, permits = active)
-@@ -99,3 +115,2 @@ internal class ScanVKVM(
+@@ -99,3 +117,2 @@ internal class ScanVKVM(
 -                    hasCheckFailed = true
 -                    navigationRouter.back()
 -                    navigateToError(ErrorArgs.General(e))
 +                    if (!active()) return@withLock
 +                    hasCheckFailed = navigateToError.replaceFromScan(origin.entryId, active, ErrorArgs.General(e))
-@@ -104,2 +119,7 @@ internal class ScanVKVM(
+@@ -104,2 +121,7 @@ internal class ScanVKVM(
 -            when (result) {
 -                SubmitViewOnlyKeyResult.Accepted -> {
 +            if (!active()) return@withLock
@@ -21217,7 +21222,7 @@ index 3fcfe6745..69299e6cf 100644
 +                isInvalidQrSheetVisible.update { true }
 +            } else {
 +                navigationRouter.deliverFromVisit(origin.entryId, active) {
-@@ -108,11 +128 @@ internal class ScanVKVM(
+@@ -108,11 +130 @@ internal class ScanVKVM(
 -                    navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly))
 -                }
 -
@@ -21230,22 +21235,24 @@ index 3fcfe6745..69299e6cf 100644
 -                    setValidation(ScanValidationState.NONE)
 -                    isInvalidQrSheetVisible.update { true }
 +                    NavigationCommand.Replace(listOf(route))
-@@ -121,0 +132 @@ internal class ScanVKVM(
+@@ -121,0 +134 @@ internal class ScanVKVM(
 +    }
-@@ -129,0 +141 @@ internal class ScanVKVM(
+@@ -129,2 +142,3 @@ internal class ScanVKVM(
+-        if (sheetJob?.isActive == true) return
+-        sheetJob =
++        if (exitJob?.isActive == true) return
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-@@ -134 +146,3 @@ internal class ScanVKVM(
++        exitJob =
+@@ -134 +148 @@ internal class ScanVKVM(
 -                navigationRouter.back()
-+                navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) {
-+                    NavigationCommand.Back
-+                }
++                navigationRouter.queueFromVisit(this, entryId, origin.isCurrent) { NavigationCommand.Back }.join()
 @@ -142,2 +156,4 @@ internal class ScanVKVM(
 -        checkJob.cancel()
 -        navigationRouter.back()
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-+        sheetJob?.cancel()
++        exitJob?.cancel()
 +        checkJob.cancelChildren()
-+        navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
++        exitJob = navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 index 38c9b840b..fa9634849 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
@@ -22036,24 +22043,38 @@ index bef983ac4..7d625a951 100644
 +    }
 +
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
-index a559fccaa..2aa8ec631 100644
+index a559fccaa..a9815a843 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 @@ -9 +8,0 @@ import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 -import co.electriccoin.zcash.ui.screen.error.ErrorArgs
-@@ -35 +33,0 @@ import kotlin.test.assertEquals
+@@ -18,0 +18,7 @@ import io.mockk.verify
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
+@@ -31,7 +36,0 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
 -import kotlin.test.assertIs
-@@ -53 +51 @@ class ScanVKVMTest {
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertNull
+@@ -53 +52 @@ class ScanVKVMTest {
 -            coEvery { this@mockk.invoke(any(), any()) } answers {
 +            coEvery { this@mockk.invoke(any(), any(), any()) } answers {
-@@ -62,0 +61 @@ class ScanVKVMTest {
+@@ -62,0 +62 @@ class ScanVKVMTest {
 +        navigationRouter.collectImportCommands()
-@@ -64,2 +63,2 @@ class ScanVKVMTest {
+@@ -64,2 +64,2 @@ class ScanVKVMTest {
 -        results[KEY] = SubmitViewOnlyKeyResult.Accepted
 -        results[OTHER_KEY] = SubmitViewOnlyKeyResult.Accepted
 +        results[KEY] = SubmitViewOnlyKeyResult.Accepted("test")
 +        results[OTHER_KEY] = SubmitViewOnlyKeyResult.Accepted("test")
-@@ -74,0 +74,18 @@ class ScanVKVMTest {
+@@ -74,0 +75,18 @@ class ScanVKVMTest {
 +    @Test
 +    fun restoredImageTakesPriorityOverStationaryInvalidFrames() = runTest {
 +        val vm = vm()
@@ -22072,27 +22093,38 @@ index a559fccaa..2aa8ec631 100644
 +        coVerify(exactly = 1) { submit.invoke(KEY, any(), any()) }
 +    }
 +
-@@ -85,2 +102,2 @@ class ScanVKVMTest {
+@@ -85,2 +103,2 @@ class ScanVKVMTest {
 -            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 -            coVerify(exactly = 1) { submit.invoke(any(), any()) }
 +            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
 +            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
-@@ -122 +139 @@ class ScanVKVMTest {
+@@ -122 +140 @@ class ScanVKVMTest {
 -            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
-@@ -130,0 +148 @@ class ScanVKVMTest {
+@@ -130,0 +149 @@ class ScanVKVMTest {
 +            coEvery { navigateToError.replaceFromScan(any(), any(), any()) } returns true
-@@ -135,3 +153,3 @@ class ScanVKVMTest {
+@@ -135,3 +154,3 @@ class ScanVKVMTest {
 -            verify(exactly = 1) { navigationRouter.back() }
 -            verify(exactly = 1) {
 -                navigateToError(match { assertIs<ErrorArgs.General>(it).exception is ViewOnlyKeyCheckException }, any())
 +            verify(exactly = 0) { navigationRouter.back() }
 +            coVerify(exactly = 1) {
 +                navigateToError.replaceFromScan(any(), any(), match { it.exception is ViewOnlyKeyCheckException })
-@@ -143 +161 @@ class ScanVKVMTest {
+@@ -143 +162 @@ class ScanVKVMTest {
 -            coVerify(exactly = 1) { submit.invoke(any(), any()) }
 +            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
-@@ -188 +206,19 @@ class ScanVKVMTest {
+@@ -153,0 +173,2 @@ class ScanVKVMTest {
++            val queue = mutableListOf<() -> Unit>()
++            navigationRouter.collectImportCommands(queue = queue)
+@@ -158,0 +180,2 @@ class ScanVKVMTest {
++            assertFalse(vm.canPickImage)
++            vm.onScanned(KEY)
+@@ -160,0 +184,4 @@ class ScanVKVMTest {
++            vm.onScanned(UNREADABLE)
++            runCurrent()
++            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
++            queue.single().invoke()
+@@ -188 +215,19 @@ class ScanVKVMTest {
 -            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
 +        }
@@ -22113,7 +22145,7 @@ index a559fccaa..2aa8ec631 100644
 +            runCurrent()
 +            verify(exactly = 0) { navigationRouter.replace(any()) }
 +            kotlin.test.assertTrue(vm.canPickImage)
-@@ -190,0 +227,59 @@ class ScanVKVMTest {
+@@ -190,0 +236,68 @@ class ScanVKVMTest {
 +    @Test
 +    fun queuedCameraFrameCannotUseANewVisit() =
 +        runTest {
@@ -22155,7 +22187,16 @@ index a559fccaa..2aa8ec631 100644
 +        runTest {
 +            val vm = vm()
 +            collect(vm)
++            val queue = mutableListOf<() -> Unit>()
++            navigationRouter.collectImportCommands(queue = queue)
 +            vm.state.value.onBack()
++            vm.onScanned(KEY)
++            runCurrent()
++            coVerify(exactly = 0) { submit.invoke(any(), any(), any()) }
++            advanceTimeBy(2_001)
++            queue.single().invoke()
++            verify(exactly = 0) { navigationRouter.back() }
++            navigationRouter.collectImportCommands()
 +            vm.onScanned(KEY)
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
@@ -22173,13 +22214,13 @@ index a559fccaa..2aa8ec631 100644
 +        verify(exactly = 0) { navigationRouter.back() }
 +    }
 +
-@@ -206 +301 @@ class ScanVKVMTest {
+@@ -206 +319 @@ class ScanVKVMTest {
 -            coEvery { submit.invoke(HELD_KEY, any()) } coAnswers { gate.await() }
 +            coEvery { submit.invoke(HELD_KEY, any(), any()) } coAnswers { gate.await() }
-@@ -213 +308 @@ class ScanVKVMTest {
+@@ -213 +326 @@ class ScanVKVMTest {
 -            gate.complete(SubmitViewOnlyKeyResult.Accepted)
 +            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
-@@ -222,0 +318 @@ class ScanVKVMTest {
+@@ -222,0 +336 @@ class ScanVKVMTest {
 +            entryId = "import-source",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt
 index a2e0e7547..4afa4535f 100644
@@ -46501,10 +46542,10 @@ index a93926c57..622925fc0 100644
 +            hooks.notificationChanges.collect { hooks.presentNotification(canPresent, navigator::executeWhen) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
 new file mode 100644
-index 000000000..e4062247d
+index 000000000..ef5404341
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,99 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.Composable
@@ -46563,7 +46604,12 @@ index 000000000..e4062247d
 +    command: () -> NavigationCommand?,
 +) = scope.launch(start = CoroutineStart.UNDISPATCHED) {
 +    withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) {
-+        sendVisit(visitCommand(entryId, { scope.isActive && isCurrent() }, command))
++        // A camera must stay paused until the navigator resolves the exit, even after admission.
++        val resolved = CompletableDeferred<Unit>()
++        sendVisit(visitCommand(entryId, { isActive && isCurrent() }) {
++            command().also { resolved.complete(Unit) }
++        })
++        resolved.await()
 +    }
 +}
 +
