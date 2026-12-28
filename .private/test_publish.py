@@ -81,13 +81,17 @@ class PublishMetadataTest(unittest.TestCase):
             caller = Path(temp) / 'caller'
             fixture = Path(temp) / 'fixture'
             subprocess.check_call(['git', 'init', '-q', str(caller)])
-            paths = dict(GIT_DIR=str(caller / '.git'), GIT_WORK_TREE=str(caller),
+            config = caller / '.git' / 'config'
+            original = config.read_bytes()
+            paths = dict(GIT_CONFIG=str(config), GIT_DIR=str(caller / '.git'), GIT_WORK_TREE=str(caller),
                          GIT_INDEX_FILE=str(caller / '.git' / 'index'))
             with patch_environment(paths):
                 scope = unittest.TestCase()
                 try:
                     isolate_git(scope)
                     subprocess.check_call(['git', 'init', '-q', str(fixture)])
+                    subprocess.check_call(['git', 'config', 'user.name', 'Fixture'], cwd=fixture)
+                    self.assertEqual(config.read_bytes(), original)
                     (fixture / 'sample').write_text('fixture only')
                     subprocess.check_call(['git', 'add', 'sample'], cwd=fixture)
                     self.assertTrue((fixture / '.git' / 'index').is_file())
