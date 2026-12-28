@@ -125,10 +125,9 @@ data class NearSwapQuote(
                 message = "Incoming swap has no usable deposit minimum"
             )
         }
+        if (mode == SwapMode.EXACT_OUTPUT) return
         val minimum = response.quote.minAmountOut
-        if (mode != SwapMode.EXACT_OUTPUT &&
-            (!amountOut.isPositiveAtomic() || !minimum.isPositiveAtomic() || minimum > amountOut)
-        ) {
+        if (!amountOut.isPositiveAtomic() || !minimum.isPositiveAtomic() || minimum > amountOut) {
             throw SwapQuoteMismatchException.Rejected(
                 type = SwapQuoteMismatchType.OUTPUT_AMOUNT,
                 message = "Swap quote has an invalid output or minimum"

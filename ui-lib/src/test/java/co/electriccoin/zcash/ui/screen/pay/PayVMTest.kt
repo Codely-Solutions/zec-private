@@ -338,6 +338,19 @@ class PayVMTest {
         }
 
     @Test
+    fun subAtomicPaymentCannotRequestAnExactOutputQuote() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val amount = BigDecimal("0.000000009")
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(amount), NumberTextFieldInnerState())
+        harness.onRequestSwapQuoteClick(amount, null, BTC_ADDRESS)
+        coVerify(exactly = 0) {
+            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
     fun renderedQuoteCallbackRejectsAmountEditUntilCurrentCallbackIsUsed() =
         runTest {
             val harness = harness()
