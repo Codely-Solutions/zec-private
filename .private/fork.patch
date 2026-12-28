@@ -76128,31 +76128,33 @@ index 035170813..726b03f85 100644
 -            text = stringResource(R.string.sheet_insufficientBalance_msg),
 +            text = stringResource(R.string.private_insufficient_spendable_balance),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
-index b92a86f6d..b0e903acb 100644
+index b92a86f6d..06f0a8610 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsScreen.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.integrations
 -import androidx.compose.material3.ExperimentalMaterial3Api
-@@ -5,2 +4,4 @@ import androidx.compose.runtime.Composable
+@@ -5,2 +4,5 @@ import androidx.compose.runtime.Composable
 -import androidx.compose.runtime.getValue
 -import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.navigation.NavBackStackEntry
++import androidx.navigation.compose.currentBackStackEntryAsState
 +import co.electriccoin.zcash.ui.design.util.LocalNavController
 +import co.electriccoin.zcash.ui.screen.more.MoreArgs
-@@ -8 +8,0 @@ import kotlinx.serialization.Serializable
+@@ -8 +9,0 @@ import kotlinx.serialization.Serializable
 -import org.koin.androidx.compose.koinViewModel
-@@ -10 +10 @@ import org.koin.androidx.compose.koinViewModel
+@@ -10 +11 @@ import org.koin.androidx.compose.koinViewModel
 -@OptIn(ExperimentalMaterial3Api::class)
 +// Android may restore the former two-item sheet from an earlier installation.
-@@ -12,4 +12,7 @@ import org.koin.androidx.compose.koinViewModel
+@@ -12,4 +13,8 @@ import org.koin.androidx.compose.koinViewModel
 -fun IntegrationsScreen() {
 -    val vm = koinViewModel<IntegrationsVM>()
 -    val state by vm.state.collectAsStateWithLifecycle()
 -    IntegrationsDialogView(state)
 +internal fun IntegrationsScreen(entry: NavBackStackEntry) {
 +    val nav = LocalNavController.current
-+    LaunchedEffect(entry) {
++    val current = nav.currentBackStackEntryAsState().value
++    LaunchedEffect(entry, current) {
 +        if (nav.currentBackStackEntry === entry) {
 +            nav.navigate(MoreArgs) { popUpTo(entry.destination.id) { inclusive = true } }
 +        }
@@ -122873,10 +122875,10 @@ index 000000000..2f1230207
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
 new file mode 100644
-index 000000000..1debcb3d0
+index 000000000..50b267c7d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,197 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import androidx.compose.material3.Text
@@ -122912,6 +122914,9 @@ index 000000000..1debcb3d0
 +import co.electriccoin.zcash.ui.dialogComposable
 +import kotlin.test.assertEquals
 +import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
++import co.electriccoin.zcash.ui.screen.integrations.IntegrationsScreen
++import co.electriccoin.zcash.ui.screen.more.MoreArgs
 +import io.mockk.mockk
 +import org.junit.After
 +import org.junit.Rule
@@ -123015,6 +123020,33 @@ index 000000000..1debcb3d0
 +            lifecycle.currentState = Lifecycle.State.RESUMED
 +        }
 +        compose.runOnIdle { assertEquals(SheetValue.Expanded, sheet.currentValue) }
++    }
++
++    @Test
++    fun restoredMenuWaitsForTheCoveringDialogAndBackReturnsHome() {
++        lateinit var controller: NavHostController
++        compose.setContent {
++            val nav = rememberNavController()
++            controller = nav
++            CompositionLocalProvider(LocalNavController provides nav) {
++                NavHost(nav, startDestination = HomeArgs) {
++                    composable<HomeArgs> { Text("Wallet home") }
++                    dialogComposable<IntegrationsArgs> { IntegrationsScreen(it) }
++                    dialogComposable<ErrorDialog> { Text("Covering dialog") }
++                    composable<MoreArgs> { Text("Settings menu") }
++                }
++            }
++        }
++        compose.runOnIdle {
++            controller.navigate(IntegrationsArgs)
++            controller.navigate(ErrorDialog("restored"))
++        }
++        compose.onNodeWithText("Covering dialog").assertIsDisplayed()
++        compose.runOnIdle { controller.popBackStack() }
++        compose.onNodeWithText("Settings menu").assertIsDisplayed()
++        compose.runOnIdle { controller.popBackStack() }
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
++        compose.runOnIdle { assertTrue(controller.currentDestination?.hasRoute<HomeArgs>() == true) }
 +    }
 +
 +    @Test

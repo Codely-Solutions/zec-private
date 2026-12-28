@@ -33,6 +33,9 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.dialogComposable
 import kotlin.test.assertEquals
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.integrations.IntegrationsArgs
+import co.electriccoin.zcash.ui.screen.integrations.IntegrationsScreen
+import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Rule
@@ -136,6 +139,33 @@ class ErrorRestoreTest {
             lifecycle.currentState = Lifecycle.State.RESUMED
         }
         compose.runOnIdle { assertEquals(SheetValue.Expanded, sheet.currentValue) }
+    }
+
+    @Test
+    fun restoredMenuWaitsForTheCoveringDialogAndBackReturnsHome() {
+        lateinit var controller: NavHostController
+        compose.setContent {
+            val nav = rememberNavController()
+            controller = nav
+            CompositionLocalProvider(LocalNavController provides nav) {
+                NavHost(nav, startDestination = HomeArgs) {
+                    composable<HomeArgs> { Text("Wallet home") }
+                    dialogComposable<IntegrationsArgs> { IntegrationsScreen(it) }
+                    dialogComposable<ErrorDialog> { Text("Covering dialog") }
+                    composable<MoreArgs> { Text("Settings menu") }
+                }
+            }
+        }
+        compose.runOnIdle {
+            controller.navigate(IntegrationsArgs)
+            controller.navigate(ErrorDialog("restored"))
+        }
+        compose.onNodeWithText("Covering dialog").assertIsDisplayed()
+        compose.runOnIdle { controller.popBackStack() }
+        compose.onNodeWithText("Settings menu").assertIsDisplayed()
+        compose.runOnIdle { controller.popBackStack() }
+        compose.onNodeWithText("Wallet home").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(controller.currentDestination?.hasRoute<HomeArgs>() == true) }
     }
 
     @Test

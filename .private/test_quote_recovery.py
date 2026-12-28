@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 import hosted_release
+import phase1_ui_scenario
 from hosted_core import network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
@@ -30,6 +31,42 @@ SOURCE, OLD, MAIN = 'a' * 40, 'b' * 40, 'c' * 40
 
 
 class QuoteRecoveryTests(unittest.TestCase):
+    def test_upgrade_opens_the_installed_menu_before_using_the_candidate_menu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stop = Mock()
+            stop.is_set.return_value = False
+            menu = []
+            upgraded = False
+            labels = ['Create New Wallet', 'Restore Existing Wallet', 'Seed Recovery Phrase', 'More',
+                      'Review', 'Opt in', 'Add New Contact', 'Manual entry', 'Select…', 'Bitcoin',
+                      'Save', 'Phase1Fixture', 'SETTINGS', 'Swap', 'From', 'Open address book',
+                      'Get a quote', 'Review Quote', 'Confirm']
+
+            def respond(delay):
+                nonlocal upgraded
+                if delay != .15:
+                    raise AssertionError('Wait for unavailable label')
+                command = json.loads((root / 'ui-command.json').read_text())
+                if command['action'] == 'upgrade_candidate':
+                    upgraded = True
+                if command['action'] == 'click_text' and command['text'].startswith('More'):
+                    menu.append((upgraded, command['text']))
+                visible = labels.copy()
+                if upgraded:
+                    visible += ['Address Book', 'Redeem Gift Card', 'Advanced Settings', 'About', "What's New"]
+                elif menu:
+                    visible += ['More...'] if len(menu) == 1 else ['Address Book']
+                nodes = [dict(text=text, bounds='0 200 400 300') for text in visible]
+                (root / 'ui-state.json').write_text(json.dumps(dict(sequence=command['sequence'], nodes=nodes)))
+                return False
+
+            stop.wait.side_effect = respond
+            phase1_ui_scenario.run(root, stop)
+            self.assertEqual(menu, [(False, 'More'), (False, 'More...'), (True, 'More')])
+            self.assertTrue((root / 'phase1-scenario-result.json').exists())
+
+
     def test_failed_public_faucet_readiness_requires_one_positive_zero_claim_report(self):
         failure = b'Hosted lifecycle failed at faucet_readiness, claim state no-POST'
         prefix = b'Hosted faucet readiness '

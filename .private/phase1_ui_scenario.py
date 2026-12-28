@@ -64,8 +64,9 @@ def run(root, stop):
         click('Create New Wallet','More')
         click('Review','Opt in')
         click('Opt in','More')
-        click('More','Address Book')
-        action('assert_text',text='Redeem Gift Card')
+        # The installed baseline still has the intermediate menu.
+        click('More','More...')
+        click('More...','Address Book')
         action('assert_text',text='Beta: Coinholder Polling')
         action('assert_text',text='Send Us Feedback')
         click('Address Book','Add New Contact')
