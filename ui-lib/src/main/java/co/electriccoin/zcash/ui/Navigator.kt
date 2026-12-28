@@ -31,12 +31,14 @@ class NavigatorImpl(
     private val keyboardManager: KeyboardManager,
     private val appearanceModeStorageProvider: AppearanceModeStorageProvider,
     private val isOledEnabledStorageProvider: IsOledEnabledStorageProvider,
+    private val origins: NavigationOrigins? = null,
 ) : Navigator {
     override suspend fun executeCommand(command: NavigationCommand) {
         executeWhen(command) { true }
     }
 
     internal suspend fun executeWhen(command: NavigationCommand, canNavigate: () -> Boolean): Boolean {
+        val origin = origins?.let { source -> navController.currentBackStackEntry?.let { source.captureVisit(it.id) } }
         keyboardManager.close()
         val admitted = when {
             !canNavigate() -> null
@@ -45,10 +47,10 @@ class NavigatorImpl(
         }
         when (admitted) {
             null, is NavigationCommand.FromEntry -> return false
-            is NavigationCommand.Forward -> forward(admitted)
-            is NavigationCommand.Replace -> replace(admitted)
-            is NavigationCommand.ReplaceAll -> replaceAll(admitted)
-            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted)
+            is NavigationCommand.Forward -> forward(admitted, origin)
+            is NavigationCommand.Replace -> replace(admitted, origin)
+            is NavigationCommand.ReplaceAll -> replaceAll(admitted, origin)
+            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted, origin)
             NavigationCommand.Back -> navController.popBackStack()
             is NavigationCommand.BackTo -> backTo(admitted)
             NavigationCommand.BackToRoot -> backToRoot()
@@ -82,16 +84,16 @@ class NavigatorImpl(
         }
     }
 
-    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll) {
+    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll, origin: NavigationOrigin?) {
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route) && index == 0) {
+                    if (startWebBrowser(route, origin) && index == 0) {
                         navController.currentDestination?.parent?.startDestinationId?.let {
                             navController.popBackStack(
-                                route = it,
+                                destinationId = it,
                                 inclusive = false
                             )
                         }
@@ -115,14 +117,14 @@ class NavigatorImpl(
 
     @SuppressLint("RestrictedApi")
     @OptIn(InternalSerializationApi::class)
-    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom) {
+    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom, origin: NavigationOrigin?) {
         val popUpToId = command.route.serializer().generateHashCode()
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route) && index == 0) {
+                    if (startWebBrowser(route, origin) && index == 0) {
                         navController.popBackStack(destinationId = popUpToId, inclusive = true)
                     }
                 }
@@ -140,13 +142,13 @@ class NavigatorImpl(
         }
     }
 
-    private suspend fun replace(command: NavigationCommand.Replace) {
+    private suspend fun replace(command: NavigationCommand.Replace, origin: NavigationOrigin?) {
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route) && index == 0) {
+                    if (startWebBrowser(route, origin) && index == 0) {
                         navController.popBackStack()
                     }
                 }
@@ -164,10 +166,10 @@ class NavigatorImpl(
         }
     }
 
-    private suspend fun forward(command: NavigationCommand.Forward) {
+    private suspend fun forward(command: NavigationCommand.Forward, origin: NavigationOrigin?) {
         command.routes.forEach { route ->
             when (route) {
-                is ExternalUrl -> startWebBrowser(route)
+                is ExternalUrl -> startWebBrowser(route, origin)
                 is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
                 else -> navController.executeNavigation(route = route)
             }
@@ -185,13 +187,12 @@ class NavigatorImpl(
         }
     }
 
-    private suspend fun startWebBrowser(route: ExternalUrl): Boolean {
-        val opened = WebBrowserUtil.startActivity(
-            activity = activity,
-            url = route.url,
-            appearanceMode = appearanceModeStorageProvider.getOrSystem(),
-            isOledEnabled = isOledEnabledStorageProvider.get() == true
-        )
+    private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
+        if (origin == null) return false
+        val mode = appearanceModeStorageProvider.getOrSystem()
+        val oled = isOledEnabledStorageProvider.get() == true
+        if (!origin.isCurrent() || navController.currentBackStackEntry?.id != origin.entryId) return false
+        val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
         if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
         return opened
     }

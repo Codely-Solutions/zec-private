@@ -46095,7 +46095,7 @@ index 67c1e883c..b2d83bbae 100644
 +    ) : NavigationCommand
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..02ff06b3e 100644
+index 11ab4c65f..546f140a1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 @@ -4,0 +5,2 @@ import android.app.Activity
@@ -46114,17 +46114,20 @@ index 11ab4c65f..02ff06b3e 100644
 -    private val flexaViewModel: FlexaViewModel,
 @@ -33 +31,0 @@ class NavigatorImpl(
 -    private val applicationStateProvider: ApplicationStateProvider,
-@@ -38 +36,2 @@ class NavigatorImpl(
+@@ -35,0 +34 @@ class NavigatorImpl(
++    private val origins: NavigationOrigins? = null,
+@@ -38 +37,2 @@ class NavigatorImpl(
 -        keyboardManager.close()
 +        executeWhen(command) { true }
 +    }
-@@ -40,5 +39,13 @@ class NavigatorImpl(
+@@ -40,5 +40,14 @@ class NavigatorImpl(
 -        when (command) {
 -            is NavigationCommand.Forward -> forward(command)
 -            is NavigationCommand.Replace -> replace(command)
 -            is NavigationCommand.ReplaceAll -> replaceAll(command)
 -            is NavigationCommand.ReplaceFrom -> replaceFrom(command)
 +    internal suspend fun executeWhen(command: NavigationCommand, canNavigate: () -> Boolean): Boolean {
++        val origin = origins?.let { source -> navController.currentBackStackEntry?.let { source.captureVisit(it.id) } }
 +        keyboardManager.close()
 +        val admitted = when {
 +            !canNavigate() -> null
@@ -46133,16 +46136,19 @@ index 11ab4c65f..02ff06b3e 100644
 +        }
 +        when (admitted) {
 +            null, is NavigationCommand.FromEntry -> return false
-+            is NavigationCommand.Forward -> forward(admitted)
-+            is NavigationCommand.Replace -> replace(admitted)
-+            is NavigationCommand.ReplaceAll -> replaceAll(admitted)
-+            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted)
-@@ -46 +53 @@ class NavigatorImpl(
++            is NavigationCommand.Forward -> forward(admitted, origin)
++            is NavigationCommand.Replace -> replace(admitted, origin)
++            is NavigationCommand.ReplaceAll -> replaceAll(admitted, origin)
++            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted, origin)
+@@ -46 +55 @@ class NavigatorImpl(
 -            is NavigationCommand.BackTo -> backTo(command)
 +            is NavigationCommand.BackTo -> backTo(admitted)
-@@ -48,0 +56 @@ class NavigatorImpl(
+@@ -48,0 +58 @@ class NavigatorImpl(
 +        return true
-@@ -80,16 +87,0 @@ class NavigatorImpl(
+@@ -77 +87 @@ class NavigatorImpl(
+-    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll) {
++    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll, origin: NavigationOrigin?) {
+@@ -80,16 +89,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.currentDestination?.parent?.startDestinationId?.let {
@@ -46159,11 +46165,14 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -98 +90,2 @@ class NavigatorImpl(
+@@ -98 +92,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route) && index == 0) {
-@@ -106,7 +98,0 @@ class NavigatorImpl(
++                    if (startWebBrowser(route, origin) && index == 0) {
+@@ -101 +96 @@ class NavigatorImpl(
+-                                route = it,
++                                destinationId = it,
+@@ -106,7 +100,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46171,7 +46180,10 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -136,11 +121,0 @@ class NavigatorImpl(
+@@ -132 +120 @@ class NavigatorImpl(
+-    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom) {
++    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom, origin: NavigationOrigin?) {
+@@ -136,11 +123,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
@@ -46183,11 +46195,11 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -149 +124,2 @@ class NavigatorImpl(
+@@ -149 +126,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route) && index == 0) {
-@@ -152,7 +127,0 @@ class NavigatorImpl(
++                    if (startWebBrowser(route, origin) && index == 0) {
+@@ -152,7 +129,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46195,7 +46207,10 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -177,11 +145,0 @@ class NavigatorImpl(
+@@ -174 +145 @@ class NavigatorImpl(
+-    private suspend fun replace(command: NavigationCommand.Replace) {
++    private suspend fun replace(command: NavigationCommand.Replace, origin: NavigationOrigin?) {
+@@ -177,11 +147,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack()
@@ -46207,11 +46222,11 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -190 +148,2 @@ class NavigatorImpl(
+@@ -190 +150,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route) && index == 0) {
-@@ -193,7 +151,0 @@ class NavigatorImpl(
++                    if (startWebBrowser(route, origin) && index == 0) {
+@@ -193,7 +153,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46219,32 +46234,44 @@ index 11ab4c65f..02ff06b3e 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -218 +169,0 @@ class NavigatorImpl(
+@@ -215 +169 @@ class NavigatorImpl(
+-    private suspend fun forward(command: NavigationCommand.Forward) {
++    private suspend fun forward(command: NavigationCommand.Forward, origin: NavigationOrigin?) {
+@@ -218,2 +172,2 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> createFlexaFlow(flexaViewModel)
-@@ -219,0 +171 @@ class NavigatorImpl(
+-                is ExternalUrl -> startWebBrowser(route)
++                is ExternalUrl -> startWebBrowser(route, origin)
 +                is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
-@@ -222,0 +175 @@ class NavigatorImpl(
+@@ -222,0 +177,6 @@ class NavigatorImpl(
 +    }
-@@ -224,2 +177,8 @@ class NavigatorImpl(
--        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
--            applicationStateProvider.onThirdPartyUiShown()
++
 +    private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
 +        route.isFromExternalLink && navController.currentBackStackEntry
 +            ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
 +            ?.toRoute<ScanGiftCardArgs>() == route
-+
+@@ -224,2 +184,3 @@ class NavigatorImpl(
+-        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
+-            applicationStateProvider.onThirdPartyUiShown()
 +    private fun requireLastRoute(index: Int, routes: List<Any>) {
 +        if (index != routes.lastIndex) {
 +            throw UnsupportedOperationException("External url can be opened as last screen only")
-@@ -229,2 +188,2 @@ class NavigatorImpl(
+@@ -229,7 +190,8 @@ class NavigatorImpl(
 -    private suspend fun startWebBrowser(route: ExternalUrl) {
 -        WebBrowserUtil.startActivity(
-+    private suspend fun startWebBrowser(route: ExternalUrl): Boolean {
-+        val opened = WebBrowserUtil.startActivity(
-@@ -235,0 +195,2 @@ class NavigatorImpl(
+-            activity = activity,
+-            url = route.url,
+-            appearanceMode = appearanceModeStorageProvider.getOrSystem(),
+-            isOledEnabled = isOledEnabledStorageProvider.get() == true
+-        )
++    private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
++        if (origin == null) return false
++        val mode = appearanceModeStorageProvider.getOrSystem()
++        val oled = isOledEnabledStorageProvider.get() == true
++        if (!origin.isCurrent() || navController.currentBackStackEntry?.id != origin.entryId) return false
++        val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
 +        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
 +        return opened
-@@ -257,8 +217,0 @@ class NavigatorImpl(
+@@ -257,8 +218,0 @@ class NavigatorImpl(
 -    private fun createFlexaFlow(flexaViewModel: FlexaViewModel) {
 -        applicationStateProvider.onThirdPartyUiShown()
 -        Flexa
@@ -46405,7 +46432,7 @@ index 36840dcc5..28d5a612a 100644
 +
 +        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..74d8f86c4 100644
+index a93926c57..897887ed8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5,3 @@ import androidx.compose.runtime.Composable
@@ -46481,7 +46508,11 @@ index a93926c57..74d8f86c4 100644
 -                flexaViewModel = flexaViewModel,
 @@ -70 +107,0 @@ fun RootNavGraph(
 -                applicationStateProvider = applicationStateProvider,
-@@ -75,0 +113,23 @@ fun RootNavGraph(
+@@ -72 +109,2 @@ fun RootNavGraph(
+-                isOledEnabledStorageProvider = isOledEnabledStorageProvider
++                isOledEnabledStorageProvider = isOledEnabledStorageProvider,
++                origins = navigationRouter.origins,
+@@ -75,0 +114,23 @@ fun RootNavGraph(
 +    val access = koinInject<AppAccessSession>()
 +    DisposableEffect(navController, navigationRouter) {
 +        val stop = navigationRouter.origins?.observe(navController)
@@ -46505,17 +46536,17 @@ index a93926c57..74d8f86c4 100644
 +        }
 +    }
 +
-@@ -77,0 +138 @@ fun RootNavGraph(
+@@ -77,0 +139 @@ fun RootNavGraph(
 +            if (!currentAccess.value()) return@collect
-@@ -97 +158,2 @@ fun RootNavGraph(
+@@ -97 +159,2 @@ fun RootNavGraph(
 -            walletViewModel = walletViewModel
 +            walletViewModel = walletViewModel,
 +            hasAppAccess = { currentAccess.value() },
-@@ -103 +165,2 @@ fun RootNavGraph(
+@@ -103 +166,2 @@ fun RootNavGraph(
 -            navigationRouter = navigationRouter
 +            navigationRouter = navigationRouter,
 +            navController = navController,
-@@ -108,25 +171,2 @@ fun RootNavGraph(
+@@ -108,25 +172,2 @@ fun RootNavGraph(
 -        if (secretState == SecretState.READY &&
 -            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
 -        ) {
@@ -46543,11 +46574,11 @@ index a93926c57..74d8f86c4 100644
 -        }
 +        if (!currentAccess.value()) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
-@@ -134,0 +175,3 @@ fun RootNavGraph(
+@@ -134,0 +176,3 @@ fun RootNavGraph(
 +    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
 +    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
 +
-@@ -141 +184,70 @@ fun RootNavGraph(
+@@ -141 +185,70 @@ fun RootNavGraph(
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
 +        }
@@ -97685,10 +97716,10 @@ index 000000000..f1403c28e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
 new file mode 100644
-index 000000000..dc70b0f7b
+index 000000000..e804b9776
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,122 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -97751,12 +97782,29 @@ index 000000000..dc70b0f7b
 +                navigate(AboutArgs)
 +            }
 +            val about = checkNotNull(nav.currentBackStackEntry)
++            var permitted = true
++            var whileReading: () -> Unit = {}
++            val source = NavigationOrigins().apply {
++                bindOrigin { NavigationOrigin(about.id) { permitted } }
++            }
 +            val navigator = NavigatorImpl(
 +                activity, nav, KeyboardManager(false, null),
-+                mockk { coEvery { get() } returns null }, mockk { coEvery { get() } returns null },
++                mockk { coEvery { get() } returns null },
++                mockk { coEvery { get() } answers { whileReading(); null } },
++                source,
 +            )
 +            val link = ExternalUrl("https://example.invalid/update")
 +            val routes = listOf(link)
++            whileReading = { permitted = false }
++            navigator.executeCommand(NavigationCommand.Replace(routes))
++            assertSame(about, nav.currentBackStackEntry)
++            assertEquals(null, activity.opened)
++            permitted = true
++            whileReading = { nav.navigate(AboutArgs) }
++            navigator.executeCommand(NavigationCommand.Replace(routes))
++            assertEquals(null, activity.opened)
++            nav.popBackStack()
++            whileReading = {}
 +            activity.failure = ActivityNotFoundException()
 +            navigator.executeCommand(NavigationCommand.Forward(routes))
 +            activity.failure = SecurityException()

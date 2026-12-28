@@ -60,12 +60,29 @@ class BrowserNavigationTest {
                 navigate(AboutArgs)
             }
             val about = checkNotNull(nav.currentBackStackEntry)
+            var permitted = true
+            var whileReading: () -> Unit = {}
+            val source = NavigationOrigins().apply {
+                bindOrigin { NavigationOrigin(about.id) { permitted } }
+            }
             val navigator = NavigatorImpl(
                 activity, nav, KeyboardManager(false, null),
-                mockk { coEvery { get() } returns null }, mockk { coEvery { get() } returns null },
+                mockk { coEvery { get() } returns null },
+                mockk { coEvery { get() } answers { whileReading(); null } },
+                source,
             )
             val link = ExternalUrl("https://example.invalid/update")
             val routes = listOf(link)
+            whileReading = { permitted = false }
+            navigator.executeCommand(NavigationCommand.Replace(routes))
+            assertSame(about, nav.currentBackStackEntry)
+            assertEquals(null, activity.opened)
+            permitted = true
+            whileReading = { nav.navigate(AboutArgs) }
+            navigator.executeCommand(NavigationCommand.Replace(routes))
+            assertEquals(null, activity.opened)
+            nav.popBackStack()
+            whileReading = {}
             activity.failure = ActivityNotFoundException()
             navigator.executeCommand(NavigationCommand.Forward(routes))
             activity.failure = SecurityException()

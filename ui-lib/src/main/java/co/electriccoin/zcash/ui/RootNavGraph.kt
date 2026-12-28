@@ -106,7 +106,8 @@ private fun WalletNavHost(
                 navController = navController,
                 keyboardManager = keyboardManager,
                 appearanceModeStorageProvider = appearanceModeStorageProvider,
-                isOledEnabledStorageProvider = isOledEnabledStorageProvider
+                isOledEnabledStorageProvider = isOledEnabledStorageProvider,
+                origins = navigationRouter.origins,
             )
         }
 
