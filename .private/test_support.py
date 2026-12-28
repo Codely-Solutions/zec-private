@@ -25,3 +25,19 @@ def patch_environment(values=(), *, clear=False, **kwargs):
         for key in empty:
             if not _set_environment_variable(key, ''):
                 raise WinError(get_last_error())
+
+
+def isolate_git(test):
+    """Keep hook/IDE repository paths out of fixture commands, retaining Git policy."""
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+                'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_SHALLOW_FILE',
+                'GIT_GRAFT_FILE', 'GIT_PREFIX', 'GIT_IMPLICIT_WORK_TREE', 'GIT_QUARANTINE_PATH'):
+        if key in os.environ:
+            value = os.environ.pop(key)
+            test.addCleanup(_restore_variable, key, value)
+
+
+def _restore_variable(key, value):
+    os.environ[key] = value
+    if os.name == 'nt' and not value and not _set_environment_variable(key, ''):
+        raise WinError(get_last_error())

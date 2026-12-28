@@ -2,6 +2,7 @@
 import importlib.util,json,os,re,subprocess,tempfile,unittest
 from contextlib import contextmanager
 from pathlib import Path
+from test_support import isolate_git
 from unittest.mock import Mock, patch
 
 spec=importlib.util.spec_from_file_location('sync',Path(__file__).with_name('sync.py'))
@@ -33,6 +34,7 @@ class RunEnvironmentTests(unittest.TestCase):
 
 class RefreshPatchTests(unittest.TestCase):
     def test_index_patch_preserves_crlf_hunks_across_checkout_modes(self):
+        isolate_git(self)
         import refresh_source
         patches=[]
         with tempfile.TemporaryDirectory() as temp:
@@ -82,6 +84,7 @@ class RefreshPatchTests(unittest.TestCase):
 
 class SyncTests(unittest.TestCase):
     def setUp(self):
+        isolate_git(self)
         self.state=json.loads((sync.ROOT/'.private/upstream.json').read_text())
         self.before=(sync.ROOT/'.private/upstream.json').read_bytes()
         major,minor,patch_version,build=sync.version(self.state['tag'])

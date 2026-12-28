@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from test_support import patch_environment
+from test_support import isolate_git, patch_environment
 from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError
 
@@ -234,6 +234,7 @@ class CadenceTest(unittest.TestCase):
                 cadence.admit_cadence(Path('.'), SHA, SHA, Mock(), Mock())
 
     def test_disposable_security_candidate_rejects_an_unrelated_change(self):
+        isolate_git(self)
         from acceptance_policy import verify_promotion_revision
         import prepare_maintenance
 

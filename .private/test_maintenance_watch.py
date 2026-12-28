@@ -2,6 +2,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+from test_support import isolate_git
 import subprocess
 import tempfile
 import unittest
@@ -144,6 +145,7 @@ class MaintenanceWatchTest(unittest.TestCase):
                     verified_wrapper('repos/fork/wallet', 1, base, head, 7)
 
     def test_prepare_builds_a_reusable_branch_from_trusted_coordinates(self):
+        isolate_git(self)
         import prepare_maintenance as prepare
 
         with tempfile.TemporaryDirectory() as temp:

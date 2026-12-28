@@ -1,4 +1,4 @@
-from test_support import patch_environment
+from test_support import isolate_git, patch_environment
 """Small negative cases for promotion evidence; no emulator or network."""
 import copy
 import hashlib
@@ -114,6 +114,7 @@ class AcceptancePolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):validate_binding(pending,'core_acceptance','inputs',receipt,b'forged',allow_late=True)
 
     def test_only_attestations_can_follow_a_validated_candidate(self):
+        isolate_git(self)
         with ExitStack() as stack:
             guarded=os.environ.get('CODEX_GUARD_OUTPUT')
             root=Path(tempfile.mkdtemp(prefix='promotion-',dir=guarded)) if guarded else Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -348,6 +349,7 @@ class AcceptancePolicyTest(unittest.TestCase):
                         self.assertEqual([path], selection['profile_reasons'][profile])
 
     def test_fingerprints_track_shared_and_unknown_inputs_and_ignore_version_labels(self):
+        isolate_git(self)
         # Exercise committed trees, including deletion/rename, rather than just path classifiers.
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
@@ -406,6 +408,7 @@ class AcceptancePolicyTest(unittest.TestCase):
                     if path.is_file():path.chmod(path.stat().st_mode|stat.S_IWRITE)
 
     def test_test_source_can_follow_candidate_without_changing_product_binding(self):
+        isolate_git(self)
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
             baseline_path = root / '.private/upgrade-baseline.json'
@@ -478,6 +481,7 @@ class AcceptancePolicyTest(unittest.TestCase):
                     if path.is_file():path.chmod(path.stat().st_mode|stat.S_IWRITE)
 
     def test_fresh_host_acceptance_can_reuse_only_matching_compiled_inputs(self):
+        isolate_git(self)
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
             baseline_path = root / '.private/upgrade-baseline.json'

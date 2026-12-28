@@ -1,6 +1,7 @@
 import json
 import hashlib
 from pathlib import Path
+from test_support import isolate_git
 import subprocess
 import tempfile
 import unittest
@@ -142,6 +143,7 @@ class SessionTest(unittest.TestCase):
         self.assertIsNone(receipt['verification_metadata'])
 
     def setUp(self):
+        isolate_git(self)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)

@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from test_support import patch_environment
+from test_support import isolate_git, patch_environment
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
@@ -75,7 +75,31 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'digest or size mismatch'):
                 publish.read_attestation(path, digest)
 
+    def test_git_fixture_ignores_caller_checkout_and_restores_it(self):
+        isolate_git(self)
+        with tempfile.TemporaryDirectory() as temp:
+            caller = Path(temp) / 'caller'
+            fixture = Path(temp) / 'fixture'
+            subprocess.check_call(['git', 'init', '-q', str(caller)])
+            paths = dict(GIT_DIR=str(caller / '.git'), GIT_WORK_TREE=str(caller),
+                         GIT_INDEX_FILE=str(caller / '.git' / 'index'))
+            with patch_environment(paths):
+                scope = unittest.TestCase()
+                try:
+                    isolate_git(scope)
+                    subprocess.check_call(['git', 'init', '-q', str(fixture)])
+                    (fixture / 'sample').write_text('fixture only')
+                    subprocess.check_call(['git', 'add', 'sample'], cwd=fixture)
+                    self.assertTrue((fixture / '.git' / 'index').is_file())
+                    self.assertFalse((caller / '.git' / 'index').exists())
+                finally:
+                    scope.doCleanups()
+                actual = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], cwd=fixture, text=True)
+                self.assertEqual(Path(actual.strip()).resolve(), caller.resolve())
+                self.assertEqual({key: os.environ[key] for key in paths}, paths)
+
     def test_state_commit_changes_only_release_metadata_without_checking_out_candidate(self):
+        isolate_git(self)
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch) / 'repo'
             root.mkdir()
@@ -242,7 +266,7 @@ class PublishMetadataTest(unittest.TestCase):
                      'actions/runs/7/attempts/2/jobs?per_page=100': dict(jobs=[]),
                      'releases/tags/' + tag: live}
         with patch.object(recovery, 'gh', side_effect=lambda path, *args: responses[path]), \
-                patch.object(subprocess, 'check_output', return_value=data):
+                patch.object(subprocess, 'check_output', return_value=data) as download:
             self.assertEqual(recovery.resolve('7')['attestation_id'], 31)
             for extra in (dict(artifact, id=32), dict(artifact, id=33, name='release-attestation-3'),
                           dict(artifact, id=34, name='release-attestation-2', expired=True)):
@@ -268,6 +292,7 @@ class PublishMetadataTest(unittest.TestCase):
             for listing in ([newer, artifact], [artifact, newer]):
                 artifacts[:] = listing
                 self.assertEqual(recovery.resolve('7')['attestation_id'], 32)
+                self.assertTrue(download.call_args.args[0][-1].endswith('/artifacts/32/zip'))
             with patch.dict(newer, digest='sha256:' + '0'*64), self.assertRaisesRegex(ValueError, 'digest'):
                 recovery.resolve('7')
             with patch.dict(second, run_attempt=1), self.assertRaisesRegex(ValueError, 'original publication'):
