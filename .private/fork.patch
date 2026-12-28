@@ -2254,10 +2254,10 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..3cde2bec2
+index 000000000..95b379ada
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,99 @@
 +# ZEC Private: Android Zcash wallet guide
 +
 +## Installation and updates
@@ -2280,6 +2280,10 @@ index 000000000..3cde2bec2
 +
 +The wallet also checks for updates while open, at most once a day. Use **About → Check for updates** to check sooner. If the check fails, retry there to see a current update offer. Dismissing a home notice hides that version. Update links open Obtainium or your browser; those apps use their own connection settings. Install over the existing wallet to preserve its data.
 +
++## Moving public ZEC into your shielded balance
++
++When Home offers **Shield**, tap it to review the transfer. If you’ve hidden balances, reveal them first. Check how much public ZEC will move, the network fee and how much will reach your shielded balance. Choose **Cancel** to leave without moving funds. Shielding keeps the original public transactions visible.
++
 +## Payments and Tor protection
 +
 +To request payment, share the QR code or tap **Copy payment link** below it. If you added a memo, the button says **Copy link with memo**. Anyone with the code or link can read the memo.
@@ -2298,11 +2302,15 @@ index 000000000..3cde2bec2
 +
 +### Incoming swaps
 +
-+For an incoming swap, choose the source asset/network, amount and refund address. Review the quote and minimum received. Dismissing the quote sends nothing. After accepting, follow its exact deposit instructions from your external wallet. If the deposit screen closes before you send, review a fresh quote. Avoid using a saved QR code. If you already sent funds, check Activity in the original wallet before taking any further action.
++Choose the asset, network, amount and refund address. **Minimum deposit** tells you how much must arrive from your external wallet by the deadline. The amount you receive is in ZEC. Check what the sending wallet will deliver after fees.
 +
-+For an incomplete deposit, confirm the status with the provider before sending more. [NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
++Follow the instructions on the deposit screen. If you close it before sending, get a fresh quote. Never reuse a saved address or QR code.
 +
-+Keep the swap record until settlement or refund completes. Once the wallet saves a provider-reported refund, you can check the amount in swap details offline.
++**Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, tap **Refresh status**. If the update fails, tap **Try again**. The saved status may be out of date. Check the latest result before sending anything else.
++
++Under **Swap Details**, tap **More** to copy the full deposit address for your records. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
++
++[NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 +
 +### CrossPay
 +
