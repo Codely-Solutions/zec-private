@@ -97348,6 +97348,34 @@ index 7ef1e7512..000000000
 -        android:fillType="evenOdd"/>
 -  </group>
 -</vector>
+diff --git a/ui-lib/src/main/res/ui/integrations/drawable-night/ic_integrations_gift.xml b/ui-lib/src/main/res/ui/integrations/drawable-night/ic_integrations_gift.xml
+deleted file mode 100644
+index 83fa9e4c5..000000000
+--- a/ui-lib/src/main/res/ui/integrations/drawable-night/ic_integrations_gift.xml
++++ /dev/null
+@@ -1,22 +0,0 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="40dp"
+-    android:height="40dp"
+-    android:viewportWidth="40"
+-    android:viewportHeight="40">
+-  <path
+-      android:pathData="M0,20C0,8.954 8.954,0 20,0C31.046,0 40,8.954 40,20C40,31.046 31.046,40 20,40C8.954,40 0,31.046 0,20Z"
+-      android:fillColor="#454243"/>
+-  <group
+-      android:scaleX="0.83333"
+-      android:scaleY="0.83333"
+-      android:translateX="10"
+-      android:translateY="10">
+-    <path
+-        android:pathData="M20,12V22H4V12M2,7H22V12H2Z M12,22V7M12,7H7.5A2.5,2.5 0,0 1,7.5 2C11,2 12,7 12,7Z M12,7H16.5A2.5,2.5 0,0 0,16.5 2C13,2 12,7 12,7Z"
+-        android:strokeLineJoin="round"
+-        android:strokeWidth="2"
+-        android:fillColor="#00000000"
+-        android:strokeColor="#E8E8E8"
+-        android:strokeLineCap="round"/>
+-  </group>
+-</vector>
 diff --git a/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_coinbase.xml b/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_coinbase.xml
 deleted file mode 100644
 index ae058faa5..000000000
@@ -97589,6 +97617,14 @@ zFff@bW;T9jcCNT*Z){Khrmtc3rd_N7JU>7G^5DUP({V!=y@}l0Mx_A1FL5k#fM<H+
 z`C{D5>Bzoc|1$!Vv$M0~<#PFEy!?AS*8fO%214~UPU&%*I%hH0*>rO_y<Yoxz8+5>
 iM)2OhdiCn#4CFucTt}#x#*M820000<MNUMnLSTZUrF)(L
 
+diff --git a/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_gift.xml b/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_gift.xml
+index 9793efe05..c2449e3d5 100644
+--- a/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_gift.xml
++++ b/ui-lib/src/main/res/ui/integrations/drawable/ic_integrations_gift.xml
+@@ -6,3 +5,0 @@
+-  <path
+-      android:pathData="M0,20C0,8.954 8.954,0 20,0C31.046,0 40,8.954 40,20C40,31.046 31.046,40 20,40C8.954,40 0,31.046 0,20Z"
+-      android:fillColor="#EBEBE6"/>
 diff --git a/ui-lib/src/main/res/ui/ironwood/drawable-night/ic_ironwood_zodl_logos.xml b/ui-lib/src/main/res/ui/ironwood/drawable-night/ic_ironwood_zodl_logos.xml
 index 33f8830c4..23aa98f43 100644
 --- a/ui-lib/src/main/res/ui/ironwood/drawable-night/ic_ironwood_zodl_logos.xml
@@ -124400,14 +124436,18 @@ index 3b41d249a..48c90758a 100644
 +    ).apply { onVisit(ScreenVisit()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt
 new file mode 100644
-index 000000000..151ef9f67
+index 000000000..dbd6893e9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,63 @@
 +package co.electriccoin.zcash.ui.screen.more
 +
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.graphics.Color
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.util.ImageResource
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
 +import co.electriccoin.zcash.ui.screen.about.AboutArgs
@@ -124417,8 +124457,35 @@ index 000000000..151ef9f67
 +import io.mockk.verify
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
 +
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
 +class MoreMenuTest {
++    @Test
++    fun tintedMenuSymbolsLeaveRoomForTheSharedCircleBackground() {
++        val app = RuntimeEnvironment.getApplication()
++        val menu = MoreVM(mockk { every { this@mockk() } returns VersionInfoFixture.new() }, mockk())
++        for (row in menu.state.value.items) {
++            val icon = (row.bigIcon as ImageResource.ByDrawable).resource
++            val drawable = checkNotNull(app.getDrawable(icon)).mutate()
++            val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
++            drawable.setTint(Color.WHITE)
++            drawable.setBounds(0, 0, 40, 40)
++            drawable.draw(Canvas(bitmap))
++            val pixels = IntArray(1600)
++            bitmap.getPixels(pixels, 0, 40, 0, 0, 40, 40)
++            val visible = pixels.count { Color.alpha(it) > 0 }
++            assertTrue(visible in 1 until pixels.size / 2, app.resources.getResourceEntryName(icon))
++        }
++    }
++
 +    @Test
 +    fun settingsKeepAllActionsAndOpenTheGiftScannerWithoutAnIntermediateMenu() {
 +        val router = mockk<NavigationRouter>(relaxed = true)
