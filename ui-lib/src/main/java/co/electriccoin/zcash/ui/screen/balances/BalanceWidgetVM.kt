@@ -61,9 +61,10 @@ class BalanceWidgetVM(
     )
 
     private fun createBalanceButtonState(account: WalletAccount): BalanceButtonState? {
-        val balances = account.loadedBalances ?: return null
         // A small transparent remainder cannot be shielded, but still counts toward the total.
-        if (balances.isAllShielded && balances.totalTransparentBalance.value == 0L) return null
+        val balances = account.loadedBalances?.takeUnless {
+            it.isAllShielded && it.totalTransparentBalance.value == 0L
+        } ?: return null
         return BalanceButtonState(
             icon = R.drawable.ic_balances_expand,
             text = stringRes(R.string.widget_balances_button_spendable),

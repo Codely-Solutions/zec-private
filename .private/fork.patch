@@ -68098,7 +68098,7 @@ index 6324b056d..eeba2c70a 100644
 +        val visible = LocalBalancesAvailable.current
 +        state.button?.takeIf { visible }?.let {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-index b0370b7b4..dac32964c 100644
+index b0370b7b4..ca1024948 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 @@ -5 +4,0 @@ import androidx.lifecycle.viewModelScope
@@ -68134,7 +68134,7 @@ index b0370b7b4..dac32964c 100644
 +        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.total ?: account?.ownedTotal(),
 @@ -74 +62,0 @@ class BalanceWidgetVM(
 -    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-@@ -76,44 +64,9 @@ class BalanceWidgetVM(
+@@ -76,44 +64,10 @@ class BalanceWidgetVM(
 -        val isAllShielded = account.isAllShielded ?: return null
 -        if (isAllShielded) return null
 -
@@ -68179,9 +68179,10 @@ index b0370b7b4..dac32964c 100644
 -                null
 -            }
 -        }
-+        val balances = account.loadedBalances ?: return null
 +        // A small transparent remainder cannot be shielded, but still counts toward the total.
-+        if (balances.isAllShielded && balances.totalTransparentBalance.value == 0L) return null
++        val balances = account.loadedBalances?.takeUnless {
++            it.isAllShielded && it.totalTransparentBalance.value == 0L
++        } ?: return null
 +        return BalanceButtonState(
 +            icon = R.drawable.ic_balances_expand,
 +            text = stringRes(R.string.widget_balances_button_spendable),
