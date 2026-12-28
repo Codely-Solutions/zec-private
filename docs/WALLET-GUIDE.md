@@ -46,7 +46,9 @@ Choose the asset, network, amount and refund address. **Minimum deposit** tells 
 
 Follow the instructions on the deposit screen. If you close it before sending, get a fresh quote. Never reuse a saved address or QR code.
 
-**Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, tap **Refresh status**. If the update fails, tap **Try again**. The saved status may be out of date. Check the latest result before sending anything else.
+**Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, a failed or expired swap, or a reported refund, tap **Refresh status**. This checks the provider without sending money. **Saved status** shows the last result the wallet kept. If the check fails, use **Try again** when available or reopen the swap later.
+
+For a reported refund, check the wallet that owns your refund address. Fees can reduce the amount.
 
 Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
 
@@ -68,7 +70,7 @@ Quoted output is an estimate; execution can differ. Completed swap details show 
 
 ## Recovery and migration
 
-Keep your recovery phrase and wallet birthday secure. Never enter a hardware-wallet recovery phrase into this app or share it with anyone.
+If the wallet cannot open, try again or close and reopen the app. Keep your recovery phrase and wallet birthday secure before resetting the wallet, clearing app data or uninstalling. Never enter a hardware-wallet recovery phrase into this app or share it with anyone.
 
 ### Ironwood migration
 
@@ -82,7 +84,7 @@ Hardware firmware may call its companion app “Zodl”; that label is used in p
 
 ## Gifts
 
-Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep unfinished redemption state until completion and keep gift links out of diagnostics and public issue reports.
+Gift links contain spending secrets. Open **More → Redeem Gift Card** to scan the QR code or paste the link. Android may open a tapped link in your browser. Keep the original gift link private until redemption finishes. Resetting the wallet clears links waiting to open. Never include gift links in diagnostics or public issue reports.
 
 ## Export transaction history
 
