@@ -3,21 +3,24 @@ package co.electriccoin.zcash.ui
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /**
  * The `replaceFrom` command the Full Viewing Key consent sheet relies on (MOB-1883): it reaches the pipeline
@@ -74,6 +77,33 @@ class NavigationRouterImplTest {
                 ),
                 commands
             )
+        }
+
+    @Test
+    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
+        runTest(dispatcher) {
+            val pipeline = NavigationPipeline()
+            val command = CustomNavigationCommand { NavigationCommand.Back }
+            val delivered = mutableListOf<BaseNavigationCommand>()
+            backgroundScope.launch { pipeline.observe().collect { delivered += it } }
+            runCurrent()
+
+            pipeline.offer(command)
+            advanceTimeBy(200)
+            pipeline.offer(NavigationCommand.Back)
+            advanceTimeBy(200)
+            pipeline.offer(command)
+            advanceTimeBy(350)
+            assertSame(command, pipeline.lastNavCommand)
+            pipeline.offer(command)
+            runCurrent()
+            assertEquals(listOf(command, NavigationCommand.Back, command), delivered)
+
+            advanceTimeBy(151)
+            assertNull(pipeline.lastNavCommand)
+            pipeline.offer(command)
+            runCurrent()
+            assertEquals(4, delivered.size)
         }
 
     private fun TestScope.collectedCommands(router: NavigationRouter): List<BaseNavigationCommand> {

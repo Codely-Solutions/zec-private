@@ -10,6 +10,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
@@ -126,10 +127,11 @@ class NavigationRouterImpl : NavigationRouter {
     override fun observePipeline() = pipeline.observe()
 }
 
-private class NavigationPipeline {
+internal class NavigationPipeline {
     private var job: Job? = null
 
-    private var lastNavCommand: BaseNavigationCommand? = null
+    var lastNavCommand: BaseNavigationCommand? = null
+        private set
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
@@ -150,6 +152,8 @@ private class NavigationPipeline {
             scope.launch {
                 channel.trySend(command)
                 delay(.5.seconds) // backoff
+                // Custom routes can capture a screen and its account. Only release our own command.
+                if (job === coroutineContext.job) lastNavCommand = null
             }
     }
 }
