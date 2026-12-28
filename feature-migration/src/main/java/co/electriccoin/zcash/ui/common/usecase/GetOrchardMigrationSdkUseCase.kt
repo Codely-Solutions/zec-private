@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import kotlinx.coroutines.flow.first
 import cash.z.ecc.android.sdk.InternalTestingApi
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -68,7 +69,16 @@ class GetOrchardMigrationSdkUseCase(
         if (!transportGate.isVerified(generation)) return MigrationSdkLookup.NotReady
         val accounts = accountDataSource.allAccounts.value
         if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
-        val account = accounts.findByAccountKeyId(accountKeyId) ?: return MigrationSdkLookup.Gone
+        val account = accounts.findByAccountKeyId(accountKeyId)
+        if (account == null) {
+            // A missing receiver is not a removal. Cancellation also clears the reminder and alarm.
+            val complete = accountDataSource.completeAccounts.first()
+            return if (!complete.isNullOrEmpty() && complete.findByAccountKeyId(accountKeyId) == null) {
+                MigrationSdkLookup.Gone
+            } else {
+                MigrationSdkLookup.NotReady
+            }
+        }
         val sdk = buildFor(wallet, account, generation) ?: return MigrationSdkLookup.NotReady
         return MigrationSdkLookup.Ready(sdk)
     }

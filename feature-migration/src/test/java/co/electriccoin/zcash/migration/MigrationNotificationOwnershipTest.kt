@@ -182,6 +182,13 @@ class MigrationNotificationOwnershipTest {
         assertTrue(opened.isEmpty())
 
         visible = true
+        val full = accounts.value
+        val registered = source.membership
+        every { source.membership } returns registered
+        accounts.value = full?.take(1)
+        hooks.presentNotification({ visible }, navigate)
+        coVerify(exactly = 0) { source.selectAccountIfAllowed(account, any(), any()) }
+        accounts.value = full
         hooks.presentNotification({ visible }, navigate)
         coVerify(exactly = 1) { source.selectAccountIfAllowed(account, any(), any()) }
         assertTrue(opened.isEmpty())

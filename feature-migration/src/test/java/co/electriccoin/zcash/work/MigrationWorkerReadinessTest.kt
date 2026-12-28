@@ -187,7 +187,13 @@ class MigrationWorkerReadinessTest {
             val remainingAccount = mockk<WalletAccount> {
                 every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { 1 }))
             }
+            val complete = MutableStateFlow<List<WalletAccount>?>(null)
             every { accounts.allAccounts } returns MutableStateFlow(listOf(remainingAccount))
+            every { accounts.completeAccounts } returns complete
+            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
+            verify(exactly = 0) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
+            verify(exactly = 0) { notifier.cancel(owner) }
+            complete.value = listOf(remainingAccount)
             assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
             verify(exactly = 1) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
             verify(exactly = 1) { notifier.cancelStepDue(owner) }

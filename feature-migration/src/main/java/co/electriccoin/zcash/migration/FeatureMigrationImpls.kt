@@ -152,7 +152,7 @@ class MigrationSyncedHookImpl(
     private val accountDataSource: AccountDataSource,
 ) : MigrationSyncedHook {
     override suspend fun onSynced(isCurrentEngine: () -> Boolean) {
-        val accounts = accountDataSource.allAccounts.value.orEmpty()
+        val accounts = accountDataSource.completeAccounts.first().orEmpty()
         val keys = accounts.filter { it.isSpendable }.map { it.sdkAccount.accountUuid.toStorageKeyId() }
         if (isCurrentEngine() && (accounts.isEmpty() || keys.isNotEmpty())) {
             onMigrationSyncCompleted(keys, isCurrentEngine)
@@ -175,8 +175,11 @@ class MigrationAppHooksImpl(
     private val pendingNotification = MutableStateFlow<MigrationNotification?>(null)
     private val notificationDelivery = Mutex()
     override val notificationChanges = combine(
-        pendingNotification, accountDataSource.allAccounts, accountDataSource.selectionChecks
-    ) { _, _, _ -> Unit }
+        pendingNotification,
+        accountDataSource.allAccounts,
+        accountDataSource.membership,
+        accountDataSource.selectionChecks,
+    ) { _, _, _, _ -> Unit }
 
     override fun handleIntent(
         intent: Intent,
@@ -213,8 +216,15 @@ class MigrationAppHooksImpl(
         val request = pendingNotification.value ?: return@withLock
         val accounts = accountDataSource.allAccounts.value ?: return@withLock
         val target = accounts.firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey }
-        if (target == null || !stillPending(request)) {
+        if (!stillPending(request)) {
             pendingNotification.compareAndSet(request, null)
+            return@withLock
+        }
+        if (target == null) {
+            val members = accountDataSource.membership.value ?: return@withLock
+            if (members.ids.none { it.toStorageKeyId() == request.accountKey }) {
+                pendingNotification.compareAndSet(request, null)
+            }
             return@withLock
         }
         val stillPresent = {

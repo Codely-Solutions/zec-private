@@ -87,6 +87,7 @@ class CheckMigrationRecoveryUseCaseTest {
         walletRead: (suspend () -> PersistableWallet?)? = null,
         accounts: List<WalletAccount> = if (sdk != null) listOf(testWalletAccount) else emptyList(),
         visibleAccounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
+        complete: MutableStateFlow<List<WalletAccount>?> = visibleAccounts,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk<GetOrchardMigrationSdkUseCase> {
                 if (sdk != null) {
@@ -107,6 +108,7 @@ class CheckMigrationRecoveryUseCaseTest {
                 mockk<AccountDataSource>(relaxed = true) {
                     coEvery { getAllAccounts() } returns accounts
                     every { allAccounts } returns visibleAccounts
+                    every { completeAccounts } returns complete
                 },
             context = mockk<Context>(relaxed = true),
             migrationTor = mockk { coEvery { this@mockk.get(any<String>()) } returns torEnabled },
@@ -154,6 +156,26 @@ class CheckMigrationRecoveryUseCaseTest {
         unreadable = false
         recovery()
         coVerify(exactly = 2) { migrationSdk.fromHydratedAccounts(ownerKey) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun workerRepairWaitsForTheFullRosterBeforeThrottling() = runTest {
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
+        val complete = MutableStateFlow<List<WalletAccount>?>(null)
+        val recovery = useCase(
+            sdk = mockk(relaxed = true),
+            navigationRouter = mockk(relaxed = true),
+            getOrchardMigrationSdk = lookup,
+            visibleAccounts = MutableStateFlow(listOf(mockk(relaxed = true))),
+            complete = complete,
+        )
+        val repair = async { recovery.repairScheduledWork() }
+        runCurrent()
+        assertFalse(repair.isCompleted)
+        complete.value = listOf(testWalletAccount)
+        repair.await()
+        coVerify(exactly = 1) { lookup.fromHydratedAccounts(ownerKey) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

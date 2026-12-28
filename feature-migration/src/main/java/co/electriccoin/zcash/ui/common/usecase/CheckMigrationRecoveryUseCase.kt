@@ -125,7 +125,7 @@ class CheckMigrationRecoveryUseCase(
     @Suppress("TooGenericExceptionCaught") // SDK and WorkManager failures are independent for each account.
     private suspend fun reviveWalletWorkers(): Boolean {
         // Reconcile every spendable account with live engine state, including workers lost on restart.
-        val accounts = combine(accountDataSource.allAccounts, resetPending) { current, resetting ->
+        val accounts = combine(accountDataSource.completeAccounts, resetPending) { current, resetting ->
             if (resetting) emptyList() else current
         }.filterNotNull().first()
         var complete = true

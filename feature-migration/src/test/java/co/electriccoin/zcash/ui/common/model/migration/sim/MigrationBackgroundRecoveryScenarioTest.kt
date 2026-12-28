@@ -125,6 +125,7 @@ class MigrationBackgroundRecoveryScenarioTest {
                 mockk<AccountDataSource>(relaxed = true) {
                     coEvery { getAllAccounts() } returns listOf(testWalletAccount)
                     every { allAccounts } returns MutableStateFlow(listOf(testWalletAccount))
+                    every { completeAccounts } returns MutableStateFlow(listOf(testWalletAccount))
                 },
             context = mockk<Context>(relaxed = true) {
                 every { noBackupFilesDir } returns walletStorage.root
