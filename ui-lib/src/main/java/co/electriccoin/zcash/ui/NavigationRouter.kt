@@ -99,6 +99,34 @@ interface NavigationRouter {
 class NavigationRouterImpl : NavigationRouter {
     override val origins = NavigationOrigins()
 
+    private val pipeline = NavigationPipeline()
+
+    override fun forward(vararg routes: Any) = pipeline.offer(NavigationCommand.Forward(routes.toList()))
+
+    override fun replace(vararg routes: Any) = pipeline.offer(NavigationCommand.Replace(routes.toList()))
+
+    override fun replaceAll(vararg routes: Any) = pipeline.offer(NavigationCommand.ReplaceAll(routes.toList()))
+
+    override fun replaceFrom(route: KClass<*>, vararg routes: Any) =
+        pipeline.offer(NavigationCommand.ReplaceFrom(route, routes.toList()))
+
+    override fun back() = pipeline.offer(NavigationCommand.Back)
+
+    override fun backTo(route: KClass<*>) = pipeline.offer(NavigationCommand.BackTo(route))
+
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) =
+        pipeline.offer(CustomNavigationCommand(block))
+
+    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        pipeline.sendVisit(block)
+    }
+
+    override fun backToRoot() = pipeline.offer(NavigationCommand.BackToRoot)
+
+    override fun observePipeline() = pipeline.observe()
+}
+
+private class NavigationPipeline {
     private var job: Job? = null
 
     private var lastNavCommand: BaseNavigationCommand? = null
@@ -107,31 +135,13 @@ class NavigationRouterImpl : NavigationRouter {
 
     private val channel = Channel<BaseNavigationCommand>()
 
-    override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))
+    fun observe() = channel.receiveAsFlow()
 
-    override fun replace(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Replace(routes.toList()))
-
-    override fun replaceAll(vararg routes: Any) = navigateWithBackoff(NavigationCommand.ReplaceAll(routes.toList()))
-
-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) =
-        navigateWithBackoff(NavigationCommand.ReplaceFrom(route, routes.toList()))
-
-    override fun back() = navigateWithBackoff(NavigationCommand.Back)
-
-    override fun backTo(route: KClass<*>) = navigateWithBackoff(NavigationCommand.BackTo(route))
-
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) =
-        navigateWithBackoff(CustomNavigationCommand(block))
-
-    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+    suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
         channel.send(CustomNavigationCommand(block))
     }
 
-    override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
-
-    override fun observePipeline() = channel.receiveAsFlow()
-
-    private fun navigateWithBackoff(command: BaseNavigationCommand) {
+    fun offer(command: BaseNavigationCommand) {
         if (job?.isActive == true && command == lastNavCommand) {
             return // skip if already running
         }
