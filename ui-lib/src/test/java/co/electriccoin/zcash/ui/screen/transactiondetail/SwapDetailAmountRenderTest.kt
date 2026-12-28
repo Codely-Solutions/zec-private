@@ -117,9 +117,26 @@ class SwapDetailAmountRenderTest {
         compose.onNodeWithText("Unverified").assertIsDisplayed()
     }
 
-    private fun swap(deposit: String?, label: String? = null) {
+    @Test
+    fun diagnosticsAreAvailableOnlyAfterExpandingPaymentDetails() {
+        var clicked = false
+        swap(null, diagnostics = co.electriccoin.zcash.ui.design.component.ButtonState(
+            text = stringRes("Export diagnostics"), onClick = { clicked = true },
+        ))
+        compose.onNodeWithText("Export diagnostics").assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Export diagnostics").performClick()
+        compose.runOnIdle { check(clicked) }
+    }
+
+    private fun swap(
+        deposit: String?,
+        label: String? = null,
+        diagnostics: co.electriccoin.zcash.ui.design.component.ButtonState? = null,
+    ) {
         val state = SendSwapState(
             status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
+            diagnostics = diagnostics,
             pendingLabel = label?.let { stringRes(it) },
             message = null,
             quoteHeader = SwapQuoteHeaderState(from = null, to = null),

@@ -329,6 +329,23 @@ class ShieldFundsUseCaseTest {
     }
 
     @Test
+    fun preparationReportOutlivesTheOriginButNotTheUnlock() = runTest(dispatcher) {
+        val errors = mockk<NavigateToErrorUseCase>(relaxed = true)
+        val session = AppAccessSession().apply { unlock() }
+        val shield = useCase(SubmitResult.Success(listOf("a")), errors, session = session)
+        var active = true
+        shield({ _, _ -> error("Review unavailable") }, true) { active }
+        advanceUntilIdle()
+        val report = slot<ErrorArgs.ShieldingGeneralError>()
+        verify(exactly = 1) { errors(capture(report), any()) }
+        active = false // The error dialog pauses the originating entry.
+        assertEquals(true, report.captured.permitsReport())
+        session.lock()
+        session.unlock()
+        assertEquals(false, report.captured.permitsReport())
+    }
+
+    @Test
     fun abandonedSoftwarePreparationCannotOpenAnErrorOnAnotherScreen() = runTest(dispatcher) {
         val errors = mockk<NavigateToErrorUseCase>(relaxed = true)
         val shield = useCase(SubmitResult.Success(listOf("a")), errors)

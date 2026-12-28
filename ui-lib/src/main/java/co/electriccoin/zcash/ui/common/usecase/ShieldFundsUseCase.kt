@@ -109,8 +109,8 @@ class ShieldFundsUseCase(
         confirm: ReviewShield,
     ) {
         var approved = false
-        val reportable = { current() && (approved || selectedAccount(matches) != null) }
-        val permitted = softwarePermission(account, current, reportable) ?: return
+        val canShowError = { current() && (approved || selectedAccount(matches) != null) }
+        val permitted = softwarePermission(account, current, canShowError) ?: return
         try {
             val result = zashiProposalRepository.submitShield(account, {
                 confirm(it, permitted).also { decision -> approved = decision }
@@ -121,11 +121,11 @@ class ShieldFundsUseCase(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!reportable()) return
+            if (!canShowError()) return
             if (permitted()) {
-                navigateToError(ErrorArgs.ShieldingGeneralError(e, reportable))
+                navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
             } else {
-                showShieldUnavailable(reportable)
+                showShieldUnavailable(current)
             }
         }
     }
@@ -134,7 +134,7 @@ class ShieldFundsUseCase(
     private suspend fun softwarePermission(
         account: ZodlAccount,
         current: () -> Boolean,
-        reportable: () -> Boolean,
+        canShowError: () -> Boolean,
     ): (() -> Boolean)? {
         val selection =
             try {
@@ -142,7 +142,7 @@ class ShieldFundsUseCase(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (reportable()) navigateToError(ErrorArgs.ShieldingGeneralError(e, reportable))
+                if (canShowError()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
                 return null
             }
         val permitted = { current() && selection?.canOperate() == true }
@@ -150,7 +150,7 @@ class ShieldFundsUseCase(
             permitted
         } else {
             // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
-            if (reportable()) showShieldUnavailable(reportable)
+            if (canShowError()) showShieldUnavailable(current)
             null
         }
     }

@@ -2,18 +2,16 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavBackStackEntry
-import cash.z.ecc.android.sdk.model.WalletAddress
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
+import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -35,9 +33,11 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
+import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
+import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveTransparentState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShieldedState
@@ -48,19 +48,6 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.AfterTest
@@ -71,6 +58,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailVMTest {
@@ -363,6 +363,29 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun savedDiagnosticsRequireTheSameFundingTransactionAndVisit() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.REFUNDED)
+        val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("offline"))
+        val initial = data(sent, saved, offline)
+        val mismatch = data(sent, saved.copy(depositAddress = "other"), offline)
+        assertNull(assertIs<SendSwapState>(state(mismatch).info).diagnostics)
+        val source = MutableStateFlow<DetailedTransactionData?>(initial)
+        val vm = viewModel(initial, source)
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(commands)) } returns Unit
+        val entry = mockk<NavBackStackEntry> { every { id } returns "details" }
+        backgroundScope.launch { vm.state.collect {} }
+        val screen = withTimeout(10_000) { vm.state.first { it.info != null } }
+        assertNotNull(assertIs<SendSwapState>(screen.info).diagnostics).onClick()
+        val route = assertIs<NavigationCommand.FromEntry>(commands.single()(entry))
+        val delivered = assertIs<NavigationCommand.Forward>(route.resolve(entry))
+        assertEquals(listOf(SwapSupportArgs("fixture-deposit")), delivered.routes)
+        source.value = null
+        withTimeout(10_000) { vm.state.first { it.info == null } }
+        assertNull(route.resolve(entry))
+    }
+
+    @Test
     fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
         val report = status(
             SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset()
@@ -370,6 +393,7 @@ class TransactionDetailVMTest {
         val stale = SwapQuoteStatusData(report, isLoading = false, error = IllegalStateException("unavailable"))
         val screen = state(data(sent, swapMetadata(SwapStatus.PENDING), stale))
         val button = assertNotNull(screen.primaryButton)
+        assertNotNull(assertIs<SendSwapState>(screen.info).diagnostics)
         assertEquals(stringRes(R.string.private_refresh_swap), button.text)
         button.onClick()
         verify(exactly = 1) { reload.requestReload() }

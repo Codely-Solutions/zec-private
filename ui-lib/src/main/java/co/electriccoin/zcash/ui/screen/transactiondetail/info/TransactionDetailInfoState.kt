@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail.info
 
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -39,6 +40,7 @@ data class SendSwapState(
     val completedTimestamp: StringResource,
     val donationBasisZec: String? = null,
     val pendingLabel: StringResource? = null,
+    val diagnostics: ButtonState? = null,
 ) : TransactionDetailInfoState
 
 data class SendTransparentState(

@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
+import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiMessage
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
@@ -168,6 +169,12 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
         state.message?.let {
             Spacer(8.dp)
             ZashiMessage(it)
+        }
+        if (isExpanded) {
+            state.diagnostics?.let {
+                Spacer(8.dp)
+                ZashiButton(state = it, modifier = Modifier.fillMaxWidth())
+            }
         }
     }
 }

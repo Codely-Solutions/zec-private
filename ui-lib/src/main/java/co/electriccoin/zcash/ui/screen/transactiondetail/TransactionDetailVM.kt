@@ -237,6 +237,7 @@ class TransactionDetailVM(
                             status = outcome,
                             pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
                             message = getSwapMessage.getMessage(swap.status),
+                            diagnostics = expandedDiagnostics(transaction, swap),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(
                                     swap = swap.status,
@@ -413,6 +414,24 @@ class TransactionDetailVM(
 
     // Ordinary rows use this flag to label the missing timestamp as a status.
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
+
+    private fun expandedDiagnostics(data: DetailedTransactionData, swap: SwapQuoteStatusData): ButtonState? {
+        val live = swap.status
+        val saved = data.metadata.swapMetadata?.takeIf {
+            it.depositAddress == data.transaction.recipient &&
+                (live == null || live.depositAddress.address == it.depositAddress)
+        } ?: return null
+        // Other live failures already offer diagnostics as the primary action.
+        if (live != null && live.status != INCOMPLETE_DEPOSIT) return null
+        return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
+            val visit = captureDetailVisit?.invoke()
+            if (visit != null) {
+                navigationRouter.navigateFromVisit(visit.first, { visit.second() && transaction.value === data }) {
+                    NavigationCommand.Forward(listOf(SwapSupportArgs(address)))
+                }
+            }
+        }
+    }
 
     private fun createErrorFooter(data: DetailedTransactionData): ErrorFooter? =
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
