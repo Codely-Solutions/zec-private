@@ -475,6 +475,7 @@ class AccountDataSourceImplTest {
                 assertEquals(hardware.ids, hardware.spendableIds)
                 assertFalse(hardware.canConnectKeystone)
                 assertTrue(hardware.canConnectLedger)
+                assertTrue(source.getLedgerAccounts().isEmpty())
                 assertNull(source.completeAccounts.first())
                 val own = source.resolvedRows(accountUuid.toStorageKeyId()).first()
                 assertEquals(accountUuid, own.single().sdkAccount.accountUuid)
@@ -536,15 +537,22 @@ class AccountDataSourceImplTest {
             every { ufvk } returns null
             every { hdAccountIndex } returns null
         }
+        val resumeLedger = CompletableDeferred<Unit>()
         val selected = MutableStateFlow<AccountUuid?>(null)
         val source = dataSource(
             MutableStateFlow(null),
+            beforeReceiver = { if (it.accountUuid == hardware) resumeLedger.await() },
             sdkRows = listOf(account, ledger),
             selected = selected,
             addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
         )
         withTimeout(5000L) {
             val rows = source.allAccounts.filterNotNull()
+            rows.first { it.size == 1 }
+            val pairing = async(start = CoroutineStart.UNDISPATCHED) { source.getLedgerAccounts() }
+            assertFalse(pairing.isCompleted)
+            resumeLedger.complete(Unit)
+            assertEquals(hardware, pairing.await().single().sdkAccount.accountUuid)
             val software = rows.first { it.size == 2 }.single { it.isSelected }
             assertEquals(accountUuid, software.sdkAccount.accountUuid)
             assertEquals(1, selected.subscriptionCount.value)

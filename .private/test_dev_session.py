@@ -21,6 +21,21 @@ class SessionTest(unittest.TestCase):
         self.assertIn('--no-parallel', command)
         self.assertTrue(any('-Xmx2560m' in arg for arg in command))
 
+    def test_only_known_multiplatform_test_tasks_accept_filters_and_retain_evidence(self):
+        tasks = [':receive-ui-lib:testAndroidHostTest', ':preference-api-lib:jvmTest']
+        command = session.gradle(self.root, dict(tasks=tasks, tests=['Fixture*']), session.JDK)
+        for task in tasks:
+            index = command.index(task)
+            self.assertEqual(command[index + 1:index + 3], ['--tests', 'Fixture*'])
+            _, module, name = task.split(':')
+            report = self.root/'builds'/module/'test-results'/name/'TEST-fixture.xml'
+            report.parent.mkdir(parents=True)
+            report.write_text('<testsuite/>')
+        self.assertEqual([task for task, _ in session.test_reports(self.root, tasks)], tasks)
+        for other in (':app:jvmTest', ':app:testAndroidHostTest', ':receive-ui-lib:assembleRelease'):
+            with self.assertRaises(ValueError):
+                session.gradle(self.root, dict(tasks=[other]), session.JDK)
+
     def test_filters_require_a_unit_test_task(self):
         with self.assertRaisesRegex(ValueError, 'explicit JVM test task'):
             session.gradle(self.root, dict(tasks=[':detektAll'], tests=['Fixture*']), session.JDK)

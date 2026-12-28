@@ -91,6 +91,8 @@ interface AccountDataSource {
 
     suspend fun getAllAccounts(): List<WalletAccount>
 
+    suspend fun getLedgerAccounts(): List<LedgerAccount> = getAllAccounts().filterIsInstance<LedgerAccount>()
+
     suspend fun getSelectedAccount(): WalletAccount
 
     suspend fun getZashiAccount(): ZodlAccount
@@ -265,6 +267,15 @@ class AccountDataSourceImpl(
             }.distinctUntilChanged()
 
     override suspend fun getAllAccounts() = withContext(Dispatchers.IO) { completeAccounts.filterNotNull().first() }
+
+    override suspend fun getLedgerAccounts(): List<LedgerAccount> =
+        accountRows.filterNotNull().mapNotNull { snapshot ->
+            // Pairing needs every registered Ledger for duplicate and repair checks, but no other receiver.
+            val registered = snapshot.members.count(::isLedgerAccount)
+            snapshot.rows.filter { isLedgerAccount(it.account) }
+                .takeIf { it.size == registered }
+                ?.map { createWalletAccount(it, it.account.accountUuid == snapshot.selected) as LedgerAccount }
+        }.first()
 
     override suspend fun getSelectedAccount() = withContext(Dispatchers.IO) { selectedAccount.filterNotNull().first() }
 

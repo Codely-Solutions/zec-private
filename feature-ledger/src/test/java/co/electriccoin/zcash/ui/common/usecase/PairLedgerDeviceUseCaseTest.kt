@@ -371,7 +371,7 @@ class PairLedgerDeviceUseCaseTest {
         ledgerRepairTargetRepository = repairTarget,
         accountDataSource =
             mockk<AccountDataSource> {
-                coEvery { getAllAccounts() } returns existing
+                coEvery { getLedgerAccounts() } returns existing.filterIsInstance<LedgerAccount>()
             },
         ledgerAccountBindingProvider = bindingProvider,
     )

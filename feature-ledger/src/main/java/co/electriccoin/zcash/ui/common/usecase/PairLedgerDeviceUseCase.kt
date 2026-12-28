@@ -40,7 +40,7 @@ class PairLedgerDeviceUseCase(
     ): PairLedgerDeviceResult {
         val request = ledgerRepairTargetRepository.current()
         val pairing = ledgerDeviceDataSource.pair(device, zip32AccountIndex)
-        val ledgerAccounts = accountDataSource.getAllAccounts().filterIsInstance<LedgerAccount>()
+        val ledgerAccounts = accountDataSource.getLedgerAccounts()
         val existing = ledgerAccounts.firstOrNull { account -> account.sdkAccount.ufvk == pairing.ufvk.encoding }
         currentCoroutineContext().ensureActive()
         check(ledgerRepairTargetRepository.current() === request) { "Pairing request changed" }
