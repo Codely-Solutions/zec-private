@@ -98543,7 +98543,7 @@ index 000000000..f4b12c791
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..1b56aa7a8 100644
+index 5c72d78d5..dba1cd836 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -98551,15 +98551,19 @@ index 5c72d78d5..1b56aa7a8 100644
 @@ -7,0 +7,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.TPQBalance
 +import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
-@@ -15,0 +17,2 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -11 +11,0 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+-import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+@@ -14 +13,0 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccountBindingData
+-import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -15,0 +15,2 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.model.ownedTotal
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -19,0 +23,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -19,0 +21,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import co.electriccoin.zcash.ui.common.usecase.IsAccountNameTakenUseCase
-@@ -22 +26,0 @@ import io.mockk.coEvery
+@@ -22 +24,0 @@ import io.mockk.coEvery
 -import io.mockk.coVerify
-@@ -25,9 +28,0 @@ import io.mockk.mockk
+@@ -25,9 +26,0 @@ import io.mockk.mockk
 -import kotlinx.coroutines.CompletableDeferred
 -import kotlinx.coroutines.awaitCancellation
 -import kotlinx.coroutines.delay
@@ -98569,7 +98573,7 @@ index 5c72d78d5..1b56aa7a8 100644
 -import kotlinx.coroutines.launch
 -import kotlinx.coroutines.runBlocking
 -import kotlinx.coroutines.withTimeout
-@@ -40,0 +36,11 @@ import kotlin.test.assertTrue
+@@ -40,0 +34,11 @@ import kotlin.test.assertTrue
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.async
@@ -98581,10 +98585,10 @@ index 5c72d78d5..1b56aa7a8 100644
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.withTimeout
-@@ -71,0 +78,2 @@ class AccountDataSourceImplTest {
+@@ -71,0 +76,2 @@ class AccountDataSourceImplTest {
 +        sdkRows: List<Account> = listOf(sdkAccount),
 +        selected: MutableStateFlow<AccountUuid?> = MutableStateFlow(null),
-@@ -72,0 +81,7 @@ class AccountDataSourceImplTest {
+@@ -72,0 +79,7 @@ class AccountDataSourceImplTest {
 +        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
 +        beforeAddress: suspend (Int) -> Unit = {},
 +        beforeReceiver: suspend (Account) -> Unit = {},
@@ -98592,11 +98596,11 @@ index 5c72d78d5..1b56aa7a8 100644
 +        versions: MutableStateFlow<Long> = MutableStateFlow(0L),
 +        committed: MutableStateFlow<AccountUuid?> = selected,
 +        roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
-@@ -76 +91,2 @@ class AccountDataSourceImplTest {
+@@ -76 +89,2 @@ class AccountDataSourceImplTest {
 -                every { accountsFlow } returns MutableStateFlow(listOf(sdkAccount))
 +                every { accountsFlow } returns roster
 +                coEvery { getAccounts() } answers { roster.value }
-@@ -78 +94,6 @@ class AccountDataSourceImplTest {
+@@ -78 +92,6 @@ class AccountDataSourceImplTest {
 -                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
 +                every { supportsTPQSpending } returns true
 +                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
@@ -98604,13 +98608,13 @@ index 5c72d78d5..1b56aa7a8 100644
 +                    beforeAddress(addressRequests.size)
 +                    "unified-address-${addressRequests.size}"
 +                }
-@@ -81,0 +103 @@ class AccountDataSourceImplTest {
+@@ -81,0 +101 @@ class AccountDataSourceImplTest {
 +        engines.value = synchronizer
-@@ -84 +106,2 @@ class AccountDataSourceImplTest {
+@@ -84 +104,2 @@ class AccountDataSourceImplTest {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 +                every { this@mockk.synchronizer } returns engines
 +                every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === engines.value }
-@@ -88 +111,13 @@ class AccountDataSourceImplTest {
+@@ -88 +109,13 @@ class AccountDataSourceImplTest {
 -                every { uuid } returns MutableStateFlow(null)
 +                every { uuid } returns selected
 +                coEvery { getUUID() } answers { committed.value }
@@ -98625,7 +98629,7 @@ index 5c72d78d5..1b56aa7a8 100644
 +                }
 +                every { revisions } returns versions
 +                every { revision } answers { versions.value }
-@@ -107,0 +143,168 @@ class AccountDataSourceImplTest {
+@@ -107,0 +141,168 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun hardwareSelectionRechecksOwnershipEvenBeforeTheNewAccountIsListed() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -98794,7 +98798,7 @@ index 5c72d78d5..1b56aa7a8 100644
 +        }
 +    }
 +
-@@ -155,0 +359,242 @@ class AccountDataSourceImplTest {
+@@ -155,0 +357,242 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun emptyAccountListDoesNotDependOnEncryptedSelection() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -99037,7 +99041,71 @@ index 5c72d78d5..1b56aa7a8 100644
 +        }
 +    }
 +
-@@ -277,245 +721,0 @@ class AccountDataSourceImplTest {
+@@ -213,309 +655,0 @@ class AccountDataSourceImplTest {
+-
+-    @Test
+-    fun accountsSortDescendingAsZodlThenKeystoneThenLedger() {
+-        val zashi =
+-            ZodlAccount(
+-                sdkAccount = account,
+-                unifiedAddress = "u",
+-                transparentAddress = "t",
+-                saplingAddress = "s",
+-                orchardBalance = null,
+-                saplingBalance = null,
+-                ironwoodBalance = null,
+-                transparentBalance = null,
+-                isSelected = true,
+-            )
+-        val keystone =
+-            KeystoneAccount(
+-                sdkAccount = account,
+-                unifiedAddress = "u",
+-                transparentAddress = "t",
+-                orchardBalance = null,
+-                ironwoodBalance = null,
+-                transparentBalance = null,
+-                isSelected = false,
+-            )
+-        val ledger =
+-            LedgerAccount(
+-                sdkAccount = account,
+-                unifiedAddress = "u",
+-                transparentAddress = "t",
+-                orchardBalance = null,
+-                ironwoodBalance = null,
+-                transparentBalance = null,
+-                isSelected = false,
+-                deviceIdentity = null,
+-                zip32AccountIndex = Zip32AccountIndex.new(0L),
+-            )
+-
+-        val sorted = listOf<WalletAccount>(ledger, keystone, zashi).sortedDescending()
+-
+-        assertEquals(listOf(zashi, keystone, ledger), sorted)
+-    }
+-
+-    @Test
+-    fun ledgerAccountToStringDoesNotLeakTheDeviceIdentity() {
+-        val ledger =
+-            LedgerAccount(
+-                sdkAccount = account,
+-                unifiedAddress = "u1secretaddress",
+-                transparentAddress = "t1secretaddress",
+-                orchardBalance = null,
+-                ironwoodBalance = null,
+-                transparentBalance = null,
+-                isSelected = false,
+-                deviceIdentity = "tpk0-deadbeef",
+-                zip32AccountIndex = Zip32AccountIndex.new(0L),
+-            )
+-
+-        val printed = ledger.toString()
+-
+-        assertFalse(printed.contains("tpk0-deadbeef"))
+-        assertFalse(printed.contains("u1secretaddress"))
+-        assertFalse(printed.contains("t1secretaddress"))
+-    }
 -
 -    @Test
 -    fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
@@ -102864,6 +102932,88 @@ index 000000000..f6d02fb2a
 +        assertEquals("https://solscan.io/tx/$signature", TransactionExplorer.url("sol", signature))
 +        assertNull(TransactionExplorer.url("sol", hash))
 +        assertNull(TransactionExplorer.url("sol", "0".repeat(88)))
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/WalletAccountPresentationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/WalletAccountPresentationTest.kt
+new file mode 100644
+index 000000000..15b56825f
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/WalletAccountPresentationTest.kt
+@@ -0,0 +1,76 @@
++package co.electriccoin.zcash.ui.common.model
++
++import cash.z.ecc.android.sdk.model.Account
++import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.Zip32AccountIndex
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++
++class WalletAccountPresentationTest {
++    private val account = Account.new(AccountUuid.new(ByteArray(16) { it.toByte() }))
++
++    @Test
++    fun accountsSortDescendingAsZodlThenKeystoneThenLedger() {
++        val zashi =
++            ZodlAccount(
++                sdkAccount = account,
++                unifiedAddress = "u",
++                transparentAddress = "t",
++                saplingAddress = "s",
++                orchardBalance = null,
++                saplingBalance = null,
++                ironwoodBalance = null,
++                transparentBalance = null,
++                isSelected = true,
++            )
++        val keystone =
++            KeystoneAccount(
++                sdkAccount = account,
++                unifiedAddress = "u",
++                transparentAddress = "t",
++                orchardBalance = null,
++                ironwoodBalance = null,
++                transparentBalance = null,
++                isSelected = false,
++            )
++        val ledger =
++            LedgerAccount(
++                sdkAccount = account,
++                unifiedAddress = "u",
++                transparentAddress = "t",
++                orchardBalance = null,
++                ironwoodBalance = null,
++                transparentBalance = null,
++                isSelected = false,
++                deviceIdentity = null,
++                zip32AccountIndex = Zip32AccountIndex.new(0L),
++            )
++
++        val sorted = listOf<WalletAccount>(ledger, keystone, zashi).sortedDescending()
++
++        assertEquals(listOf(zashi, keystone, ledger), sorted)
++    }
++
++    @Test
++    fun ledgerAccountToStringDoesNotLeakTheDeviceIdentity() {
++        val ledger =
++            LedgerAccount(
++                sdkAccount = account,
++                unifiedAddress = "u1secretaddress",
++                transparentAddress = "t1secretaddress",
++                orchardBalance = null,
++                ironwoodBalance = null,
++                transparentBalance = null,
++                isSelected = false,
++                deviceIdentity = "tpk0-deadbeef",
++                zip32AccountIndex = Zip32AccountIndex.new(0L),
++            )
++
++        val printed = ledger.toString()
++
++        assertFalse(printed.contains("tpk0-deadbeef"))
++        assertFalse(printed.contains("u1secretaddress"))
++        assertFalse(printed.contains("t1secretaddress"))
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/ZecSwapCompositionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/ZecSwapCompositionTest.kt
