@@ -161,15 +161,16 @@ class ResetZashiVM(
         canReview: () -> Boolean,
         awaitHost: suspend () -> Boolean,
     ) {
+        val keep = isKeepFilesChecked.value
         lateinit var sheet: ZashiConfirmationState
         sheet = ZashiConfirmationState.destructive(
-            title = stringRes(R.string.deleteWallet_sheet_title),
-            message = stringRes(R.string.deleteWallet_sheet_msg),
+            title = stringRes(R.string.deleteWallet_review_title),
+            message = resetBackupWarning(keep),
             primaryText = stringRes(R.string.deleteWallet_actionButtonTitle),
             secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
             onPrimary = {
                 if (confirmationDialogFlow.compareAndSet(sheet, null) && canReview()) {
-                    onConfirmReset(canReview, awaitHost)
+                    onConfirmReset({ canReview() && isKeepFilesChecked.value == keep }, awaitHost)
                 }
             },
             onBack = { confirmationDialogFlow.compareAndSet(sheet, null) },
@@ -192,3 +193,6 @@ class ResetZashiVM(
         }
     }
 }
+
+internal fun resetBackupWarning(keep: Boolean) =
+    stringRes(if (keep) R.string.deleteWallet_sheet_msg else R.string.deleteWallet_sheet_delete)

@@ -122,7 +122,7 @@ private fun ResetZashiContent(
 @Composable
 private fun ColumnScope.ResetZashiConfirmationContent(state: ResetZashiState) {
     Text(
-        text = stringResource(R.string.deleteWallet_title),
+        text = stringResource(R.string.deleteWallet_before),
         style = ZashiTypography.header6,
         color = ZashiColors.Text.textPrimary,
         fontWeight = FontWeight.SemiBold

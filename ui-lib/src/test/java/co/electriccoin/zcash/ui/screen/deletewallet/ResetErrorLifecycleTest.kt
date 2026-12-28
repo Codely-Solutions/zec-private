@@ -1,13 +1,23 @@
 package co.electriccoin.zcash.ui.screen.deletewallet
 
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,14 +29,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResetErrorLifecycleTest {
@@ -112,6 +114,35 @@ class ResetErrorLifecycleTest {
             fresh.primaryAction.onClick()
             runCurrent()
             coVerify(exactly = 1) { reset(true, any(), any()) }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun changingBackupChoiceRevokesTheOldWarningAndReviewsTheDeletion() = runTest {
+        val reset = mockk<ResetZashiUseCase>(relaxUnitFun = true)
+        every { reset.isPending } returns MutableStateFlow(false)
+        every { reset.isRunning } returns MutableStateFlow(false)
+        every { reset.failedAttempt } returns MutableStateFlow(null)
+        val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
+        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors, AppAccessSession().apply { unlock() })
+        try {
+            val start = assertNotNull(vm.state.value.content)
+            start.buttonState.onClick()
+            val first = vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            assertEquals(stringRes(R.string.deleteWallet_sheet_msg), assertNotNull(first).message)
+            start.checkboxState.onClick()
+            first.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { reset(any(), any(), any()) }
+            val delete = vm.state.first { it.content?.checkboxState?.isChecked == false }.content
+            assertNotNull(delete).buttonState.onClick()
+            val review = vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            assertEquals(stringRes(R.string.deleteWallet_sheet_delete), assertNotNull(review).message)
+            review.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { reset(false, any(), any()) }
         } finally {
             vm.viewModelScope.cancel()
         }

@@ -9,6 +9,9 @@ import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.screen.theme.settings.*
 import co.electriccoin.zcash.ui.screen.theme.darklook.*
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiState
+import co.electriccoin.zcash.ui.screen.deletewallet.resetBackupWarning
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.design.component.*
 import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
@@ -32,6 +35,30 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
     }
     var selectedOled by remember(screen) { mutableStateOf(screen == "dark-look-oled") }
     when (screen) {
+        "reset-keep", "reset-delete", "reset-confirm" -> {
+            val keep = screen == "reset-keep"
+            co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiView(
+                ResetZashiState(
+                    onBack = onBack,
+                    checkboxState = CheckboxState(
+                        title = stringRes(R.string.deleteWallet_metadataWarn1),
+                        subtitle = stringRes(
+                            if (keep) R.string.deleteWallet_metadataRestore else R.string.deleteWallet_metadataWarn2
+                        ),
+                        isChecked = keep, onClick = {},
+                    ),
+                    buttonState = ButtonState(stringRes(R.string.general_confirm), onClick = {}),
+                    confirmationDialog = if (screen == "reset-confirm") {
+                        ZashiConfirmationState.destructive(
+                            title = stringRes(R.string.deleteWallet_review_title),
+                            message = resetBackupWarning(keep),
+                            primaryText = stringRes(R.string.deleteWallet_actionButtonTitle),
+                            onPrimary = {}, onBack = onBack,
+                        )
+                    } else null,
+                )
+            )
+        }
         "tx-refresh", "tx-invalid" -> co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixView(
             co.electriccoin.zcash.ui.screen.hotfix.enhancement.transactionRefreshState(
                 if (screen == "tx-invalid") "abcd" else "ab".repeat(32),

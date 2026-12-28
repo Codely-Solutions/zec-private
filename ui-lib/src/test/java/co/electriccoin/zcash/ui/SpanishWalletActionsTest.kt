@@ -3,6 +3,10 @@ package co.electriccoin.zcash.ui
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +15,8 @@ import androidx.compose.ui.test.performClick
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
 import co.electriccoin.zcash.ui.screen.about.view.AboutMainContent
+import co.electriccoin.zcash.ui.screen.hotfix.enhancement.transactionRefreshState
+import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixView
 import co.electriccoin.zcash.ui.screen.updates.AppUpdateContent
 import co.electriccoin.zcash.ui.screen.updates.AppUpdateNotice
 import kotlin.test.assertEquals
@@ -63,6 +69,18 @@ class SpanishWalletActionsTest {
         compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
         compose.onNodeWithText("Buscar actualizaciones").performClick()
         assertEquals(listOf("release", "check"), events)
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test
+    fun transactionRefreshAnnouncesInvalidInput() {
+        compose.setContent {
+            ZcashTheme {
+                EphemeralHotfixView(transactionRefreshState("abc", false, null, {}, {}, {}))
+            }
+        }
+        compose.onNodeWithText("64 caracteres", substring = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test

@@ -295,13 +295,16 @@
 
     <!-- ===== delete_wallet ===== -->
     <string name="deleteWallet_title">Reset ZEC Private</string>
-    <string name="deleteWallet_message2">Make sure you have both your secret recovery phrase and wallet birthday height saved before you proceed.</string>
-    <string name="delete_wallet_text_2">Resetting the ZEC Private app will delete the ZEC Private database and cache, and will disconnect all connected hardware wallets.</string>
-    <string name="deleteWallet_message4">Once you Reset ZEC Private, the only way to access your funds is through a wallet restore process that requires your ZEC Private Recovery Phrase and Wallet Birthday Height.</string>
+    <string name="deleteWallet_before">Before you reset</string>
+    <string name="deleteWallet_review_title">Reset ZEC Private?</string>
+    <string name="deleteWallet_sheet_delete">This cannot be undone. You’ll need your recovery phrase. Reset will also delete local backups of contacts, notes and swap details for all wallets on this device. Android backups are separate.</string>
+    <string name="deleteWallet_message2">Check that you have your secret recovery phrase. You need it to restore this software wallet. Never enter a hardware wallet recovery phrase in this app.</string>
+    <string name="delete_wallet_text_2">Save the wallet birthday height if you have it. Without it, choose an earlier date or the earliest supported height when restoring. Scanning may take longer.</string>
+    <string name="deleteWallet_message4">Reset removes wallet data from this device. You’ll need to reconnect hardware wallets and import viewing keys again.</string>
     <string name="deleteWallet_metadataWarn1">Keep encrypted metadata backup on this device</string>
     <string name="deleteWallet_metadataWarn2">Turning this off removes local backups for all wallets. Android backups are separate.</string>
     <string name="deleteWallet_metadataRestore">Restoring the same wallet here can recover contacts, notes, bookmarks, and details for swaps and payments.</string>
-    <string name="deleteWallet_sheet_msg">Resetting the app cannot be undone. You will need to restore your wallet using your secret recovery phrase.</string>
+    <string name="deleteWallet_sheet_msg">This cannot be undone. You’ll need your recovery phrase. Reset will keep local backups of contacts, notes and swap details.</string>
     <string name="deleteWallet_actionButtonTitle">Reset ZEC Private</string>
     <string name="delete_wallet_failed">Wallet deletion failed. Try it again, please.</string>
 

@@ -13,6 +13,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
@@ -74,7 +77,10 @@ fun EphemeralHotfixView(
         )
         if (innerState.info != null) {
             Spacer(24.dp)
-            ZashiInfoText(text = innerState.info.getValue())
+            ZashiInfoText(
+                text = innerState.info.getValue(),
+                textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             Spacer(28.dp)
         } else {
             Spacer(36.dp)
