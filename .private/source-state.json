@@ -2808,7 +2808,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/ExternalGiftScannerNavigationTest.kt": "2321fe38d15681873c660743eb1a028b9866742fe4d06bc050a39c4f159068a2",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/KeystoneSimulatorTest.kt": "bd2fe8880b7044e1d3b5fe734eac851216bd3d332d1374ec18518b345bdfdecc",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt": "b18e74f9e812447c7494081d102b6f7e765415de3192b1c1d93c77a8c1f37665",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt": "d1b8ad785e0430abc07c9d1bd525bc7106c6372af974ad2f3d8e002942135014",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt": "bbf75179924eac0655f16b2478bdf7f81b3e2daf6386158b2d326747c96509dd",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt": "1c668fd2dc878a4817223f85526a6e5ef1f9781e74b7513a4c91c2d7f66560fb",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt": "08ee5dc8b98ac2550ab5369e7afa737d73745540dbbe2b91fdc867dacc79aecf",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt": "f84ee178066734e100d262b62f002798b6e77dd9bf2044135672b6f914f29273",

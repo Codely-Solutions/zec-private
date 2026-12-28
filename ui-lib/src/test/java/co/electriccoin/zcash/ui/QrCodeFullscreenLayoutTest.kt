@@ -86,6 +86,33 @@ class QrCodeFullscreenLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-night")
+    fun depositQrDecodesInNightModeWithoutInvertingTheImage() {
+        val deposit = "synthetic-deposit-address"
+        compose.setContent {
+            ZcashTheme {
+                ZashiQr(state = QrState(deposit), modifier = Modifier.testTag(INLINE_QR))
+            }
+        }
+        assertEquals(deposit, inlineContents())
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-notnight")
+    fun paymentLinkSurvivesTheShieldedIconOnSmallScreens() {
+        val payment = "zcash:u1" + "a".repeat(139) + "?amount=0.00000001&memo=THVuY2g"
+        compose.setContent {
+            ZcashTheme {
+                ZashiQr(
+                    state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
+                    modifier = Modifier.testTag(INLINE_QR),
+                )
+            }
+        }
+        assertEquals(payment, inlineContents())
+    }
+
+    @Test
     fun hidingARevealedKeyClosesItsFullscreenDialog() {
         val hidden = mutableStateOf(false)
         compose.setContent {

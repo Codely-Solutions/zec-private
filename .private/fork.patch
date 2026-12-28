@@ -95749,10 +95749,10 @@ index 000000000..c7aabf0cd
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..96e6c2de0
+index 000000000..21cc02bc8
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,155 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -95838,6 +95838,33 @@ index 000000000..96e6c2de0
 +
 +        compose.onNode(isDialog()).assertDoesNotExist()
 +        assertEquals(rotatedReceiver, inlineContents())
++    }
++
++    @Test
++    @Config(qualifiers = "w320dp-h640dp-night")
++    fun depositQrDecodesInNightModeWithoutInvertingTheImage() {
++        val deposit = "synthetic-deposit-address"
++        compose.setContent {
++            ZcashTheme {
++                ZashiQr(state = QrState(deposit), modifier = Modifier.testTag(INLINE_QR))
++            }
++        }
++        assertEquals(deposit, inlineContents())
++    }
++
++    @Test
++    @Config(qualifiers = "w320dp-h640dp-notnight")
++    fun paymentLinkSurvivesTheShieldedIconOnSmallScreens() {
++        val payment = "zcash:u1" + "a".repeat(139) + "?amount=0.00000001&memo=THVuY2g"
++        compose.setContent {
++            ZcashTheme {
++                ZashiQr(
++                    state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
++                    modifier = Modifier.testTag(INLINE_QR),
++                )
++            }
++        }
++        assertEquals(payment, inlineContents())
 +    }
 +
 +    @Test
