@@ -13,8 +13,8 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
-import java.time.Duration
-import java.time.Instant
+import co.electriccoin.zcash.ui.common.model.ProcessingNotice
+import co.electriccoin.zcash.ui.common.model.processingNotice
 
 class SwapSupportMapper {
     fun getMessage(
@@ -52,7 +52,7 @@ class SwapSupportMapper {
             }
 
             SwapStatus.PROCESSING -> {
-                if (!refreshFailed && isOld(quoteStatus.statusUpdatedAt)) {
+                if (!refreshFailed && quoteStatus.processingNotice() == ProcessingNotice.NO_UPDATE) {
                     ZashiMessageState(
                         title = stringRes(R.string.swapToZec_swapProcessing),
                         text = styledStringResource(R.string.swapAndPay_processingMsg),
@@ -71,8 +71,7 @@ class SwapSupportMapper {
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
         quoteStatus?.let {
             // Missing update times must not remove access to diagnostics for older swaps.
-            val eligible = canRefresh(it.status) ||
-                (it.status == SwapStatus.PROCESSING && isOld(it.statusUpdatedAt ?: it.timestamp))
+            val eligible = canRefresh(it.status) || it.processingNotice()?.diagnostics == true
             if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
         }
 
@@ -129,12 +128,5 @@ class SwapSupportMapper {
             type = ZashiMessageState.Type.WARNING,
             hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
         )
-    }
-
-    private fun isOld(time: Instant?): Boolean =
-        time != null && Duration.between(time, Instant.now()).toMinutes() >= PROCESSING_SUPPORT_DELAY
-
-    companion object {
-        const val PROCESSING_SUPPORT_DELAY = 60
     }
 }

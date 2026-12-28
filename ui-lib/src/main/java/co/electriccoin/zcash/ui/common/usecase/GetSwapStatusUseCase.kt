@@ -7,6 +7,8 @@ import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import android.content.Context
 import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.ProcessingNotice
+import co.electriccoin.zcash.ui.common.model.processingNotice
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -103,6 +105,8 @@ data class SwapQuoteStatusData(
     val error: Exception? = null,
     val savedMetadata: TransactionSwapMetadata? = null,
     private val lastReportedRefund: java.math.BigDecimal? = null,
+    // Equal provider replies should emit once when the one-hour notice changes.
+    private val noticeAtPoll: ProcessingNotice? = null,
 ) {
     val recipientAddress: String?
         get() {
@@ -119,7 +123,8 @@ data class SwapQuoteStatusData(
         !isLoading && error == null && status == null && savedMetadata?.recordedStatus == SwapStatus.REFUNDED &&
             savedMetadata.depositAddress == address && !address.isNullOrBlank()
 
-    internal fun withReport(result: SwapQuoteStatus) = copy(
+    internal fun withReport(result: SwapQuoteStatus, now: java.time.Instant = java.time.Instant.now()) = copy(
+        noticeAtPoll = result.processingNotice(now),
         status = result,
         isLoading = false,
         error = null,

@@ -49205,18 +49205,21 @@ index b7227e48f..71d1dc349 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..e18333611 100644
+index befe3b652..f8687f555 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -13,2 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -17 +15,0 @@ import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -17,5 +16,2 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 -import java.math.BigDecimal
-@@ -20,2 +17,0 @@ import java.time.Instant
+-import java.time.Duration
+-import java.time.Instant
 -import java.time.ZoneId
 -import kotlin.time.toJavaInstant
++import co.electriccoin.zcash.ui.common.model.ProcessingNotice
++import co.electriccoin.zcash.ui.common.model.processingNotice
 @@ -24 +20,5 @@ class SwapSupportMapper {
 -    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
 +    fun getMessage(
@@ -49229,7 +49232,7 @@ index befe3b652..e18333611 100644
 +                if (refreshFailed) unverifiedDeposit() else createIncompleteDepositMessage(quoteStatus)
 @@ -55 +55 @@ class SwapSupportMapper {
 -                if (isProcessingLongEnough(quoteStatus)) {
-+                if (!refreshFailed && isOld(quoteStatus.statusUpdatedAt)) {
++                if (!refreshFailed && quoteStatus.processingNotice() == ProcessingNotice.NO_UPDATE) {
 @@ -67,4 +67,2 @@ class SwapSupportMapper {
 -            SwapStatus.SUCCESS,
 -            null -> {
@@ -49237,22 +49240,21 @@ index befe3b652..e18333611 100644
 -            }
 +            SwapStatus.SUCCESS -> null
 +            null -> if (refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT) unverifiedDeposit() else null
-@@ -74,4 +72,6 @@ class SwapSupportMapper {
+@@ -74,4 +72,5 @@ class SwapSupportMapper {
 -        if (when (quoteStatus?.status) {
 -                SwapStatus.REFUNDED,
 -                SwapStatus.FAILED,
 -                SwapStatus.EXPIRED -> true
 +        quoteStatus?.let {
 +            // Missing update times must not remove access to diagnostics for older swaps.
-+            val eligible = canRefresh(it.status) ||
-+                (it.status == SwapStatus.PROCESSING && isOld(it.statusUpdatedAt ?: it.timestamp))
++            val eligible = canRefresh(it.status) || it.processingNotice()?.diagnostics == true
 +            if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
 +        }
-@@ -79 +79,2 @@ class SwapSupportMapper {
+@@ -79 +78,2 @@ class SwapSupportMapper {
 -                SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
 +    fun savedButton(status: SwapStatus, address: String, onSupportClicked: (String) -> Unit): ButtonState? =
 +        if (canRefresh(status)) supportButton { onSupportClicked(address) } else null
-@@ -81,17 +82,4 @@ class SwapSupportMapper {
+@@ -81,17 +81,4 @@ class SwapSupportMapper {
 -                SwapStatus.INCOMPLETE_DEPOSIT,
 -                SwapStatus.PENDING,
 -                SwapStatus.SUCCESS,
@@ -49274,7 +49276,7 @@ index befe3b652..e18333611 100644
 +        when (status) {
 +            SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
 +            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
-@@ -100,4 +88,6 @@ class SwapSupportMapper {
+@@ -100,4 +87,13 @@ class SwapSupportMapper {
 -    private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
 -        val missingAmount =
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
@@ -49285,18 +49287,18 @@ index befe3b652..e18333611 100644
 +            style = ButtonStyle.TERTIARY,
 +            onClick = onClick
 +        )
-@@ -105,4 +95,20 @@ class SwapSupportMapper {
--        val deadline =
--            quoteStatus.deadline
--                .toJavaInstant()
--                .atZone(ZoneId.systemDefault())
++
 +    private fun unverifiedDeposit() =
 +        ZashiMessageState(
 +            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
 +            text = styledStringResource(R.string.private_deposit_unverified),
 +            type = ZashiMessageState.Type.WARNING,
 +        )
-+
+@@ -105,4 +101,13 @@ class SwapSupportMapper {
+-        val deadline =
+-            quoteStatus.deadline
+-                .toJavaInstant()
+-                .atZone(ZoneId.systemDefault())
 +    private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
 +        val deposited = quoteStatus.depositedAmountFormatted?.takeIf {
 +            it.signum() > 0 && it.stripTrailingZeros().scale() <= quoteStatus.originAsset.decimals
@@ -49310,23 +49312,26 @@ index befe3b652..e18333611 100644
 +            )
 +        }
 +        val missingAmount = minimum - deposited
-@@ -119 +125,2 @@ class SwapSupportMapper {
+@@ -119 +124,2 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
 +                    maxDecimals = quoteStatus.originAsset.decimals)
-@@ -121 +127,0 @@ class SwapSupportMapper {
+@@ -121 +126,0 @@ class SwapSupportMapper {
 -                stringResByDateTime(deadline, true).withStyle(style),
-@@ -123,0 +130 @@ class SwapSupportMapper {
+@@ -123,0 +129 @@ class SwapSupportMapper {
 +            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
-@@ -127,6 +134,2 @@ class SwapSupportMapper {
+@@ -126,11 +131,0 @@ class SwapSupportMapper {
+-
 -    private fun isProcessingLongEnough(quoteStatus: SwapQuoteStatus): Boolean {
 -        val now = Instant.now()
 -        val timestamp = quoteStatus.timestamp
 -        val duration = Duration.between(timestamp, now)
 -        return duration.toMinutes() >= PROCESSING_SUPPORT_DELAY
 -    }
-+    private fun isOld(time: Instant?): Boolean =
-+        time != null && Duration.between(time, Instant.now()).toMinutes() >= PROCESSING_SUPPORT_DELAY
+-
+-    companion object {
+-        const val PROCESSING_SUPPORT_DELAY = 60
+-    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt
 new file mode 100644
 index 000000000..be28db8b8
@@ -50347,7 +50352,7 @@ index 6b31253ae..6200499d1 100644
 @@ -19,0 +20 @@ enum class SwapQuoteMismatchType(
 +    FUNDING_TERMS(R.string.swap_mismatch_type_fundingTerms),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
-index b7f89d023..2fb8d2f00 100644
+index b7f89d023..2bff5efa8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 @@ -11,0 +12 @@ interface SwapQuoteStatus {
@@ -50369,6 +50374,23 @@ index b7f89d023..2fb8d2f00 100644
 +    val executedAmountOut: BigDecimal? get() = null
 +    val originTransactionIds: List<String> get() = emptyList()
 +    val destinationTransactionIds: List<String> get() = emptyList()
+@@ -28,0 +37,16 @@ interface SwapQuoteStatus {
++
++enum class ProcessingNotice(val diagnostics: Boolean) {
++    RECENT(false), UNKNOWN(false), DIAGNOSTICS_ONLY(true), NO_UPDATE(true)
++}
++
++// A quote can predate funding. Only the provider's own update can establish inactivity.
++internal fun SwapQuoteStatus.processingNotice(now: Instant = Instant.now()): ProcessingNotice? {
++    if (status != SwapStatus.PROCESSING) return null
++    val update = statusUpdatedAt
++    return when {
++        java.time.Duration.between(update ?: timestamp, now) < java.time.Duration.ofHours(1) ->
++            if (update == null) ProcessingNotice.UNKNOWN else ProcessingNotice.RECENT
++        update == null -> ProcessingNotice.DIAGNOSTICS_ONLY
++        else -> ProcessingNotice.NO_UPDATE
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapRecipientErrorText.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapRecipientErrorText.kt
 new file mode 100644
 index 000000000..0c4e95670
@@ -59796,10 +59818,10 @@ index 9174c2293..1c2415bd7 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..ce782ed34 100644
+index a33c847ad..1b93136b9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-@@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.common.provider.QuoteAdmission
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import co.electriccoin.zcash.ui.common.repository.TrackedSwap
@@ -59807,25 +59829,27 @@ index a33c847ad..ce782ed34 100644
 +import android.content.Context
 +import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
-@@ -6 +13,3 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
++import co.electriccoin.zcash.ui.common.model.ProcessingNotice
++import co.electriccoin.zcash.ui.common.model.processingNotice
+@@ -6 +15,3 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 -import kotlinx.coroutines.channels.awaitClose
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import kotlinx.coroutines.flow.firstOrNull
 +import kotlinx.coroutines.CancellationException
-@@ -18,0 +28 @@ class GetSwapStatusUseCase(
+@@ -18,0 +30 @@ class GetSwapStatusUseCase(
 +    context: Context? = null,
-@@ -19,0 +30 @@ class GetSwapStatusUseCase(
+@@ -19,0 +32 @@ class GetSwapStatusUseCase(
 +    private val donationPreferences = context?.let(::DonationPreferences)
-@@ -22 +33,3 @@ class GetSwapStatusUseCase(
+@@ -22 +35,3 @@ class GetSwapStatusUseCase(
 -    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    internal suspend fun refresh(tracked: TrackedSwap) =
 +        observeTracked { tracked }.first { !it.isLoading }
 +
-@@ -24,2 +37 @@ class GetSwapStatusUseCase(
+@@ -24,2 +39 @@ class GetSwapStatusUseCase(
 -        channelFlow {
 -            val data = MutableStateFlow(SwapQuoteStatusData())
 +        observeTracked { metadataRepository.trackedSwap(depositAddress) }
-@@ -27,2 +39,7 @@ class GetSwapStatusUseCase(
+@@ -27,2 +41,7 @@ class GetSwapStatusUseCase(
 -            launch {
 -                data.collect { send(it) }
 +    private fun observeTracked(resolve: suspend () -> TrackedSwap?): Flow<SwapQuoteStatusData> =
@@ -59835,7 +59859,7 @@ index a33c847ad..ce782ed34 100644
 +            if (tracked == null || !tracked.current()) {
 +                send(unavailable())
 +                return@channelFlow
-@@ -30,12 +47,4 @@ class GetSwapStatusUseCase(
+@@ -30,12 +49,4 @@ class GetSwapStatusUseCase(
 -
 -            launch {
 -                val expectedMetadata = metadataRepository.getSwapMetadata(depositAddress)
@@ -59852,7 +59876,7 @@ index a33c847ad..ce782ed34 100644
 +            val observation = launch {
 +                launch {
 +                    data.collect { send(if (tracked.current()) it else unavailable()) }
-@@ -43,25 +52,3 @@ class GetSwapStatusUseCase(
+@@ -43,25 +54,3 @@ class GetSwapStatusUseCase(
 -
 -                while (true) {
 -                    try {
@@ -59881,21 +59905,21 @@ index a33c847ad..ce782ed34 100644
 +                launch {
 +                    tracked.updates.collect { saved ->
 +                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
-@@ -69 +55,0 @@ class GetSwapStatusUseCase(
+@@ -69 +57,0 @@ class GetSwapStatusUseCase(
 -                    delay(30.seconds)
-@@ -70,0 +57,6 @@ class GetSwapStatusUseCase(
+@@ -70,0 +59,6 @@ class GetSwapStatusUseCase(
 +                poll(tracked, data)
 +            }
 +            // A terminal report stops polling, but its addresses are still on screen.
 +            tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
 +                observation.cancel()
 +                send(unavailable())
-@@ -71,0 +64,4 @@ class GetSwapStatusUseCase(
+@@ -71,0 +66,4 @@ class GetSwapStatusUseCase(
 +        }
 +
 +    private fun unavailable() =
 +        SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
-@@ -73 +69,27 @@ class GetSwapStatusUseCase(
+@@ -73 +71,27 @@ class GetSwapStatusUseCase(
 -            awaitClose()
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
@@ -59924,12 +59948,14 @@ index a33c847ad..ce782ed34 100644
 +        }
 +        if (!tracked.current()) {
 +            data.value = unavailable()
-@@ -74,0 +97 @@ class GetSwapStatusUseCase(
+@@ -74,0 +99 @@ class GetSwapStatusUseCase(
 +    }
-@@ -80,0 +104,2 @@ data class SwapQuoteStatusData(
+@@ -80,0 +106,4 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
-@@ -81,0 +107,22 @@ data class SwapQuoteStatusData(
++    // Equal provider replies should emit once when the one-hour notice changes.
++    private val noticeAtPoll: ProcessingNotice? = null,
+@@ -81,0 +111,23 @@ data class SwapQuoteStatusData(
 +    val recipientAddress: String?
 +        get() {
 +            val address = status?.destinationAddress?.address ?: return null
@@ -59945,7 +59971,8 @@ index a33c847ad..ce782ed34 100644
 +        !isLoading && error == null && status == null && savedMetadata?.recordedStatus == SwapStatus.REFUNDED &&
 +            savedMetadata.depositAddress == address && !address.isNullOrBlank()
 +
-+    internal fun withReport(result: SwapQuoteStatus) = copy(
++    internal fun withReport(result: SwapQuoteStatus, now: java.time.Instant = java.time.Instant.now()) = copy(
++        noticeAtPoll = result.processingNotice(now),
 +        status = result,
 +        isLoading = false,
 +        error = null,
@@ -83628,7 +83655,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..bf179a5aa 100644
+index 4e17a4f74..7d5667186 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
@@ -83897,6 +83924,9 @@ index 4e17a4f74..bf179a5aa 100644
 @@ -617 +612 @@ fun SendFormAmountTextField(
 -                            fiatValue = amountState.fiatValue.getString(context),
 +                            fiatValue = "",
+@@ -642 +637 @@ fun SendFormAmountTextField(
+-                        keyboardType = KeyboardType.Number,
++                        keyboardType = KeyboardType.Decimal,
 @@ -675 +670 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
@@ -83911,6 +83941,9 @@ index 4e17a4f74..bf179a5aa 100644
 -                                value = amountState.value.getString(context),
 @@ -683,0 +684 @@ fun SendFormAmountTextField(
 +                                roundForSend = roundForSend,
+@@ -699 +700 @@ fun SendFormAmountTextField(
+-                            keyboardType = KeyboardType.Number,
++                            keyboardType = KeyboardType.Decimal,
 @@ -715 +716 @@ fun SendFormAmountTextField(
 -                                if (!exchangeRateState.isStale) {
 +                                if (exchangeRateState.usableConversion() != null) {
@@ -111555,7 +111588,7 @@ index 37c42dc16..63c7ecede 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
-index 40bfe60a6..4acd7feb7 100644
+index 40bfe60a6..569a3c339 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -111633,26 +111666,26 @@ index 40bfe60a6..4acd7feb7 100644
 @@ -72 +115 @@ class GetSwapStatusUseCaseTest {
 -                    coEvery { getSwapMetadata("deposit") } returns mockk<TransactionSwapMetadata>()
 +                    coEvery { trackedSwap("deposit") } returns tracked(mockk())
-@@ -85 +128,7 @@ class GetSwapStatusUseCaseTest {
+@@ -85 +128 @@ class GetSwapStatusUseCaseTest {
 -            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
-+        }
-+
+@@ -87,0 +131,12 @@ class GetSwapStatusUseCaseTest {
 +    @Test
 +    fun failedAccountConfirmationDoesNotStartAPublicLookup() = runTest {
 +        val metadata = mockk<MetadataRepository> {
 +            coEvery { trackedSwap("deposit") } throws IllegalStateException("SDK read")
-@@ -86,0 +136,6 @@ class GetSwapStatusUseCaseTest {
++        }
 +        val swaps = mockk<SwapRepository>()
 +        val result = GetSwapStatusUseCase(metadata, swaps).invoke("deposit")
 +        assertFalse(result.isLoading)
 +        assertIs<IllegalStateException>(result.error)
 +        coVerify(exactly = 0) { swaps.checkSwapStatus(any()) }
 +    }
++
 @@ -93 +148 @@ class GetSwapStatusUseCaseTest {
 -                    coEvery { getSwapMetadata("deposit") } returns null
 +                    coEvery { trackedSwap("deposit") } returns null
-@@ -103 +158,192 @@ class GetSwapStatusUseCaseTest {
+@@ -103 +158,53 @@ class GetSwapStatusUseCaseTest {
 -            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
 +        }
@@ -111707,7 +111740,7 @@ index 40bfe60a6..4acd7feb7 100644
 +        val saved = mockk<TransactionSwapMetadata>()
 +        val metadata = mockk<MetadataRepository>(relaxed = true) {
 +            coEvery { trackedSwap("deposit") } returns tracked(saved)
-+        }
+@@ -104,0 +212,153 @@ class GetSwapStatusUseCaseTest {
 +        val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
 +        val success = swapStatusResult(swapStatus = SwapStatus.SUCCESS)
 +        var attempts = 0
@@ -111846,10 +111879,25 @@ index 40bfe60a6..4acd7feb7 100644
 +            assertSame(last, states.last().status)
 +            assertEquals(expected, states.last().refund)
 +            observer.cancel()
-@@ -104,0 +351 @@ class GetSwapStatusUseCaseTest {
++        }
 +    }
-@@ -113,0 +361 @@ class GetSwapStatusUseCaseTest {
++
++    @Test
++    fun identicalProcessingPollsSignalTheHourBoundaryOnce() {
++        val report = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
++        val update = java.time.Instant.ofEpochSecond(7200)
++        every { report.statusUpdatedAt } returns update
++        every { report.timestamp } returns java.time.Instant.EPOCH
++        val before = SwapQuoteStatusData().withReport(report, update.plusSeconds(3590))
++        val due = before.withReport(report, update.plusSeconds(3600))
++        kotlin.test.assertNotEquals(before, due)
++        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
++        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
++    }
+@@ -113,0 +374 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
+@@ -114,0 +376 @@ class GetSwapStatusUseCaseTest {
++            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 index f03b598db..7e250f958 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
@@ -127305,12 +127353,17 @@ index 000000000..d67f82c39
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
 new file mode 100644
-index 000000000..ecf531c67
+index 000000000..bf2b675c4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,251 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
++import android.text.InputType
++import android.view.inputmethod.EditorInfo
++import androidx.compose.ui.platform.InterceptPlatformTextInput
++import androidx.compose.ui.test.performClick
++import kotlinx.coroutines.awaitCancellation
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.semantics.SemanticsProperties
@@ -127332,6 +127385,8 @@ index 000000000..ecf531c67
 +import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 +import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 +import cash.z.ecc.android.sdk.model.Zatoshi
++import cash.z.ecc.android.sdk.model.fromZecString
++import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 +import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 +import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
@@ -127357,6 +127412,57 @@ index 000000000..ecf531c67
 +class SendFiatFieldTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
++    @Test
++    fun bothAmountsRequestDecimalInputAndAcceptFractionalValues() {
++        val rate = ExchangeRateState.Data(
++            isLoading = false,
++            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
++            onRefresh = {},
++        )
++        val amount = mutableStateOf(AmountState.newFromZec("", "", true, rate))
++        val editors = mutableListOf<EditorInfo>()
++        compose.setContent {
++            InterceptPlatformTextInput(
++                interceptor = { request, _ ->
++                    val editor = EditorInfo()
++                    request.createInputConnection(editor)
++                    editors.add(editor)
++                    awaitCancellation()
++                }
++            ) {
++                ZcashTheme {
++                    SendFormAmountTextField(amount.value, ImeAction.Next, true, rate, { amount.value = it }, null)
++                }
++            }
++        }
++        val fields = compose.onAllNodes(hasSetTextAction())
++        listOf("0.01" to 1_000_000L, "1,25" to 1_250_000L).forEachIndexed { index, (input, expected) ->
++            compose.runOnIdle { editors.clear() }
++            fields[index].performClick()
++            compose.runOnIdle {
++                val editor = editors.last()
++                assertEquals(InputType.TYPE_CLASS_NUMBER, editor.inputType and InputType.TYPE_MASK_CLASS)
++                val decimal = InputType.TYPE_NUMBER_FLAG_DECIMAL
++                assertEquals(decimal, editor.inputType and decimal)
++                assertEquals(EditorInfo.IME_ACTION_NEXT, editor.imeOptions and EditorInfo.IME_MASK_ACTION)
++            }
++            fields[index].performTextReplacement(input)
++            compose.runOnIdle { assertEquals(Zatoshi(expected), assertIs<AmountState.Valid>(amount.value).zatoshi) }
++        }
++    }
++
++    @Test
++    fun reviewParserMatchesTheDisplayedAmountAcrossSeparatorsAndPrecision() {
++        val context = RuntimeEnvironment.getApplication()
++        for (value in listOf("0,000000010", "0.01", "1.", "1,234.56789", "0.00000001", "21000000")) {
++            val input = AmountState.newFromZec(value, "", true, ExchangeRateState.OptedOut)
++            val form = assertIs<AmountState.Valid>(input)
++            val displayed = form.value.getString(context)
++            assertEquals(form.zatoshi, Zatoshi.fromZecString(displayed, NUMBER_FORMAT_LOCALE), value)
++        }
++    }
 +
 +    @Test
 +    fun movingTheCursorInTheOtherCurrencyCannotEditAPayment() {

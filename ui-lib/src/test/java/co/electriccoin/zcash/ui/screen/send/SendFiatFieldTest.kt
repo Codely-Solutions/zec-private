@@ -1,5 +1,10 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.awaitCancellation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +26,8 @@ import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.fromZecString
+import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
@@ -46,6 +53,57 @@ import kotlin.time.Clock
 class SendFiatFieldTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test
+    fun bothAmountsRequestDecimalInputAndAcceptFractionalValues() {
+        val rate = ExchangeRateState.Data(
+            isLoading = false,
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        val amount = mutableStateOf(AmountState.newFromZec("", "", true, rate))
+        val editors = mutableListOf<EditorInfo>()
+        compose.setContent {
+            InterceptPlatformTextInput(
+                interceptor = { request, _ ->
+                    val editor = EditorInfo()
+                    request.createInputConnection(editor)
+                    editors.add(editor)
+                    awaitCancellation()
+                }
+            ) {
+                ZcashTheme {
+                    SendFormAmountTextField(amount.value, ImeAction.Next, true, rate, { amount.value = it }, null)
+                }
+            }
+        }
+        val fields = compose.onAllNodes(hasSetTextAction())
+        listOf("0.01" to 1_000_000L, "1,25" to 1_250_000L).forEachIndexed { index, (input, expected) ->
+            compose.runOnIdle { editors.clear() }
+            fields[index].performClick()
+            compose.runOnIdle {
+                val editor = editors.last()
+                assertEquals(InputType.TYPE_CLASS_NUMBER, editor.inputType and InputType.TYPE_MASK_CLASS)
+                val decimal = InputType.TYPE_NUMBER_FLAG_DECIMAL
+                assertEquals(decimal, editor.inputType and decimal)
+                assertEquals(EditorInfo.IME_ACTION_NEXT, editor.imeOptions and EditorInfo.IME_MASK_ACTION)
+            }
+            fields[index].performTextReplacement(input)
+            compose.runOnIdle { assertEquals(Zatoshi(expected), assertIs<AmountState.Valid>(amount.value).zatoshi) }
+        }
+    }
+
+    @Test
+    fun reviewParserMatchesTheDisplayedAmountAcrossSeparatorsAndPrecision() {
+        val context = RuntimeEnvironment.getApplication()
+        for (value in listOf("0,000000010", "0.01", "1.", "1,234.56789", "0.00000001", "21000000")) {
+            val input = AmountState.newFromZec(value, "", true, ExchangeRateState.OptedOut)
+            val form = assertIs<AmountState.Valid>(input)
+            val displayed = form.value.getString(context)
+            assertEquals(form.zatoshi, Zatoshi.fromZecString(displayed, NUMBER_FORMAT_LOCALE), value)
+        }
+    }
 
     @Test
     fun movingTheCursorInTheOtherCurrencyCannotEditAPayment() {

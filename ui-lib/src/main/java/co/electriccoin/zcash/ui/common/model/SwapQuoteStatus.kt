@@ -34,3 +34,19 @@ interface SwapQuoteStatus {
     val depositedAmountFormatted: BigDecimal?
     val refundedFormatted: BigDecimal?
 }
+
+enum class ProcessingNotice(val diagnostics: Boolean) {
+    RECENT(false), UNKNOWN(false), DIAGNOSTICS_ONLY(true), NO_UPDATE(true)
+}
+
+// A quote can predate funding. Only the provider's own update can establish inactivity.
+internal fun SwapQuoteStatus.processingNotice(now: Instant = Instant.now()): ProcessingNotice? {
+    if (status != SwapStatus.PROCESSING) return null
+    val update = statusUpdatedAt
+    return when {
+        java.time.Duration.between(update ?: timestamp, now) < java.time.Duration.ofHours(1) ->
+            if (update == null) ProcessingNotice.UNKNOWN else ProcessingNotice.RECENT
+        update == null -> ProcessingNotice.DIAGNOSTICS_ONLY
+        else -> ProcessingNotice.NO_UPDATE
+    }
+}

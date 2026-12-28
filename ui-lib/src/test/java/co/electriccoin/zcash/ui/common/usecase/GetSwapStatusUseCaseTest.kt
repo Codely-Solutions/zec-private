@@ -350,6 +350,19 @@ class GetSwapStatusUseCaseTest {
         }
     }
 
+    @Test
+    fun identicalProcessingPollsSignalTheHourBoundaryOnce() {
+        val report = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
+        val update = java.time.Instant.ofEpochSecond(7200)
+        every { report.statusUpdatedAt } returns update
+        every { report.timestamp } returns java.time.Instant.EPOCH
+        val before = SwapQuoteStatusData().withReport(report, update.plusSeconds(3590))
+        val due = before.withReport(report, update.plusSeconds(3600))
+        kotlin.test.assertNotEquals(before, due)
+        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
+        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
+    }
+
     private fun swapStatusResult(
         origin: SwapAsset = btc,
         destination: SwapAsset = zec,
@@ -360,6 +373,7 @@ class GetSwapStatusUseCaseTest {
             every { destinationAsset } returns destination
             every { refundedFormatted } returns null
             every { status } returns swapStatus
+            every { statusUpdatedAt } returns java.time.Instant.EPOCH
             every { amountOutFormatted } returns BigDecimal("1.23")
             every { mode } returns SwapMode.EXACT_INPUT
         }

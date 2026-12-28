@@ -634,7 +634,7 @@ fun SendFormAmountTextField(
                 },
                 keyboardOptions =
                     KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
+                        keyboardType = KeyboardType.Decimal,
                         imeAction = imeAction
                     ),
                 keyboardActions =
@@ -697,7 +697,7 @@ fun SendFormAmountTextField(
                     },
                     keyboardOptions =
                         KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = KeyboardType.Decimal,
                             imeAction = imeAction
                         ),
                     keyboardActions =
