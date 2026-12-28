@@ -63489,7 +63489,7 @@ index 73da2bea1..5ea3def6e 100644
 +                visit.matches(it, message.owner, message.zatoshi)
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..896a7a2b1 100644
+index c6e75900c..cb358f354 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -63611,7 +63611,7 @@ index c6e75900c..896a7a2b1 100644
 +            } else {
 +                showShieldUnavailable(reportable)
 +            }
-@@ -97,8 +134,19 @@ class ShieldFundsUseCase(
+@@ -97,8 +134,21 @@ class ShieldFundsUseCase(
 -    private suspend fun createKeystoneShieldProposal() {
 -        try {
 -            keystoneProposalRepository.createShieldProposal()
@@ -63635,23 +63635,23 @@ index c6e75900c..896a7a2b1 100644
 +                return null
 +            }
 +        val permitted = { current() && selection?.canOperate() == true }
-+        if (!permitted()) {
++        return if (permitted()) {
++            permitted
++        } else {
 +            // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
 +            if (reportable()) showShieldUnavailable(reportable)
-+            return null
-@@ -105,0 +154,6 @@ class ShieldFundsUseCase(
-+        return permitted
-+    }
-+
-+    private fun showShieldUnavailable(current: () -> Boolean) {
-+        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
-+        navigateToError(ErrorArgs.ShieldingError(failure, current))
-@@ -108,4 +161,0 @@ class ShieldFundsUseCase(
++            null
+@@ -108,4 +158,5 @@ class ShieldFundsUseCase(
 -    /**
 -     * A cancelled shield drops its half-made proposal, as nothing but the sign sheet would hold it,
 -     * and propagates the cancellation instead of reporting it as a shielding error.
 -     */
-@@ -113 +163,10 @@ class ShieldFundsUseCase(
++    private fun showShieldUnavailable(current: () -> Boolean) {
++        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
++        navigateToError(ErrorArgs.ShieldingError(failure, current))
++    }
++
+@@ -113 +164,10 @@ class ShieldFundsUseCase(
 -    private suspend fun createLedgerShieldProposal() {
 +    private suspend fun shieldHardware(
 +        account: WalletAccount,
@@ -63663,7 +63663,7 @@ index c6e75900c..896a7a2b1 100644
 +        val live = { current() && selectedAccount(matches) != null }
 +        var prepared: ShieldTransactionProposal? = null
 +        val delivered = CompletableDeferred<Boolean>()
-@@ -115,3 +174,17 @@ class ShieldFundsUseCase(
+@@ -115,3 +175,17 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.createShieldProposal()
 -            ledgerProposalPipeline.createPCZTFromProposal()
 -            ledgerNavigator.forwardToSign()
@@ -63684,9 +63684,9 @@ index c6e75900c..896a7a2b1 100644
 +                BoundKeystoneSignArgs(approval.id)
 +            }
 +            deliverShield(account, route, delivered) { live() && payments.find(approval.id) === approval }
-@@ -119 +191,0 @@ class ShieldFundsUseCase(
+@@ -119 +192,0 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
-@@ -122,2 +194,24 @@ class ShieldFundsUseCase(
+@@ -122,2 +195,24 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
@@ -63713,7 +63713,7 @@ index c6e75900c..896a7a2b1 100644
 +                    null
 +                }
 +            }
-@@ -124,0 +219 @@ class ShieldFundsUseCase(
+@@ -124,0 +220 @@ class ShieldFundsUseCase(
 +        withTimeoutOrNull(2.seconds) { delivered.await() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644
@@ -83826,7 +83826,7 @@ index 22fac8c3b..df1630dfb 100644
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..334969a3f 100644
+index a874453ef..d1d3c2d3d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -15,0 +16 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
@@ -83989,12 +83989,13 @@ index a874453ef..334969a3f 100644
 -                }
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyAddress(address) }
-@@ -164,0 +217,12 @@ class SwapDetailVM(
+@@ -164,0 +217,13 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
-+        val saved = data.savedMetadata ?: return null
-+        if (data.error == null || saved.depositAddress != args.depositAddress) return null
 +        val live = data.status
-+        if (live != null && live.depositAddress.address != args.depositAddress) return null
++        val saved = data.savedMetadata?.takeIf {
++            data.error != null && it.depositAddress == args.depositAddress &&
++                (live == null || live.depositAddress.address == args.depositAddress)
++        } ?: return null
 +        return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
 +            if (captureDetailVisit?.invoke()?.second?.invoke() == true && viewModelScope.isActive) {
 +                onContactSupport(address)
@@ -84002,7 +84003,7 @@ index a874453ef..334969a3f 100644
 +        }
 +    }
 +
-@@ -168,0 +233,7 @@ class SwapDetailVM(
+@@ -168,0 +234,7 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
@@ -84010,10 +84011,10 @@ index a874453ef..334969a3f 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -179 +250 @@ class SwapDetailVM(
+@@ -179 +251 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,11 +264,3 @@ class SwapDetailVM(
+@@ -193,11 +265,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -84028,12 +84029,12 @@ index a874453ef..334969a3f 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.status?.destinationAsset?.tokenTicker
 +                ?: swapData.savedMetadata?.destination?.tokenTicker.orEmpty(),
-@@ -205,2 +268,2 @@ class SwapDetailVM(
+@@ -205,2 +269,2 @@ class SwapDetailVM(
 -                swapData.status
 -                    ?.amountOutFormatted
 +                (swapData.status?.amountOutFormatted
 +                    ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
-@@ -212,3 +275,8 @@ class SwapDetailVM(
+@@ -212,3 +276,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -84045,7 +84046,7 @@ index a874453ef..334969a3f 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +286,24 @@ class SwapDetailVM(
+@@ -217,0 +287,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -84070,7 +84071,7 @@ index a874453ef..334969a3f 100644
 +            null -> null
 +        }
 +
-@@ -220 +312,19 @@ class SwapDetailVM(
+@@ -220 +313,19 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -84091,7 +84092,7 @@ index a874453ef..334969a3f 100644
 +    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
 +    else -> null
 +}
-@@ -222 +332,8 @@ class SwapDetailVM(
+@@ -222 +333,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -92860,7 +92861,7 @@ index 000000000..4de96cbe2
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..25ad5c3ee
+index 000000000..9aed0260b
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
 @@ -0,0 +1,19 @@
@@ -92881,7 +92882,7 @@ index 000000000..25ad5c3ee
 +    <string name="private_insufficient_spendable_balance">Tu saldo disponible no cubre el monto y la comisión de red de Zcash. Reduce el monto e inténtalo de nuevo.</string>
 +    <string name="private_shield_after_sync">Podrás blindar tus fondos cuando la billetera termine de sincronizarse.</string>
 +    <string name="private_review_shield">Revisar blindaje</string>
-+    <string name="private_review_shield_amounts">Fondos públicos a mover    %1$s\nComisión de red    %2$s\nRecibes    %3$s\n\nLas transacciones públicas originales seguirán visibles.</string>
++    <string name="private_review_shield_amounts">Fondos públicos %1$s\nComisión de red %2$s\nRecibes %3$s\n\nLas transacciones públicas originales seguirán visibles.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_selection_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_selection_strings.xml
 new file mode 100644
@@ -93008,7 +93009,7 @@ index 000000000..38781e219
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..d7a2a7fa4
+index 000000000..f6106d964
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
 @@ -0,0 +1,19 @@
@@ -93029,7 +93030,7 @@ index 000000000..d7a2a7fa4
 +    <string name="private_insufficient_spendable_balance">Your spendable balance cannot cover the amount and Zcash network fee. Lower the amount and try again.</string>
 +    <string name="private_shield_after_sync">You can shield funds once your wallet finishes syncing.</string>
 +    <string name="private_review_shield">Review shielding</string>
-+    <string name="private_review_shield_amounts">Public funds to move    %1$s\nNetwork fee    %2$s\nYou receive    %3$s\n\nThe original public transactions stay visible.</string>
++    <string name="private_review_shield_amounts">Public funds %1$s\nNetwork fee %2$s\nYou receive %3$s\n\nThe original public transactions stay visible.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_selection_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_selection_strings.xml
 new file mode 100644
@@ -109466,7 +109467,7 @@ index 1e55b67e9..71406d03a 100644
 +        }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
-index 37c42dc16..5d3d88239 100644
+index 37c42dc16..63c7ecede 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -109494,7 +109495,7 @@ index 37c42dc16..5d3d88239 100644
 @@ -11,0 +28,2 @@ import kotlin.test.assertTrue
 +import org.koin.dsl.koinApplication
 +import org.koin.dsl.module
-@@ -35,0 +54,45 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
+@@ -35,0 +54,46 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
 +    @Test
 +    fun hiddenOfferCannotDisplaceTorSetupOrSuppressAnError() {
 +        val offer = HomeMessageData.ShieldFunds(SHIELDABLE, sdkAccount.accountUuid)
@@ -109511,7 +109512,8 @@ index 37c42dc16..5d3d88239 100644
 +            isCoinholderPollingVisible = false,
 +            isCrashReportingVisible = false,
 +        )
-+        assertEquals(HomeMessageData.EnableTor, prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage))
++        val prioritized = prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage)
++        assertEquals(HomeMessageData.EnableTor, prioritized)
 +        cache.lastShownMessage = HomeMessageData.EnableTor
 +        assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true, cache))
 +        assertEquals(HomeMessageData.EnableTor, cache.lastShownMessage)

@@ -67,7 +67,8 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
             isCoinholderPollingVisible = false,
             isCrashReportingVisible = false,
         )
-        assertEquals(HomeMessageData.EnableTor, prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage))
+        val prioritized = prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage)
+        assertEquals(HomeMessageData.EnableTor, prioritized)
         cache.lastShownMessage = HomeMessageData.EnableTor
         assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true, cache))
         assertEquals(HomeMessageData.EnableTor, cache.lastShownMessage)

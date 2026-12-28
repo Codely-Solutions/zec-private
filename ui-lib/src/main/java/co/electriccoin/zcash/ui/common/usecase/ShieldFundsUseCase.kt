@@ -146,12 +146,13 @@ class ShieldFundsUseCase(
                 return null
             }
         val permitted = { current() && selection?.canOperate() == true }
-        if (!permitted()) {
+        return if (permitted()) {
+            permitted
+        } else {
             // Account rows can outlive their synchronizer during a reconnect. Keep the banner actionable.
             if (reportable()) showShieldUnavailable(reportable)
-            return null
+            null
         }
-        return permitted
     }
 
     private fun showShieldUnavailable(current: () -> Boolean) {

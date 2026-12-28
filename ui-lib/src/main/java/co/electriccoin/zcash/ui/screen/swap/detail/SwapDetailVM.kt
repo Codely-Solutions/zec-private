@@ -215,10 +215,11 @@ class SwapDetailVM(
         )
 
     private fun offlineSupport(data: SwapData): ButtonState? {
-        val saved = data.savedMetadata ?: return null
-        if (data.error == null || saved.depositAddress != args.depositAddress) return null
         val live = data.status
-        if (live != null && live.depositAddress.address != args.depositAddress) return null
+        val saved = data.savedMetadata?.takeIf {
+            data.error != null && it.depositAddress == args.depositAddress &&
+                (live == null || live.depositAddress.address == args.depositAddress)
+        } ?: return null
         return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
             if (captureDetailVisit?.invoke()?.second?.invoke() == true && viewModelScope.isActive) {
                 onContactSupport(address)

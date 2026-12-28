@@ -15,5 +15,5 @@
     <string name="private_insufficient_spendable_balance">Tu saldo disponible no cubre el monto y la comisión de red de Zcash. Reduce el monto e inténtalo de nuevo.</string>
     <string name="private_shield_after_sync">Podrás blindar tus fondos cuando la billetera termine de sincronizarse.</string>
     <string name="private_review_shield">Revisar blindaje</string>
-    <string name="private_review_shield_amounts">Fondos públicos a mover    %1$s\nComisión de red    %2$s\nRecibes    %3$s\n\nLas transacciones públicas originales seguirán visibles.</string>
+    <string name="private_review_shield_amounts">Fondos públicos %1$s\nComisión de red %2$s\nRecibes %3$s\n\nLas transacciones públicas originales seguirán visibles.</string>
 </resources>
