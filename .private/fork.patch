@@ -77794,7 +77794,7 @@ index 09793ccec..d42c017aa 100644
 +        snackbarHostState = snackbarHostState,
 +        onBack = back,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
-index 02df13d1e..b9f958881 100644
+index 02df13d1e..d80f3e680 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -77803,16 +77803,27 @@ index 02df13d1e..b9f958881 100644
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 @@ -7,0 +10 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.sdk.extension.FIAT_ZATOSHI_INCREMENT
-@@ -26 +29,2 @@ data class AmountState(
+@@ -15,0 +19 @@ import java.math.MathContext
++import java.math.RoundingMode
+@@ -26 +30,2 @@ data class AmountState(
 -    val isValid: Boolean?
 +    val isValid: Boolean?,
 +    val fiatCurrency: FiatCurrency? = null,
-@@ -27,0 +32,29 @@ data class AmountState(
+@@ -27,0 +33,38 @@ data class AmountState(
 +    internal fun validZecAmount(conversion: FiatCurrencyConversion?): BigDecimal? {
 +        val zec = convertedZecAmount(conversion) ?: return null
 +        return zec.takeIf { isValid == true && it <= BigDecimal(MAX_ZCASH_SUPPLY) }
 +            ?.let(::floorZecAmount)
 +            ?.takeIf { it.signum() > 0 }
++    }
++
++    // Match the two-decimal fiat preview. Keep the invoice in exact ZEC.
++    internal fun roundedFiatEstimate(conversion: FiatCurrencyConversion?): BigDecimal? {
++        if (currency != RequestCurrency.FIAT || conversion == null) return null
++        val zec = validZecAmount(conversion) ?: return null
++        val requested = amount.toBigDecimalLocalized()?.setScale(2, RoundingMode.HALF_EVEN)
++        val estimate = conversion.fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
++        return estimate.takeIf { requested != null && it < requested }
 +    }
 +
 +    internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =
@@ -77837,11 +77848,11 @@ index 02df13d1e..b9f958881 100644
 +        }
 +    }
 +
-@@ -47,2 +80 @@ data class AmountState(
+@@ -47,2 +90 @@ data class AmountState(
 -        val priceOfZec = BigDecimal(conversion.priceOfZec)
 -        val fiat = zecAmount.multiply(priceOfZec, MathContext.DECIMAL128)
 +        val fiat = conversion.fiatFor(zecAmount)
-@@ -88,0 +121,7 @@ data class QrCodeState(
+@@ -88,0 +131,7 @@ data class QrCodeState(
 +
 +internal const val MAX_ZCASH_SUPPLY = 21_000_000
 +
@@ -77868,7 +77879,7 @@ index 95367ce69..d3e8a80f1 100644
 @@ -46,0 +51 @@ internal sealed class RequestState {
 +        val receiverNotice: StringResource? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
-index 3a3ccf0e0..24142c04e 100644
+index 3a3ccf0e0..c16e11dad 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 @@ -11,0 +12 @@ import androidx.compose.foundation.layout.height
@@ -77881,20 +77892,41 @@ index 3a3ccf0e0..24142c04e 100644
 +import androidx.compose.material3.TextButton
 @@ -29,0 +32 @@ import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.text.AnnotatedString
-@@ -45,0 +49 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -41,0 +45,2 @@ import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORM
++import co.electriccoin.zcash.ui.design.util.getString
++import co.electriccoin.zcash.ui.design.util.stringResByNumber
+@@ -45,0 +51 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
-@@ -63 +67,2 @@ internal fun RequestAmountView(
+@@ -63 +69,20 @@ internal fun RequestAmountView(
 -        InvalidAmountView(state.request.amountState)
 +        val conversion = (state.exchangeRateState as? ExchangeRateState.Data)?.currencyConversion
-+        InvalidAmountView(state.request.amountState, state.request.amountState.isBelowMinimum(conversion))
-@@ -91,0 +97,6 @@ internal fun RequestAmountView(
++        val amount = state.request.amountState
++        val estimate = amount.roundedFiatEstimate(conversion)
++        if (estimate != null && conversion != null) {
++            val code = conversion.fiatCurrency.code
++            val value = stringResByNumber(estimate).getString(LocalContext.current)
++            Text(
++                text = if (estimate.signum() == 0) {
++                    stringResource(R.string.request_fiat_under_cent, code)
++                } else {
++                    stringResource(R.string.request_fiat_rounded, value, code)
++                },
++                modifier = Modifier.padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
++                    .heightIn(min = 48.dp).wrapContentHeight(),
++                style = ZashiTypography.textSm,
++                color = ZashiColors.Text.textSecondary,
++            )
++        } else {
++            InvalidAmountView(amount, amount.isBelowMinimum(conversion))
++        }
+@@ -91,0 +117,6 @@ internal fun RequestAmountView(
 +        state.onStartZecAmount?.let { startZecAmount ->
 +            TextButton(onClick = startZecAmount) {
 +                Text(stringResource(R.string.request_start_new_zec_amount))
 +            }
 +        }
 +
-@@ -122,7 +133 @@ private fun RequestAmountWithMainFiatView(
+@@ -122,7 +153 @@ private fun RequestAmountWithMainFiatView(
 -                    append(
 -                        if (state.exchangeRateState.currencyConversion != null) {
 -                            state.request.amountState.amount
@@ -77903,7 +77935,7 @@ index 3a3ccf0e0..24142c04e 100644
 -                        }
 -                    )
 +                    append(state.request.amountState.amount)
-@@ -142,23 +147,2 @@ private fun RequestAmountWithMainFiatView(
+@@ -142,23 +167,2 @@ private fun RequestAmountWithMainFiatView(
 -        Row(
 -            verticalAlignment = Alignment.CenterVertically
 -        ) {
@@ -77929,7 +77961,7 @@ index 3a3ccf0e0..24142c04e 100644
 -
 +        val conversion = state.exchangeRateState.currencyConversion
 +        if (conversion == null) {
-@@ -166,4 +150,3 @@ private fun RequestAmountWithMainFiatView(
+@@ -166,4 +170,3 @@ private fun RequestAmountWithMainFiatView(
 -                text = zecText,
 -                style = ZashiTypography.textLg,
 -                fontWeight = FontWeight.Medium,
@@ -77937,10 +77969,10 @@ index 3a3ccf0e0..24142c04e 100644
 +                text = stringResource(R.string.request_fiat_rate_unavailable),
 +                style = ZashiTypography.textMd,
 +                color = ZashiColors.Text.textTertiary,
-@@ -170,0 +154,2 @@ private fun RequestAmountWithMainFiatView(
+@@ -170,0 +174,2 @@ private fun RequestAmountWithMainFiatView(
 +            return@Column
 +        }
-@@ -172,7 +157,9 @@ private fun RequestAmountWithMainFiatView(
+@@ -172,7 +177,9 @@ private fun RequestAmountWithMainFiatView(
 -            Spacer(modifier = Modifier.width(10.dp))
 -
 -            Image(
@@ -77957,9 +77989,9 @@ index 3a3ccf0e0..24142c04e 100644
 +            withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
 +                append(" $ticker")
 +            }
-@@ -179,0 +167 @@ private fun RequestAmountWithMainFiatView(
+@@ -179,0 +187 @@ private fun RequestAmountWithMainFiatView(
 +        RequestConversion(zecText, ticker, onFiatPreferenceSwitch)
-@@ -215,23 +203,2 @@ private fun RequestAmountWithMainZecView(
+@@ -215,23 +223,2 @@ private fun RequestAmountWithMainZecView(
 -        Row(
 -            verticalAlignment = Alignment.CenterVertically
 -        ) {
@@ -77985,7 +78017,7 @@ index 3a3ccf0e0..24142c04e 100644
 -
 +        val rate = state.exchangeRateState.currencyConversion
 +        if (rate == null) {
-@@ -239,4 +206,3 @@ private fun RequestAmountWithMainZecView(
+@@ -239,4 +226,3 @@ private fun RequestAmountWithMainZecView(
 -                text = fiatText,
 -                style = ZashiTypography.textLg,
 -                fontWeight = FontWeight.Medium,
@@ -77993,7 +78025,7 @@ index 3a3ccf0e0..24142c04e 100644
 +                text = stringResource(R.string.request_fiat_rate_unavailable),
 +                style = ZashiTypography.textMd,
 +                color = ZashiColors.Text.textTertiary,
-@@ -243,0 +210,15 @@ private fun RequestAmountWithMainZecView(
+@@ -243,0 +230,15 @@ private fun RequestAmountWithMainZecView(
 +            return@Column
 +        }
 +        val currency = state.exchangeRateState.expectedCurrency
@@ -78009,7 +78041,7 @@ index 3a3ccf0e0..24142c04e 100644
 +        RequestConversion(fiatText, currency.code, onFiatPreferenceSwitch)
 +    }
 +}
-@@ -245,2 +226,9 @@ private fun RequestAmountWithMainZecView(
+@@ -245,2 +246,9 @@ private fun RequestAmountWithMainZecView(
 -            Spacer(modifier = Modifier.width(10.dp))
 -
 +@Composable
@@ -78021,20 +78053,20 @@ index 3a3ccf0e0..24142c04e 100644
 +            style = ZashiTypography.textLg.copy(fontWeight = FontWeight.Medium)
 +        )
 +        IconButton(onClick = onSwitch) {
-@@ -249,2 +237 @@ private fun RequestAmountWithMainZecView(
+@@ -249,2 +257 @@ private fun RequestAmountWithMainZecView(
 -                contentDescription = null,
 -                modifier = Modifier.clickable { onFiatPreferenceSwitch() }
 +                contentDescription = stringResource(R.string.request_switch_currency, currency),
-@@ -418,0 +406 @@ private fun InvalidAmountView(
+@@ -418,0 +426 @@ private fun InvalidAmountView(
 +    isBelowMinimum: Boolean,
-@@ -426 +414,2 @@ private fun InvalidAmountView(
+@@ -426 +434,2 @@ private fun InvalidAmountView(
 -                .requiredHeight(48.dp)
 +                .padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
 +                .heightIn(min = 48.dp)
-@@ -428 +417 @@ private fun InvalidAmountView(
+@@ -428 +437 @@ private fun InvalidAmountView(
 -        if (amountState.isValid == false) {
 +        if (amountState.isValid == false || isBelowMinimum) {
-@@ -437 +426,7 @@ private fun InvalidAmountView(
+@@ -437 +446,7 @@ private fun InvalidAmountView(
 -                text = stringResource(id = R.string.zecKeyboard_invalid),
 +                text = stringResource(
 +                    id = if (isBelowMinimum && amountState.currency == RequestCurrency.FIAT) {
@@ -94340,16 +94372,18 @@ index 000000000..b0066076b
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
 new file mode 100644
-index 000000000..3a4981d79
+index 000000000..5353a61f6
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,9 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="request_start_new_zec_amount">Introduce un nuevo importe en ZEC</string>
 +    <string name="request_fiat_rate_unavailable">Tipo de cambio no disponible</string>
 +    <string name="request_fiat_below_minimum">Introduce un importe equivalente al menos a 0,00005 ZEC.</string>
 +    <string name="request_switch_currency">Introducir importe en %s</string>
++    <string name="request_fiat_rounded">Importe redondeado hacia abajo. Al cambio actual, solicitas unos %1$s %2$s.</string>
++    <string name="request_fiat_under_cent">Importe redondeado hacia abajo. Solicitas menos de 0.01 %1$s.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/storage_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values-es/storage_recovery_strings.xml
 new file mode 100644
@@ -94489,16 +94523,18 @@ index 000000000..4c1712d05
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
 new file mode 100644
-index 000000000..4920e9578
+index 000000000..5402f7a41
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,9 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="request_start_new_zec_amount">Enter a new ZEC amount</string>
 +    <string name="request_fiat_rate_unavailable">Exchange rate unavailable</string>
 +    <string name="request_fiat_below_minimum">Enter a fiat amount worth at least 0.00005 ZEC.</string>
 +    <string name="request_switch_currency">Enter amount in %s</string>
++    <string name="request_fiat_rounded">Rounded down. This request is worth about %1$s %2$s at the current rate.</string>
++    <string name="request_fiat_under_cent">Rounded down. This request is worth less than 0.01 %1$s.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/storage_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values/storage_recovery_strings.xml
 new file mode 100644
@@ -124518,10 +124554,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..62d0e2d57
+index 000000000..95bbebef2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,481 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -124580,6 +124616,28 @@ index 000000000..62d0e2d57
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class RequestFiatRecoveryTest {
++    @Test
++    fun fiatRoundingNoticeUsesTheInvoiceAmountAndClearsAtAnExactRate() = runTest {
++        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
++            fun rate(price: Double) = FiatCurrencyConversion(Clock.System.now(), price, FiatCurrency.USD)
++            val conversion = rate(300.0)
++            rates.value = ExchangeRateState.Data(isLoading = false, currencyConversion = conversion, onRefresh = {})
++            amount(vm).onSwitch(RequestCurrency.FIAT)
++            amount(vm).onAmount(OnAmount.Number(1))
++            val draft = amount(vm).request.amountState
++            assertEquals(BigDecimal("0.99"), draft.roundedFiatEstimate(conversion))
++            assertNull(draft.roundedFiatEstimate(rate(100.0)))
++            assertNull(draft.roundedFiatEstimate(null))
++            assertNull(draft.roundedFiatEstimate(rate(50000.0)))
++            assertEquals(BigDecimal("0.00"), draft.copy(amount = "0.006").roundedFiatEstimate(rate(70.0)))
++            assertNull(draft.copy(amount = "0.001").roundedFiatEstimate(rate(70.0)))
++            amount(vm).onDone()
++            verify(exactly = 1) {
++                builder.invoke(any(), match { it.compareTo(BigDecimal("0.0033")) == 0 }, "")
++            }
++        }
++    }
++
 +    @Test
 +    fun switchingToZecUsesTheSameAmountAsTheFiatRequestPreview() = runTest {
 +        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->

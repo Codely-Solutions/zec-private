@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
 import java.math.BigDecimal
 import java.math.MathContext
+import java.math.RoundingMode
 
 data class Request(
     val amountState: AmountState,
@@ -34,6 +35,15 @@ data class AmountState(
         return zec.takeIf { isValid == true && it <= BigDecimal(MAX_ZCASH_SUPPLY) }
             ?.let(::floorZecAmount)
             ?.takeIf { it.signum() > 0 }
+    }
+
+    // Match the two-decimal fiat preview. Keep the invoice in exact ZEC.
+    internal fun roundedFiatEstimate(conversion: FiatCurrencyConversion?): BigDecimal? {
+        if (currency != RequestCurrency.FIAT || conversion == null) return null
+        val zec = validZecAmount(conversion) ?: return null
+        val requested = amount.toBigDecimalLocalized()?.setScale(2, RoundingMode.HALF_EVEN)
+        val estimate = conversion.fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
+        return estimate.takeIf { requested != null && it < requested }
     }
 
     internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =

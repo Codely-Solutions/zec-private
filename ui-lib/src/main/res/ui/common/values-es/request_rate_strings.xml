@@ -4,4 +4,6 @@
     <string name="request_fiat_rate_unavailable">Tipo de cambio no disponible</string>
     <string name="request_fiat_below_minimum">Introduce un importe equivalente al menos a 0,00005 ZEC.</string>
     <string name="request_switch_currency">Introducir importe en %s</string>
+    <string name="request_fiat_rounded">Importe redondeado hacia abajo. Al cambio actual, solicitas unos %1$s %2$s.</string>
+    <string name="request_fiat_under_cent">Importe redondeado hacia abajo. Solicitas menos de 0.01 %1$s.</string>
 </resources>

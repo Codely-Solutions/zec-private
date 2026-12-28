@@ -57,6 +57,28 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class RequestFiatRecoveryTest {
     @Test
+    fun fiatRoundingNoticeUsesTheInvoiceAmountAndClearsAtAnExactRate() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
+            fun rate(price: Double) = FiatCurrencyConversion(Clock.System.now(), price, FiatCurrency.USD)
+            val conversion = rate(300.0)
+            rates.value = ExchangeRateState.Data(isLoading = false, currencyConversion = conversion, onRefresh = {})
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            amount(vm).onAmount(OnAmount.Number(1))
+            val draft = amount(vm).request.amountState
+            assertEquals(BigDecimal("0.99"), draft.roundedFiatEstimate(conversion))
+            assertNull(draft.roundedFiatEstimate(rate(100.0)))
+            assertNull(draft.roundedFiatEstimate(null))
+            assertNull(draft.roundedFiatEstimate(rate(50000.0)))
+            assertEquals(BigDecimal("0.00"), draft.copy(amount = "0.006").roundedFiatEstimate(rate(70.0)))
+            assertNull(draft.copy(amount = "0.001").roundedFiatEstimate(rate(70.0)))
+            amount(vm).onDone()
+            verify(exactly = 1) {
+                builder.invoke(any(), match { it.compareTo(BigDecimal("0.0033")) == 0 }, "")
+            }
+        }
+    }
+
+    @Test
     fun switchingToZecUsesTheSameAmountAsTheFiatRequestPreview() = runTest {
         fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
             rates.value = ExchangeRateState.Data(

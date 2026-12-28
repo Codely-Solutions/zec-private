@@ -42,6 +42,8 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
+import co.electriccoin.zcash.ui.design.util.getString
+import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
 import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
@@ -65,7 +67,25 @@ internal fun RequestAmountView(
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 
         val conversion = (state.exchangeRateState as? ExchangeRateState.Data)?.currencyConversion
-        InvalidAmountView(state.request.amountState, state.request.amountState.isBelowMinimum(conversion))
+        val amount = state.request.amountState
+        val estimate = amount.roundedFiatEstimate(conversion)
+        if (estimate != null && conversion != null) {
+            val code = conversion.fiatCurrency.code
+            val value = stringResByNumber(estimate).getString(LocalContext.current)
+            Text(
+                text = if (estimate.signum() == 0) {
+                    stringResource(R.string.request_fiat_under_cent, code)
+                } else {
+                    stringResource(R.string.request_fiat_rounded, value, code)
+                },
+                modifier = Modifier.padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
+                    .heightIn(min = 48.dp).wrapContentHeight(),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textSecondary,
+            )
+        } else {
+            InvalidAmountView(amount, amount.isBelowMinimum(conversion))
+        }
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
 

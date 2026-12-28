@@ -1,6 +1,12 @@
 package co.electriccoin.zcash.ui.screen.donation
 
 import androidx.compose.runtime.Composable
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import cash.z.ecc.sdk.type.ZcashCurrency
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.screen.request.model.*
+import co.electriccoin.zcash.ui.screen.request.view.RequestView
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
@@ -19,6 +25,25 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "fiat-request-rounded", "fiat-request-exact" -> {
+            val price = if (screen == "fiat-request-rounded") 300.0 else 100.0
+            val rate = FiatCurrencyConversion(kotlin.time.Clock.System.now(), price, FiatCurrency.USD)
+            RequestView(
+                state = RequestState.Amount(
+                    request = Request(
+                        AmountState("1", RequestCurrency.FIAT, true, FiatCurrency.USD),
+                        MemoState.Valid("", 0, ""),
+                        QrCodeState("", "", ""),
+                    ),
+                    exchangeRateState = ExchangeRateState.Data(
+                        isLoading = false, currencyConversion = rate, onRefresh = {}
+                    ),
+                    zcashCurrency = ZcashCurrency.ZEC,
+                    onAmount = {}, onSwitch = {}, onBack = onBack, onDone = {}
+                ),
+                snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+            )
+        }
         "deposit-review", "deposit-fund", "sprint-mapper-crosspay", "sprint-mapper-missing", "price-normal" -> {
             val now = kotlin.time.Clock.System.now()
             val account = co.electriccoin.zcash.ui.common.model.ZodlAccount(
