@@ -2254,7 +2254,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..95b379ada
+index 000000000..063622916
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,99 @@
@@ -2308,7 +2308,7 @@ index 000000000..95b379ada
 +
 +**Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, tap **Refresh status**. If the update fails, tap **Try again**. The saved status may be out of date. Check the latest result before sending anything else.
 +
-+Under **Swap Details**, tap **More** to copy the full deposit address for your records. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
++Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
 +
 +[NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 +
@@ -5876,7 +5876,7 @@ index c8b49c833..a8f608f02 100644
 +        }
 +}
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
-index 459ac8e4e..d6e9cae44 100644
+index 459ac8e4e..4bf708f03 100644
 --- a/feature-migration/build.gradle.kts
 +++ b/feature-migration/build.gradle.kts
 @@ -6 +5,0 @@ plugins {
@@ -5887,7 +5887,13 @@ index 459ac8e4e..d6e9cae44 100644
 -    composeOptions {
 -        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
 +        unitTests.isIncludeAndroidResources = true
-@@ -87,0 +84,3 @@ dependencies {
+@@ -58,0 +55,5 @@ dependencies {
++    constraints {
++        implementation("com.google.guava:guava:${project.property("GUAVA_VERSION")}") {
++            because("Compile WorkManager awaits against the same Guava version as the wallet")
++        }
++    }
+@@ -87,0 +89,3 @@ dependencies {
 +    testImplementation(libs.robolectric)
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)

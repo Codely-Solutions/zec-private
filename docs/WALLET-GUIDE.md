@@ -48,7 +48,7 @@ Follow the instructions on the deposit screen. If you close it before sending, g
 
 **Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, tap **Refresh status**. If the update fails, tap **Try again**. The saved status may be out of date. Check the latest result before sending anything else.
 
-Under **Swap Details**, tap **More** to copy the full deposit address for your records. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
+Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
 
 [NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 
