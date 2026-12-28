@@ -530,7 +530,9 @@
     <string name="redeemGift_scan_invalid">Esta no es una tarjeta de regalo válida. Escanea el código QR de la tarjeta o copia su enlace e inténtalo de nuevo.</string>
     <string name="redeemGift_scan_externalLink">Parece que abriste una tarjeta de regalo desde otra aplicación. Para mayor seguridad y protección, escanea el código QR de la tarjeta de regalo con ZEC Private.</string>
     <string name="redeemGift_paste_title">Pega el enlace de tu tarjeta de regalo</string>
-    <string name="redeemGift_paste_subtitle">Pega el enlace que vino con tu tarjeta de regalo de Zcash. Verás el monto antes de canjearla.</string>
+    <string name="redeemGift_paste_subtitle">Cualquier persona con el enlace puede canjear el regalo. Mantenlo en privado. Verás el monto antes de canjearlo.</string>
+    <string name="redeemGift_show_link">Mostrar enlace</string>
+    <string name="redeemGift_hide_link">Ocultar enlace</string>
     <string name="redeemGift_paste_label">Enlace de la tarjeta de regalo</string>
     <string name="redeemGift_paste_placeholder">Pega el enlace aquí</string>
     <string name="redeemGift_paste_paste">Pegar</string>

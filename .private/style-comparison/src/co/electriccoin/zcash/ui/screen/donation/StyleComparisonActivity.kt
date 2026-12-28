@@ -140,6 +140,12 @@ private fun ComparisonScreens(requested: String) {
     var memoExpanded by remember { mutableStateOf(requested == "donation-message") }
     var invitationDismissed by remember { mutableStateOf(false) }
 
+    if (screen == "gift-paste") {
+        co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkView(
+            co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkState.previewPasted
+        )
+        return
+    }
     if (screen == "shield-review") {
         // Inert sample amounts. Only the production host handles actual proposals.
         val amounts = co.electriccoin.zcash.ui.common.datasource.ShieldAmounts(

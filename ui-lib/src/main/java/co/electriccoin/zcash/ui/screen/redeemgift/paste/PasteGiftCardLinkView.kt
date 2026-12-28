@@ -14,21 +14,31 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
+import co.electriccoin.zcash.ui.design.component.ZashiTextButton
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.component.ZashiTextFieldDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiTextFieldPlaceholder
@@ -127,6 +137,11 @@ private fun Content(
 @Composable
 private fun LinkField(state: PasteGiftCardLinkState) {
     val invalidHint = state.invalidHint?.getValue()
+    val populated = state.field.value.getValue().isNotEmpty()
+    var visible by remember(populated) { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose { visible = false }
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = state.fieldLabel.getValue(),
@@ -149,9 +164,10 @@ private fun LinkField(state: PasteGiftCardLinkState) {
                 },
             singleLine = true,
             placeholder = { ZashiTextFieldPlaceholder(state.placeholder) },
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions =
                 KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
+                    keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                     autoCorrectEnabled = false
                 ),
@@ -170,6 +186,11 @@ private fun LinkField(state: PasteGiftCardLinkState) {
                 )
             }
         )
+        if (populated) {
+            ZashiTextButton(onClick = { visible = !visible }) {
+                Text(stringResource(if (visible) R.string.redeemGift_hide_link else R.string.redeemGift_show_link))
+            }
+        }
         if (invalidHint != null) {
             Spacer(Modifier.height(ZashiDimensions.Spacing.spacingSm))
             Text(

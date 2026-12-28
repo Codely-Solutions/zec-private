@@ -553,7 +553,9 @@
     <string name="redeemGift_scan_invalid">This isn\'t a valid gift card. Scan the gift card\'s QR code or copy its link and try again.</string>
     <string name="redeemGift_scan_externalLink">Looks like you opened a gift card from another app. For better safety and security, scan the gift card\'s QR code with ZEC Private.</string>
     <string name="redeemGift_paste_title">Paste your gift card link</string>
-    <string name="redeemGift_paste_subtitle">Paste the link that came with your Zcash gift card. You will see the amount before you redeem it.</string>
+    <string name="redeemGift_paste_subtitle">Anyone with this link can claim the gift. Keep it private. You’ll see the amount before you redeem it.</string>
+    <string name="redeemGift_show_link">Show link</string>
+    <string name="redeemGift_hide_link">Hide link</string>
     <string name="redeemGift_paste_label">Gift card link</string>
     <string name="redeemGift_paste_placeholder">Paste link here</string>
     <string name="redeemGift_paste_paste">Paste</string>

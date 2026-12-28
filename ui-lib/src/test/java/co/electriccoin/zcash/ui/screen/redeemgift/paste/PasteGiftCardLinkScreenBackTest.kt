@@ -2,17 +2,31 @@ package co.electriccoin.zcash.ui.screen.redeemgift.paste
 
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -23,7 +37,6 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
@@ -57,6 +70,43 @@ class PasteGiftCardLinkScreenBackTest {
 
     @get:Rule(order = 1)
     val compose = createComposeRule()
+
+    @Test
+    fun linkStartsMaskedAndHidesAgainAfterPauseOrClear() {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val entry = mutableStateOf(PasteGiftCardLinkState.previewPasted)
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ZcashTheme { PasteGiftCardLinkView(entry.value) }
+            }
+        }
+        fun masked() {
+            val config = compose.onNode(hasSetTextAction()).fetchSemanticsNode().config
+            assertTrue(config.contains(SemanticsProperties.Password))
+            assertFalse(config.contains(SemanticsActions.CopyText))
+            val displayed = config[SemanticsProperties.EditableText].text
+            assertTrue(displayed.isNotEmpty() && displayed.all { it == '•' })
+        }
+        masked()
+        compose.onNodeWithText("Show link").performClick()
+        compose.onNodeWithText("Hide link").assertExists()
+        val field = compose.onNode(hasSetTextAction())
+        assertTrue(field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.contains("zgift1preview"))
+        compose.runOnIdle {
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        }
+        masked()
+        compose.onNodeWithText("Show link").performClick()
+        compose.runOnIdle { entry.value = PasteGiftCardLinkState.preview }
+        compose.onNodeWithText("Hide link").assertDoesNotExist()
+        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewInvalid }
+        masked()
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.DESTROYED }
+    }
 
     @Test
     fun systemBackUsesTheComposedActionUntilTheNextVisitIsDisplayed() {
