@@ -100304,7 +100304,7 @@ index 000000000..8cda41b73
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
-index 4e28ba3d9..018fa2b06 100644
+index 4e28ba3d9..2e7b14650 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
 @@ -5,0 +6,3 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -100331,18 +100331,20 @@ index 4e28ba3d9..018fa2b06 100644
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -38,0 +47 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
+@@ -34,0 +43 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableSharedFlow
+@@ -38,0 +48 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -39,0 +49 @@ import kotlinx.coroutines.test.resetMain
+@@ -39,0 +50 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
-@@ -42,6 +51,0 @@ import kotlinx.coroutines.test.setMain
+@@ -42,6 +52,0 @@ import kotlinx.coroutines.test.setMain
 -import kotlin.test.AfterTest
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
 -import kotlin.test.assertNotNull
 -import kotlin.test.assertNull
-@@ -70,16 +74,11 @@ class ZashiTopAppBarVMTest {
+@@ -70,16 +75,11 @@ class ZashiTopAppBarVMTest {
 -    fun spendableAccountsShowTheirOwnAvatarAndNameWithoutALabel() {
 -        listOf(zodl(isSelected = true), keystone(isSelected = true), ledger(isSelected = true)).forEach { account ->
 -            val switch = assertNotNull(vm(listOf(account)).state.value.accountSwitchState)
@@ -100370,11 +100372,11 @@ index 4e28ba3d9..018fa2b06 100644
 +                assertEquals(imageRes(icon), switch.icon)
 +                assertEquals(account.name, switch.name)
 +                assertNull(switch.subtitle)
-@@ -87,2 +86 @@ class ZashiTopAppBarVMTest {
+@@ -87,2 +87 @@ class ZashiTopAppBarVMTest {
 -        )
 -    }
 +        }
-@@ -91,3 +89,10 @@ class ZashiTopAppBarVMTest {
+@@ -91,3 +90,10 @@ class ZashiTopAppBarVMTest {
 -    fun aViewOnlyAccountShowsItsAvatarAndNameUnderTheViewOnlyLabel() {
 -        val viewOnly = viewOnly(isSelected = true)
 -        val switch = assertNotNull(vm(listOf(zodl(isSelected = false), viewOnly)).state.value.accountSwitchState)
@@ -100388,7 +100390,7 @@ index 4e28ba3d9..018fa2b06 100644
 +            assertEquals(AccountIconFixtures.viewOnlyIcon(), switch.icon)
 +            assertEquals(stringRes("Savings"), switch.name)
 +            assertEquals(VIEW_ONLY_LABEL, switch.subtitle)
-@@ -95,4 +100,11 @@ class ZashiTopAppBarVMTest {
+@@ -95,4 +101,11 @@ class ZashiTopAppBarVMTest {
 -        assertEquals(AccountIconFixtures.viewOnlyIcon(), switch.icon)
 -        assertEquals(stringRes("Savings"), switch.name)
 -        assertEquals(VIEW_ONLY_LABEL, switch.subtitle)
@@ -100404,7 +100406,7 @@ index 4e28ba3d9..018fa2b06 100644
 +            collect(bar)
 +            assertEquals(selected.name, bar.state.value.accountSwitchState?.name)
 +        }
-@@ -101,4 +113,13 @@ class ZashiTopAppBarVMTest {
+@@ -101,4 +114,13 @@ class ZashiTopAppBarVMTest {
 -    fun theSwitchShimmersUntilAnAccountIsSelected() {
 -        assertNull(vm(accounts = null).state.value.accountSwitchState)
 -        assertNull(vm(listOf(zodl(isSelected = false))).state.value.accountSwitchState)
@@ -100422,18 +100424,22 @@ index 4e28ba3d9..018fa2b06 100644
 +            assertNotNull(switch.onAccountTypeClick).invoke()
 +            verify(exactly = 1) { router.forward(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs) }
 +        }
-@@ -107 +128 @@ class ZashiTopAppBarVMTest {
+@@ -107 +129 @@ class ZashiTopAppBarVMTest {
 -    fun aViewOnlyAccountDoesNotCountAsAConnectedHardwareWallet() =
 +    fun viewOnlyAccountsOpenSettingsDirectly() =
-@@ -118,3 +139 @@ class ZashiTopAppBarVMTest {
+@@ -115,0 +138 @@ class ZashiTopAppBarVMTest {
++            collect(vm)
+@@ -118,3 +141 @@ class ZashiTopAppBarVMTest {
 -
 -            verify(exactly = 1) { navigationRouter.forward(IntegrationsArgs) }
 -            verify(exactly = 0) { navigationRouter.forward(MoreArgs) }
 +            verify(exactly = 1) { navigationRouter.forward(MoreArgs) }
-@@ -124 +143 @@ class ZashiTopAppBarVMTest {
+@@ -124 +145 @@ class ZashiTopAppBarVMTest {
 -    fun aConnectedHardwareWalletStillSkipsTheEmptyIntegrations() =
 +    fun connectedHardwareWalletsOpenTheSameSettings() =
-@@ -191 +210,32 @@ class ZashiTopAppBarVMTest {
+@@ -132,0 +154 @@ class ZashiTopAppBarVMTest {
++            collect(vm)
+@@ -191 +213,44 @@ class ZashiTopAppBarVMTest {
 -    private fun TestScope.collect(vm: ZashiTopAppBarVM) {
 +    @Test
 +    fun balanceActionMatchesItsLabelAndDoesNotQueueOrReverseStaleTaps() =
@@ -100448,7 +100454,7 @@ index 4e28ba3d9..018fa2b06 100644
 +            val loading = vm.state.value.balanceVisibilityButton
 +            assertFalse(loading.isEnabled)
 +            loading.onClick()
-+            collect(vm)
++            val collection = collect(vm)
 +            coVerify(exactly = 0) { preferences.putString(key, any()) }
 +
 +            val show = vm.state.value.balanceVisibilityButton
@@ -100462,23 +100468,35 @@ index 4e28ba3d9..018fa2b06 100644
 +            hide.onClick()
 +            hidden.value = "true"
 +            hide.onClick()
++            collection.cancel()
++            advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
++            runCurrent()
++            val delayed = MutableSharedFlow<String?>(extraBufferCapacity = 1)
++            every { preferences.observe(key) } returns delayed
++            collect(vm)
++            val resuming = vm.state.value.balanceVisibilityButton
++            assertFalse(resuming.isEnabled)
++            resuming.onClick()
++            hidden.value = "false"
++            delayed.emit(hidden.value)
++            assertEquals(hide.contentDescription, vm.state.value.balanceVisibilityButton.contentDescription)
 +            coVerify(exactly = 1) { preferences.putString(key, "false") }
 +            coVerify(exactly = 1) { preferences.putString(key, "true") }
 +        }
 +
 +    private fun TestScope.collect(vm: ZashiTopAppBarVM) =
-@@ -193 +242,0 @@ class ZashiTopAppBarVMTest {
+@@ -193 +257,0 @@ class ZashiTopAppBarVMTest {
 -    }
-@@ -197,0 +247,2 @@ class ZashiTopAppBarVMTest {
+@@ -197,0 +262,2 @@ class ZashiTopAppBarVMTest {
 +        provider: StandardPreferenceProvider = mockk(relaxed = true),
 +        current: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
-@@ -201 +252 @@ class ZashiTopAppBarVMTest {
+@@ -201 +267 @@ class ZashiTopAppBarVMTest {
 -                every { observe() } returns MutableStateFlow(accounts)
 +                every { observe() } returns current
-@@ -203 +254 @@ class ZashiTopAppBarVMTest {
+@@ -203 +269 @@ class ZashiTopAppBarVMTest {
 -        standardPreferenceProvider = mockk(relaxed = true),
 +        standardPreferenceProvider = provider,
-@@ -205,9 +255,0 @@ class ZashiTopAppBarVMTest {
+@@ -205,9 +270,0 @@ class ZashiTopAppBarVMTest {
 -        getVersionInfo =
 -            mockk<GetVersionInfoProvider> {
 -                every { this@mockk() } returns
@@ -100734,6 +100752,62 @@ index 000000000..27d8944ed
 +        assertEquals(2, owners.size)
 +        assertEquals(null, paste.take(value.value))
 +    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt
+new file mode 100644
+index 000000000..e61b6f352
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt
+@@ -0,0 +1,50 @@
++package co.electriccoin.zcash.ui.common.compose
++
++import android.content.ClipDescription
++import androidx.compose.foundation.text.selection.SelectionContainer
++import androidx.compose.material3.Text
++import androidx.compose.ui.input.key.Key
++import androidx.compose.ui.platform.Clipboard
++import androidx.compose.ui.platform.LocalClipboard
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.longClick
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performKeyInput
++import androidx.compose.ui.test.performTouchInput
++import androidx.compose.ui.test.pressKey
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
++import org.junit.Rule
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class WalletClipboardTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun selectingWalletTextMarksTheOutgoingClipSensitive() =
++        runTest {
++            lateinit var system: Clipboard
++            compose.setContent {
++                system = LocalClipboard.current
++                SelectionContainer { Text("12345") }
++            }
++            val value = compose.onNodeWithText("12345")
++            value.performTouchInput { longClick() }
++            value.performKeyInput {
++                keyDown(Key.CtrlLeft)
++                pressKey(Key.C)
++                keyUp(Key.CtrlLeft)
++            }
++            compose.waitForIdle()
++            val copied = assertNotNull(system.getClipEntry()).clipData
++            assertEquals("12345", copied.getItemAt(0).text.toString())
++            assertTrue(copied.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
++        }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletRecentsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletRecentsTest.kt
 new file mode 100644

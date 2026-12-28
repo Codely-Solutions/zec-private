@@ -1,0 +1,50 @@
+package co.electriccoin.zcash.ui.common.compose
+
+import android.content.ClipDescription
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WalletClipboardTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun selectingWalletTextMarksTheOutgoingClipSensitive() =
+        runTest {
+            lateinit var system: Clipboard
+            compose.setContent {
+                system = LocalClipboard.current
+                SelectionContainer { Text("12345") }
+            }
+            val value = compose.onNodeWithText("12345")
+            value.performTouchInput { longClick() }
+            value.performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(Key.C)
+                keyUp(Key.CtrlLeft)
+            }
+            compose.waitForIdle()
+            val copied = assertNotNull(system.getClipEntry()).clipData
+            assertEquals("12345", copied.getItemAt(0).text.toString())
+            assertTrue(copied.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+        }
+}

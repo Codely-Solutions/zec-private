@@ -40,6 +40,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -134,6 +135,7 @@ class ZashiTopAppBarVMTest {
                     navigationRouter = navigationRouter,
                 )
 
+            collect(vm)
             val moreButton = vm.state.value.moreButton
             moreButton.onClick()
             verify(exactly = 1) { navigationRouter.forward(MoreArgs) }
@@ -149,6 +151,7 @@ class ZashiTopAppBarVMTest {
                     navigationRouter = navigationRouter,
                 )
 
+            collect(vm)
             val moreButton = vm.state.value.moreButton
             moreButton.onClick()
 
@@ -220,7 +223,7 @@ class ZashiTopAppBarVMTest {
             val loading = vm.state.value.balanceVisibilityButton
             assertFalse(loading.isEnabled)
             loading.onClick()
-            collect(vm)
+            val collection = collect(vm)
             coVerify(exactly = 0) { preferences.putString(key, any()) }
 
             val show = vm.state.value.balanceVisibilityButton
@@ -234,6 +237,18 @@ class ZashiTopAppBarVMTest {
             hide.onClick()
             hidden.value = "true"
             hide.onClick()
+            collection.cancel()
+            advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
+            runCurrent()
+            val delayed = MutableSharedFlow<String?>(extraBufferCapacity = 1)
+            every { preferences.observe(key) } returns delayed
+            collect(vm)
+            val resuming = vm.state.value.balanceVisibilityButton
+            assertFalse(resuming.isEnabled)
+            resuming.onClick()
+            hidden.value = "false"
+            delayed.emit(hidden.value)
+            assertEquals(hide.contentDescription, vm.state.value.balanceVisibilityButton.contentDescription)
             coVerify(exactly = 1) { preferences.putString(key, "false") }
             coVerify(exactly = 1) { preferences.putString(key, "true") }
         }
