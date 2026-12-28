@@ -100297,7 +100297,7 @@ index 000000000..8cda41b73
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
-index 4e28ba3d9..937052d70 100644
+index 4e28ba3d9..579e4bdbe 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -100367,7 +100367,7 @@ index 4e28ba3d9..937052d70 100644
 +            assertFalse(loading.isEnabled)
 +            loading.onClick()
 +            collect(vm)
-+            coVerify(exactly = 0) { preferences.putString(any(), any()) }
++            coVerify(exactly = 0) { preferences.putString(key, any()) }
 +
 +            val show = vm.state.value.balanceVisibilityButton
 +            assertTrue(show.isEnabled)

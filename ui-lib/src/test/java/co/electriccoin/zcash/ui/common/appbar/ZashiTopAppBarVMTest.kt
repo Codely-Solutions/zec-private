@@ -206,7 +206,7 @@ class ZashiTopAppBarVMTest {
             assertFalse(loading.isEnabled)
             loading.onClick()
             collect(vm)
-            coVerify(exactly = 0) { preferences.putString(any(), any()) }
+            coVerify(exactly = 0) { preferences.putString(key, any()) }
 
             val show = vm.state.value.balanceVisibilityButton
             assertTrue(show.isEnabled)
