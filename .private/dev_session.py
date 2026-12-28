@@ -333,6 +333,27 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
         idle_start = clock()
 
 
+def wait_for_admission(action, clock=time.monotonic, sleep=time.sleep):
+    """Retry only a busy guard lock before this operation takes ownership."""
+    deadline = clock() + 90
+    admitted = False
+
+    def mark_admitted(*_):
+        nonlocal admitted
+        admitted = True
+
+    while True:
+        try:
+            return action(mark_admitted)
+        except ValueError as exc:
+            if admitted or str(exc) != 'Another guarded job or cleanup holds admission':
+                raise
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise
+            sleep(min(3, remaining))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('manifest', type=Path)
@@ -368,7 +389,9 @@ def main():
             with (recovery/log.name).open('xb') as output:
                 output.write(log.read_bytes()[-1048576:])
         return {'retained': 'Per-operation source/config bindings, reports and bounded interrupted logs'}
-    result = guard.run(spec, state, args.policy, finalize=retain_interrupted)
+    result = wait_for_admission(
+        lambda admitted: guard.run(spec, state, args.policy, prepare=admitted, finalize=retain_interrupted)
+    )
     write_once(args.evidence/'session.json', result)
     shared = state/('receipt-'+result['job']+'.json')
     archived = args.evidence/'guard-receipt.json'
@@ -376,10 +399,13 @@ def main():
     if result['accepted']:
         write_once(args.evidence/'guard-verified.json', guard.verify(shared))
     if result['cleanupComplete'] and not result['ownedSurvivors']:
-        if shared.read_bytes() != archived.read_bytes():
-            raise ValueError('Archived guard receipt mismatch')
-        with guard.lock(state):
-            shared.unlink()
+        def retire_receipt(admitted):
+            with guard.lock(state):
+                admitted()
+                if shared.read_bytes() != archived.read_bytes():
+                    raise ValueError('Archived guard receipt mismatch')
+                shared.unlink()
+        wait_for_admission(retire_receipt)
     return 0 if result['accepted'] else 1
 
 

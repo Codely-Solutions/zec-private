@@ -9,6 +9,41 @@ from unittest import mock
 import dev_session as session
 
 
+class AdmissionTest(unittest.TestCase):
+    busy = 'Another guarded job or cleanup holds admission'
+
+    def test_contention_before_admission_runs_work_once(self):
+        attempts = []
+        def run(admitted):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise ValueError(self.busy)
+            admitted(Path('job'))
+            return 'done'
+        delays = []
+        self.assertEqual(session.wait_for_admission(run, lambda: 0, delays.append), 'done')
+        self.assertEqual(delays, [3])
+        self.assertEqual(len(attempts), 2)
+
+    def test_contention_is_bounded_and_drift_is_immediate(self):
+        delays = []
+        busy = mock.Mock(side_effect=ValueError(self.busy))
+        with self.assertRaisesRegex(ValueError, 'holds admission'):
+            session.wait_for_admission(busy, lambda: sum(delays), delays.append)
+        self.assertEqual(sum(delays), 90)
+        drift = mock.Mock(side_effect=ValueError('configuration drift'))
+        with self.assertRaisesRegex(ValueError, 'configuration drift'):
+            session.wait_for_admission(drift, sleep=self.fail)
+        drift.assert_called_once()
+
+    def test_busy_error_after_admission_cannot_replay_work(self):
+        def run(admitted):
+            admitted()
+            raise ValueError(self.busy)
+        with self.assertRaisesRegex(ValueError, 'holds admission'):
+            session.wait_for_admission(run, sleep=self.fail)
+
+
 class SessionTest(unittest.TestCase):
     @unittest.skipUnless(session.os.name == 'nt', 'Windows selector sockets')
     def test_java_socket_fallback_preserves_existing_child_options_and_keeps_directory_absent(self):

@@ -2,6 +2,8 @@
 
 Use [dev_session.py](dev_session.py) for related compilation/unit checks, with the existing Windows resource guard and [development-policy.json](development-policy.json). Keep a source checkout, Gradle project cache and incremental outputs at stable paths until the bounded session ends. SDK/JDK/dependency caches remain managed separately. Release preparation continues to use the release workflow.
 
+If another task holds the guard lock, the runner waits up to 90 seconds for admission. The same limit applies when retiring the archived receipt. An admitted operation never restarts automatically. Interrupted jobs and configuration drift still require reconciliation.
+
 ## Run related checks
 
 Write one task-owned manifest. `source` is an absolute repository path; each operation selects a full committed source SHA. Parameters are non-secret development inputs. For a change headed to release, include release-scoped Detekt alongside the first focused JVM tests in one Gradle invocation, before preview builds or hosted dispatch. Use the same release analysis script as hosted preflight. Example structure:
