@@ -84969,7 +84969,7 @@ index 22fac8c3b..df1630dfb 100644
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..f7e5a0b34 100644
+index a874453ef..9676debcc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -15,0 +16 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
@@ -85017,7 +85017,7 @@ index a874453ef..f7e5a0b34 100644
 @@ -74,2 +91,24 @@ class SwapDetailVM(
 -                            onClick = ::onCopyDepositAddressClick
 -                        ),
-+                            onClick = copyAddress(saved.depositAddress, deposit = true),
++                            onClick = copyDisplayed(saved.depositAddress),
 +                        )
 +                    },
 +                    minimumDeposit = swapData.status?.takeIf { swapData.error == null }?.let { report ->
@@ -85089,14 +85089,14 @@ index a874453ef..f7e5a0b34 100644
 +                            label = stringRes(R.string.private_explorer_deposit, status.originAsset.chainName),
 +                            testnet = testnet,
 +                            router = navigationRouter,
-+                            copy = ::copySwapId,
++                            copy = ::copyDisplayed,
 +                        ) + co.electriccoin.zcash.ui.screen.transactiondetail.explorerLinks(
 +                            chain = status.destinationAsset.blockchain.chainTicker,
 +                            ids = status.destinationTransactionIds,
 +                            label = stringRes(R.string.private_explorer_destination, status.destinationAsset.chainName),
 +                            testnet = testnet,
 +                            router = navigationRouter,
-+                            copy = ::copySwapId,
++                            copy = ::copyDisplayed,
 +                        )
 +                    }.orEmpty(),
 +                    refundedAmount = swapData.refundRow(),
@@ -85143,7 +85143,7 @@ index a874453ef..f7e5a0b34 100644
 -                    null
 -                }
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-+            onClick = destinationAddress?.let { address -> copyAddress(address) }
++            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
 @@ -164,0 +227,14 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
@@ -85233,24 +85233,17 @@ index a874453ef..f7e5a0b34 100644
 +            null -> null
 +        }
 +
-@@ -220 +330,27 @@ class SwapDetailVM(
+@@ -220 +330,20 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
-+    private fun copySwapId(id: String): () -> Unit = object : () -> Unit {
-+        override fun invoke() {
-+            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-+            val displayed = state.value?.explorerLinks?.any { it.onCopy === this } == true
-+            if (viewModelScope.isActive && displayed) copyToClipboard(id)
-+        }
-+    }
-+
-+    private fun copyAddress(address: String, deposit: Boolean = false): () -> Unit = object : () -> Unit {
++    private fun copyDisplayed(value: String): () -> Unit = object : () -> Unit {
 +        override fun invoke() {
 +            val current = state.value ?: return
 +            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-+            val row = if (deposit) current.depositTo else current.recipient
-+            if (viewModelScope.isActive && row?.onClick === this) copyToClipboard(address)
++            val displayed = current.depositTo?.onClick === this || current.recipient.onClick === this ||
++                current.explorerLinks.any { it.onCopy === this }
++            if (viewModelScope.isActive && displayed) copyToClipboard(value)
 +        }
 +    }
 +}
@@ -85262,7 +85255,7 @@ index a874453ef..f7e5a0b34 100644
 +    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
 +    else -> null
 +}
-@@ -222 +358,8 @@ class SwapDetailVM(
+@@ -222 +351,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -88674,7 +88667,7 @@ index 13b042bd7..442251b7c 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..0fb4fdde3 100644
+index ad8bc8549..d8f84f939 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -17,0 +18,2 @@ import co.electriccoin.zcash.ui.R
@@ -88697,7 +88690,7 @@ index ad8bc8549..0fb4fdde3 100644
 +                        ),
 +                        status = state.status,
 +                        pendingLabel = state.pendingLabel,
-@@ -66,11 +76,11 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -66,11 +76,12 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -            ZashiHorizontalDivider(thickness = 2.dp)
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
@@ -88718,29 +88711,30 @@ index ad8bc8549..0fb4fdde3 100644
 +                            title = stringRes(co.electriccoin.zcash.ui.design.R.string.private_past_deposit),
 +                            message = state.depositAddress,
 +                        ),
++                    stacked = true,
 +                )
 +            }
-@@ -83 +93,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -83 +94,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status == SwapStatus.REFUNDED) {
 +                    SwapTransactionIds(links)
 +                    if (state.refundedAmount != null) {
-@@ -90 +101 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -90 +102 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                    message = state.refundedAmount?.withStyle(),
 +                                    message = state.refundedAmount.withStyle(),
-@@ -94 +105 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -94 +106 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status != SwapStatus.REFUNDED) {
 +                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
-@@ -123 +134 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -123 +135 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                title = stringRes(R.string.swapAndPay_totalFees),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -170,0 +182,6 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -170,0 +183,6 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
 +                ZashiButton(state = it, modifier = Modifier.fillMaxWidth())
 +            }
 +        }
-@@ -191 +207,0 @@ private fun Preview() =
+@@ -191 +208,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 index 4dc191b75..c21b7c20a 100644

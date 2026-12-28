@@ -82,6 +82,7 @@ fun SendSwap(
                             title = stringRes(co.electriccoin.zcash.ui.design.R.string.private_past_deposit),
                             message = state.depositAddress,
                         ),
+                    stacked = true,
                 )
             }
             AnimatedVisibility(

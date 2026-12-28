@@ -88,7 +88,7 @@ class SwapDetailVM(
                             title = stringRes(R.string.private_past_deposit),
                             message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
                             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = copyAddress(saved.depositAddress, deposit = true),
+                            onClick = copyDisplayed(saved.depositAddress),
                         )
                     },
                     minimumDeposit = swapData.status?.takeIf { swapData.error == null }?.let { report ->
@@ -161,14 +161,14 @@ class SwapDetailVM(
                             label = stringRes(R.string.private_explorer_deposit, status.originAsset.chainName),
                             testnet = testnet,
                             router = navigationRouter,
-                            copy = ::copySwapId,
+                            copy = ::copyDisplayed,
                         ) + co.electriccoin.zcash.ui.screen.transactiondetail.explorerLinks(
                             chain = status.destinationAsset.blockchain.chainTicker,
                             ids = status.destinationTransactionIds,
                             label = stringRes(R.string.private_explorer_destination, status.destinationAsset.chainName),
                             testnet = testnet,
                             router = navigationRouter,
-                            copy = ::copySwapId,
+                            copy = ::copyDisplayed,
                         )
                     }.orEmpty(),
                     refundedAmount = swapData.refundRow(),
@@ -204,7 +204,7 @@ class SwapDetailVM(
             title = stringRes(R.string.swapAndPay_recipient),
             message = destinationAddress?.let { stringResByAddress(it) },
             trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
-            onClick = destinationAddress?.let { address -> copyAddress(address) }
+            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
         )
     }
 
@@ -329,20 +329,13 @@ class SwapDetailVM(
 
     internal var captureDetailVisit: HistoryVisit? = null
 
-    private fun copySwapId(id: String): () -> Unit = object : () -> Unit {
-        override fun invoke() {
-            if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-            val displayed = state.value?.explorerLinks?.any { it.onCopy === this } == true
-            if (viewModelScope.isActive && displayed) copyToClipboard(id)
-        }
-    }
-
-    private fun copyAddress(address: String, deposit: Boolean = false): () -> Unit = object : () -> Unit {
+    private fun copyDisplayed(value: String): () -> Unit = object : () -> Unit {
         override fun invoke() {
             val current = state.value ?: return
             if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
-            val row = if (deposit) current.depositTo else current.recipient
-            if (viewModelScope.isActive && row?.onClick === this) copyToClipboard(address)
+            val displayed = current.depositTo?.onClick === this || current.recipient.onClick === this ||
+                current.explorerLinks.any { it.onCopy === this }
+            if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
 }
