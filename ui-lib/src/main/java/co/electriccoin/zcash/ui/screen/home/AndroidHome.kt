@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.screen.donation.HomeDonationInvitation
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.screen.donation.DonationArgs
 import org.koin.compose.koinInject
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,9 +57,10 @@ internal fun AndroidHome() {
         canDismiss = state != null,
     ) {
         state?.let {
-            val update = rememberAppUpdateNotice(blocked = seedMismatch || it.message != null || !it.isSyncComplete)
+            val blocked = seedMismatch || it.blocksNotices(LocalBalancesAvailable.current)
+            val update = rememberAppUpdateNotice(blocked = blocked)
             val support = rememberHomeDonationSupport(
-                blocked = seedMismatch || it.message != null || !it.isSyncComplete || update != null,
+                blocked = blocked || update != null,
                 onDonate = { donationRouter.forward(DonationArgs()) },
             )
             HomeView(
@@ -77,3 +79,6 @@ internal fun AndroidHome() {
 @Serializable
 @Suppress("MatchingDeclarationName")
 object HomeArgs
+
+internal fun HomeState.blocksNotices(balancesVisible: Boolean): Boolean =
+    !isSyncComplete || message.forDisplay(balancesVisible) != null

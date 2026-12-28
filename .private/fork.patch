@@ -58691,13 +58691,18 @@ index cb0d758f8..2d7851262 100644
 +            GiftDestination(address, permits)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
-index 4e62574ff..f222f6528 100644
+index 4e62574ff..2def3f937 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
-@@ -32 +32 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.zcash.preference.StandardPreferenceProvider
+@@ -32 +33 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 -import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.transformLatest
-@@ -42,0 +43,17 @@ import kotlin.time.Instant
+@@ -34,0 +36,2 @@ import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.emitAll
++import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+@@ -42,0 +46,17 @@ import kotlin.time.Instant
 +// Delay only the banner. A disconnected wallet must never show the preceding action during the grace period.
 +@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 +internal fun Flow<HomeMessageData?>.withDisconnectGrace(): Flow<HomeMessageData?> =
@@ -58715,20 +58720,28 @@ index 4e62574ff..f222f6528 100644
 +        }
 +    }
 +
-@@ -84,2 +101,2 @@ class GetHomeMessageUseCase(
+@@ -53,0 +74 @@ class GetHomeMessageUseCase(
++    private val preferences: StandardPreferenceProvider,
+@@ -60 +81,4 @@ class GetHomeMessageUseCase(
+-                    observeRuntimeMessage(),
++                    observeRuntimeMessage().combine(flow {
++                        emit(true)
++                        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
++                    }) { runtime, hidden -> runtime.forHomePriority(hidden) },
+@@ -84,2 +108,2 @@ class GetHomeMessageUseCase(
 -                    .filterNotNull()
 -                    .map { it.status }
 +                    .map { it?.status }
 +                    .distinctUntilChanged()
-@@ -87,0 +105 @@ class GetHomeMessageUseCase(
+@@ -87,0 +112 @@ class GetHomeMessageUseCase(
 +                            null,
-@@ -89 +107 @@ class GetHomeMessageUseCase(
+@@ -89 +114 @@ class GetHomeMessageUseCase(
 -                            Synchronizer.Status.INITIALIZING -> emptyFlow()
 +                            Synchronizer.Status.INITIALIZING -> flowOf(null)
-@@ -98 +116 @@ class GetHomeMessageUseCase(
+@@ -98 +123 @@ class GetHomeMessageUseCase(
 -        }.debounce(1.seconds)
 +        }.withDisconnectGrace()
-@@ -106,18 +124,6 @@ class GetHomeMessageUseCase(
+@@ -106,18 +131,6 @@ class GetHomeMessageUseCase(
 -            when {
 -                account == null || transparentBalance == null -> {
 -                    flowOf(null)
@@ -58753,6 +58766,11 @@ index 4e62574ff..f222f6528 100644
 +            val owner = account.sdkAccount.accountUuid
 +            messageAvailabilityDataSource.canShowShieldMessage(owner).map { allowed ->
 +                if (allowed) HomeMessageData.ShieldFunds(transparentBalance, owner) else null
+@@ -377,0 +391,4 @@ internal fun syncingMessageFor(
++
++// A hidden offer must not displace another eligible notice or enter the shown-message cache.
++internal fun RuntimeMessage?.forHomePriority(hidden: Boolean): RuntimeMessage? =
++    takeUnless { hidden && it is HomeMessageData.ShieldFunds }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardBalanceUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardBalanceUseCase.kt
 index a30420f60..303434319 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardBalanceUseCase.kt
@@ -72822,10 +72840,10 @@ index c7a9b6193..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
-index 627591300..838bdbceb 100644
+index 627591300..14584f155 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
-@@ -4,0 +5,7 @@ package co.electriccoin.zcash.ui.screen.home
+@@ -4,0 +5,8 @@ package co.electriccoin.zcash.ui.screen.home
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.BindShieldVisit
 +import co.electriccoin.zcash.ui.screen.donation.rememberHomeDonationSupport
 +import co.electriccoin.zcash.ui.screen.donation.DonationShortcut
@@ -72833,18 +72851,19 @@ index 627591300..838bdbceb 100644
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.screen.donation.DonationArgs
 +import org.koin.compose.koinInject
-@@ -9,0 +17 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -9,0 +18 @@ import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -15,0 +24,2 @@ import org.koin.core.parameter.parametersOf
+@@ -15,0 +25,2 @@ import org.koin.core.parameter.parametersOf
 +import co.electriccoin.zcash.ui.screen.updates.AndroidAppUpdateNotice
 +import co.electriccoin.zcash.ui.screen.updates.rememberAppUpdateNotice
-@@ -18,0 +29,3 @@ internal fun AndroidHome() {
+@@ -18,0 +30,3 @@ internal fun AndroidHome() {
 +    val donationRouter = koinInject<NavigationRouter>()
 +    val synchronizer = koinInject<SynchronizerProvider>()
 +    val seedMismatch by synchronizer.isSeedMismatch.collectAsStateWithLifecycle()
-@@ -31,0 +45 @@ internal fun AndroidHome() {
+@@ -31,0 +46 @@ internal fun AndroidHome() {
 +    BindShieldVisit(homeVM.shieldVisit)
-@@ -39,7 +53,21 @@ internal fun AndroidHome() {
+@@ -39,7 +54,22 @@ internal fun AndroidHome() {
 -    state?.let {
 -        HomeView(
 -            appBarState = appBarState,
@@ -72858,9 +72877,10 @@ index 627591300..838bdbceb 100644
 +        canDismiss = state != null,
 +    ) {
 +        state?.let {
-+            val update = rememberAppUpdateNotice(blocked = seedMismatch || it.message != null || !it.isSyncComplete)
++            val blocked = seedMismatch || it.blocksNotices(LocalBalancesAvailable.current)
++            val update = rememberAppUpdateNotice(blocked = blocked)
 +            val support = rememberHomeDonationSupport(
-+                blocked = seedMismatch || it.message != null || !it.isSyncComplete || update != null,
++                blocked = blocked || update != null,
 +                onDonate = { donationRouter.forward(DonationArgs()) },
 +            )
 +            HomeView(
@@ -72873,10 +72893,14 @@ index 627591300..838bdbceb 100644
 +                updateNotice = update?.let { release -> { AndroidAppUpdateNotice(release) } },
 +            )
 +        }
-@@ -49,0 +78 @@ internal fun AndroidHome() {
+@@ -49,0 +80 @@ internal fun AndroidHome() {
 +@Suppress("MatchingDeclarationName")
+@@ -50,0 +82,3 @@ object HomeArgs
++
++internal fun HomeState.blocksNotices(balancesVisible: Boolean): Boolean =
++    !isSyncComplete || message.forDisplay(balancesVisible) != null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
-index 318b99d8a..3906f2862 100644
+index 318b99d8a..060b6baa2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
 @@ -18,0 +19 @@ import androidx.compose.runtime.getValue
@@ -72889,13 +72913,17 @@ index 318b99d8a..3906f2862 100644
 +    val visible = LocalBalancesAvailable.current
 +    // Discard outgoing content immediately on privacy changes, including during an exit animation.
 +    key(visible) {
-+        AnimatedHomeMessage(state.takeUnless { !visible && it is ShieldFundsMessageState }, modifier)
++        AnimatedHomeMessage(state.forDisplay(visible), modifier)
 +    }
 +}
 +
 +@Suppress("MagicNumber", "CyclomaticComplexMethod")
 +@Composable
 +private fun AnimatedHomeMessage(state: HomeMessageState?, modifier: Modifier) {
+@@ -292,0 +304,3 @@ interface HomeMessageState
++internal fun HomeMessageState?.forDisplay(balancesVisible: Boolean): HomeMessageState? =
++    takeUnless { !balancesVisible && it is ShieldFundsMessageState }
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt
 index 965e55926..61e4d1950 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt
@@ -109142,6 +109170,31 @@ index 1e55b67e9..71406d03a 100644
 +            graph.close()
 +        }
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
+index 37c42dc16..36b3a521e 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseShieldEligibilityTest.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.common.repository.HomeMessageData
+@@ -9,0 +11 @@ import kotlin.test.Test
++import kotlin.test.assertEquals
+@@ -35,0 +38,16 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
++    @Test
++    fun hiddenOfferCannotDisplaceTorSetupOrSuppressAnError() {
++        val offer = HomeMessageData.ShieldFunds(SHIELDABLE, sdkAccount.accountUuid)
++        assertEquals(offer, offer.forHomePriority(false))
++        assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true))
++        val notice = createHomeMessage(
++            runtimeMessage = offer.forHomePriority(true),
++            backup = WalletBackupData.Unavailable,
++            isTorVisible = true,
++            isCurrencyConversionEnabled = false,
++            isCoinholderPollingVisible = false,
++            isCrashReportingVisible = false,
++        )
++        assertEquals(HomeMessageData.EnableTor, notice)
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 index 40bfe60a6..4acd7feb7 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
@@ -118809,10 +118862,10 @@ index 000000000..f3d5ffea7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
 new file mode 100644
-index 000000000..4108ec7b6
+index 000000000..97412b02c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,88 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -118884,6 +118937,15 @@ index 000000000..4108ec7b6
 +        visible.value = false
 +        compose.onNodeWithText("Funds available", substring = true, useUnmergedTree = true).assertDoesNotExist()
 +        compose.onNodeWithText("Keep ZEC Private open", substring = true).assertIsDisplayed()
++    }
++
++    @Test
++    fun hiddenShieldOfferDoesNotSuppressOtherwiseEligibleNotices() {
++        val home = HomeState.preview.copy(message = ShieldFundsMessageState(stringRes("Funds"), null) {})
++        assertEquals(false, home.blocksNotices(balancesVisible = false))
++        assertEquals(true, home.blocksNotices(balancesVisible = true))
++        assertEquals(true, home.copy(isSyncComplete = false).blocksNotices(balancesVisible = false))
++        assertEquals(true, HomeState.preview.blocksNotices(balancesVisible = false))
 +    }
 +
 +    private fun assertShieldAbsent() {

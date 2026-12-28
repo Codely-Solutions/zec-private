@@ -77,7 +77,7 @@ fun HomeMessage(
     val visible = LocalBalancesAvailable.current
     // Discard outgoing content immediately on privacy changes, including during an exit animation.
     key(visible) {
-        AnimatedHomeMessage(state.takeUnless { !visible && it is ShieldFundsMessageState }, modifier)
+        AnimatedHomeMessage(state.forDisplay(visible), modifier)
     }
 }
 
@@ -300,6 +300,9 @@ private fun AnimatedHomeMessage(state: HomeMessageState?, modifier: Modifier) {
 }
 
 interface HomeMessageState
+
+internal fun HomeMessageState?.forDisplay(balancesVisible: Boolean): HomeMessageState? =
+    takeUnless { !balancesVisible && it is ShieldFundsMessageState }
 
 @Suppress("MagicNumber")
 @Composable

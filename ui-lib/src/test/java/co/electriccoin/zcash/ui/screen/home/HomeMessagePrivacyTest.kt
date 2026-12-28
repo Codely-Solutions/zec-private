@@ -71,6 +71,15 @@ class HomeMessagePrivacyTest {
         compose.onNodeWithText("Keep ZEC Private open", substring = true).assertIsDisplayed()
     }
 
+    @Test
+    fun hiddenShieldOfferDoesNotSuppressOtherwiseEligibleNotices() {
+        val home = HomeState.preview.copy(message = ShieldFundsMessageState(stringRes("Funds"), null) {})
+        assertEquals(false, home.blocksNotices(balancesVisible = false))
+        assertEquals(true, home.blocksNotices(balancesVisible = true))
+        assertEquals(true, home.copy(isSyncComplete = false).blocksNotices(balancesVisible = false))
+        assertEquals(true, HomeState.preview.blocksNotices(balancesVisible = false))
+    }
+
     private fun assertShieldAbsent() {
         for (text in listOf("Unshielded Balance", "Public funds", "Shield")) {
             compose.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()

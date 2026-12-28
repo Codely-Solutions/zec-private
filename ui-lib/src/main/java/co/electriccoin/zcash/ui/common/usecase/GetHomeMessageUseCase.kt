@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
+import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -68,13 +71,17 @@ class GetHomeMessageUseCase(
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
     private val migrationHomeMessageSource: MigrationHomeMessageSource,
     private val votingHomeMessageSource: VotingHomeMessageSource,
+    private val preferences: StandardPreferenceProvider,
 ) {
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun observe(): Flow<HomeMessageData?> =
         channelFlow {
             val messages =
                 combine(
-                    observeRuntimeMessage(),
+                    observeRuntimeMessage().combine(flow {
+                        emit(true)
+                        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
+                    }) { runtime, hidden -> runtime.forHomePriority(hidden) },
                     walletBackupMessageUseCase.observe(),
                     observeIsTorMessageVisible(),
                     observeIsExchangeRateMessageVisible(),
@@ -381,3 +388,7 @@ internal fun syncingMessageFor(
         }
     }
 }
+
+// A hidden offer must not displace another eligible notice or enter the shown-message cache.
+internal fun RuntimeMessage?.forHomePriority(hidden: Boolean): RuntimeMessage? =
+    takeUnless { hidden && it is HomeMessageData.ShieldFunds }

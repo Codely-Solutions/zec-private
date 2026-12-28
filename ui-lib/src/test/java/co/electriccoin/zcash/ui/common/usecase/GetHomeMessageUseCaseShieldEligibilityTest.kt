@@ -6,7 +6,9 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -31,6 +33,22 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
     fun aViewOnlyAccountIsNeverOfferedShielding() {
         assertFalse(isShieldFundsMessageEligible(viewOnly(SHIELDABLE)))
         assertFalse(isShieldFundsMessageEligible(viewOnly(DUST)))
+    }
+
+    @Test
+    fun hiddenOfferCannotDisplaceTorSetupOrSuppressAnError() {
+        val offer = HomeMessageData.ShieldFunds(SHIELDABLE, sdkAccount.accountUuid)
+        assertEquals(offer, offer.forHomePriority(false))
+        assertEquals(HomeMessageData.Disconnected, HomeMessageData.Disconnected.forHomePriority(true))
+        val notice = createHomeMessage(
+            runtimeMessage = offer.forHomePriority(true),
+            backup = WalletBackupData.Unavailable,
+            isTorVisible = true,
+            isCurrencyConversionEnabled = false,
+            isCoinholderPollingVisible = false,
+            isCrashReportingVisible = false,
+        )
+        assertEquals(HomeMessageData.EnableTor, notice)
     }
 
     private fun zodl(transparent: Zatoshi) =
