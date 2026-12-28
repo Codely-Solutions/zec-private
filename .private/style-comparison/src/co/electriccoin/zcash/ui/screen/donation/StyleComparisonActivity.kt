@@ -275,7 +275,7 @@ private fun ComparisonScreens(requested: String) {
                     supportInvitation = if (support.showInvitation) ({ HomeDonationInvitation(support) }) else null,
                     updateNotice = if (screen == "home-update" && !invitationDismissed) ({
                         co.electriccoin.zcash.ui.screen.updates.AppUpdateNotice(
-                            tag = "v3.19.0-private.17", onOpen = {},
+                            tag = "1.2.3", onOpen = {},
                             onDismiss = { invitationDismissed = true },
                         )
                     }) else null,

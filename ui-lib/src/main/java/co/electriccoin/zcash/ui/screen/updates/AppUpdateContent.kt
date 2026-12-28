@@ -2,7 +2,7 @@ package co.electriccoin.zcash.ui.screen.updates
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +37,7 @@ internal fun AppUpdateContent(
             current -> Text(stringResource(R.string.private_updates_current))
         }
         if (availableTag != null) {
-            ZashiButton(text = stringResource(R.string.private_updates_view), onClick = onOpenRelease)
+            ZashiButton(text = stringResource(R.string.private_updates_github), onClick = onOpenRelease)
         }
         ZashiTextButton(onClick = onCheck, enabled = !checking) {
             Text(stringResource(R.string.private_updates_check))
@@ -55,7 +55,7 @@ internal fun AppUpdateNotice(tag: String, onOpen: () -> Unit, onDismiss: () -> U
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(stringResource(R.string.private_updates_available, tag), style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ZashiButton(text = stringResource(R.string.private_updates_view), onClick = onOpen)
             ZashiTextButton(onClick = onDismiss) { Text(stringResource(R.string.private_updates_dismiss)) }
         }

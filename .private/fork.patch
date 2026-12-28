@@ -66806,7 +66806,7 @@ index dcdbdb3cf..44221f4c5 100644
 @@ -36,0 +47 @@ internal fun AboutScreen() {
 +@Suppress("MatchingDeclarationName")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt
-index 03a098e48..3a7aa6176 100644
+index 03a098e48..a70b14efe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/about/view/AboutView.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.about.view
@@ -66823,16 +66823,29 @@ index 03a098e48..3a7aa6176 100644
 -    modifier: Modifier = Modifier
 +    modifier: Modifier = Modifier,
 +    updates: @Composable () -> Unit = {},
-@@ -223,3 +223,3 @@ fun AboutMainContent(
+@@ -175,0 +176,7 @@ fun AboutMainContent(
++        ZashiVersion(
++            modifier = Modifier.fillMaxWidth(),
++            version = stringRes(R.string.settings_version, versionInfo.versionName)
++        )
++        updates()
++        Spacer(Modifier.height(16.dp))
++
+@@ -223,3 +230,3 @@ fun AboutMainContent(
 -                Image(
 -                    modifier = modifier.size(40.dp),
 -                    painter = painterResource(R.drawable.ic_terms_of_use),
 +                SettingsListItemLeadingIcon(
 +                    modifier = modifier,
 +                    drawableRes = R.drawable.ic_terms_of_use,
-@@ -230,0 +231,2 @@ fun AboutMainContent(
-+        updates()
-+
+@@ -230,7 +236,0 @@ fun AboutMainContent(
+-
+-        Spacer(Modifier.weight(1f))
+-
+-        ZashiVersion(
+-            modifier = Modifier.fillMaxWidth(),
+-            version = stringRes(R.string.settings_version, versionInfo.versionName)
+-        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListScreen.kt
 index f2cdf7925..6a14dae72 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListScreen.kt
@@ -90802,7 +90815,7 @@ index 000000000..7017cd978
 +    "https://github.com/Codely-Solutions/zec-private/blob/main/docs/WALLET-GUIDE.md#automatic-updates"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
 new file mode 100644
-index 000000000..fca45c2b2
+index 000000000..f749333c5
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
 @@ -0,0 +1,63 @@
@@ -90810,7 +90823,7 @@ index 000000000..fca45c2b2
 +
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.FlowRow
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.material3.MaterialTheme
@@ -90845,7 +90858,7 @@ index 000000000..fca45c2b2
 +            current -> Text(stringResource(R.string.private_updates_current))
 +        }
 +        if (availableTag != null) {
-+            ZashiButton(text = stringResource(R.string.private_updates_view), onClick = onOpenRelease)
++            ZashiButton(text = stringResource(R.string.private_updates_github), onClick = onOpenRelease)
 +        }
 +        ZashiTextButton(onClick = onCheck, enabled = !checking) {
 +            Text(stringResource(R.string.private_updates_check))
@@ -90863,7 +90876,7 @@ index 000000000..fca45c2b2
 +        verticalArrangement = Arrangement.spacedBy(4.dp),
 +    ) {
 +        Text(stringResource(R.string.private_updates_available, tag), style = MaterialTheme.typography.titleSmall)
-+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +            ZashiButton(text = stringResource(R.string.private_updates_view), onClick = onOpen)
 +            ZashiTextButton(onClick = onDismiss) { Text(stringResource(R.string.private_updates_dismiss)) }
 +        }
@@ -94758,10 +94771,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..326d71ea2
+index 000000000..f9cea6a27
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,46 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -94795,6 +94808,7 @@ index 000000000..326d71ea2
 +    <string name="private_updates_checking">Buscando…</string>
 +    <string name="private_updates_available">ZEC Private %1$s ya está disponible</string>
 +    <string name="private_updates_view">Ver actualización</string>
++    <string name="private_updates_github">Ver versión en GitHub</string>
 +    <string name="private_updates_dismiss">Cerrar</string>
 +    <string name="private_updates_current">Tienes la última versión</string>
 +    <string name="private_updates_failed">No se pudieron buscar actualizaciones. Vuelve a intentarlo.</string>
@@ -96940,10 +96954,10 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..64227c670
+index 000000000..646f73cf9
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,45 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee">Zcash network fee</string>
 +    <string name="private_provider_costs">NEAR platform fee</string>
@@ -96975,6 +96989,7 @@ index 000000000..64227c670
 +    <string name="private_updates_checking">Checking…</string>
 +    <string name="private_updates_available">ZEC Private %1$s is available</string>
 +    <string name="private_updates_view">View update</string>
++    <string name="private_updates_github">View release on GitHub</string>
 +    <string name="private_updates_dismiss">Dismiss</string>
 +    <string name="private_updates_current">You’re up to date</string>
 +    <string name="private_updates_failed">Couldn’t check for updates. Try again.</string>
@@ -98815,26 +98830,32 @@ index 000000000..ea311b496
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
 new file mode 100644
-index 000000000..0d8560603
+index 000000000..1091842c6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,75 @@
 +package co.electriccoin.zcash.ui
 +
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.ui.Modifier
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
++import co.electriccoin.zcash.ui.screen.about.view.AboutMainContent
++import co.electriccoin.zcash.ui.screen.updates.AppUpdateContent
 +import co.electriccoin.zcash.ui.screen.updates.AppUpdateNotice
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
-+import kotlin.test.assertEquals
-+import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
@@ -98853,6 +98874,29 @@ index 000000000..0d8560603
 +        compose.onNodeWithText("Ver actualización").assertIsDisplayed().performClick()
 +        compose.onNodeWithText("Cerrar").assertIsDisplayed().performClick()
 +        assertEquals(listOf("view", "dismiss"), events)
++    }
++
++    @Test
++    fun aboutShowsTheInstalledVersionAndReleaseBeforeLegalLinks() {
++        val events = mutableListOf<String>()
++        compose.setContent {
++            ZcashTheme {
++                AboutMainContent(
++                    onPrivacyPolicy = {}, onTermsOfUse = {}, versionInfo = VersionInfoFixture.new(),
++                    modifier = Modifier.verticalScroll(rememberScrollState()),
++                ) {
++                    AppUpdateContent(
++                        checking = false, current = false, failed = false, availableTag = "1.2.3",
++                        onCheck = { events += "check" }, onOpenRelease = { events += "release" }, onObtainium = {},
++                    )
++                }
++            }
++        }
++        compose.onNodeWithText("Versión 1.0.0").assertIsDisplayed()
++        compose.onNodeWithText("ZEC Private 1.2.3 ya está disponible").assertIsDisplayed()
++        compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
++        compose.onNodeWithText("Buscar actualizaciones").performClick()
++        assertEquals(listOf("release", "check"), events)
 +    }
 +
 +    @Test

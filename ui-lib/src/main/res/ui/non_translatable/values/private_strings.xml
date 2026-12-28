@@ -29,6 +29,7 @@
     <string name="private_updates_checking">Checking…</string>
     <string name="private_updates_available">ZEC Private %1$s is available</string>
     <string name="private_updates_view">View update</string>
+    <string name="private_updates_github">View release on GitHub</string>
     <string name="private_updates_dismiss">Dismiss</string>
     <string name="private_updates_current">You’re up to date</string>
     <string name="private_updates_failed">Couldn’t check for updates. Try again.</string>

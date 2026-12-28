@@ -173,6 +173,13 @@ fun AboutMainContent(
     updates: @Composable () -> Unit = {},
 ) {
     Column(modifier) {
+        ZashiVersion(
+            modifier = Modifier.fillMaxWidth(),
+            version = stringRes(R.string.settings_version, versionInfo.versionName)
+        )
+        updates()
+        Spacer(Modifier.height(16.dp))
+
         Text(
             modifier = Modifier.padding(horizontal = ZashiDimensions.Spacing.spacing3xl),
             text = stringResource(id = R.string.about_subtitle),
@@ -226,15 +233,6 @@ fun AboutMainContent(
                     contentDescription = stringResource(R.string.about_termsOfUse)
                 )
             }
-        )
-
-        updates()
-
-        Spacer(Modifier.weight(1f))
-
-        ZashiVersion(
-            modifier = Modifier.fillMaxWidth(),
-            version = stringRes(R.string.settings_version, versionInfo.versionName)
         )
     }
 }

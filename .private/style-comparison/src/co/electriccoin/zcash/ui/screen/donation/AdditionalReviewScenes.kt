@@ -64,7 +64,7 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 co.electriccoin.zcash.ui.screen.updates.AppUpdateContent(
                     checking = false, current = screen == "about",
                     failed = screen == "about-update-error",
-                    availableTag = if (screen == "about-update") "v3.19.0-private.17" else null,
+                    availableTag = if (screen == "about-update") "1.2.3" else null,
                     onCheck = {}, onOpenRelease = {}, onObtainium = {},
                 )
             },
