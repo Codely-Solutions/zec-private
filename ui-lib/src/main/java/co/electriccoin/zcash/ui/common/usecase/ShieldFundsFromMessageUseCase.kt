@@ -18,7 +18,9 @@ class ShieldFundsFromMessageUseCase(
         if (showInfo) {
             navigationRouter.forward(ShieldFundsInfo)
         } else {
-            shieldFunds(closeCurrentScreen = false) { visit.matches(it, message.owner, message.zatoshi) }
+            shieldFunds(visit.review::confirm, closeCurrentScreen = false) {
+                visit.matches(it, message.owner, message.zatoshi)
+            }
         }
     }
 }

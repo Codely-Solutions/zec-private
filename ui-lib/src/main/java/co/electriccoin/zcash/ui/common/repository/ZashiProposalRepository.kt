@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.common.repository
 
-import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
@@ -15,19 +14,21 @@ import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
-import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
-import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.preparePayment
 import co.electriccoin.zcash.ui.common.datasource.publishOwnedPayment
-import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,7 +61,11 @@ interface ZashiProposalRepository : MigrationSweepRepository, SoftwarePaymentSub
     suspend fun createExactOutputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactOutputSwapTransactionProposal
 
     @Throws(TransactionProposalNotCreatedException::class, InsufficientFundsException::class)
-    suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult
+    suspend fun submitShield(
+        account: ZodlAccount,
+        review: suspend (ShieldTransactionProposal) -> Boolean,
+        permitted: () -> Boolean,
+    ): SubmitResult?
 
     suspend fun getTransactionProposal(): TransactionProposal
 
@@ -144,13 +149,19 @@ class ZashiProposalRepositoryImpl(
         }
 
     // Shielding has no Send review screen. Never publish, consume or clear another flow's draft.
-    override suspend fun submitShield(account: ZodlAccount, permitted: () -> Boolean): SubmitResult {
+    override suspend fun submitShield(
+        account: ZodlAccount,
+        review: suspend (ShieldTransactionProposal) -> Boolean,
+        permitted: () -> Boolean,
+    ): SubmitResult? {
         // Automatic endpoint changes rebuild the synchronizer. Keep Send state independent.
         check(shielding.tryLock()) { "Shielding already in progress" }
         try {
             val validate = { check(permitted()) { "Shielding session changed" } }
             validate()
             val shield = proposalDataSource.createShieldProposal(account)
+            validate()
+            if (!review(shield)) return null
             validate()
             val key = zashiSpendingKeyDataSource.paymentSigner()
             validate()

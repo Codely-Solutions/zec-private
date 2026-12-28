@@ -61,10 +61,28 @@ class ZashiProposalRepositoryTest {
             assertFailsWith<IllegalStateException> { admission.beforeFirstSubmission() }
             SubmitResult.Success(listOf("shield"))
         }
-        repository.submitShield(account) { active }
+        repository.submitShield(account, { assertSame(shield, it); true }) { active }
         assertEquals(false, repository.isShielding)
         assertSame(other, repository.transactionProposal.value)
         assertEquals(null, repository.submitState.value)
+    }
+
+    @Test
+    fun cancelOrRelockDuringShieldReviewNeverLoadsAKey() = runBlocking {
+        val account = mockk<ZodlAccount>()
+        val shield = ShieldTransactionProposal(mockk())
+        coEvery { proposals.createShieldProposal(account) } returns shield
+        assertEquals(null, repository.submitShield(account, { false }) { true })
+        var active = true
+        assertFailsWith<IllegalStateException> {
+            repository.submitShield(account, {
+                active = false
+                true
+            }) { active }
+        }
+        assertEquals(false, repository.isShielding)
+        coVerify(exactly = 0) { keys.paymentSigner() }
+        coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }
     }
 
     @Test
@@ -76,7 +94,7 @@ class ZashiProposalRepositoryTest {
             active = false
             ShieldTransactionProposal(mockk<Proposal>())
         }
-        assertFailsWith<IllegalStateException> { repository.submitShield(account) { active } }
+        assertFailsWith<IllegalStateException> { repository.submitShield(account, { error("revoked") }) { active } }
         assertEquals(false, repository.isShielding)
         coVerify(exactly = 0) { keys.paymentSigner() }
         coVerify(exactly = 0) { proposals.submitApprovedTransaction(any(), any()) }

@@ -55,6 +55,7 @@ import org.koin.dsl.module
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ShieldFundsUseCaseTest {
+    private val approve: ReviewShield = { _, valid -> valid() }
     private val dispatcher = StandardTestDispatcher()
 
     @BeforeTest
@@ -76,7 +77,7 @@ class ShieldFundsUseCaseTest {
             navigateToError = mockk(),
             messageAvailabilityDataSource = mockk()
         )
-        preview(true) { true }
+        preview(approve, true) { true }
         advanceUntilIdle()
         verify(exactly = 0) { router.back() }
     }
@@ -104,11 +105,11 @@ class ShieldFundsUseCaseTest {
         val graph = koinApplication { modules(useCaseModule, dependencies) }
         try {
             val shield = graph.koin.get<ShieldFundsUseCase>()
-            shield(true) { true }
+            shield(approve, true) { true }
             verify(exactly = 0) { router.back() }
             session.unlock()
-            shield(true) { true }
-            verify(exactly = 1) { router.back() }
+            shield(approve, true) { true }
+            verify(exactly = 0) { router.back() }
             session.lock()
             advanceUntilIdle()
             coVerify(exactly = 0) { accounts.confirmSelection(any()) }
@@ -124,7 +125,7 @@ class ShieldFundsUseCaseTest {
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
             val session = AppAccessSession().apply { unlock() }
-            useCase(result, navigateToError, session = session)(false) { true }
+            useCase(result, navigateToError, session = session)(approve, false) { true }
             advanceUntilIdle()
 
             val report = slot<ErrorArgs.ShieldingError>()
@@ -142,7 +143,7 @@ class ShieldFundsUseCaseTest {
             val result = SubmitResult.GrpcFailure(txIds = listOf("a"))
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(submitResult = result, navigateToError = navigateToError)(false) { true }
+            useCase(submitResult = result, navigateToError = navigateToError)(approve, false) { true }
             advanceUntilIdle()
 
             verify(exactly = 1) {
@@ -155,7 +156,7 @@ class ShieldFundsUseCaseTest {
         runTest(dispatcher) {
             val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
-            useCase(SubmitResult.Success(listOf("a")), navigateToError)(false) { true }
+            useCase(SubmitResult.Success(listOf("a")), navigateToError)(approve, false) { true }
             advanceUntilIdle()
 
             verify(exactly = 0) { navigateToError(any(), any()) }
@@ -181,7 +182,7 @@ class ShieldFundsUseCaseTest {
                 command = pending.resolve(null)
             }
             val messages = mockk<MessageAvailabilityDataSource>(relaxed = true)
-            ledgerUseCase(pipeline, navigator, router = router, messages = messages)(false) { live }
+            ledgerUseCase(pipeline, navigator, router = router, messages = messages)(approve, false) { live }
             advanceUntilIdle()
             verify { navigator.approvedSignRoute("shield") }
             assertEquals(!leave, command is NavigationCommand.Forward)
@@ -198,7 +199,7 @@ class ShieldFundsUseCaseTest {
             val error = if (cancel) CancellationException("cancelled") else IllegalStateException("boom")
             coEvery { pipeline.prepareShield(any()) } throws error
             val navigate = mockk<NavigateToErrorUseCase>(relaxed = true)
-            ledgerUseCase(pipeline, navigateToError = navigate)(false) { true }
+            ledgerUseCase(pipeline, navigateToError = navigate)(approve, false) { true }
             advanceUntilIdle()
             verify(exactly = 0) { pipeline.clear() }
             verify(exactly = if (cancel) 0 else 1) {
@@ -262,12 +263,12 @@ class ShieldFundsUseCaseTest {
                 navigateToError = mockk(),
                 messageAvailabilityDataSource = mockk(relaxed = true)
             )
-            shield(true) { true }
-            verify(exactly = 1) { router.back() }
+            shield(approve, true) { true }
+            verify(exactly = 0) { router.back() }
             advanceUntilIdle()
-            verify(exactly = 1) { router.back() }
+            verify(exactly = 0) { router.back() }
             coVerify(exactly = 1) { accounts.confirmSelection(account) }
-            coVerify(exactly = 0) { software.submitShield(any(), any()) }
+            coVerify(exactly = 0) { software.submitShield(any(), any(), any()) }
         }
     }
 
@@ -284,7 +285,8 @@ class ShieldFundsUseCaseTest {
         }
         val failure = SubmitResult.Error(IllegalStateException("Interrupted"))
         val software = mockk<ZashiProposalRepository> {
-            coEvery { submitShield(account, any()) } answers {
+            coEvery { submitShield(account, any(), any()) } coAnswers {
+                check(secondArg<suspend (ShieldTransactionProposal) -> Boolean>()(mockk()))
                 available = false
                 failure
             }
@@ -302,14 +304,14 @@ class ShieldFundsUseCaseTest {
             navigateToError = errors,
             messageAvailabilityDataSource = messages
         )
-        shield(true) { true }
+        shield(approve, true) { true }
         advanceUntilIdle()
         verify(exactly = 0) { messages.onShieldingInitiated(any()) }
-        coVerify(exactly = 0) { software.submitShield(any(), any()) }
+        coVerify(exactly = 0) { software.submitShield(any(), any(), any()) }
         verify(exactly = 1) { errors(match<ErrorArgs> { it is ErrorArgs.ShieldingError }, any()) }
 
         available = true
-        shield(false) { true }
+        shield(approve, false) { true }
         advanceUntilIdle()
         verify(exactly = 1) { messages.onShieldingInitiated(account) }
         verify(exactly = 1) {
@@ -321,22 +323,42 @@ class ShieldFundsUseCaseTest {
     fun staleDialogCannotCloseOrBeginConfirmation() = runTest(dispatcher) {
         val router = mockk<NavigationRouter>()
         val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
-        shield(true) { false }
+        shield(approve, true) { false }
         advanceUntilIdle()
         verify(exactly = 0) { router.back() }
     }
 
     @Test
-    fun softwareShieldClosesDialogAtTapOnly() = runTest(dispatcher) {
+    fun softwareClosesOnlyTheApprovedOriginWhileCurrent() = runTest(dispatcher) {
         val router = mockk<NavigationRouter>(relaxed = true)
         val shield = useCase(SubmitResult.Success(listOf("a")), mockk(), router)
-        shield(true) { true }
-        verify(exactly = 1) { router.back() }
+        var active = true
+        var pending: NavigationCommand.FromEntry? = null
+        every { router.custom(any()) } answers {
+            val block = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            pending = block(null) as NavigationCommand.FromEntry
+        }
+        shield({ _, _ -> false }, true) { active }
         advanceUntilIdle()
-        verify(exactly = 1) { router.back() }
-        shield(false) { true }
+        verify(exactly = 0) { router.custom(any()) }
+        shield(approve, true) { active }
+        verify(exactly = 0) { router.custom(any()) }
         advanceUntilIdle()
-        verify(exactly = 1) { router.back() }
+        assertEquals(NavigationCommand.Back, pending?.resolve(null))
+        active = false
+        assertEquals(null, pending?.resolve(null))
+        verify(exactly = 0) { router.back() }
+    }
+
+    @Test
+    fun cancellingHardwareReviewReleasesOnlyItsProposal() = runTest(dispatcher) {
+        val pipeline = mockk<LedgerProposalPipeline>(relaxed = true)
+        val shield = mockk<ShieldTransactionProposal>()
+        coEvery { pipeline.prepareShield(any()) } returns shield
+        ledgerUseCase(pipeline)({ _, _ -> false }, false) { true }
+        advanceUntilIdle()
+        verify(exactly = 1) { pipeline.clear(shield) }
+        verify(exactly = 0) { pipeline.hardwarePayments.approve(any(), any(), any(), any()) }
     }
 
     private fun useCase(
@@ -351,7 +373,10 @@ class ShieldFundsUseCaseTest {
         ledgerNavigator = mockk<LedgerNavigator>(relaxed = true),
         zashiProposalRepository =
             mockk<ZashiProposalRepository>(relaxed = true) {
-                coEvery { submitShield(any(), any()) } returns submitResult
+                coEvery { submitShield(any(), any(), any()) } coAnswers {
+                    val review = secondArg<suspend (ShieldTransactionProposal) -> Boolean>()
+                    if (review(mockk())) submitResult else null
+                }
             },
         navigationRouter = router,
         accountDataSource =

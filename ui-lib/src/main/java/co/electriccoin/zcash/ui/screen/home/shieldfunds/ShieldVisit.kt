@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.compose.koinInject
 
 internal class ShieldVisit(val syncing: Boolean = false, private val current: () -> Boolean) {
+    val review = ShieldReview()
+
     fun permits(): Boolean = !syncing && current()
 
     fun matches(account: WalletAccount, owner: AccountUuid, amount: Zatoshi): Boolean =
@@ -40,4 +42,5 @@ internal fun BindShieldVisit(target: MutableStateFlow<ShieldVisit?>) {
         }
     }
     SideEffect { target.value = current }
+    ShieldReviewHost(current.review)
 }

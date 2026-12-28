@@ -232,12 +232,12 @@ class HomeVMButtonsTest {
         runCurrent()
         verify(exactly = 1) { navigation.forward(ShieldFundsInfo) }
         coVerify(exactly = 0) { preferences.get() }
-        verify(exactly = 0) { shield(any(), any()) }
+        verify(exactly = 0) { shield(any(), any(), any()) }
 
         banner.onButtonClick()
         runCurrent()
         coVerify(exactly = 1) { preferences.get() }
-        verify(exactly = 1) { shield(false, any()) }
+        verify(exactly = 1) { shield(any(), false, any()) }
     }
 
     @Test
@@ -276,7 +276,7 @@ class HomeVMButtonsTest {
             fromMessage(HomeMessageData.ShieldFunds(Zatoshi(200_000), sdkAccount.accountUuid), ShieldVisit { active })
             coVerify(exactly = 1) { preferences.get() }
         }
-        verify(exactly = 0) { shield(any(), any()) }
+        verify(exactly = 0) { shield(any(), any(), any()) }
         verify(exactly = 0) { navigation.forward(ShieldFundsInfo) }
     }
 

@@ -62,7 +62,7 @@ class SpendableBalanceVM(
                     isEnabled = visit?.syncing != true,
                     onShieldClick = {
                         if (visit?.permits() == true) {
-                            shieldFunds(closeCurrentScreen = true) {
+                            shieldFunds(visit.review::confirm, closeCurrentScreen = true) {
                                 visit.matches(it, account.sdkAccount.accountUuid, balances.transparentBalance)
                             }
                         }

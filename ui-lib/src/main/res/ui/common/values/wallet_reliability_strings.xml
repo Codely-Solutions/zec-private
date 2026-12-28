@@ -14,4 +14,6 @@
     <string name="private_wallet_contact_support">Contact support</string>
     <string name="private_insufficient_spendable_balance">Your spendable balance cannot cover the amount and Zcash network fee. Lower the amount and try again.</string>
     <string name="private_shield_after_sync">You can shield funds once your wallet finishes syncing.</string>
+    <string name="private_review_shield">Review shielding</string>
+    <string name="private_review_shield_amounts">Public funds to move    %1$s\nNetwork fee    %2$s\nYou receive    %3$s\n\nThe original public transactions stay visible.</string>
 </resources>

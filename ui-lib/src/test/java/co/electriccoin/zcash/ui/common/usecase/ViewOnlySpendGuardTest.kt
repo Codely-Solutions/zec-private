@@ -201,10 +201,10 @@ class ViewOnlySpendGuardTest {
                     messageAvailabilityDataSource = mockk(relaxed = true),
                 )
 
-            useCase(closeCurrentScreen = true) { true }
+            useCase({ _, _ -> error("No review for view-only") }, closeCurrentScreen = true) { true }
 
             verifyViewOnlyErrorShown()
-            coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any()) }
+            coVerify(exactly = 0) { zashiProposalRepository.submitShield(any(), any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.prepareShield(any()) }
             coVerify(exactly = 0) { ledgerProposalPipeline.prepareShield(any()) }
             coVerify(exactly = 0) { zashiProposalRepository.submitApproved(any(), any()) }

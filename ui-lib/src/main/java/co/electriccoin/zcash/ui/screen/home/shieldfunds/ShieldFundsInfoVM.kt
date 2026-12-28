@@ -48,7 +48,7 @@ class ShieldFundsInfoVM(
                         isEnabled = account != null && isShieldFundsMessageEligible(account) && visit?.syncing != true,
                         onClick = {
                             if (account != null && visit?.permits() == true) {
-                                shieldFunds(closeCurrentScreen = true) {
+                                shieldFunds(visit.review::confirm, closeCurrentScreen = true) {
                                     visit.matches(it, account.sdkAccount.accountUuid, transparentAmount)
                                 }
                             }

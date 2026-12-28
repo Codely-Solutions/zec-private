@@ -32,6 +32,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+internal typealias ReviewShield = suspend (ShieldTransactionProposal, () -> Boolean) -> Boolean
+
 class ShieldFundsUseCase(
     private val keystoneProposalRepository: KeystoneProposalRepository,
     private val ledgerProposalPipeline: LedgerProposalPipeline,
@@ -51,20 +53,33 @@ class ShieldFundsUseCase(
     private fun selectedAccount(matches: (WalletAccount) -> Boolean): WalletAccount? =
         accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }?.takeIf(matches)
 
-    operator fun invoke(closeCurrentScreen: Boolean, matches: (WalletAccount) -> Boolean) {
+    internal operator fun invoke(
+        review: ReviewShield,
+        closeCurrentScreen: Boolean,
+        matches: (WalletAccount) -> Boolean,
+    ) {
         val unlocked = access.capture()
         if (job?.isActive == true || unlocked == null) return
         val account = selectedAccount(matches) ?: return
         val revision = accountDataSource.selectionRevision
         val current = { unlocked() && revision == accountDataSource.selectionRevision }
-        // Only the initiating tap owns this dialog. Never send Back after waiting for the engine.
-        if (account is ZodlAccount && closeCurrentScreen) navigationRouter.back()
+        val confirm: ReviewShield = { proposal, valid ->
+            val live = { valid() && selectedAccount(matches) != null }
+            val approved = live() && review(proposal, live) && live()
+            if (approved && account is ZodlAccount) {
+                if (closeCurrentScreen) navigationRouter.custom {
+                    NavigationCommand.FromEntry { NavigationCommand.Back.takeIf { live() } }
+                }
+                messageAvailabilityDataSource.onShieldingInitiated(account)
+            }
+            approved
+        }
         job =
             scope.launch {
                 if (!current()) return@launch
 
                 when (account) {
-                    is KeystoneAccount, is LedgerAccount -> shieldHardware(account, current, matches)
+                    is KeystoneAccount, is LedgerAccount -> shieldHardware(account, current, matches, confirm)
 
                     is ViewOnlyAccount -> {
                         navigateToError(
@@ -74,13 +89,17 @@ class ShieldFundsUseCase(
                         )
                     }
 
-                    is ZodlAccount -> shieldZashiFunds(account, current)
+                    is ZodlAccount -> shieldZashiFunds(account, current, confirm)
                 }
             }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun shieldZashiFunds(account: ZodlAccount, current: () -> Boolean) {
+    private suspend fun shieldZashiFunds(
+        account: ZodlAccount,
+        current: () -> Boolean,
+        confirm: ReviewShield,
+    ) {
         val selection =
             try {
                 accountDataSource.confirmSelection(account)
@@ -96,9 +115,10 @@ class ShieldFundsUseCase(
             if (current()) showShieldUnavailable(current)
             return
         }
-        messageAvailabilityDataSource.onShieldingInitiated(account)
         try {
-            when (val result = zashiProposalRepository.submitShield(account, permitted)) {
+            val result = zashiProposalRepository.submitShield(account, { confirm(it, permitted) }, permitted)
+                ?: return
+            when (result) {
                 is SubmitResult.Failure,
                 is SubmitResult.GrpcFailure,
                 is SubmitResult.Error,
@@ -131,6 +151,7 @@ class ShieldFundsUseCase(
         account: WalletAccount,
         current: () -> Boolean,
         matches: (WalletAccount) -> Boolean,
+        confirm: ReviewShield,
     ) {
         val repository: HardwarePaymentApprovalRepository =
             if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
@@ -144,6 +165,8 @@ class ShieldFundsUseCase(
             if (!permitted() && live()) showShieldUnavailable(current)
             owner.requireCurrent()
             val proposal = repository.prepareShield(owner).also { prepared = it }
+            owner.requireCurrent()
+            if (!confirm(proposal, permitted)) return
             owner.requireCurrent()
             val payments = repository.hardwarePayments
             val approval = payments.approve(proposal, account, null, permitted)
