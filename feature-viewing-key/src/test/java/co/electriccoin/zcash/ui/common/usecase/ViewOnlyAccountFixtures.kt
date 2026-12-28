@@ -88,7 +88,7 @@ internal object ViewOnlyAccountFixtures {
     /** The real duplicate-name rule over the names [accounts] show; null means not loaded yet. */
     fun isAccountNameTaken(accounts: StateFlow<List<WalletAccount>?>) =
         IsAccountNameTakenUseCase(
-            accountDataSource = mockk<AccountDataSource> { every { allAccounts } returns accounts },
+            accountDataSource = mockk<AccountDataSource> { every { completeAccounts } returns accounts },
             context = context,
         )
 

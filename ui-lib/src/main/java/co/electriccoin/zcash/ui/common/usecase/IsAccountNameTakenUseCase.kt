@@ -45,7 +45,7 @@ class IsAccountNameTakenUseCase(
 
     /** The name every account shows, keyed by its storage key id, emitted again only when one changes. */
     private fun observeNames(): Flow<Map<String, String>> =
-        accountDataSource.allAccounts
+        accountDataSource.completeAccounts
             .filterNotNull()
             .map { accounts ->
                 accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }

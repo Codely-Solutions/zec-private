@@ -75,6 +75,9 @@ import kotlin.time.Duration.Companion.seconds
 interface AccountDataSource {
     val allAccounts: StateFlow<List<WalletAccount>?>
 
+    /** Wait for every member when checking uniqueness or planning across accounts. */
+    val completeAccounts: Flow<List<WalletAccount>?> get() = allAccounts
+
     val selectedAccount: Flow<WalletAccount?>
 
     val zashiAccount: Flow<ZodlAccount?>
@@ -183,7 +186,7 @@ class AccountDataSourceImpl(
      * them. Zero is only ever a real reported value, never a stand-in for "not loaded yet".
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    override val allAccounts: StateFlow<List<WalletAccount>?> =
+    private val accountRows: StateFlow<AccountRows?> =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
@@ -201,16 +204,22 @@ class AccountDataSourceImpl(
                     ?: flowOf(null)
             }.retainWhileWalletExists(persistableWalletProvider)
             .scan(null as AccountRows?) { previous, current -> current?.retainMembers(previous) }
-            .map { current ->
-                current?.readyRows()?.map { row ->
-                    createWalletAccount(row, row.account.accountUuid == current.selected)
-                }?.sortedDescending()
-            }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
                 initialValue = null
             )
+
+    override val allAccounts =
+        accountRows.map { it?.availableAccounts() }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    override val completeAccounts =
+        accountRows.map { rows -> rows?.takeIf { it.isComplete }?.availableAccounts() }
+
+    private fun AccountRows.availableAccounts(): List<WalletAccount>? =
+        rows.takeUnless { it.isEmpty() && members.isNotEmpty() }
+            ?.map { createWalletAccount(it, it.account.accountUuid == selected) }
+            ?.sortedDescending()
 
     override val selectedAccount: Flow<WalletAccount?> =
         allAccounts
@@ -224,7 +233,7 @@ class AccountDataSourceImpl(
                 account?.filterIsInstance<ZodlAccount>()?.firstOrNull()
             }.distinctUntilChanged()
 
-    override suspend fun getAllAccounts() = withContext(Dispatchers.IO) { allAccounts.filterNotNull().first() }
+    override suspend fun getAllAccounts() = withContext(Dispatchers.IO) { completeAccounts.filterNotNull().first() }
 
     override suspend fun getSelectedAccount() = withContext(Dispatchers.IO) { selectedAccount.filterNotNull().first() }
 
@@ -740,8 +749,7 @@ private data class AccountRows(
         return copy(rows = previous.rows.filter { it.account.accountUuid in ids })
     }
 
-    fun readyRows(): List<AccountSnapshot>? =
-        rows.takeIf { it.size == members.size }
+    val isComplete: Boolean get() = rows.size == members.size
 }
 
 private data class AccountSnapshot(

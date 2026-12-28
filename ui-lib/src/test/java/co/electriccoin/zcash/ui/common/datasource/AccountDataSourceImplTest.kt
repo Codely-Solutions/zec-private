@@ -445,6 +445,40 @@ class AccountDataSourceImplTest {
     }
 
     @Test
+    fun pendingImportKeepsExistingAccountsAvailableWithoutFakingACompleteList() = runBlocking {
+        val imported = Account.new(AccountUuid.new(ByteArray(16) { 7 }))
+        val roster = MutableStateFlow(listOf(account))
+        val selected = MutableStateFlow<AccountUuid?>(accountUuid)
+        val resume = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            selected = selected,
+            roster = roster,
+            addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
+            beforeAddress = { if (it > 1) resume.await() },
+        )
+        try {
+            withTimeout(5000L) {
+                assertEquals(accountUuid, source.getAllAccounts().single().sdkAccount.accountUuid)
+                roster.value = listOf(account, imported)
+                source.completeAccounts.first { it == null }
+                val complete = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { source.getAllAccounts() }
+                val rows = source.allAccounts.filterNotNull()
+                assertEquals(accountUuid, rows.first().single { it.isSelected }.sdkAccount.accountUuid)
+                selected.value = imported.accountUuid
+                rows.first { !it.single().isSelected }
+                selected.value = accountUuid
+                rows.first { it.single().isSelected }
+                assertFalse(complete.isCompleted)
+                resume.complete(Unit)
+                assertEquals(2, complete.await().size)
+            }
+        } finally {
+            resume.complete(Unit)
+        }
+    }
+
+    @Test
     fun onePreferenceObserverSelectsAcrossSoftwareAndLedgerTogether() = runBlocking {
         val hardware = AccountUuid.new(ByteArray(16) { 7 })
         val ledger = mockk<Account> {
