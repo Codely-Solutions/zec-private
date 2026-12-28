@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -52,7 +53,7 @@ class TaxExportViewTest {
             }
         }
         compose.onNodeWithText(csv, substring = true).assertIsDisplayed()
-        compose.onNodeWithText(database).assertIsNotEnabled()
+        compose.onNodeWithText(database).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

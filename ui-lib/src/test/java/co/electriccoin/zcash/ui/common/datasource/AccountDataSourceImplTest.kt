@@ -11,6 +11,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccountBindingData
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.ownedTotal
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -448,15 +449,39 @@ class AccountDataSourceImplTest {
         Unit
     }
 
+    private fun viewOnlyMember(label: String) = mockk<Account> {
+        every { accountUuid } returns AccountUuid.new(ByteArray(16) { 9 })
+        every { keySource } returns "view_only"
+        every { accountName } returns label
+        every { ufvk } returns null
+        every { hdAccountIndex } returns null
+    }
+
+    @Test
+    fun retainedAddressImmediatelyShowsTheNewRegisteredName() = runBlocking {
+        val roster = MutableStateFlow(listOf(viewOnlyMember("Travel")))
+        val resume = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            roster = roster,
+            beforeAddress = { if (it > 1) resume.await() },
+        )
+        try {
+            withTimeout(5000L) {
+                val prior = source.getSelectedAccount()
+                roster.value = listOf(viewOnlyMember("Savings"))
+                val renamed = source.selectedAccount.first { (it as? ViewOnlyAccount)?.customName == "Savings" }
+                assertEquals(prior.unifiedAddress, assertNotNull(renamed).unifiedAddress)
+                assertFalse(IsAccountNameTakenUseCase(source, EditAccountFixtures.context)("Travel"))
+            }
+        } finally {
+            resume.complete(Unit)
+        }
+    }
+
     @Test
     fun duplicateCheckIncludesAnUnresolvedViewOnlyNameWithoutWaitingForItsAddress() = runBlocking {
-        val loading = mockk<Account> {
-            every { accountUuid } returns AccountUuid.new(ByteArray(16) { 9 })
-            every { keySource } returns "view_only"
-            every { accountName } returns "Savings"
-            every { ufvk } returns null
-            every { hdAccountIndex } returns null
-        }
+        val loading = viewOnlyMember("Savings")
         val resume = CompletableDeferred<Unit>()
         val source = dataSource(
             MutableStateFlow(null),

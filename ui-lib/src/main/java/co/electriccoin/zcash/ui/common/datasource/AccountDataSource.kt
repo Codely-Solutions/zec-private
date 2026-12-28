@@ -815,9 +815,15 @@ private data class AccountRows(
 ) {
     fun retainMembers(previous: AccountRows?): AccountRows {
         if (isComplete || previous == null) return this
-        val missing = members.mapTo(mutableSetOf()) { it.accountUuid }
+        val missing = members.associateByTo(mutableMapOf()) { it.accountUuid }
         rows.forEach { missing.remove(it.account.accountUuid) }
-        return copy(rows = rows + previous.rows.filter { it.account.accountUuid in missing })
+        val retained = previous.rows.mapNotNull { row ->
+            val current = missing[row.account.accountUuid] ?: return@mapNotNull null
+            // A rename updates the roster before the address refresh. Keep the address, not the old label.
+            if (row.account.keySource != current.keySource) return@mapNotNull null
+            row.copy(account = current)
+        }
+        return copy(rows = rows + retained)
     }
 
     val isComplete: Boolean get() = rows.size == members.size
