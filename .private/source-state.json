@@ -1511,7 +1511,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookProvider.kt": "6ff6f0617c7cb571e2cde296862f13c4fb13a14c8d8d9713417f1c46317068a8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookStorageProvider.kt": "f82539642830b1d45b5a10e5b05286ac0b082b5739544bd51da43727d8a4ad16",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt": "595cd41cf7cd145a61b78df62b06403fa956fd436b8a2d2b83b4f08c3d145cce",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt": "18ae957ddd8c0af2a4a5b584e9eca5412464427be977eb757559079d032ddde9",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt": "48484c31bf2b49c96a9e6f99fd23196d778aec87516d6cf97d47eb37592500a7",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BlockchainProvider.kt": "6413e871622b35364e56888a8a67f1113d499dd3282237b3400927bec68b3d7b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BooleanStorageProvider.kt": "43cfebc7900e73e2aced3ef598484743298a7b621b71e2b3f670149cfe144a9b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BoundedResponse.kt": "68c22a94aeddf754655c57ae999f983a97b0196023ce66ecadcc06198539b633",

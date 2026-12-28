@@ -5,8 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 
 interface ApplicationStateProvider {
     val isInForeground: Flow<Boolean>
@@ -29,5 +28,6 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
         }
     }
 
-    override fun observeOnForeground(): Flow<Unit> = foreground.drop(1).filter { it }.map { Unit }
+    override fun observeOnForeground(): Flow<Unit> =
+        foreground.drop(1).transform { if (it) emit(Unit) }
 }

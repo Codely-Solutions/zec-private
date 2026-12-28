@@ -51934,24 +51934,24 @@ index 4847780f4..2b87e167b 100644
 +private const val LEGACY_QUARANTINE_PREFIX = "address_book-unbound-"
 +private val LEGACY_QUARANTINE_NAME = Regex("${LEGACY_QUARANTINE_PREFIX}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
-index 749467b89..9d24ba426 100644
+index 749467b89..7373516d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
 @@ -4 +3,0 @@ import androidx.lifecycle.Lifecycle
 -import kotlinx.coroutines.channels.awaitClose
-@@ -7,2 +6,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -7,5 +6,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
 -import kotlinx.coroutines.flow.channelFlow
 -import kotlinx.coroutines.flow.distinctUntilChanged
-+import kotlinx.coroutines.flow.asStateFlow
-+import kotlinx.coroutines.flow.drop
-+import kotlinx.coroutines.flow.filter
-@@ -10,2 +9,0 @@ import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.launch
-@@ -16,2 +13,0 @@ interface ApplicationStateProvider {
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.drop
++import kotlinx.coroutines.flow.transform
+@@ -16,2 +12,0 @@ interface ApplicationStateProvider {
 -    fun onThirdPartyUiShown()
 -
-@@ -24,14 +20,3 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
+@@ -24,14 +19,3 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
 -    // Default BACKGROUND, not foreground. The lifecycle observer (ApplicationStateRepository) replays
 -    // the real state on attach: a genuine foreground launch immediately gets ON_START → true. But a
 -    // COLD PROCESS START IN THE BACKGROUND (e.g. WorkManager waking the app for a migration lane) has
@@ -51969,7 +51969,7 @@ index 749467b89..9d24ba426 100644
 +    // Workers start without an Activity. Opening a link cannot establish or extend foreground ownership.
 +    private val foreground = MutableStateFlow(false)
 +    override val isInForeground = foreground.asStateFlow()
-@@ -40,13 +25,4 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
+@@ -40,13 +24,4 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
 -        if (event == Lifecycle.Event.ON_START) {
 -            state.update {
 -                it.copy(
@@ -51987,8 +51987,7 @@ index 749467b89..9d24ba426 100644
 +            Lifecycle.Event.ON_START -> foreground.value = true
 +            Lifecycle.Event.ON_STOP -> foreground.value = false
 +            else -> Unit
-@@ -56,26 +32 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
--    override fun observeOnForeground(): Flow<Unit> =
+@@ -57,25 +32 @@ class ApplicationStateProviderImpl : ApplicationStateProvider {
 -        channelFlow {
 -            launch {
 -                var previous = state.value.isActuallyInForeground
@@ -52014,7 +52013,7 @@ index 749467b89..9d24ba426 100644
 -    val isThirdPartyUiShown: Boolean,
 -) {
 -    val isActuallyInForeground = isAppInForeground || isThirdPartyUiShown
-+    override fun observeOnForeground(): Flow<Unit> = foreground.drop(1).filter { it }.map { Unit }
++        foreground.drop(1).transform { if (it) emit(Unit) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BoundedResponse.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/BoundedResponse.kt
 new file mode 100644
 index 000000000..77216c62c
