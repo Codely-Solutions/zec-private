@@ -4,7 +4,7 @@ The quote is an estimate of output. Its minimum output is the provider's base-un
 
 For new incoming FLEX_INPUT quotes, require a positive whole number of base units in `minAmountIn` no greater than `amountIn`. Review and funding show **Minimum deposit** at full asset precision. Keep older status reports readable without a valid minimum. The deposit must arrive after fees by the earlier of the request and quote deadlines. The suggested amount is still `amountIn`.
 
-For an incomplete deposit, **Refresh status** checks with the provider. Show the shortfall only when a positive deposit is below the verified minimum. The saved address in **Swap Details** can be copied for lookup. Do not reuse it for a new swap.
+For an incomplete deposit, **Refresh status** checks with the provider. Show the shortfall only when the latest check succeeded and a positive deposit is below the verified minimum. History lacks the original local deadline. Never substitute a provider date for it. The saved address in **Swap Details** can be copied for lookup. Do not reuse it for a new swap.
 
 For EXACT_OUTPUT, `amountIn` is the deposit including the input allowance; `minAmountIn` is the minimum input, not a maximum. Both must be positive integer atomic amounts, with `minAmountIn <= amountIn` and `minAmountIn >= floor(amountIn × (10000 − requestedBps) / 10000)`. The included allowance is their difference. Its ZEC and fiat values share the quote's input valuation; the explanatory row never increases the funded total. Fund the exact amount reviewed. See the provider's [quote contract](https://docs.near-intents.org/api-reference/oneclick/get-quote).
 

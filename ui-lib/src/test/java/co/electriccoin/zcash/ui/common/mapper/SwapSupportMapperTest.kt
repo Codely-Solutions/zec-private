@@ -15,7 +15,6 @@ import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -46,7 +45,6 @@ class SwapSupportMapperTest {
             every { minimumAmountIn } returns BigDecimal("0.22283949")
             every { depositedAmountFormatted } returns BigDecimal("0.1")
             every { originAsset } returns SwapAssetTestFixture.zecAsset()
-            every { deadline } returns Instant.fromEpochSeconds(0)
         }
         val message = assertNotNull(SwapSupportMapper().getMessage(quoteStatus))
         val text = message.text as StyledStringResource.ByResource
@@ -54,7 +52,11 @@ class SwapSupportMapperTest {
         assertEquals(R.string.incomplete_deposit_check_status, hidden.resource)
         assertEquals(0, hidden.args.size)
         assertEquals(text, message.visibleText(balancesAvailable = true))
-        val required = text.args.first() as StyledStringResource.ByStringResource
+        val stale = assertNotNull(SwapSupportMapper().getMessage(quoteStatus, refreshFailed = true))
+        val warning = stale.text as StyledStringResource.ByResource
+        assertEquals(R.string.private_deposit_unverified, warning.resource)
+        assertEquals(0, warning.args.size)
+        val required = text.args.single() as StyledStringResource.ByStringResource
         assertEquals(
             stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),
             required.resource

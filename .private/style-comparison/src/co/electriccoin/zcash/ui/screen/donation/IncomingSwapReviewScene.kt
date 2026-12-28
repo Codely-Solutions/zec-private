@@ -69,7 +69,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     text = co.electriccoin.zcash.ui.design.util.styledStringResource(
                         R.string.transaction_detail_info_incomplete_deposit_message,
                         co.electriccoin.zcash.ui.design.util.StyledStringStyle(),
-                        stringRes("0.0001 BTC").withStyle(), stringRes("12:00").withStyle(),
+                        stringRes("0.0001 BTC").withStyle(),
                     ),
                     hiddenText = co.electriccoin.zcash.ui.design.util.styledStringResource(R.string.incomplete_deposit_check_status),
                     type = co.electriccoin.zcash.ui.design.component.ZashiMessageState.Type.WARNING

@@ -11,16 +11,13 @@ import co.electriccoin.zcash.ui.design.util.StringResourceColor
 import co.electriccoin.zcash.ui.design.util.StyledStringStyle
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-import kotlin.time.toJavaInstant
 
 class SwapSupportMapper {
-    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
+    fun getMessage(quoteStatus: SwapQuoteStatus?, refreshFailed: Boolean = false): ZashiMessageState? =
         when (quoteStatus?.status) {
             SwapStatus.REFUNDED -> {
                 ZashiMessageState(
@@ -47,7 +44,15 @@ class SwapSupportMapper {
             }
 
             SwapStatus.INCOMPLETE_DEPOSIT -> {
-                createIncompleteDepositMessage(quoteStatus)
+                if (refreshFailed) {
+                    ZashiMessageState(
+                        title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+                        text = styledStringResource(R.string.private_deposit_unverified),
+                        type = ZashiMessageState.Type.WARNING,
+                    )
+                } else {
+                    createIncompleteDepositMessage(quoteStatus)
+                }
             }
 
             SwapStatus.PROCESSING -> {
@@ -105,10 +110,6 @@ class SwapSupportMapper {
             )
         }
         val missingAmount = minimum - deposited
-        val deadline =
-            quoteStatus.deadline
-                .toJavaInstant()
-                .atZone(ZoneId.systemDefault())
         val style =
             StyledStringStyle(
                 color = StringResourceColor.WARNING,
@@ -122,7 +123,6 @@ class SwapSupportMapper {
                 stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
                     maxDecimals = quoteStatus.originAsset.decimals)
                     .withStyle(style),
-                stringResByDateTime(deadline, true).withStyle(style),
             ),
             type = ZashiMessageState.Type.WARNING,
             hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),

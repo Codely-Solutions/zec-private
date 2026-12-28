@@ -205,7 +205,7 @@ class TransactionDetailVM(
                         SendSwapState(
                             status = outcome,
                             pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
-                            message = getSwapMessage.getMessage(swap.status),
+                            message = getSwapMessage.getMessage(swap.status, refreshFailed = swap.error != null),
                             diagnostics = expandedDiagnostics(transaction, swap),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(

@@ -115,6 +115,8 @@ class SwapDetailVMTest {
         assertNotNull(harness.state().offlineSupport).onClick()
         harness.emit(offline.copy(status = status(SwapStatus.INCOMPLETE_DEPOSIT)))
         runCurrent()
+        assertNull(harness.state().minimumDeposit)
+        assertNull(harness.state().refresh)
         val export = assertNotNull(harness.state().offlineSupport)
         harness.vm.captureDetailVisit = { "detail" to { false } }
         export.onClick()

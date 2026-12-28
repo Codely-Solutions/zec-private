@@ -91,7 +91,7 @@ class SwapDetailVM(
                             onClick = copyAddress(saved.depositAddress, deposit = true),
                         )
                     },
-                    minimumDeposit = swapData.status?.let { report ->
+                    minimumDeposit = swapData.status?.takeIf { swapData.error == null }?.let { report ->
                         if (report.destinationAsset.isZCashAsset) report.minimumAmountIn?.let { amount ->
                             TransactionDetailInfoRowState(
                                 title = stringRes(R.string.private_minimum_deposit),
@@ -131,7 +131,7 @@ class SwapDetailVM(
                                         )
                                     }?.withStyle(),
                         ),
-                    message = getSwapMessage.getMessage(swapData.status),
+                    message = getSwapMessage.getMessage(swapData.status, refreshFailed = swapData.error != null),
                     errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
                     infoFooter = when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
