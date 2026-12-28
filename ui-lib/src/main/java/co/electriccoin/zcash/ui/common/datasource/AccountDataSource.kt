@@ -224,6 +224,7 @@ class AccountDataSourceImpl(
                 members.map { it.accountUuid },
                 members.none(::isKeystoneAccount),
                 members.none(::isLedgerAccount),
+                members.filterNot(::isViewOnlyAccount).map { it.accountUuid },
             )
         }
     }.stateIn(scope, SharingStarted.Eagerly, null)

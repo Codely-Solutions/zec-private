@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
@@ -79,7 +80,7 @@ class GetOrchardMigrationSdkUseCase(
                 MigrationSdkLookup.NotReady
             }
         }
-        val sdk = buildFor(wallet, account, generation) ?: return MigrationSdkLookup.NotReady
+        val sdk = buildFor(wallet, account.sdkAccount.accountUuid, generation) ?: return MigrationSdkLookup.NotReady
         return MigrationSdkLookup.Ready(sdk)
     }
 
@@ -99,10 +100,22 @@ class GetOrchardMigrationSdkUseCase(
         return buildFor(account)
     }
 
-    internal suspend fun fromHydratedAccounts(accountKeyId: String): OrchardMigrationSdk? =
-        accountDataSource.allAccounts.value?.findByAccountKeyId(accountKeyId)?.let { buildFor(it) }
+    internal suspend fun fromHydratedAccounts(accountKeyId: String): OrchardMigrationSdk? {
+        val account = accountDataSource.allAccounts.value?.findByAccountKeyId(accountKeyId)
+            ?: accountDataSource.completeAccounts.first()?.findByAccountKeyId(accountKeyId)
+        return account?.let { buildFor(it) }
+    }
 
-    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk? {
+    // Sync reconciliation needs only a registered spendable owner, even during receiver derivation.
+    internal suspend fun forSync(accountKeyId: String): OrchardMigrationSdk? =
+        accountDataSource.membership.value?.spendableIds
+            ?.singleOrNull { it.toStorageKeyId() == accountKeyId }
+            ?.let { buildFor(it) }
+
+    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk? =
+        buildFor(account.sdkAccount.accountUuid)
+
+    private suspend fun buildFor(account: AccountUuid): OrchardMigrationSdk? {
         val generation = persistableWalletProvider.readGeneration.value
         if (!transportGate.isVerified(generation)) return null
         return persistableWalletProvider.getPersistableWallet()?.let { buildFor(it, account, generation) }
@@ -111,7 +124,7 @@ class GetOrchardMigrationSdkUseCase(
     @OptIn(InternalTestingApi::class)
     private suspend fun buildFor(
         wallet: PersistableWallet,
-        account: WalletAccount,
+        account: AccountUuid,
         readGeneration: Long,
     ): OrchardMigrationSdk? {
         if (readGeneration != persistableWalletProvider.readGeneration.value ||
@@ -122,7 +135,7 @@ class GetOrchardMigrationSdkUseCase(
                 appContext = context,
                 zcashNetwork = wallet.network,
                 lightWalletEndpoint = wallet.endpoint,
-                account = account.sdkAccount.accountUuid,
+                account = account,
             ).also {
                 if (BuildConfig.DEBUG) {
                     it.setMigrationNetworkUpgradeGateBypass(gateBypassStorage.isEnabled())

@@ -132,7 +132,7 @@ class CheckMigrationRecoveryUseCase(
         for (account in accounts.filter { it.isSpendable }) {
             if (isResetPending()) return false
             try {
-                reviveWorker(account.sdkAccount.accountUuid.toStorageKeyId())
+                if (!reviveWorker(account.sdkAccount.accountUuid.toStorageKeyId())) complete = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -143,16 +143,17 @@ class CheckMigrationRecoveryUseCase(
         return complete
     }
 
-    private suspend fun reviveWorker(key: String) {
+    private suspend fun reviveWorker(key: String): Boolean {
         val recover = MigrationScheduler(context).recoveryFor(key)
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key)
-        if (sdk?.getMigrationStateUnreconciled() !is MigrationState.InProgress || isResetPending()) return
-
-        migrationLiveDriver.startIfNotRunning(key)
-        if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && !isResetPending()) {
-            migrationLog("MigrationRecovery: reviving the absent migration worker.")
-            if (scheduleNow == null) recover() else scheduleNow.invoke(key)
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key) ?: return false
+        if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && !isResetPending()) {
+            migrationLiveDriver.startIfNotRunning(key)
+            if (getWorkerRunState(key) == MigrationWorkerRunState.ABSENT && !isResetPending()) {
+                migrationLog("MigrationRecovery: reviving the absent migration worker.")
+                if (scheduleNow == null) recover() else scheduleNow.invoke(key)
+            }
         }
+        return true
     }
 
     companion object {

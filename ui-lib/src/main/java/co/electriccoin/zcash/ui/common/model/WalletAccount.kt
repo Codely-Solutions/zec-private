@@ -468,6 +468,7 @@ data class AccountMembership(
     val ids: List<cash.z.ecc.android.sdk.model.AccountUuid>,
     val canConnectKeystone: Boolean,
     val canConnectLedger: Boolean,
+    val spendableIds: List<cash.z.ecc.android.sdk.model.AccountUuid> = emptyList(),
 )
 
 /** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */

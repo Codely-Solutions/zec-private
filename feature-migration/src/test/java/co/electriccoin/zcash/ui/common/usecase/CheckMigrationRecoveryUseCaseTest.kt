@@ -163,6 +163,7 @@ class CheckMigrationRecoveryUseCaseTest {
     fun workerRepairWaitsForTheFullRosterBeforeThrottling() = runTest {
         val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
         val complete = MutableStateFlow<List<WalletAccount>?>(null)
+        coEvery { lookup.fromHydratedAccounts(ownerKey) } returns null
         val recovery = useCase(
             sdk = mockk(relaxed = true),
             navigationRouter = mockk(relaxed = true),
@@ -175,7 +176,8 @@ class CheckMigrationRecoveryUseCaseTest {
         assertFalse(repair.isCompleted)
         complete.value = listOf(testWalletAccount)
         repair.await()
-        coVerify(exactly = 1) { lookup.fromHydratedAccounts(ownerKey) }
+        recovery.repairScheduledWork()
+        coVerify(exactly = 2) { lookup.fromHydratedAccounts(ownerKey) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

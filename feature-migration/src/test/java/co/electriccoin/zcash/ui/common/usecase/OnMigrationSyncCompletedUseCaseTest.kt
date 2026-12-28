@@ -32,7 +32,7 @@ class OnMigrationSyncCompletedUseCaseTest {
     ) = OnMigrationSyncCompletedUseCase(
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { fromHydratedAccounts(any()) } returns sdk
+                coEvery { forSync(any()) } returns sdk
             },
         lastNetworkActivity = lastNetworkActivity,
         migrationNotifier = migrationNotifier,
@@ -69,8 +69,8 @@ class OnMigrationSyncCompletedUseCaseTest {
             coEvery { reconcileInvalidations() } returns true
         }
         val lookup = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { fromHydratedAccounts("unavailable") } throws java.io.IOException()
-            coEvery { fromHydratedAccounts("owner") } coAnswers {
+            coEvery { forSync("unavailable") } throws java.io.IOException()
+            coEvery { forSync("owner") } coAnswers {
                 kotlin.test.assertTrue(held)
                 sdk
             }

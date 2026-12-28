@@ -152,9 +152,9 @@ class MigrationSyncedHookImpl(
     private val accountDataSource: AccountDataSource,
 ) : MigrationSyncedHook {
     override suspend fun onSynced(isCurrentEngine: () -> Boolean) {
-        val accounts = accountDataSource.completeAccounts.first().orEmpty()
-        val keys = accounts.filter { it.isSpendable }.map { it.sdkAccount.accountUuid.toStorageKeyId() }
-        if (isCurrentEngine() && (accounts.isEmpty() || keys.isNotEmpty())) {
+        val members = accountDataSource.membership.value
+        val keys = members?.spendableIds.orEmpty().map { it.toStorageKeyId() }
+        if (isCurrentEngine() && (members?.ids.isNullOrEmpty() || keys.isNotEmpty())) {
             onMigrationSyncCompleted(keys, isCurrentEngine)
         }
     }
@@ -241,13 +241,14 @@ class MigrationAppHooksImpl(
 
     private fun notificationTarget(request: MigrationNotification): WalletAccount? {
         val members = accountDataSource.membership.value ?: return null
-        if (!stillPending(request) || members.ids.none { it.toStorageKeyId() == request.accountKey }) {
+        return if (!stillPending(request) || members.ids.none { it.toStorageKeyId() == request.accountKey }) {
             pendingNotification.compareAndSet(request, null)
-            return null
-        }
-        // Keep the request queued until the corresponding receiver is ready.
-        return accountDataSource.allAccounts.value?.firstOrNull {
-            it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
+            null
+        } else {
+            // Keep the request queued until the corresponding receiver is ready.
+            accountDataSource.allAccounts.value?.firstOrNull {
+                it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
+            }
         }
     }
 

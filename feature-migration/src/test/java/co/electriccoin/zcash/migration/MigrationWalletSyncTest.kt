@@ -36,7 +36,13 @@ class MigrationWalletSyncTest {
     private val selectedKey = selected.sdkAccount.accountUuid.toStorageKeyId()
     private val ownerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
     private val source = mockk<AccountDataSource> {
-        every { completeAccounts } returns MutableStateFlow(rows)
+        every { allAccounts } returns MutableStateFlow(listOf(selected))
+        every { membership } returns MutableStateFlow(
+            co.electriccoin.zcash.ui.common.model.AccountMembership(
+                rows.map { it.sdkAccount.accountUuid }, false, false,
+                listOf(selected.sdkAccount.accountUuid, owner.sdkAccount.accountUuid),
+            )
+        )
         coEvery { getAllAccounts() } returns rows
     }
     private val sdk = mockk<GetOrchardMigrationSdkUseCase>()
@@ -89,7 +95,7 @@ class MigrationWalletSyncTest {
         hook.onSynced { true }
         hook.onSynced { false }
         coVerify(exactly = 1) { reconcile(listOf(selectedKey, ownerKey), any()) }
-        every { source.completeAccounts } returns MutableStateFlow(null)
+        every { source.membership } returns MutableStateFlow(null)
         hook.onSynced { true }
         coVerify(exactly = 1) { reconcile(emptyList(), any()) }
         coVerify(exactly = 2) { reconcile(any(), any()) }

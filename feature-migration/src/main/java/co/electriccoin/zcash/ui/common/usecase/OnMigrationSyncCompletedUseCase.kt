@@ -52,7 +52,7 @@ class OnMigrationSyncCompletedUseCase(
         persistOnce: suspend () -> Unit,
     ) {
         try {
-            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key)
+            val sdk = getOrchardMigrationSdk.forSync(key)
             if (!permits()) return
             if (sdk == null) return persistOnce()
             if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress) {

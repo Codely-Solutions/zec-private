@@ -470,6 +470,7 @@ class AccountDataSourceImplTest {
                 assertFalse(source.isCommittedSelection(ready))
                 val hardware = source.membership.filterNotNull().first()
                 assertEquals(listOf(accountUuid, loading.accountUuid), hardware.ids)
+                assertEquals(hardware.ids, hardware.spendableIds)
                 assertFalse(hardware.canConnectKeystone)
                 assertTrue(hardware.canConnectLedger)
                 assertNull(source.completeAccounts.first())
