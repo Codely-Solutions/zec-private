@@ -92,7 +92,7 @@ class SpendableBalanceVM(
                     stringRes(R.string.balances_everythingDone)
                 }
 
-                balances.totalBalance > balances.spendableShieldedBalance -> {
+                balances.totalShieldedBalance > balances.spendableShieldedBalance -> {
                     stringRes(R.string.private_balance_not_yet_spendable)
                 }
 

@@ -21,7 +21,6 @@ import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
-import co.electriccoin.zcash.ui.screen.send.model.roundedFiatEstimate
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.refreshSend
@@ -151,13 +150,16 @@ class SendFiatFieldTest {
         val refreshed = restored.refreshSend(context, true, rate)
         assertEquals(typed, refreshed)
         assertEquals(Zatoshi(5_000), assertIs<AmountState.Valid>(refreshed).zatoshi)
+        val currentRate = mutableStateOf(rate)
         compose.setContent {
             ZcashTheme {
-                SendFormAmountTextField(refreshed, ImeAction.Done, true, rate, {}, null)
+                SendFormAmountTextField(refreshed, ImeAction.Done, true, currentRate.value, {}, null)
             }
         }
         compose.onNodeWithText("rounded down to about 0.02 USD", substring = true).assertIsDisplayed()
-        assertEquals(null, expired.roundedFiatEstimate(context, stale))
+        compose.runOnIdle { currentRate.value = stale }
+        compose.onNodeWithText("0.02 USD", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("The ZEC amount is rounded down. Check it before sending.").assertIsDisplayed()
         val fiat = compose.onAllNodes(hasSetTextAction())[1]
         assertEquals("0.03", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }

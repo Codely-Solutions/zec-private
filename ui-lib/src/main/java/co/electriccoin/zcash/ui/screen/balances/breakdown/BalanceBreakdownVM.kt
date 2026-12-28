@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlin.time.Duration
 
 class BalanceBreakdownVM(
     getBalancePools: GetBalancePoolsUseCase,
@@ -37,7 +38,7 @@ class BalanceBreakdownVM(
             createState(pools, exchangeRate)
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
             initialValue = createState(null, ExchangeRateState.OptedOut)
         )
 

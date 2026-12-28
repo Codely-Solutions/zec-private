@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlin.time.Duration
 
 class BalanceWidgetVM(
     private val args: BalanceWidgetArgs,
@@ -37,13 +38,8 @@ class BalanceWidgetVM(
             createState(account, exchangeRateUsd, pools)
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue =
-                createState(
-                    account = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected },
-                    exchangeRate = exchangeRateRepository.state.value,
-                    pools = null,
-                )
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
+            initialValue = createState(null, ExchangeRateState.OptedOut, null)
         )
 
     private fun createState(
@@ -65,7 +61,9 @@ class BalanceWidgetVM(
     )
 
     private fun createBalanceButtonState(account: WalletAccount): BalanceButtonState? {
-        val balances = account.loadedBalances?.takeUnless { it.isAllShielded } ?: return null
+        val balances = account.loadedBalances ?: return null
+        // A small transparent remainder cannot be shielded, but still counts toward the total.
+        if (balances.isAllShielded && balances.totalTransparentBalance.value == 0L) return null
         return BalanceButtonState(
             icon = R.drawable.ic_balances_expand,
             text = stringRes(R.string.widget_balances_button_spendable),

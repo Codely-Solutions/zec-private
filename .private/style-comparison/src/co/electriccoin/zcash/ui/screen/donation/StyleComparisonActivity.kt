@@ -74,7 +74,14 @@ class StyleComparisonActivity : ComponentActivity() {
 @Composable
 private fun ComparisonScreens(requested: String) {
     var screen by remember { mutableStateOf(requested) }
+    val remainder = requested == "send-remainder"
     val exchangeRate = remember {
+        if (remainder) return@remember ObserveFiatCurrencyResultFixture.new(
+            isLoading = false,
+            currencyConversion = cash.z.ecc.android.sdk.model.FiatCurrencyConversion(
+                kotlin.time.Clock.System.now(), 400.0, cash.z.ecc.android.sdk.model.FiatCurrency.USD
+            )
+        )
         ObserveFiatCurrencyResultFixture.new(isLoading = false, isStale = false, isRefreshEnabled = true)
     }
     val balance = remember { Zatoshi(if (requested == "home-long") 123_456_789_012_345 else 12_500_000) }
@@ -88,12 +95,22 @@ private fun ComparisonScreens(requested: String) {
             orchardBalance = WalletBalance(balance, Zatoshi(0), Zatoshi(0), Zatoshi(0)),
             saplingBalance = zero,
             ironwoodBalance = zero,
-            transparentBalance = Zatoshi(0),
+            transparentBalance = Zatoshi(if (remainder) 50_000L else 0L),
             isSelected = true,
         )
     }
     val balanceState = remember {
-        BalanceWidgetState.emptyPreview.copy(totalBalance = balance, exchangeRate = exchangeRate)
+        if (remainder) BalanceWidgetState(
+            showDust = true,
+            totalBalance = account.totalBalance,
+            exchangeRate = null,
+            button = co.electriccoin.zcash.ui.screen.balances.BalanceButtonState(
+                icon = R.drawable.ic_balances_expand,
+                text = co.electriccoin.zcash.ui.design.util.stringRes(R.string.widget_balances_button_spendable),
+                amount = account.paymentBalance,
+                onClick = {}
+            )
+        ) else BalanceWidgetState.emptyPreview.copy(totalBalance = balance, exchangeRate = exchangeRate)
     }
     val appBar = remember {
         ZashiMainTopAppBarStateFixture.new(
@@ -105,7 +122,12 @@ private fun ComparisonScreens(requested: String) {
             settingsButton = IconButtonState(R.drawable.ic_home_more, onClick = {}),
         )
     }
-    var amount by remember { mutableStateOf(AmountState.newFromZec(if (requested == "send-error") "0.01234567" else "0.01", "", false, exchangeRate)) }
+    var amount by remember {
+        mutableStateOf(
+            if (remainder) AmountState.newFromFiat("0.03", false, exchangeRate)
+            else AmountState.newFromZec(if (requested == "send-error") "0.01234567" else "0.01", "", false, exchangeRate)
+        )
+    }
     var memo by remember { mutableStateOf(MemoState.new("")) }
     var recipient by remember {
         mutableStateOf(
@@ -135,7 +157,7 @@ private fun ComparisonScreens(requested: String) {
     if (RecipientReviewScene(screen, appBar, account, balanceState)) return
     if (AdditionalReviewScene(screen, { screen = "home" }, appBar)) return
     when (screen) {
-        "send", "send-error" -> Send(
+        "send", "send-error", "send-remainder" -> Send(
             balanceWidgetState = balanceState,
             sendStage = SendStage.Form,
             onCreateZecSend = {},

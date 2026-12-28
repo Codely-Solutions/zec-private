@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -14,20 +15,22 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetVM
 import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownVM
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.time.Clock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BalanceOwnershipTest {
@@ -45,7 +48,6 @@ class BalanceOwnershipTest {
             val selected = MutableStateFlow<WalletAccount?>(account(owner))
             val accounts = mockk<AccountDataSource> {
                 every { selectedAccount } returns selected
-                every { allAccounts } returns MutableStateFlow(null)
             }
             val zero = Zatoshi(0)
             val pooled = BalancePools(owner, Zatoshi(7), Zatoshi(10), zero, zero, zero)
@@ -67,8 +69,8 @@ class BalanceOwnershipTest {
             val sheet = BalanceBreakdownVM(pools, rates, mockk())
             try {
                 backgroundScope.launch(dispatcher) { home.state.collect {} }
-                backgroundScope.launch(dispatcher) { pay.state.collect {} }
-                backgroundScope.launch(dispatcher) { sheet.state.collect {} }
+                val paymentJob = backgroundScope.launch(dispatcher) { pay.state.collect {} }
+                val sheetJob = backgroundScope.launch(dispatcher) { sheet.state.collect {} }
                 assertEquals(Zatoshi(17), home.state.value.totalBalance)
                 assertEquals(Zatoshi(17), pay.state.value.totalBalance)
                 assertEquals(Zatoshi(7), sheet.state.value.pqTransparent?.amount)
@@ -82,6 +84,21 @@ class BalanceOwnershipTest {
                 amounts.value = pooled.copy(owner = next, pqTransparent = zero)
                 assertEquals(Zatoshi(10), home.state.value.totalBalance)
                 assertNull(sheet.state.value.pqTransparent)
+                paymentJob.cancel()
+                sheetJob.cancel()
+                advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
+                runCurrent()
+                selected.value = null
+                amounts.value = null
+                assertNull(pay.state.value.totalBalance)
+                assertNull(sheet.state.value.total)
+                assertTrue(sheet.state.value.pools.isEmpty())
+                backgroundScope.launch(dispatcher) { pay.state.collect {} }
+                backgroundScope.launch(dispatcher) { sheet.state.collect {} }
+                selected.value = account(owner)
+                amounts.value = pooled
+                assertEquals(Zatoshi(17), pay.state.value.totalBalance)
+                assertEquals(Zatoshi(17), sheet.state.value.total?.amount)
                 selected.value = null
                 assertNull(home.state.value.totalBalance)
             } finally {

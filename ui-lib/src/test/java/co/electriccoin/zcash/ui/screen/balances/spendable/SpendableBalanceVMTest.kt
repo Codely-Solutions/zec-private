@@ -217,7 +217,7 @@ class SpendableBalanceVMTest {
         val BALANCES =
             LoadedAccountBalances(
                 isAllShielded = false,
-                totalBalance = SHIELDED,
+                totalBalance = SHIELDED + TRANSPARENT,
                 totalShieldedBalance = SHIELDED,
                 totalTransparentBalance = TRANSPARENT,
                 spendableShieldedBalance = SHIELDED,
