@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountAlreadyExistsException
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountImportException
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
@@ -74,6 +75,7 @@ import kotlin.time.Duration.Companion.seconds
 @Suppress("TooManyFunctions")
 interface AccountDataSource {
     val allAccounts: StateFlow<List<WalletAccount>?>
+    val membership: StateFlow<AccountMembership?>
 
     /** Wait for every member when checking uniqueness or planning across accounts. */
     val completeAccounts: Flow<List<WalletAccount>?> get() = allAccounts
@@ -176,6 +178,7 @@ class AccountDataSourceImpl(
 ) : AccountDataSource {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private val hardwareImportMutex = Mutex()
     private val rotationMutex = Mutex()
     private val requestNextShieldedAddressChannel = MutableSharedFlow<AddressRequest>()
 
@@ -214,6 +217,16 @@ class AccountDataSourceImpl(
 
     override val allAccounts =
         accountRows.map { it?.availableAccounts() }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    override val membership = accountRows.map { snapshot ->
+        snapshot?.members?.let { members ->
+            AccountMembership(
+                members.map { it.accountUuid },
+                members.none(::isKeystoneAccount),
+                members.none(::isLedgerAccount),
+            )
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val completeAccounts =
         accountRows.map { rows -> rows?.takeIf { it.isComplete }?.availableAccounts() }
@@ -300,6 +313,17 @@ class AccountDataSourceImpl(
             }
         }
 
+    private suspend fun importHardware(
+        matchesVendor: (Account) -> Boolean,
+        importAccount: suspend (Synchronizer) -> Account,
+    ): Account = withContext(Dispatchers.IO) {
+        hardwareImportMutex.withLock {
+            val engine = synchronizerProvider.getSynchronizer()
+            check(engine.getAccounts().none(matchesVendor)) { "Hardware wallet already connected" }
+            importAccount(engine)
+        }
+    }
+
     @OptIn(ExperimentalStdlibApi::class)
     override suspend fun importKeystoneAccount(
         ufvk: String,
@@ -307,9 +331,8 @@ class AccountDataSourceImpl(
         index: Long,
         birthday: BlockHeight?
     ): Account =
-        withContext(Dispatchers.IO) {
-            synchronizerProvider
-                .getSynchronizer()
+        importHardware(::isKeystoneAccount) { synchronizer ->
+            synchronizer
                 .importAccountByUfvk(
                     AccountImportSetup(
                         accountName = context.getString(R.string.accounts_keystone),
@@ -337,8 +360,7 @@ class AccountDataSourceImpl(
         pairing: LedgerAccountPairing,
         birthday: BlockHeight?
     ): Account =
-        withContext(Dispatchers.IO) {
-            val synchronizer = synchronizerProvider.getSynchronizer()
+        importHardware(::isLedgerAccount) { synchronizer ->
             val created =
                 synchronizer.importAccountByUfvk(
                     pairing.accountImportSetup(

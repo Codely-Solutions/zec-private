@@ -32,6 +32,21 @@ class LedgerBindingLifecycleTest {
     private val viewOnlyContent = mockk<ViewOnlyContent>(relaxed = true)
 
     @Test
+    fun bothVendorsRejectASecondImportEvenBeforeTheirFirstReceiverLoads() = runBlocking {
+        val synchronizer = mockk<Synchronizer> {
+            every { accountsFlow } returns MutableStateFlow(emptyList())
+            coEvery { getAccounts() } returns listOf(
+                mockk<Account> { every { keySource } returns "Keystone" },
+                mockk<Account> { every { keySource } returns "ledger" },
+            )
+        }
+        val source = dataSource(synchronizer, mockk())
+        assertFailsWith<IllegalStateException> { source.importKeystoneAccount("unused", "00", 0L, null) }
+        assertFailsWith<IllegalStateException> { source.importLedgerAccount(mockk(), null) }
+        coVerify(exactly = 0) { synchronizer.importAccountByUfvk(any()) }
+    }
+
+    @Test
     fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
         runBlocking {
             val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -43,6 +58,7 @@ class LedgerBindingLifecycleTest {
                 mockk<Synchronizer>(relaxed = true) {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
+                    coEvery { getAccounts() } returns listOf(account)
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } returns true
                 }
@@ -76,6 +92,7 @@ class LedgerBindingLifecycleTest {
                 mockk<Synchronizer>(relaxed = true) {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
+                    coEvery { getAccounts() } returns listOf(account)
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } coAnswers {
                         delay(1)
@@ -114,6 +131,7 @@ class LedgerBindingLifecycleTest {
                 mockk<Synchronizer>(relaxed = true) {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
+                    coEvery { getAccounts() } returns listOf(account)
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } throws RuntimeException("delete failed too")
                 }
@@ -142,6 +160,7 @@ class LedgerBindingLifecycleTest {
                 mockk<Synchronizer>(relaxed = true) {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
+                    coEvery { getAccounts() } returns listOf(account)
                     coEvery { importAccountByUfvk(any()) } returns imported
                 }
             val ledgerAccountBindingProvider =

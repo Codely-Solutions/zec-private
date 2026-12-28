@@ -8,6 +8,7 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -189,6 +190,7 @@ private class InMemoryPreferenceProvider : PreferenceProvider {
 private class FakeAccountDataSource(
     private val selected: MutableStateFlow<WalletAccount?>
 ) : AccountDataSource {
+    override val membership = MutableStateFlow<AccountMembership?>(null)
     override val allAccounts: StateFlow<List<WalletAccount>?> = MutableStateFlow(null)
     override val selectedAccount: Flow<WalletAccount?> = selected
     override val zashiAccount: Flow<ZodlAccount?> = flowOf(null)

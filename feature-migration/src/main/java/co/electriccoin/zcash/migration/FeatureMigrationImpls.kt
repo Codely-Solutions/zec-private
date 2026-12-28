@@ -282,8 +282,10 @@ class MigrationAppHooksImpl(
     override suspend fun removeAccount(accountKeyId: String, delete: suspend () -> Unit) {
         val generation = walletWriteAccess.token()
         val removed = migrationDriveOnce.withExclusiveAccess {
-            val known = accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() }
-            check(accountKeyId in known) { "Account unavailable" }
+            val known = accountDataSource.membership.value?.ids.orEmpty().map { it.toStorageKeyId() }
+            check(accountKeyId in known && accountDataSource.allAccounts.value.orEmpty().any {
+                it.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId
+            }) { "Account unavailable" }
             walletWriteAccess.commitAccountRemoval(generation, delete) {
                 migrationLiveDriver.stop(accountKeyId)
                 cancelMigrationWork(accountKeyId)
@@ -311,7 +313,7 @@ class MigrationAppHooksImpl(
             pendingSignatures.clear()
         }
         val keys = accountKeyId?.let(::listOf) ?: (
-            accountDataSource.allAccounts.value.orEmpty().map { it.sdkAccount.accountUuid.toStorageKeyId() } +
+            accountDataSource.membership.value?.ids.orEmpty().map { it.toStorageKeyId() } +
                 MigrationWorkerHeartbeat.accountKeyIds(context)
             ).distinct()
         keys.forEach { key ->

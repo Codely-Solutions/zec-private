@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -102,6 +103,21 @@ class ChooseHWWalletVMTest {
     }
 
     @Test
+    fun staleCardsCannotStartASecondConnection() {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val ledger = mockk<LedgerNavigator>(relaxed = true)
+        val available = MutableStateFlow<AccountMembership?>(AccountMembership(emptyList(), true, true))
+        val wallets = mockk<GetWalletAccountsUseCase> { every { membership() } returns available }
+        val vm = ChooseHWWalletVM(wallets, router, ledger)
+        val cards = vm.state.value.cards
+        assertEquals(2, cards.size)
+        available.value = AccountMembership(emptyList(), false, false)
+        cards.forEach { it.onClick() }
+        verify(exactly = 0) { router.forward(ConnectKeystoneArgs) }
+        verify(exactly = 0) { ledger.forwardToConnect() }
+    }
+
+    @Test
     fun eachCardRoutesToItsVendorConnectFlow() {
         val navigationRouter = mockk<NavigationRouter>(relaxed = true)
         val ledgerNavigator = mockk<LedgerNavigator>(relaxed = true)
@@ -125,7 +141,13 @@ class ChooseHWWalletVMTest {
     ): ChooseHWWalletVM {
         val getWalletAccounts =
             mockk<GetWalletAccountsUseCase> {
-                every { observe() } returns MutableStateFlow(accounts)
+                every { membership() } returns MutableStateFlow(
+                    accounts?.let { rows ->
+                        AccountMembership(
+                            emptyList(), rows.none { it is KeystoneAccount }, rows.none { it is LedgerAccount }
+                        )
+                    }
+                )
             }
         return ChooseHWWalletVM(
             getWalletAccounts = getWalletAccounts,

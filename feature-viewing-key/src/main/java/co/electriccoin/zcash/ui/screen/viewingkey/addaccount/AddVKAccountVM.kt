@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.viewingkey.addaccount
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.canConnectHardwareWallet
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsState
@@ -34,12 +33,12 @@ internal class AddVKAccountVM(
     private var navigateJob: Job? = null
 
     val state: StateFlow<WalletOptionsState?> =
-        combine(getWalletAccounts.observe(), isHidden) { accounts, isHidden ->
-            if (accounts == null || isHidden) {
+        combine(getWalletAccounts.membership(), isHidden) { available, isHidden ->
+            if (available == null || isHidden) {
                 null
             } else {
                 WalletOptionsState.addAccount(
-                    canConnectHardwareWallet = accounts.canConnectHardwareWallet(),
+                    canConnectHardwareWallet = available.canConnectKeystone || available.canConnectLedger,
                     onConnectHardwareWalletClick = { hideThenReplaceWith(ChooseHWWalletArgs) },
                     onImportClick = { hideThenReplaceWith(ImportVKArgs) },
                     onBack = ::onBack,

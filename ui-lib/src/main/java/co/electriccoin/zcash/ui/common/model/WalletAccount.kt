@@ -463,23 +463,12 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
 // No selection cannot pay. A selected account may still be waiting for balances.
 fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false else canSpend(amount)
 
-/**
- * Whether a Keystone wallet can still be connected: the wallet holds at most one account per
- * hardware vendor.
- */
-internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none { it is KeystoneAccount }
-
-/**
- * Whether a Ledger wallet can still be connected: the wallet holds at most one account per hardware
- * vendor.
- */
-internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none { it is LedgerAccount }
-
-/**
- * Whether any hardware vendor is still left to connect. A view-only account is not a hardware wallet
- * and does not count.
- */
-fun List<WalletAccount>?.canConnectHardwareWallet(): Boolean = canConnectKeystone() || canConnectLedger()
+/** A vendor is occupied as soon as the SDK lists its account, even before its first address loads. */
+data class AccountMembership(
+    val ids: List<cash.z.ecc.android.sdk.model.AccountUuid>,
+    val canConnectKeystone: Boolean,
+    val canConnectLedger: Boolean,
+)
 
 /** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
 internal fun WalletAccount.ownedTotal(): Zatoshi? =

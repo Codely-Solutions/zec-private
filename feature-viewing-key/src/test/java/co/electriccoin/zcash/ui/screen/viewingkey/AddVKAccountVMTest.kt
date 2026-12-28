@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
@@ -141,7 +142,15 @@ class AddVKAccountVMTest {
     private fun vm(accounts: List<WalletAccount>?) =
         AddVKAccountVM(
             getWalletAccounts =
-                mockk<GetWalletAccountsUseCase> { every { observe() } returns MutableStateFlow(accounts) },
+                mockk<GetWalletAccountsUseCase> {
+                    every { membership() } returns MutableStateFlow(
+                        accounts?.let { rows ->
+                            AccountMembership(
+                                emptyList(), rows.none { it is KeystoneAccount }, rows.none { it is LedgerAccount }
+                            )
+                        }
+                    )
+                },
             navigationRouter = navigationRouter,
         )
 

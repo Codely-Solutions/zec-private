@@ -262,7 +262,12 @@ class AccountDataSourceImplViewOnlyTest {
 
             val accounts =
                 withTimeout(5_000) {
-                    dataSource(synchronizer, relaxedBindingProvider()).allAccounts.filterNotNull().first()
+                    dataSource(synchronizer, relaxedBindingProvider()).allAccounts
+                        .filterNotNull()
+                        .first { rows ->
+                            assertFalse(rows.any { it is ViewOnlyAccount && it.isSelected })
+                            rows.size == 2
+                        }
                 }
 
             assertTrue(accounts.filterIsInstance<ZodlAccount>().single().isSelected)

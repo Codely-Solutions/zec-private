@@ -51,7 +51,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount): Boolean {
+    val watch = screen == "reliability-receive-view-only"
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun feature(name: String, type: String = "string") =
+        context.resources.getIdentifier(name, type, context.packageName).also { check(it != 0) }
     when (screen) {
+        "reliability-wallet-switch" -> co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarWithAccountSelection(
+            co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new(
+                accountSwitchState = co.electriccoin.zcash.ui.common.appbar.AccountSwitchState(
+                    icon = null,
+                    name = stringRes(co.electriccoin.zcash.ui.design.R.string.accounts_addressBook_your),
+                    subtitle = null,
+                    onAccountTypeClick = {},
+                )
+            )
+        )
         "incomplete-payment" -> TransactionProgressView(
             incompletePaymentProgress(
                 result = SubmitResult.Partial(List(3) { index -> index.toString().repeat(64) }, emptyList()),
@@ -208,20 +222,20 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
         )
         "reliability-receive-unified-only", "reliability-receive-transparent",
         "reliability-receive-view-only" -> ReceiveView(ReceiveState(
-            receiverNotice = if (screen == "reliability-receive-view-only") {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val id = context.resources.getIdentifier("view_only_receive_notice", "string", context.packageName)
-                check(id != 0)
-                stringRes(id)
-            } else {
-                null
-            },
+            receiverNotice = if (watch) stringRes(feature("view_only_receive_notice")) else null,
             items = listOfNotNull(ReceiveAddressState(
-                icon = imageRes(R.drawable.ic_zec_round_full),
-                title = stringRes(R.string.accounts_zashi_shieldedAddress),
+                icon = imageRes(
+                    if (watch) feature("view_only_ic_avatar_eye", "drawable") else R.drawable.ic_zec_round_full
+                ),
+                title = stringRes(
+                    if (watch) feature("view_only_receive_shielded_title") else R.string.accounts_zashi_shieldedAddress
+                ),
                 subtitle = styledStringResource("synthetic-shielded-address"),
-                isExpanded = screen.endsWith("only"), colorMode = ReceiveAddressState.ColorMode.ZASHI,
-                infoIconButton = IconButtonState(R.drawable.ic_receive_zashi_shielded_info) {},
+                isExpanded = screen.endsWith("only"),
+                colorMode = if (watch) ReceiveAddressState.ColorMode.HW_WALLET else ReceiveAddressState.ColorMode.ZASHI,
+                infoIconButton = IconButtonState(
+                    if (watch) R.drawable.ic_receive_ks_shielded_info else R.drawable.ic_receive_zashi_shielded_info
+                ) {},
                 onClick = {}, isShielded = true, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
             ), if (screen.endsWith("only")) null else ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),

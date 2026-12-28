@@ -448,7 +448,12 @@ class AccountDataSourceImplTest {
 
     @Test
     fun coldStartKeepsReadyWalletsSelectableWhileTheSavedAccountIsLoading() = runBlocking {
-        val loading = Account.new(AccountUuid.new(ByteArray(16) { 7 }))
+        val loading = mockk<Account> {
+            every { accountUuid } returns AccountUuid.new(ByteArray(16) { 7 })
+            every { keySource } returns "keystone"
+            every { ufvk } returns null
+            every { hdAccountIndex } returns null
+        }
         val resume = CompletableDeferred<Unit>()
         val source = dataSource(
             MutableStateFlow(null),
@@ -463,6 +468,10 @@ class AccountDataSourceImplTest {
                 assertEquals(accountUuid, ready.sdkAccount.accountUuid)
                 assertFalse(ready.isSelected)
                 assertFalse(source.isCommittedSelection(ready))
+                val hardware = source.membership.filterNotNull().first()
+                assertEquals(listOf(accountUuid, loading.accountUuid), hardware.ids)
+                assertFalse(hardware.canConnectKeystone)
+                assertTrue(hardware.canConnectLedger)
                 assertNull(source.completeAccounts.first())
                 resume.complete(Unit)
                 val active = source.getAllAccounts().single { it.isSelected }

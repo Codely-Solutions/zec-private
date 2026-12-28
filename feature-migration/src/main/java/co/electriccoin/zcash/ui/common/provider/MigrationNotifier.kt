@@ -101,7 +101,7 @@ class MigrationNotifier(
 
     private fun retireLegacy(manager: NotificationManagerCompat, account: String, id: Int) {
         // A pre-upgrade progress alert can outlive its worker heartbeat.
-        val known = accounts.allAccounts.value?.map { it.sdkAccount.accountUuid.toStorageKeyId() } ?: return
+        val known = accounts.membership.value?.ids?.map { it.toStorageKeyId() } ?: return
         val active = MigrationWorkerHeartbeat.accountKeyIds(context)
         if (canRetireLegacyReminder(account, known, active)) manager.cancel(id)
     }

@@ -146,7 +146,14 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                     selectedAccountUUIDProvider = selectionProvider(selected = deletedUuid),
                 )
 
-            val accounts = withTimeout(5_000) { dataSource.allAccounts.filterNotNull().first() }
+            val accounts = withTimeout(5_000) {
+                dataSource.allAccounts
+                    .filterNotNull()
+                    .first { rows ->
+                        assertFalse(rows.any { it is ViewOnlyAccount && it.isSelected })
+                        rows.size == 2
+                    }
+            }
             val selected = withTimeout(5_000) { dataSource.getSelectedAccount() }
 
             assertTrue(accounts.filterIsInstance<ZodlAccount>().single().isSelected)

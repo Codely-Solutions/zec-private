@@ -6,9 +6,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
-import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.canConnectKeystone
-import co.electriccoin.zcash.ui.common.model.canConnectLedger
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -24,17 +22,18 @@ class ChooseHWWalletVM(
     private val navigationRouter: NavigationRouter,
     private val ledgerNavigator: LedgerNavigator,
 ) : ViewModel() {
+    private val availableVendors = getWalletAccounts.membership()
+
     val state: StateFlow<ChooseHWWalletState> =
-        getWalletAccounts
-            .observe()
+        availableVendors
             .map { createState(it) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createState(getWalletAccounts.observe().value)
+                initialValue = createState(availableVendors.value)
             )
 
-    private fun createState(accounts: List<WalletAccount>?) =
+    private fun createState(available: AccountMembership?) =
         ChooseHWWalletState(
             title = stringRes(R.string.chooseHWWallet_title),
             subtitle = stringRes(R.string.chooseHWWallet_subtitle),
@@ -45,20 +44,24 @@ class ChooseHWWalletVM(
                         contentDescription = stringRes(R.string.accounts_keystone),
                         testTag = ChooseHWWalletTag.KEYSTONE_CARD,
                         onClick = ::onKeystoneClick,
-                    ).takeIf { accounts.canConnectKeystone() },
+                    ).takeIf { available?.canConnectKeystone == true },
                     HWWalletCardState(
                         image = imageRes(R.drawable.img_hw_wallet_ledger),
                         contentDescription = stringRes(R.string.accounts_ledger),
                         testTag = ChooseHWWalletTag.LEDGER_CARD,
                         onClick = ::onLedgerClick,
-                    ).takeIf { accounts.canConnectLedger() },
+                    ).takeIf { available?.canConnectLedger == true },
                 ),
             onBack = ::onBack,
         )
 
-    private fun onKeystoneClick() = navigationRouter.forward(ConnectKeystoneArgs)
+    private fun onKeystoneClick() {
+        if (availableVendors.value?.canConnectKeystone == true) navigationRouter.forward(ConnectKeystoneArgs)
+    }
 
-    private fun onLedgerClick() = ledgerNavigator.forwardToConnect()
+    private fun onLedgerClick() {
+        if (availableVendors.value?.canConnectLedger == true) ledgerNavigator.forwardToConnect()
+    }
 
     private fun onBack() = navigationRouter.back()
 }

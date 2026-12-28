@@ -43,6 +43,13 @@ class MigrationNotificationOwnershipTest {
     private val recovery = mockk<CheckMigrationRecoveryUseCase>()
     private val source = mockk<AccountDataSource> {
         every { allAccounts } returns accounts
+        every { membership } answers {
+            MutableStateFlow(accounts.value?.let { rows ->
+                co.electriccoin.zcash.ui.common.model.AccountMembership(
+                    rows.map { it.sdkAccount.accountUuid }, false, false
+                )
+            })
+        }
         every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         every { selectionRevision } returns 2L
         coEvery { confirmSelection(any()) } returns mockk { every { canOperate() } returns true }

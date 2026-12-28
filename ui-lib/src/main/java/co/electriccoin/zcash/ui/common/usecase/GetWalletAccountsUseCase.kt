@@ -8,5 +8,7 @@ class GetWalletAccountsUseCase(
 ) {
     fun observe() = accountDataSource.allAccounts
 
+    fun membership() = accountDataSource.membership
+
     fun require() = accountDataSource.allAccounts.filterNotNull()
 }
