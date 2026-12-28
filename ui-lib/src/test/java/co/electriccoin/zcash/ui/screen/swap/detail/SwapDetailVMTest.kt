@@ -145,6 +145,31 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun refreshFailureKeepsTheSavedWarningWithoutReusingTheShortfall() = runTest {
+        val live = SwapQuoteStatusData(
+            status = status(SwapStatus.INCOMPLETE_DEPOSIT), savedMetadata = saved(SwapStatus.INCOMPLETE_DEPOSIT),
+            isLoading = false,
+        )
+        val harness = harness(live)
+        assertNotNull(harness.state().refresh).onClick()
+        val failedReport = live.copy(status = null, error = unavailable())
+        harness.emit(failedReport)
+        runCurrent()
+        val failed = harness.state()
+        val message = assertNotNull(failed.message)
+        assertEquals(message.text, message.visibleText(balancesAvailable = false))
+        assertNull(failed.minimumDeposit)
+        assertNotNull(failed.primaryButton).onClick()
+        assertEquals(2, harness.reloadRequests())
+        harness.emit(live.copy(status = status(SwapStatus.SUCCESS)))
+        runCurrent()
+        assertNull(harness.state().message)
+        harness.emit(failedReport.copy(savedMetadata = saved(SwapStatus.PENDING)))
+        runCurrent()
+        assertNull(harness.state().message)
+    }
+
+    @Test
     fun outgoingHeaderUsesTheOutputAssetForSavedAndLiveAmounts() = runTest {
         val saved = saved(
             SwapStatus.PENDING,

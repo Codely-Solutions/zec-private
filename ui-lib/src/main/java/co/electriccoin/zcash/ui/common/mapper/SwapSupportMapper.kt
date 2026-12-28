@@ -17,7 +17,11 @@ import java.time.Duration
 import java.time.Instant
 
 class SwapSupportMapper {
-    fun getMessage(quoteStatus: SwapQuoteStatus?, refreshFailed: Boolean = false): ZashiMessageState? =
+    fun getMessage(
+        quoteStatus: SwapQuoteStatus?,
+        refreshFailed: Boolean = false,
+        savedStatus: SwapStatus? = null,
+    ): ZashiMessageState? =
         when (quoteStatus?.status) {
             SwapStatus.REFUNDED -> {
                 ZashiMessageState(
@@ -44,15 +48,7 @@ class SwapSupportMapper {
             }
 
             SwapStatus.INCOMPLETE_DEPOSIT -> {
-                if (refreshFailed) {
-                    ZashiMessageState(
-                        title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
-                        text = styledStringResource(R.string.private_deposit_unverified),
-                        type = ZashiMessageState.Type.WARNING,
-                    )
-                } else {
-                    createIncompleteDepositMessage(quoteStatus)
-                }
+                if (refreshFailed) unverifiedDeposit() else createIncompleteDepositMessage(quoteStatus)
             }
 
             SwapStatus.PROCESSING -> {
@@ -68,10 +64,8 @@ class SwapSupportMapper {
             }
 
             SwapStatus.PENDING,
-            SwapStatus.SUCCESS,
-            null -> {
-                null
-            }
+            SwapStatus.SUCCESS -> null
+            null -> if (refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT) unverifiedDeposit() else null
         }
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
@@ -95,6 +89,13 @@ class SwapSupportMapper {
             text = stringRes(R.string.errorPage_action_contactSupport),
             style = ButtonStyle.TERTIARY,
             onClick = onClick
+        )
+
+    private fun unverifiedDeposit() =
+        ZashiMessageState(
+            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+            text = styledStringResource(R.string.private_deposit_unverified),
+            type = ZashiMessageState.Type.WARNING,
         )
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {

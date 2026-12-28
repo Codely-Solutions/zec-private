@@ -244,7 +244,6 @@ private fun QrContent(content: VKContentState.Qr) {
         qrSize = QR_SIZE,
         colors =
             QrCodeDefaults.colors(
-                background = Color.Unspecified,
                 border = Color.Unspecified
             ),
         contentPadding = PaddingValues(QR_CONTENT_PADDING)

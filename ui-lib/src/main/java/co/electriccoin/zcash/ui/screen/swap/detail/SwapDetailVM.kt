@@ -131,7 +131,11 @@ class SwapDetailVM(
                                         )
                                     }?.withStyle(),
                         ),
-                    message = getSwapMessage.getMessage(swapData.status, refreshFailed = swapData.error != null),
+                    message = getSwapMessage.getMessage(
+                        swapData.status,
+                        refreshFailed = swapData.error != null,
+                        savedStatus = swapData.savedMetadata?.takeIf { it.depositAddress == args.depositAddress }?.status,
+                    ),
                     errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
                     infoFooter = when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)

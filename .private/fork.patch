@@ -36487,15 +36487,28 @@ index f3f682346..51df6d433 100644
 +        return leading.isNotEmpty() && leading.first() in '1'..'9' &&
 +            groups.last().length == 3 && (western || indian)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
-index 016405668..97c072537 100644
+index 016405668..48cd3a458 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiQr.kt
-@@ -63 +63 @@ fun ZashiQr(
+@@ -49 +48,0 @@ import co.electriccoin.zcash.ui.design.util.getValue
+-import co.electriccoin.zcash.ui.design.util.orDark
+@@ -63 +62 @@ fun ZashiQr(
 -    var isFullscreenDialogVisible by remember { mutableStateOf(false) }
 +    var isFullscreenDialogVisible by remember(state.isBlurred) { mutableStateOf(false) }
-@@ -135 +135 @@ private fun ZashiQrInternal(
+@@ -135 +134 @@ private fun ZashiQrInternal(
 -    LaunchedEffect(state.qrData, qrSizePx, colors) {
 +    LaunchedEffect(state.qrData, qrSizePx, colors, enableBitmapReload) {
+@@ -168 +167 @@ private fun ZashiQrInternal(
+-                                .size(64.dp)
++                                .size((qrSize * ICON_WIDTH_RATIO).coerceAtMost(64.dp))
+@@ -230,0 +230,2 @@ private const val WIDTH_RATIO = 0.66
++// Match the shared image so the logo leaves enough modules intact on compact screens.
++private const val ICON_WIDTH_RATIO = 0.18f
+@@ -237,2 +238,2 @@ object QrCodeDefaults {
+-        background: Color = Color.White orDark ZashiColors.Surfaces.bgPrimary,
+-        foreground: Color = Color.Black orDark Color.White,
++        background: Color = Color.White,
++        foreground: Color = Color.Black,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiRadioButton.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiRadioButton.kt
 index 2d38073f4..9f4f03188 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiRadioButton.kt
@@ -48485,7 +48498,7 @@ index b7227e48f..71d1dc349 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..161e1d21f 100644
+index befe3b652..c7f9b8a9e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -13,2 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -48497,21 +48510,24 @@ index befe3b652..161e1d21f 100644
 @@ -20,2 +17,0 @@ import java.time.Instant
 -import java.time.ZoneId
 -import kotlin.time.toJavaInstant
-@@ -24 +20 @@ class SwapSupportMapper {
+@@ -24 +20,5 @@ class SwapSupportMapper {
 -    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
-+    fun getMessage(quoteStatus: SwapQuoteStatus?, refreshFailed: Boolean = false): ZashiMessageState? =
-@@ -51 +47,9 @@ class SwapSupportMapper {
++    fun getMessage(
++        quoteStatus: SwapQuoteStatus?,
++        refreshFailed: Boolean = false,
++        savedStatus: SwapStatus? = null,
++    ): ZashiMessageState? =
+@@ -51 +51 @@ class SwapSupportMapper {
 -                createIncompleteDepositMessage(quoteStatus)
-+                if (refreshFailed) {
-+                    ZashiMessageState(
-+                        title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
-+                        text = styledStringResource(R.string.private_deposit_unverified),
-+                        type = ZashiMessageState.Type.WARNING,
-+                    )
-+                } else {
-+                    createIncompleteDepositMessage(quoteStatus)
-+                }
-@@ -74,4 +78,5 @@ class SwapSupportMapper {
++                if (refreshFailed) unverifiedDeposit() else createIncompleteDepositMessage(quoteStatus)
+@@ -67,4 +67,2 @@ class SwapSupportMapper {
+-            SwapStatus.SUCCESS,
+-            null -> {
+-                null
+-            }
++            SwapStatus.SUCCESS -> null
++            null -> if (refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT) unverifiedDeposit() else null
+@@ -74,4 +72,5 @@ class SwapSupportMapper {
 -        if (when (quoteStatus?.status) {
 -                SwapStatus.REFUNDED,
 -                SwapStatus.FAILED,
@@ -48521,11 +48537,11 @@ index befe3b652..161e1d21f 100644
 +                (it.status == SwapStatus.PROCESSING && isProcessingLongEnough(it))
 +            if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
 +        }
-@@ -79 +84,2 @@ class SwapSupportMapper {
+@@ -79 +78,2 @@ class SwapSupportMapper {
 -                SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
 +    fun savedButton(status: SwapStatus, address: String, onSupportClicked: (String) -> Unit): ButtonState? =
 +        if (supportsDiagnostics(status)) supportButton { onSupportClicked(address) } else null
-@@ -81,17 +87,4 @@ class SwapSupportMapper {
+@@ -81,17 +81,4 @@ class SwapSupportMapper {
 -                SwapStatus.INCOMPLETE_DEPOSIT,
 -                SwapStatus.PENDING,
 -                SwapStatus.SUCCESS,
@@ -48547,7 +48563,7 @@ index befe3b652..161e1d21f 100644
 +        when (status) {
 +            SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
 +            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS -> false
-@@ -100,4 +93,6 @@ class SwapSupportMapper {
+@@ -100,4 +87,6 @@ class SwapSupportMapper {
 -    private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
 -        val missingAmount =
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
@@ -48558,11 +48574,18 @@ index befe3b652..161e1d21f 100644
 +            style = ButtonStyle.TERTIARY,
 +            onClick = onClick
 +        )
-@@ -105,4 +100,13 @@ class SwapSupportMapper {
+@@ -105,4 +94,20 @@ class SwapSupportMapper {
 -        val deadline =
 -            quoteStatus.deadline
 -                .toJavaInstant()
 -                .atZone(ZoneId.systemDefault())
++    private fun unverifiedDeposit() =
++        ZashiMessageState(
++            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
++            text = styledStringResource(R.string.private_deposit_unverified),
++            type = ZashiMessageState.Type.WARNING,
++        )
++
 +    private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
 +        val deposited = quoteStatus.depositedAmountFormatted?.takeIf {
 +            it.signum() > 0 && it.stripTrailingZeros().scale() <= quoteStatus.originAsset.decimals
@@ -48576,13 +48599,13 @@ index befe3b652..161e1d21f 100644
 +            )
 +        }
 +        val missingAmount = minimum - deposited
-@@ -119 +123,2 @@ class SwapSupportMapper {
+@@ -119 +124,2 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
 +                    maxDecimals = quoteStatus.originAsset.decimals)
-@@ -121 +125,0 @@ class SwapSupportMapper {
+@@ -121 +126,0 @@ class SwapSupportMapper {
 -                stringResByDateTime(deadline, true).withStyle(style),
-@@ -123,0 +128 @@ class SwapSupportMapper {
+@@ -123,0 +129 @@ class SwapSupportMapper {
 +            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt
 new file mode 100644
@@ -72511,7 +72534,7 @@ index 50cce4a54..04ea9c147 100644
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
-index f4fada113..1b9749665 100644
+index f4fada113..13c51bf7f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
 @@ -31,0 +32 @@ import androidx.compose.runtime.getValue
@@ -72557,6 +72580,8 @@ index f4fada113..1b9749665 100644
 -            when (target) {
 -                is VKContentState.Qr -> QrContent(content = target)
 -                is VKContentState.Key -> KeyContent(content = target)
+@@ -243 +246,0 @@ private fun QrContent(content: VKContentState.Qr) {
+-                background = Color.Unspecified,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt
 deleted file mode 100644
 index fb2115fbe..000000000
@@ -83924,7 +83949,7 @@ index 22fac8c3b..df1630dfb 100644
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..50643eab0 100644
+index a874453ef..c954f3e4f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -15,0 +16 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
@@ -84009,13 +84034,17 @@ index a874453ef..50643eab0 100644
 -                                swapData.status
 -                                    ?.timestamp
 +                                (swapData.status?.timestamp ?: swapData.savedMetadata?.lastUpdated)
-@@ -93,5 +134,10 @@ class SwapDetailVM(
+@@ -93,5 +134,14 @@ class SwapDetailVM(
 -                    message = getSwapMessage.getMessage(swapData.status),
 -                    errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error),
 -                    infoFooter =
 -                        stringRes(R.string.deposits_info)
 -                            .takeIf { swapData.status?.status == PENDING },
-+                    message = getSwapMessage.getMessage(swapData.status, refreshFailed = swapData.error != null),
++                    message = getSwapMessage.getMessage(
++                        swapData.status,
++                        refreshFailed = swapData.error != null,
++                        savedStatus = swapData.savedMetadata?.takeIf { it.depositAddress == args.depositAddress }?.status,
++                    ),
 +                    errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
 +                    infoFooter = when {
 +                        hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
@@ -84025,7 +84054,7 @@ index a874453ef..50643eab0 100644
 +                        else -> null
 +                    },
 +                    offlineSupport = offlineSupport(swapData),
-@@ -99,0 +146,22 @@ class SwapDetailVM(
+@@ -99,0 +150,22 @@ class SwapDetailVM(
 +                    showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
 +                    explorerLinks = swapData.status?.let { status ->
 +                        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
@@ -84048,13 +84077,13 @@ index a874453ef..50643eab0 100644
 +                    donationBasisZec = swapData.status?.takeIf {
 +                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
-@@ -111 +179 @@ class SwapDetailVM(
+@@ -111 +183 @@ class SwapDetailVM(
 -    private fun createTotalFeesState(swapData: SwapData): TransactionDetailInfoRowState =
 +    private fun createQuotedOutputState(swapData: SwapData): TransactionDetailInfoRowState =
-@@ -113 +181 @@ class SwapDetailVM(
+@@ -113 +185 @@ class SwapDetailVM(
 -            title = stringRes(R.string.swapAndPay_totalFees),
 +            title = stringRes(R.string.private_quoted_output),
-@@ -115,13 +183,5 @@ class SwapDetailVM(
+@@ -115,13 +187,5 @@ class SwapDetailVM(
 -                if (swapData.status != null) {
 -                    val text =
 -                        stringResByCurrencyNumber(
@@ -84073,13 +84102,13 @@ index a874453ef..50643eab0 100644
 +                        amount = it.quotedAmountOut,
 +                        ticker = it.destinationAsset.tokenTicker
 +                    )
-@@ -132,4 +192 @@ class SwapDetailVM(
+@@ -132,4 +196 @@ class SwapDetailVM(
 -        val destinationAddress =
 -            swapData.status
 -                ?.destinationAddress
 -                ?.address
 +        val destinationAddress = swapData.data.recipientAddress
-@@ -139,7 +196,2 @@ class SwapDetailVM(
+@@ -139,7 +200,2 @@ class SwapDetailVM(
 -            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -            onClick =
 -                if (destinationAddress != null) {
@@ -84089,7 +84118,7 @@ index a874453ef..50643eab0 100644
 -                }
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyAddress(address) }
-@@ -164,0 +217,13 @@ class SwapDetailVM(
+@@ -164,0 +221,13 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
 +        val saved = data.savedMetadata?.takeIf {
@@ -84103,7 +84132,7 @@ index a874453ef..50643eab0 100644
 +        }
 +    }
 +
-@@ -168,0 +234,7 @@ class SwapDetailVM(
+@@ -168,0 +238,7 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
@@ -84111,10 +84140,10 @@ index a874453ef..50643eab0 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -179 +251 @@ class SwapDetailVM(
+@@ -179 +255 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,11 +265,3 @@ class SwapDetailVM(
+@@ -193,11 +269,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -84129,12 +84158,12 @@ index a874453ef..50643eab0 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.status?.destinationAsset?.tokenTicker
 +                ?: swapData.savedMetadata?.destination?.tokenTicker.orEmpty(),
-@@ -205,2 +269,2 @@ class SwapDetailVM(
+@@ -205,2 +273,2 @@ class SwapDetailVM(
 -                swapData.status
 -                    ?.amountOutFormatted
 +                (swapData.status?.amountOutFormatted
 +                    ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
-@@ -212,3 +276,8 @@ class SwapDetailVM(
+@@ -212,3 +280,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -84146,7 +84175,7 @@ index a874453ef..50643eab0 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +287,24 @@ class SwapDetailVM(
+@@ -217,0 +291,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -84171,7 +84200,7 @@ index a874453ef..50643eab0 100644
 +            null -> null
 +        }
 +
-@@ -220 +313,19 @@ class SwapDetailVM(
+@@ -220 +317,19 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -84192,7 +84221,7 @@ index a874453ef..50643eab0 100644
 +    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
 +    else -> null
 +}
-@@ -222 +333,8 @@ class SwapDetailVM(
+@@ -222 +337,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -127073,10 +127102,10 @@ index 000000000..84988ea29
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..ea4fc0371
+index 000000000..1f164e427
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,500 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -127221,6 +127250,31 @@ index 000000000..ea4fc0371
 +        harness.vm.captureDetailVisit = { "detail" to { false } }
 +        copy()
 +        verify(exactly = 1) { harness.clipboard(DEPOSIT) }
++    }
++
++    @Test
++    fun refreshFailureKeepsTheSavedWarningWithoutReusingTheShortfall() = runTest {
++        val live = SwapQuoteStatusData(
++            status = status(SwapStatus.INCOMPLETE_DEPOSIT), savedMetadata = saved(SwapStatus.INCOMPLETE_DEPOSIT),
++            isLoading = false,
++        )
++        val harness = harness(live)
++        assertNotNull(harness.state().refresh).onClick()
++        val failedReport = live.copy(status = null, error = unavailable())
++        harness.emit(failedReport)
++        runCurrent()
++        val failed = harness.state()
++        val message = assertNotNull(failed.message)
++        assertEquals(message.text, message.visibleText(balancesAvailable = false))
++        assertNull(failed.minimumDeposit)
++        assertNotNull(failed.primaryButton).onClick()
++        assertEquals(2, harness.reloadRequests())
++        harness.emit(live.copy(status = status(SwapStatus.SUCCESS)))
++        runCurrent()
++        assertNull(harness.state().message)
++        harness.emit(failedReport.copy(savedMetadata = saved(SwapStatus.PENDING)))
++        runCurrent()
++        assertNull(harness.state().message)
 +    }
 +
 +    @Test

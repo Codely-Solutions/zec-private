@@ -46,7 +46,6 @@ import co.electriccoin.zcash.ui.design.util.JvmQrCodeGenerator
 import co.electriccoin.zcash.ui.design.util.QrCodeColors
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
-import co.electriccoin.zcash.ui.design.util.orDark
 
 /**
  * A QR code card that opens itself fullscreen on tap. While [QrState.isBlurred] the code is blurred (dimmed
@@ -165,7 +164,7 @@ private fun ZashiQrInternal(
                     Image(
                         modifier =
                             Modifier
-                                .size(64.dp)
+                                .size((qrSize * ICON_WIDTH_RATIO).coerceAtMost(64.dp))
                                 .align(Alignment.Center),
                         painter = painterResource(centerImage),
                         contentDescription = null,
@@ -228,14 +227,16 @@ object ZashiQrDefaults {
 }
 
 private const val WIDTH_RATIO = 0.66
+// Match the shared image so the logo leaves enough modules intact on compact screens.
+private const val ICON_WIDTH_RATIO = 0.18f
 
 object QrCodeDefaults {
     fun contentPadding() = PaddingValues(16.dp)
 
     @Composable
     fun colors(
-        background: Color = Color.White orDark ZashiColors.Surfaces.bgPrimary,
-        foreground: Color = Color.Black orDark Color.White,
+        background: Color = Color.White,
+        foreground: Color = Color.Black,
         border: Color = ZashiColors.Surfaces.strokePrimary
     ) = QrCodeColors(
         background = background,
