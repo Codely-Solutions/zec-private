@@ -2,7 +2,7 @@
 
 The quote is an estimate of output. Its minimum output is the provider's base-unit guarantee converted using the destination asset's decimals. Token amounts, deposit totals and that minimum retain exact asset precision; compact fiat formatting is not suitable for a token guarantee because it may round upward. The review shows the minimum for floating-output swaps.
 
-For incoming FLEX_INPUT, review and funding show **Minimum deposit** at full asset precision when the provider supplies a valid `minAmountIn`. The deposit must arrive after fees by the earlier of the request and quote deadlines. The suggested amount is still `amountIn`.
+For new incoming FLEX_INPUT quotes, require a positive whole number of base units in `minAmountIn` no greater than `amountIn`. Review and funding show **Minimum deposit** at full asset precision. Keep older status reports readable without a valid minimum. The deposit must arrive after fees by the earlier of the request and quote deadlines. The suggested amount is still `amountIn`.
 
 For an incomplete deposit, **Refresh status** checks with the provider. Show the shortfall only when a positive deposit is below the verified minimum. The saved address in **Swap Details** can be copied for lookup. Do not reuse it for a new swap.
 

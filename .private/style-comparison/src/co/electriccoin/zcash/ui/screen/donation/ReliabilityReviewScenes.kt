@@ -119,12 +119,12 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 else -> WalletInitializationState.IDLE
             }
         )
-        "reliability-restore-blank", "reliability-restore-paste-error" -> RestoreSeedView(
+        "reliability-restore-blank", "reliability-restore-paste-error", "reliability-restore-word" -> RestoreSeedView(
             state = RestoreSeedState(
                 seed = SeedTextFieldState((1..24).map {
                     SeedWordTextFieldState(
                         innerState = SeedWordInnerTextFieldState("", TextSelection.Start),
-                        isError = false, onValueChange = {}
+                        isError = screen == "reliability-restore-word" && it == 7, onValueChange = {}
                     )
                 }),
                 onBack = {},
@@ -133,6 +133,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 pasteButton = ButtonState(
                     stringRes(R.string.restore_seed_paste), style = ButtonStyle.SECONDARY, onClick = {}
                 ),
+                isPhraseError = screen == "reliability-restore-word",
                 isPasteError = screen == "reliability-restore-paste-error"
             ),
             suggestionsState = RestoreSeedSuggestionsState(isVisible = false, suggestions = emptyList())

@@ -239,7 +239,7 @@ private fun BottomBar(
                 state.seed.values
                     .withIndex()
                     .indexOfFirst { (index, field) ->
-                        index >= handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
+                        index > handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
                     }
 
             handle.setSelectedIndex(nextIndex)
@@ -254,7 +254,8 @@ private fun BottomBar(
     ) {
         if (suggestions.isEmpty()) {
             Warn(
-                modifier = modifier
+                modifier = modifier,
+                message = stringResource(R.string.restore_seed_check_word, handle.selectedIndex + 1)
             )
         } else {
             Surface(
@@ -285,7 +286,7 @@ private fun BottomBar(
                                                 state.seed.values
                                                     .withIndex()
                                                     .indexOfFirst { (index, field) ->
-                                                        index >= selectedIndex &&
+                                                        index > selectedIndex &&
                                                             (field.innerState.value.isBlank() || field.isError)
                                                     }
 
@@ -302,9 +303,14 @@ private fun BottomBar(
             }
         }
     } else if (state.isPhraseError) {
+        val firstError = state.seed.values.indexOfFirst { it.isError }
         Warn(
             modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            message = stringResource(R.string.restore_seed_check_order)
+            message = if (firstError >= 0) {
+                stringResource(R.string.restore_seed_check_word, firstError + 1)
+            } else {
+                stringResource(R.string.restore_seed_check_order)
+            }
         )
     }
 }
@@ -312,7 +318,7 @@ private fun BottomBar(
 @Composable
 private fun Warn(
     modifier: Modifier = Modifier,
-    message: String = stringResource(R.string.restore_seed_warning_suggestions),
+    message: String,
 ) {
     Box(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp)

@@ -222,10 +222,18 @@ class RestoreSeedPasteTest {
         vm.state.first { it != null }!!.pasteButton!!.onClick()
         val accepted = vm.state.first { it?.nextButton != null }!!
         assertTrue(accepted.seed.values.map { it.innerState.value } == generated)
+        val first = accepted.seed.values.first()
+        first.onValueChange(SeedWordInnerTextFieldState(generated.first().take(2)))
+        val incomplete = vm.state.first { it?.seed?.values?.first()?.isError == true }!!
+        assertTrue(incomplete.isPhraseError)
+        assertNull(incomplete.nextButton)
+        first.onValueChange(first.innerState)
+        assertFalse(vm.state.first { it?.nextButton != null }!!.seed.values.first().isError)
         val last = accepted.seed.values.last()
         last.onValueChange(SeedWordInnerTextFieldState(generated.first()))
         val invalid = vm.state.first { it?.isPhraseError == true }!!
         assertNull(invalid.nextButton)
+        assertTrue(invalid.seed.values.none { it.isError })
         assertFalse(invalid.isPasteError)
         last.onValueChange(SeedWordInnerTextFieldState(""))
         assertFalse(vm.state.first { it?.seed?.values?.last()?.innerState?.value == "" }!!.isPhraseError)

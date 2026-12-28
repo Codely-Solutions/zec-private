@@ -80,11 +80,15 @@ class RestoreSeedVM(
             val complete = words.none { it.isBlank() }
             val accepted = !rejected && complete && validateSeed(words) != null
             val valid = words.map { word ->
-                dictionary == null || word.isBlank() || dictionary.hasPrefix(word)
+                when {
+                    accepted || dictionary == null || word.isBlank() -> true
+                    complete -> dictionary.binarySearch(word) >= 0
+                    else -> dictionary.hasPrefix(word)
+                }
             }
             createState(fields, valid, accepted).copy(
                 isPasteError = rejected,
-                isPhraseError = complete && !accepted && !rejected,
+                isPhraseError = complete && !accepted && !rejected && dictionary != null,
             )
         }.stateIn(
             scope = viewModelScope,

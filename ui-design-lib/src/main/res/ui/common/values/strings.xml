@@ -648,7 +648,7 @@
     </string>
     <string name="restoreWallet_birthday_estimate">Estimate my block height</string>
     <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
-    <string name="restore_seed_warning_suggestions">This word is not in the seed phrase dictionary.  Please select the correct one from the suggestions.</string>
+    <string name="restore_seed_check_word">Check word %1$d. Enter the full word from your backup.</string>
     <string name="torSettingsSheet_msg">If Tor is available in your region, we recommend enabling it for enhanced privacy during wallet restoration. This step is completely optional.</string>
     <string name="torSettingsSheet_desc">Routes your connection through the Tor network for enhanced anonymity and privacy protection.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>

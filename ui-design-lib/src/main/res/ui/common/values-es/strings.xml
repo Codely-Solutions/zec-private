@@ -614,7 +614,7 @@
     <string name="restoreWallet_birthday_estimate">Estimar mi altura de bloque</string>
     <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="root_existingWallet_restore">Restaurar</string>
-    <string name="restore_seed_warning_suggestions">Esta palabra no está en el diccionario de frases de recuperación. Por favor selecciona la correcta de las sugerencias.</string>
+    <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
     <string name="torSettingsSheet_msg">Si Tor está disponible en tu región, recomendamos habilitarlo para una mayor privacidad durante la restauración de la billetera. Este paso es completamente opcional.</string>
     <string name="torSettingsSheet_desc">Redirige tu conexión a través de la red Tor para mayor anonimato y protección de privacidad.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>

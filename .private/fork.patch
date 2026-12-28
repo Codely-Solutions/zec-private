@@ -41370,7 +41370,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..170dafd73 100644
+index 7b9af8bf7..9f00ead57 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -41667,6 +41667,9 @@ index 7b9af8bf7..170dafd73 100644
 @@ -613 +615 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 +    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
+@@ -615 +617 @@
+-    <string name="restore_seed_warning_suggestions">Esta palabra no está en el diccionario de frases de recuperación. Por favor selecciona la correcta de las sugerencias.</string>
++    <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
 @@ -618,2 +620,2 @@
 -    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 -    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). Zodl escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
@@ -42084,7 +42087,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..47015059e 100644
+index f41234151..3993de4c3 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -42393,9 +42396,11 @@ index f41234151..47015059e 100644
 @@ -650 +646 @@
 -        blockchain) at which your wallet was created. If you ever lose access to your Zodl app and need to recover
 +        blockchain) at which your wallet was created. If you ever lose access to your ZEC Private app and need to recover
-@@ -654 +650 @@
+@@ -654,2 +650,2 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide how far Zodl should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
+-    <string name="restore_seed_warning_suggestions">This word is not in the seed phrase dictionary.  Please select the correct one from the suggestions.</string>
 +    <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
++    <string name="restore_seed_check_word">Check word %1$d. Enter the full word from your backup.</string>
 @@ -658,2 +654,2 @@
 -    <string name="firstWalletTransactionSubtitleResync">Decide how far Zodl should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
 -    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). Zodl will scan and recover all transactions made after the following block number.</string>
@@ -47392,7 +47397,7 @@ index c38424cc6..72fb411d6 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..ac82d10c9 100644
+index a5bcffdcd..ca7aea63f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -16 +16 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
@@ -47496,23 +47501,32 @@ index a5bcffdcd..ac82d10c9 100644
 +            require(depositType != AddressType.Tex) {
 +                "TEX swap deposits require an intermediate transparent wallet address and are not supported."
 +            }
-@@ -182,0 +175 @@ class NearSwapDataSource(
+@@ -183 +175,9 @@ class NearSwapDataSource(
+-            )
 +                requestedDeadline = request.deadline,
-@@ -202,0 +196 @@ class NearSwapDataSource(
++            ).also { quote ->
++                if (swapMode == SwapMode.FLEX_INPUT && quote.minimumAmountIn == null) {
++                    throw SwapQuoteMismatchException.Rejected(
++                        type = SwapQuoteMismatchType.FUNDING_TERMS,
++                        message = "Incoming swap has no usable deposit minimum"
++                    )
++                }
++            }
+@@ -202,0 +203 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
-@@ -209 +202,0 @@ class NearSwapDataSource(
+@@ -209 +209,0 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
-@@ -220,3 +212,0 @@ class NearSwapDataSource(
+@@ -220,3 +219,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +214 @@ class NearSwapDataSource(
+@@ -224,4 +221 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -244,3 +231,8 @@ class NearSwapDataSource(
+@@ -244,3 +238,8 @@ class NearSwapDataSource(
 -    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress =
 -        when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
 -            AddressType.Unified,
@@ -47524,9 +47538,9 @@ index a5bcffdcd..ac82d10c9 100644
 +            } else {
 +                ZcashShieldedSwapAddress(address)
 +            }
-@@ -253,0 +246 @@ class NearSwapDataSource(
+@@ -253,0 +253 @@ class NearSwapDataSource(
 +    }
-@@ -256,2 +249,17 @@ class NearSwapDataSource(
+@@ -256,2 +256,17 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +// Only new funding is gated. Existing deposits must remain visible even when terms change.
@@ -47546,7 +47560,7 @@ index a5bcffdcd..ac82d10c9 100644
 +        )
 +    }
 +}
-@@ -262,0 +271,4 @@ private const val QUOTE_WAITING_TIME = 3000
+@@ -262,0 +278,4 @@ private const val QUOTE_WAITING_TIME = 3000
 +
 +// Extract only a positive integer in atomic units. Never render free-form service text.
 +private val bridgeMinimum =
@@ -78156,7 +78170,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..16671e5df 100644
+index b9cced4ff..08baea0b8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -78192,7 +78206,7 @@ index b9cced4ff..16671e5df 100644
 @@ -43 +53 @@ class RestoreSeedVM(
 -            val result = withContext(Dispatchers.IO) { Mnemonics.getCachedWords(Locale.ENGLISH.language) }
 +            val result = withContext(Dispatchers.IO) { Mnemonics.getCachedWords(Locale.ENGLISH.language).sorted() }
-@@ -66,29 +76 @@ class RestoreSeedVM(
+@@ -66,19 +76,11 @@ class RestoreSeedVM(
 -    @OptIn(ExperimentalCoroutinesApi::class)
 -    private val seedValidations =
 -        combine(seedWords, suggestions) { seedWords, suggestions ->
@@ -78212,8 +78226,18 @@ index b9cced4ff..16671e5df 100644
 -                            else -> autocomplete
 -                        }
 -                    validSuggestions.isNotEmpty()
--                }
--            }
++    // Check the fields and the phrase together so a prior edit cannot supply the Next button.
++    val state: StateFlow<RestoreSeedState?> =
++        combine(seedWords, suggestions, pasteError) { fields, dictionary, rejected ->
++            val words = fields.map { it.innerState.value.trim() }
++            val complete = words.none { it.isBlank() }
++            val accepted = !rejected && complete && validateSeed(words) != null
++            val valid = words.map { word ->
++                when {
++                    accepted || dictionary == null || word.isBlank() -> true
++                    complete -> dictionary.binarySearch(word) >= 0
++                    else -> dictionary.hasPrefix(word)
+@@ -87,11 +89,4 @@ class RestoreSeedVM(
 -        }
 -
 -    private val validSeed =
@@ -78222,50 +78246,42 @@ index b9cced4ff..16671e5df 100644
 -                validateSeed(fields.map { it.innerState.value.trim() })
 -            }
 -
-+    // Check the fields and the phrase together so a prior edit cannot supply the Next button.
-@@ -96,2 +78,11 @@ class RestoreSeedVM(
+-    val state: StateFlow<RestoreSeedState?> =
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
-+        combine(seedWords, suggestions, pasteError) { fields, dictionary, rejected ->
-+            val words = fields.map { it.innerState.value.trim() }
-+            val complete = words.none { it.isBlank() }
-+            val accepted = !rejected && complete && validateSeed(words) != null
-+            val valid = words.map { word ->
-+                dictionary == null || word.isBlank() || dictionary.hasPrefix(word)
-+            }
 +            createState(fields, valid, accepted).copy(
 +                isPasteError = rejected,
-+                isPhraseError = complete && !accepted && !rejected,
++                isPhraseError = complete && !accepted && !rejected && dictionary != null,
 +            )
-@@ -104,4 +94,0 @@ class RestoreSeedVM(
+@@ -104,4 +98,0 @@ class RestoreSeedVM(
 -    /**
 -     * The complete word list that the user can choose from; useful for autocomplete
 -     */
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -109,3 +96 @@ class RestoreSeedVM(
+@@ -109,3 +100 @@ class RestoreSeedVM(
 -        combine(validSeed, suggestions) { seed, suggestions ->
 -            seed to suggestions
 -        }.mapLatest { (seed, suggestions) ->
 +        combine(state, suggestions) { current, dictionary ->
-@@ -113,2 +98,2 @@ class RestoreSeedVM(
+@@ -113,2 +102,2 @@ class RestoreSeedVM(
 -                isVisible = seed == null && suggestions != null,
 -                suggestions = suggestions.orEmpty()
 +                isVisible = current?.nextButton == null && dictionary != null,
 +                suggestions = dictionary.orEmpty()
-@@ -125 +110 @@ class RestoreSeedVM(
+@@ -125 +114 @@ class RestoreSeedVM(
 -        seedPhrase: SeedPhrase?
 +        accepted: Boolean
-@@ -135,0 +121,6 @@ class RestoreSeedVM(
+@@ -135,0 +125,6 @@ class RestoreSeedVM(
 +        pasteButton =
 +            ButtonState(
 +                text = stringRes(R.string.restore_seed_paste),
 +                style = ButtonStyle.SECONDARY,
 +                onClick = ::onPasteClicked
 +            ),
-@@ -145 +136 @@ class RestoreSeedVM(
+@@ -145 +140 @@ class RestoreSeedVM(
 -            ).takeIf { seedPhrase != null }
 +            ).takeIf { accepted }
-@@ -147,0 +139,9 @@ class RestoreSeedVM(
+@@ -147,0 +143,9 @@ class RestoreSeedVM(
 +    internal fun discardDraft() {
 +        fieldPaste.onRead(null)
 +        restoreSession.clear()
@@ -78275,15 +78291,15 @@ index b9cced4ff..16671e5df 100644
 +        }
 +    }
 +
-@@ -148,0 +149 @@ class RestoreSeedVM(
+@@ -148,0 +153 @@ class RestoreSeedVM(
 +        restoreSession.clear()
-@@ -158,2 +159,3 @@ class RestoreSeedVM(
+@@ -158,2 +163,3 @@ class RestoreSeedVM(
 -            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            if (pasteError.value) return@launch
 +            val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
 +            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +169,3 @@ class RestoreSeedVM(
+@@ -167,7 +173,3 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -78294,7 +78310,7 @@ index b9cced4ff..16671e5df 100644
 +        val pasted = fieldPaste.take(state.value)
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
-@@ -178,0 +177,14 @@ class RestoreSeedVM(
+@@ -178,0 +181,14 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        fieldPaste.onRead(null)
 +        val paste = readClipboardText()
@@ -78309,29 +78325,29 @@ index b9cced4ff..16671e5df 100644
 +        return seed != null
 +    }
 +
-@@ -182,0 +195,3 @@ class RestoreSeedVM(
+@@ -182,0 +199,3 @@ class RestoreSeedVM(
 +        val value = newState.value.trim().lowercase(Locale.ROOT)
 +        val changed = seedWords.value[index].innerState.value != value
 +        if (changed) restoreSession.clear()
-@@ -185 +200 @@ class RestoreSeedVM(
+@@ -185 +204 @@ class RestoreSeedVM(
 -            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
 +            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
-@@ -187,0 +203 @@ class RestoreSeedVM(
+@@ -187,0 +207 @@ class RestoreSeedVM(
 +        if (changed) pasteError.value = false
-@@ -190,0 +207 @@ class RestoreSeedVM(
+@@ -190,0 +211 @@ class RestoreSeedVM(
 +        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
-@@ -199,0 +217,4 @@ class RestoreSeedVM(
+@@ -199,0 +221,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
 +    }
-@@ -200,0 +222,4 @@ class RestoreSeedVM(
+@@ -200,0 +226,4 @@ class RestoreSeedVM(
 +
 +// Keep edits on the input dispatcher. A prefix occupies a contiguous range in the sorted dictionary.
 +private fun List<String>.hasPrefix(prefix: String) =
 +    binarySearch { if (it.startsWith(prefix)) 0 else it.compareTo(prefix) } >= 0
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
-index 5d0565d6a..47d54e50d 100644
+index 5d0565d6a..eb5204579 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 @@ -13,0 +14,2 @@ import androidx.compose.foundation.layout.height
@@ -78361,22 +78377,37 @@ index 5d0565d6a..47d54e50d 100644
 +            )
 +            Spacer(Modifier.height(12.dp))
 +        }
-@@ -280,0 +304,5 @@ private fun BottomBar(
+@@ -219 +242 @@ private fun BottomBar(
+-                        index >= handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
++                        index > handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
+@@ -234 +257,2 @@ private fun BottomBar(
+-                modifier = modifier
++                modifier = modifier,
++                message = stringResource(R.string.restore_seed_check_word, handle.selectedIndex + 1)
+@@ -265 +289 @@ private fun BottomBar(
+-                                                        index >= selectedIndex &&
++                                                        index > selectedIndex &&
+@@ -280,0 +305,10 @@ private fun BottomBar(
 +    } else if (state.isPhraseError) {
++        val firstError = state.seed.values.indexOfFirst { it.isError }
 +        Warn(
 +            modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-+            message = stringResource(R.string.restore_seed_check_order)
++            message = if (firstError >= 0) {
++                stringResource(R.string.restore_seed_check_word, firstError + 1)
++            } else {
++                stringResource(R.string.restore_seed_check_order)
++            }
 +        )
-@@ -285 +313,4 @@ private fun BottomBar(
+@@ -285 +319,4 @@ private fun BottomBar(
 -private fun Warn(modifier: Modifier = Modifier) {
 +private fun Warn(
 +    modifier: Modifier = Modifier,
-+    message: String = stringResource(R.string.restore_seed_warning_suggestions),
++    message: String,
 +) {
-@@ -306 +337 @@ private fun Warn(modifier: Modifier = Modifier) {
+@@ -306 +343 @@ private fun Warn(modifier: Modifier = Modifier) {
 -                text = stringResource(R.string.restore_seed_warning_suggestions)
 +                text = message
-@@ -321,6 +352,2 @@ private fun getFilteredSuggestions(
+@@ -321,6 +358,2 @@ private fun getFilteredSuggestions(
 -    val autocomplete = suggestionsState.suggestions.filter { it.startsWith(trimmed) }
 -    return when {
 -        trimmed.isBlank() -> suggestionsState.suggestions
@@ -98808,10 +98839,10 @@ index 6cb0997ff..a3357ffbe 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
 new file mode 100644
-index 000000000..a135e6150
+index 000000000..53e386060
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,394 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -99001,6 +99032,25 @@ index 000000000..a135e6150
 +                assertEquals(SwapQuoteMismatchType.FUNDING_TERMS, rejected.type)
 +                assertTrue("synthetic-tag" !in rejected.message.orEmpty())
 +            }
++        }
++    }
++
++    @Test
++    fun malformedMinimumBlocksNewFundingButKeepsExistingHistoryReadable() = runBlocking {
++        val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
++        val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)
++        val original = status.quoteResponse
++        for (minimum in listOf(BigDecimal.ZERO, BigDecimal("0.5"), original.quote.amountIn + BigDecimal.ONE)) {
++            val invalid = original.copy(quote = original.quote.copy(minAmountIn = minimum))
++            coEvery { nearApiProvider.requestQuote(any()) } returns invalid
++            val rejected = assertFailsWith<SwapQuoteMismatchException.Rejected> {
++                requestQuote(route, SwapMode.FLEX_INPUT)
++            }
++            assertEquals(SwapQuoteMismatchType.FUNDING_TERMS, rejected.type)
++            coEvery { nearApiProvider.checkSwapStatus(route.deposit) } returns status.copy(quoteResponse = invalid)
++            val report = dataSource.checkSwapStatus(route.deposit, catalog)
++            assertEquals(SwapStatus.INCOMPLETE_DEPOSIT, report.status)
++            assertEquals(null, report.minimumAmountIn)
 +        }
 +    }
 +
@@ -122654,10 +122704,10 @@ index 8a8f44aa3..1319771c3 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..b70584256
+index 000000000..f633912f0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,259 @@
+@@ -0,0 +1,267 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
@@ -122882,10 +122932,18 @@ index 000000000..b70584256
 +        vm.state.first { it != null }!!.pasteButton!!.onClick()
 +        val accepted = vm.state.first { it?.nextButton != null }!!
 +        assertTrue(accepted.seed.values.map { it.innerState.value } == generated)
++        val first = accepted.seed.values.first()
++        first.onValueChange(SeedWordInnerTextFieldState(generated.first().take(2)))
++        val incomplete = vm.state.first { it?.seed?.values?.first()?.isError == true }!!
++        assertTrue(incomplete.isPhraseError)
++        assertNull(incomplete.nextButton)
++        first.onValueChange(first.innerState)
++        assertFalse(vm.state.first { it?.nextButton != null }!!.seed.values.first().isError)
 +        val last = accepted.seed.values.last()
 +        last.onValueChange(SeedWordInnerTextFieldState(generated.first()))
 +        val invalid = vm.state.first { it?.isPhraseError == true }!!
 +        assertNull(invalid.nextButton)
++        assertTrue(invalid.seed.values.none { it.isError })
 +        assertFalse(invalid.isPasteError)
 +        last.onValueChange(SeedWordInnerTextFieldState(""))
 +        assertFalse(vm.state.first { it?.seed?.values?.last()?.innerState?.value == "" }!!.isPhraseError)

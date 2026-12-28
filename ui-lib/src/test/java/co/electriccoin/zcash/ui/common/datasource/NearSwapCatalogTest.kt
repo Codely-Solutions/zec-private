@@ -191,6 +191,25 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun malformedMinimumBlocksNewFundingButKeepsExistingHistoryReadable() = runBlocking {
+        val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
+        val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)
+        val original = status.quoteResponse
+        for (minimum in listOf(BigDecimal.ZERO, BigDecimal("0.5"), original.quote.amountIn + BigDecimal.ONE)) {
+            val invalid = original.copy(quote = original.quote.copy(minAmountIn = minimum))
+            coEvery { nearApiProvider.requestQuote(any()) } returns invalid
+            val rejected = assertFailsWith<SwapQuoteMismatchException.Rejected> {
+                requestQuote(route, SwapMode.FLEX_INPUT)
+            }
+            assertEquals(SwapQuoteMismatchType.FUNDING_TERMS, rejected.type)
+            coEvery { nearApiProvider.checkSwapStatus(route.deposit) } returns status.copy(quoteResponse = invalid)
+            val report = dataSource.checkSwapStatus(route.deposit, catalog)
+            assertEquals(SwapStatus.INCOMPLETE_DEPOSIT, report.status)
+            assertEquals(null, report.minimumAmountIn)
+        }
+    }
+
+    @Test
     fun plainDepositRemainsAvailableAndStatusDoesNotAuthorizeNewFunding() = runBlocking {
         val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
         val simple = quoteJson(route).replace("\"quoteRequest\": {", "\"quoteRequest\": {\"depositMode\":\"SIMPLE\",")
