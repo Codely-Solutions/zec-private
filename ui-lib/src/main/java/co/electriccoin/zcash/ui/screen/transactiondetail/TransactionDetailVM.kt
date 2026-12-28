@@ -97,7 +97,7 @@ class TransactionDetailVM(
                 if (transaction == null) return@mapLatest createEmptyState()
                 val info = createTransactionInfoState(transaction)
                 TransactionDetailState(
-                    explorerLinks = createExplorerLinks(transaction),
+                    explorerLinks = navigationRouter.createExplorerLinks(transaction),
                     onBack = ::onBack,
                     info = info,
                     header = createTransactionHeaderState(transaction, info),
@@ -170,37 +170,6 @@ class TransactionDetailVM(
             primaryButton = null,
             secondaryButton = null,
         )
-
-    private fun createExplorerLinks(data: DetailedTransactionData): List<TransactionExplorerLink> {
-        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
-            cash.z.ecc.android.sdk.model.ZcashNetwork.Testnet
-        val deposit = explorerLinks(
-            chain = "zec",
-            ids = listOf(data.transaction.id.txIdString()),
-            label = stringRes(
-                if (data.swap == null) R.string.private_explorer_transaction else R.string.private_explorer_zec_deposit
-            ),
-            testnet = testnet,
-            router = navigationRouter
-        )
-        val status = data.swap?.status ?: return deposit
-        val otherOriginTransactions = explorerLinks(
-            chain = status.originAsset.blockchain.chainTicker,
-            ids = status.originTransactionIds.filterNot {
-                it.equals(data.transaction.id.txIdString(), ignoreCase = true)
-            },
-            label = stringRes(R.string.private_explorer_deposit, status.originAsset.chainName),
-            testnet = testnet,
-            router = navigationRouter
-        )
-        return deposit + otherOriginTransactions + explorerLinks(
-            chain = status.destinationAsset.blockchain.chainTicker,
-            ids = status.destinationTransactionIds,
-            label = stringRes(R.string.private_explorer_destination, status.destinationAsset.chainName),
-            testnet = testnet,
-            router = navigationRouter
-        )
-    }
 
     @Suppress("CyclomaticComplexMethod")
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
@@ -419,10 +388,8 @@ class TransactionDetailVM(
         val live = swap.status
         val saved = data.metadata.swapMetadata?.takeIf {
             it.depositAddress == data.transaction.recipient &&
-                (live == null || live.depositAddress.address == it.depositAddress)
+                (live == null || live.status == INCOMPLETE_DEPOSIT && live.depositAddress.address == it.depositAddress)
         } ?: return null
-        // Other live failures already offer diagnostics as the primary action.
-        if (live != null && live.status != INCOMPLETE_DEPOSIT) return null
         return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
             val visit = captureDetailVisit?.invoke()
             if (visit != null) {

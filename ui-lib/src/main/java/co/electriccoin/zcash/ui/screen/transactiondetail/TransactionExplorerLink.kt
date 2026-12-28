@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.TransactionExplorer
+import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
@@ -18,6 +19,37 @@ data class TransactionExplorerLink(
     val transactionId: String,
     val onOpen: (() -> Unit)?,
 )
+
+internal fun NavigationRouter.createExplorerLinks(data: DetailedTransactionData): List<TransactionExplorerLink> {
+    val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
+        cash.z.ecc.android.sdk.model.ZcashNetwork.Testnet
+    val deposit = explorerLinks(
+        chain = "zec",
+        ids = listOf(data.transaction.id.txIdString()),
+        label = stringRes(
+            if (data.swap == null) R.string.private_explorer_transaction else R.string.private_explorer_zec_deposit
+        ),
+        testnet = testnet,
+        router = this
+    )
+    val status = data.swap?.status ?: return deposit
+    val otherOriginTransactions = explorerLinks(
+        chain = status.originAsset.blockchain.chainTicker,
+        ids = status.originTransactionIds.filterNot {
+            it.equals(data.transaction.id.txIdString(), ignoreCase = true)
+        },
+        label = stringRes(R.string.private_explorer_deposit, status.originAsset.chainName),
+        testnet = testnet,
+        router = this
+    )
+    return deposit + otherOriginTransactions + explorerLinks(
+        chain = status.destinationAsset.blockchain.chainTicker,
+        ids = status.destinationTransactionIds,
+        label = stringRes(R.string.private_explorer_destination, status.destinationAsset.chainName),
+        testnet = testnet,
+        router = this
+    )
+}
 
 fun explorerLinks(
     chain: String,
