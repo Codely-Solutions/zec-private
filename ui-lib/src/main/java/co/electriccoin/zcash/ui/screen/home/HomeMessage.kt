@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupMessage
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupMessageState
@@ -67,12 +69,21 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-@Suppress("MagicNumber", "CyclomaticComplexMethod")
 @Composable
 fun HomeMessage(
     state: HomeMessageState?,
     modifier: Modifier = Modifier
 ) {
+    val visible = LocalBalancesAvailable.current
+    // Discard outgoing content immediately on privacy changes, including during an exit animation.
+    key(visible) {
+        AnimatedHomeMessage(state.takeUnless { !visible && it is ShieldFundsMessageState }, modifier)
+    }
+}
+
+@Suppress("MagicNumber", "CyclomaticComplexMethod")
+@Composable
+private fun AnimatedHomeMessage(state: HomeMessageState?, modifier: Modifier) {
     var normalizedState: HomeMessageState? by remember { mutableStateOf(state) }
     var isVisible by remember { mutableStateOf(state != null) }
     val bottomCornerSize by animateDpAsState(

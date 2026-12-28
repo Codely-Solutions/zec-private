@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.ZashiCircularProgressIndicatorByPercent
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.screen.home.HomeMessageState
 import co.electriccoin.zcash.ui.screen.home.HomeMessageWrapper
 
@@ -43,7 +44,7 @@ fun WalletRestoringMessage(
         subtitle = {
             Text(
                 text =
-                    if (state.isSpendable) {
+                    if (LocalBalancesAvailable.current && state.isSpendable) {
                         stringResource(R.string.private_restore_funds_available)
                     } else {
                         stringResource(R.string.smartBanner_content_restore_info)

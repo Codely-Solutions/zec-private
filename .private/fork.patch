@@ -72875,6 +72875,27 @@ index 627591300..838bdbceb 100644
 +        }
 @@ -49,0 +78 @@ internal fun AndroidHome() {
 +@Suppress("MatchingDeclarationName")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
+index 318b99d8a..3906f2862 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessage.kt
+@@ -18,0 +19 @@ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
+@@ -36,0 +38 @@ import androidx.compose.ui.zIndex
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -70 +71,0 @@ import kotlin.time.Duration.Companion.milliseconds
+-@Suppress("MagicNumber", "CyclomaticComplexMethod")
+@@ -75,0 +77,10 @@ fun HomeMessage(
++    val visible = LocalBalancesAvailable.current
++    // Discard outgoing content immediately on privacy changes, including during an exit animation.
++    key(visible) {
++        AnimatedHomeMessage(state.takeUnless { !visible && it is ShieldFundsMessageState }, modifier)
++    }
++}
++
++@Suppress("MagicNumber", "CyclomaticComplexMethod")
++@Composable
++private fun AnimatedHomeMessage(state: HomeMessageState?, modifier: Modifier) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt
 index 965e55926..61e4d1950 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeMessageWrapper.kt
@@ -73276,11 +73297,15 @@ index b7200a5d7..532d50791 100644
 -                        progressLabel = "2 of 5 transfers done ~ 40% complete",
 +                        progressLabel = "Sent 2 of 5 transfers",
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
-index 16af7fd62..0d78fbd4c 100644
+index 16af7fd62..0e27d140d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
-@@ -47 +47 @@ fun WalletRestoringMessage(
+@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -46,2 +47,2 @@ fun WalletRestoringMessage(
+-                    if (state.isSpendable) {
 -                        stringResource(R.string.smartBanner_content_restore_infoSpendable)
++                    if (LocalBalancesAvailable.current && state.isSpendable) {
 +                        stringResource(R.string.private_restore_funds_available)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/AndroidShieldFundsInfo.kt
 index ea8607953..b8d5e33b0 100644
