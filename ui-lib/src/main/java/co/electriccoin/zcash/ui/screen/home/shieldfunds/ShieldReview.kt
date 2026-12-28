@@ -67,18 +67,21 @@ internal fun ShieldReviewHost(review: ShieldReview) {
 @Composable
 internal fun ShieldReviewDialog(amounts: ShieldAmounts, approve: () -> Unit, cancel: () -> Unit) {
     ZashiScreenDialog(
-        state = DialogState(
-            title = stringRes(R.string.private_review_shield),
-            message = stringRes(
-                R.string.private_review_shield_amounts,
-                stringRes(amounts.publicInput),
-                stringRes(amounts.fee),
-                stringRes(amounts.shielded),
-            ),
-            positive = ButtonState(stringRes(R.string.smartBanner_content_shield_button), onClick = approve),
-            negative = ButtonState(stringRes(R.string.general_cancel), onClick = cancel),
-            onDismissRequest = cancel,
-        ),
+        state = shieldReviewState(amounts, approve, cancel),
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
 }
+
+internal fun shieldReviewState(amounts: ShieldAmounts, approve: () -> Unit, cancel: () -> Unit): DialogState =
+    DialogState(
+        title = stringRes(R.string.private_review_shield),
+        message = stringRes(
+            R.string.private_review_shield_amounts,
+            stringRes(amounts.publicInput),
+            stringRes(amounts.fee),
+            stringRes(amounts.shielded),
+        ),
+        positive = ButtonState(stringRes(R.string.smartBanner_content_shield_button), onClick = approve),
+        negative = ButtonState(stringRes(R.string.general_cancel), onClick = cancel),
+        onDismissRequest = cancel,
+    )

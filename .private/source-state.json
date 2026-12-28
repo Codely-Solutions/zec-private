@@ -2030,7 +2030,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt": "d7944b94a589eb7e93115994a4b9cb12fa29740c08bf0146904e4be73d40f6fd",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoView.kt": "b85f388da75df99078c22a5175afb45aadc0d8548af96d74f0c19b2ebaedec48",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsMessage.kt": "1e2ada8ed58c6727d736de88b75f72a4290ba553e5a966829ce5e6ceadfac0ae",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldReview.kt": "056f8a40903cb44684fc4f5c3f7535d881edee5d2126a2f81a444290c819de04",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldReview.kt": "99d643b7679c62c23c23d1e2cd8c1ca2f7f588d6bff949ebe3f1c0b3faa7b98e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt": "5546657e65150ffa5309eaf9577d6523fe1c22c0211d78bd937455b7107b5afa",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/syncing/AndroidWalletSyncingInfo.kt": "452d7187f05122c3b65be23efc0bb44ed1fa97e71c6214fa05d3a1f60f0bce00",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/syncing/WalletSyncingMessage.kt": "2ae9d53f7e48624973ac86119777aea46bac3b117149c91beb792da4cf257fcc",

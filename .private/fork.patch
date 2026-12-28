@@ -73486,10 +73486,10 @@ index 661dda27d..f49424df7 100644
 +                BalancePrivacyIcon(R.drawable.ic_transparent_small)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldReview.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldReview.kt
 new file mode 100644
-index 000000000..bc4c38a2e
+index 000000000..ece150768
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldReview.kt
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,87 @@
 +package co.electriccoin.zcash.ui.screen.home.shieldfunds
 +
 +import androidx.compose.runtime.Composable
@@ -73559,21 +73559,24 @@ index 000000000..bc4c38a2e
 +@Composable
 +internal fun ShieldReviewDialog(amounts: ShieldAmounts, approve: () -> Unit, cancel: () -> Unit) {
 +    ZashiScreenDialog(
-+        state = DialogState(
-+            title = stringRes(R.string.private_review_shield),
-+            message = stringRes(
-+                R.string.private_review_shield_amounts,
-+                stringRes(amounts.publicInput),
-+                stringRes(amounts.fee),
-+                stringRes(amounts.shielded),
-+            ),
-+            positive = ButtonState(stringRes(R.string.smartBanner_content_shield_button), onClick = approve),
-+            negative = ButtonState(stringRes(R.string.general_cancel), onClick = cancel),
-+            onDismissRequest = cancel,
-+        ),
++        state = shieldReviewState(amounts, approve, cancel),
 +        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
 +    )
 +}
++
++internal fun shieldReviewState(amounts: ShieldAmounts, approve: () -> Unit, cancel: () -> Unit): DialogState =
++    DialogState(
++        title = stringRes(R.string.private_review_shield),
++        message = stringRes(
++            R.string.private_review_shield_amounts,
++            stringRes(amounts.publicInput),
++            stringRes(amounts.fee),
++            stringRes(amounts.shielded),
++        ),
++        positive = ButtonState(stringRes(R.string.smartBanner_content_shield_button), onClick = approve),
++        negative = ButtonState(stringRes(R.string.general_cancel), onClick = cancel),
++        onDismissRequest = cancel,
++    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldVisit.kt
 new file mode 100644
 index 000000000..5628d6f73

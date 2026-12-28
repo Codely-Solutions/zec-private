@@ -118,6 +118,18 @@ private fun ComparisonScreens(requested: String) {
     var memoExpanded by remember { mutableStateOf(requested == "donation-message") }
     var invitationDismissed by remember { mutableStateOf(false) }
 
+    if (screen == "shield-review") {
+        // Inert sample amounts. Only the production host handles actual proposals.
+        val amounts = co.electriccoin.zcash.ui.common.datasource.ShieldAmounts(
+            Zatoshi(250_001), Zatoshi(15_000), Zatoshi(235_001)
+        )
+        co.electriccoin.zcash.ui.design.component.ZashiScreenDialog(
+            co.electriccoin.zcash.ui.screen.home.shieldfunds.shieldReviewState(
+                amounts, { screen = "home" }, { screen = "home" }
+            )
+        )
+        return
+    }
     if (IncomingSwapReviewScene(screen)) return
     if (ReliabilityReviewScene(screen, account)) return
     if (RecipientReviewScene(screen, appBar, account, balanceState)) return
