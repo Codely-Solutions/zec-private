@@ -188,10 +188,10 @@ class NavigatorImpl(
     }
 
     private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
-        if (origin == null) return false
         val mode = appearanceModeStorageProvider.getOrSystem()
         val oled = isOledEnabledStorageProvider.get() == true
-        if (!origin.isCurrent() || navController.currentBackStackEntry?.id != origin.entryId) return false
+        val current = origin != null && origin.isCurrent() && navController.currentBackStackEntry?.id == origin.entryId
+        if (!current) return false
         val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
         if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
         return opened

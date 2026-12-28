@@ -46095,7 +46095,7 @@ index 67c1e883c..b2d83bbae 100644
 +    ) : NavigationCommand
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..546f140a1 100644
+index 11ab4c65f..c93b387fa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 @@ -4,0 +5,2 @@ import android.app.Activity
@@ -46264,10 +46264,10 @@ index 11ab4c65f..546f140a1 100644
 -            isOledEnabled = isOledEnabledStorageProvider.get() == true
 -        )
 +    private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
-+        if (origin == null) return false
 +        val mode = appearanceModeStorageProvider.getOrSystem()
 +        val oled = isOledEnabledStorageProvider.get() == true
-+        if (!origin.isCurrent() || navController.currentBackStackEntry?.id != origin.entryId) return false
++        val current = origin != null && origin.isCurrent() && navController.currentBackStackEntry?.id == origin.entryId
++        if (!current) return false
 +        val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
 +        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
 +        return opened
