@@ -45954,7 +45954,7 @@ index d3bb1ef01..7441e84b5 100644
 @@ -24 +23,0 @@ object NavigationTargets {
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..b17dd343c 100644
+index 67c1e883c..b2d83bbae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -46007,23 +46007,23 @@ index 67c1e883c..b17dd343c 100644
 @@ -46,0 +90,2 @@ interface NavigationRouter {
 +    suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) = custom(block)
 +
-@@ -56 +101 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -56,3 +101 @@ class NavigationRouterImpl : NavigationRouter {
 -    private var job: Job? = null
-+    override val origins = NavigationOrigins()
-@@ -58 +103 @@ class NavigationRouterImpl : NavigationRouter {
+-
 -    private var lastNavCommand: BaseNavigationCommand? = null
-+    private val pipeline = NavigationPipeline()
-@@ -60,3 +105 @@ class NavigationRouterImpl : NavigationRouter {
++    override val origins = NavigationOrigins()
+@@ -60,3 +103 @@ class NavigationRouterImpl : NavigationRouter {
 -    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 -
 -    private val channel = Channel<BaseNavigationCommand>()
-+    override fun forward(vararg routes: Any) = pipeline.offer(NavigationCommand.Forward(routes.toList()))
-@@ -64 +107 @@ class NavigationRouterImpl : NavigationRouter {
++    private val pipeline = NavigationPipeline()
+@@ -64 +105 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))
-+    override fun replace(vararg routes: Any) = pipeline.offer(NavigationCommand.Replace(routes.toList()))
-@@ -66,3 +109 @@ class NavigationRouterImpl : NavigationRouter {
++    override fun forward(vararg routes: Any) = pipeline.offer(NavigationCommand.Forward(routes.toList()))
+@@ -66 +107 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun replace(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Replace(routes.toList()))
--
++    override fun replace(vararg routes: Any) = pipeline.offer(NavigationCommand.Replace(routes.toList()))
+@@ -68 +109 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun replaceAll(vararg routes: Any) = navigateWithBackoff(NavigationCommand.ReplaceAll(routes.toList()))
 +    override fun replaceAll(vararg routes: Any) = pipeline.offer(NavigationCommand.ReplaceAll(routes.toList()))
 @@ -71 +112 @@ class NavigationRouterImpl : NavigationRouter {
@@ -46035,28 +46035,36 @@ index 67c1e883c..b17dd343c 100644
 @@ -75 +116 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun backTo(route: KClass<*>) = navigateWithBackoff(NavigationCommand.BackTo(route))
 +    override fun backTo(route: KClass<*>) = pipeline.offer(NavigationCommand.BackTo(route))
-@@ -78 +119,7 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -78 +119 @@ class NavigationRouterImpl : NavigationRouter {
 -        navigateWithBackoff(CustomNavigationCommand(block))
 +        pipeline.offer(CustomNavigationCommand(block))
-+
+@@ -80 +121,3 @@ class NavigationRouterImpl : NavigationRouter {
+-    override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
 +    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        pipeline.sendVisit(block)
 +    }
-+
+@@ -82 +125 @@ class NavigationRouterImpl : NavigationRouter {
+-    override fun observePipeline() = channel.receiveAsFlow()
 +    override fun backToRoot() = pipeline.offer(NavigationCommand.BackToRoot)
-@@ -80 +127,5 @@ class NavigationRouterImpl : NavigationRouter {
--    override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
+@@ -84,9 +127,31 @@ class NavigationRouterImpl : NavigationRouter {
+-    private fun navigateWithBackoff(command: BaseNavigationCommand) {
+-        if (job?.isActive == true && command == lastNavCommand) {
+-            return // skip if already running
+-        }
+-        lastNavCommand = command
+-        job =
+-            scope.launch {
+-                channel.trySend(command)
+-                delay(.5.seconds) // backoff
 +    override fun observePipeline() = pipeline.observe()
 +}
 +
 +internal class NavigationPipeline {
 +    private var job: Job? = null
-@@ -82 +133,2 @@ class NavigationRouterImpl : NavigationRouter {
--    override fun observePipeline() = channel.receiveAsFlow()
++
 +    var lastNavCommand: BaseNavigationCommand? = null
 +        private set
-@@ -84 +136,11 @@ class NavigationRouterImpl : NavigationRouter {
--    private fun navigateWithBackoff(command: BaseNavigationCommand) {
++
 +    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 +
 +    private val channel = Channel<BaseNavigationCommand>()
@@ -46068,10 +46076,20 @@ index 67c1e883c..b17dd343c 100644
 +    }
 +
 +    fun offer(command: BaseNavigationCommand) {
-@@ -92,0 +155,2 @@ class NavigationRouterImpl : NavigationRouter {
-+                // Custom routes can capture a screen and its account. Only release our own command.
-+                if (job === coroutineContext.job) lastNavCommand = null
-@@ -103,0 +168,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
++        // Background callers (including swap failures) must share Main's ordering with expiry.
++        scope.launch {
++            if (command == lastNavCommand) return@launch
++            job = coroutineContext.job
++            lastNavCommand = command
++            channel.trySend(command)
++            delay(.5.seconds)
++            // Custom routes can capture a screen and its account. Only release our own command.
++            if (job === coroutineContext.job) {
++                lastNavCommand = null
++                job = null
+@@ -93,0 +159 @@ class NavigationRouterImpl : NavigationRouter {
++        }
+@@ -103,0 +170,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    class FromEntry internal constructor(
 +        val resolve: (NavBackStackEntry?) -> NavigationCommand?,
 +    ) : NavigationCommand
@@ -97720,7 +97738,7 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..27c3a0e21 100644
+index b983bc0a2..99f08dda8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -5,0 +6,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
@@ -97737,7 +97755,7 @@ index b983bc0a2..27c3a0e21 100644
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -78,0 +82,27 @@ class NavigationRouterImplTest {
+@@ -78,0 +82,30 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
 +        runTest(dispatcher) {
@@ -97750,7 +97768,10 @@ index b983bc0a2..27c3a0e21 100644
 +            pipeline.offer(command)
 +            advanceTimeBy(200)
 +            pipeline.offer(NavigationCommand.Back)
++            // A caller outside Main cannot replace the command ahead of its dispatched timer.
++            assertSame(command, pipeline.lastNavCommand)
 +            advanceTimeBy(200)
++            assertSame(NavigationCommand.Back, pipeline.lastNavCommand)
 +            pipeline.offer(command)
 +            advanceTimeBy(350)
 +            assertSame(command, pipeline.lastNavCommand)

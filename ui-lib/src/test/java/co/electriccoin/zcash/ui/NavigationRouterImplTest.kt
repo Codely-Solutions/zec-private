@@ -91,7 +91,10 @@ class NavigationRouterImplTest {
             pipeline.offer(command)
             advanceTimeBy(200)
             pipeline.offer(NavigationCommand.Back)
+            // A caller outside Main cannot replace the command ahead of its dispatched timer.
+            assertSame(command, pipeline.lastNavCommand)
             advanceTimeBy(200)
+            assertSame(NavigationCommand.Back, pipeline.lastNavCommand)
             pipeline.offer(command)
             advanceTimeBy(350)
             assertSame(command, pipeline.lastNavCommand)

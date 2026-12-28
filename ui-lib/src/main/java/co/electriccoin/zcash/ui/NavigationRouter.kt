@@ -144,17 +144,19 @@ internal class NavigationPipeline {
     }
 
     fun offer(command: BaseNavigationCommand) {
-        if (job?.isActive == true && command == lastNavCommand) {
-            return // skip if already running
-        }
-        lastNavCommand = command
-        job =
-            scope.launch {
-                channel.trySend(command)
-                delay(.5.seconds) // backoff
-                // Custom routes can capture a screen and its account. Only release our own command.
-                if (job === coroutineContext.job) lastNavCommand = null
+        // Background callers (including swap failures) must share Main's ordering with expiry.
+        scope.launch {
+            if (command == lastNavCommand) return@launch
+            job = coroutineContext.job
+            lastNavCommand = command
+            channel.trySend(command)
+            delay(.5.seconds)
+            // Custom routes can capture a screen and its account. Only release our own command.
+            if (job === coroutineContext.job) {
+                lastNavCommand = null
+                job = null
             }
+        }
     }
 }
 
