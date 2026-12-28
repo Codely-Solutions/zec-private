@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.appbar
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -43,7 +44,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
@@ -68,46 +71,58 @@ class ZashiTopAppBarVMTest {
     }
 
     @Test
-    fun spendableAccountsShowTheirOwnAvatarAndNameWithoutALabel() {
-        listOf(zodl(isSelected = true), keystone(isSelected = true), ledger(isSelected = true)).forEach { account ->
-            val switch = assertNotNull(vm(listOf(account)).state.value.accountSwitchState)
-
-            assertEquals(imageRes(account.icon), switch.icon)
-            assertEquals(account.name, switch.name)
-            assertNull(switch.subtitle)
-        }
-    }
-
-    @Test
-    fun theVendorAvatarsAreTheOnesTheBarAlwaysShowed() {
-        assertEquals(
-            listOf(R.drawable.ic_item_zashi, R.drawable.ic_item_keystone, R.drawable.ic_item_ledger).map(::imageRes),
-            listOf(zodl(isSelected = true), keystone(isSelected = true), ledger(isSelected = true)).map {
-                assertNotNull(vm(listOf(it)).state.value.accountSwitchState).icon
+    fun spendableAccountsShowTheirOwnAvatarAndNameWithoutALabel() =
+        runTest {
+            val accounts = listOf(zodl(isSelected = true), keystone(isSelected = true), ledger(isSelected = true))
+            val icons = listOf(R.drawable.ic_item_zashi, R.drawable.ic_item_keystone, R.drawable.ic_item_ledger)
+            accounts.zip(icons).forEach { (account, icon) ->
+                val bar = vm(listOf(account))
+                collect(bar)
+                val switch = assertNotNull(bar.state.value.accountSwitchState)
+                assertEquals(imageRes(icon), switch.icon)
+                assertEquals(account.name, switch.name)
+                assertNull(switch.subtitle)
             }
-        )
-    }
+        }
 
     @Test
-    fun aViewOnlyAccountShowsItsAvatarAndNameUnderTheViewOnlyLabel() {
-        val viewOnly = viewOnly(isSelected = true)
-        val switch = assertNotNull(vm(listOf(zodl(isSelected = false), viewOnly)).state.value.accountSwitchState)
+    fun returningAfterTimeoutCannotReplayTheOriginalViewingAccount() =
+        runTest {
+            val original = listOf(zodl(isSelected = false), viewOnly(isSelected = true))
+            val current = MutableStateFlow<List<WalletAccount>?>(original)
+            val bar = vm(original, current = current)
+            val collection = collect(bar)
+            val switch = assertNotNull(bar.state.value.accountSwitchState)
+            assertEquals(AccountIconFixtures.viewOnlyIcon(), switch.icon)
+            assertEquals(stringRes("Savings"), switch.name)
+            assertEquals(VIEW_ONLY_LABEL, switch.subtitle)
 
-        assertEquals(AccountIconFixtures.viewOnlyIcon(), switch.icon)
-        assertEquals(stringRes("Savings"), switch.name)
-        assertEquals(VIEW_ONLY_LABEL, switch.subtitle)
-    }
+            val selected = zodl(isSelected = true)
+            current.value = listOf(selected)
+            assertEquals(selected.name, bar.state.value.accountSwitchState?.name)
+            collection.cancel()
+            advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
+            runCurrent()
+            assertNull(bar.state.value.accountSwitchState)
+            assertFalse(bar.state.value.balanceVisibilityButton.isEnabled)
+            collect(bar)
+            assertEquals(selected.name, bar.state.value.accountSwitchState?.name)
+        }
 
     @Test
-    fun theSwitchOpensWalletsWhenOnlyUnselectedAccountsAreReady() {
-        assertNull(vm(accounts = null).state.value.accountSwitchState)
-        val router = mockk<NavigationRouter>(relaxed = true)
-        val bar = vm(listOf(zodl(isSelected = false)), navigationRouter = router)
-        val switch = assertNotNull(bar.state.value.accountSwitchState)
-        assertNull(switch.icon)
-        assertNotNull(switch.onAccountTypeClick).invoke()
-        verify(exactly = 1) { router.forward(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs) }
-    }
+    fun theSwitchOpensWalletsWhenOnlyUnselectedAccountsAreReady() =
+        runTest {
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val current = MutableStateFlow<List<WalletAccount>?>(null)
+            val bar = vm(null, navigationRouter = router, current = current)
+            collect(bar)
+            assertNull(bar.state.value.accountSwitchState)
+            current.value = listOf(zodl(isSelected = false))
+            val switch = assertNotNull(bar.state.value.accountSwitchState)
+            assertNull(switch.icon)
+            assertNotNull(switch.onAccountTypeClick).invoke()
+            verify(exactly = 1) { router.forward(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs) }
+        }
 
     @Test
     fun viewOnlyAccountsOpenSettingsDirectly() =
@@ -223,18 +238,18 @@ class ZashiTopAppBarVMTest {
             coVerify(exactly = 1) { preferences.putString(key, "true") }
         }
 
-    private fun TestScope.collect(vm: ZashiTopAppBarVM) {
+    private fun TestScope.collect(vm: ZashiTopAppBarVM) =
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-    }
 
     private fun vm(
         accounts: List<WalletAccount>?,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         provider: StandardPreferenceProvider = mockk(relaxed = true),
+        current: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(accounts),
     ) = ZashiTopAppBarVM(
         getWalletAccountsUseCase =
             mockk<GetWalletAccountsUseCase> {
-                every { observe() } returns MutableStateFlow(accounts)
+                every { observe() } returns current
             },
         standardPreferenceProvider = provider,
         navigationRouter = navigationRouter,

@@ -53,12 +53,7 @@ class ZashiTopAppBarVM(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
-            initialValue =
-                createState(
-                    accounts = getWalletAccountsUseCase.observe().value,
-                    isHideBalances = isHideBalances.value,
-                    colors = emptyMap()
-                )
+            initialValue = createState(accounts = null, isHideBalances = null, colors = emptyMap())
         )
 
     private fun createState(
@@ -119,7 +114,7 @@ class ZashiTopAppBarVM(
             emitAll(default.observe(standardPreferenceProvider()))
         }.stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
+            SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
             null
         )
 }
