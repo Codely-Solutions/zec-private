@@ -7,7 +7,7 @@ import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchType
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
-import co.electriccoin.zcash.ui.screen.swap.SwapReport
+import co.electriccoin.zcash.ui.screen.error.ReportStatus
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -105,10 +105,10 @@ class SwapSupportHandoffTest {
                 SendEmailUseCase(context, diagnostics, mockk(), access, mockk()),
             )
             val visit = ScreenVisit()
-            val report = vm.state("support", visit, SwapReport.Status.READY).reportIssueButton.onClick
+            val report = vm.state("support", visit, ReportStatus.READY).reportIssueButton.onClick
             report()
             runCurrent()
-            assertEquals(SwapReport.Status.FAILED, vm.status.value)
+            assertEquals(ReportStatus.FAILED, vm.status.value)
             verify(exactly = 0) { router.custom(any()) }
 
             coEvery { metadata.trackedSwap("test-deposit") } returns tracked

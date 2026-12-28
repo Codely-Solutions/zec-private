@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -74,12 +76,35 @@ class ErrorRestoreTest {
     }
 
     @Test
+    fun failedSyncReportOffersRetryWithoutRestartingSync() {
+        var reports = 0
+        val state = SyncErrorState.create(
+            retry = { error("Unexpected wallet retry") },
+            server = {},
+            tor = {},
+            support = { reports++ },
+            back = {},
+            status = ReportStatus.FAILED,
+        )
+        compose.setContent {
+            ZcashTheme {
+                SyncErrorContent(state, androidx.compose.foundation.layout.PaddingValues())
+            }
+        }
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(app.getString(R.string.error_retry_share)).performScrollTo().assertIsDisplayed()
+            .performClick()
+        compose.runOnIdle { assertEquals(1, reports) }
+    }
+
+    @Test
     fun generalDialogRendersGuidanceAndDismissAction() {
         val view = state(ErrorArgs.General(IllegalArgumentException("Synthetic private detail")))
         compose.setContent { ZcashTheme { DialogView(view) } }
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         compose.onNodeWithText(app.getString(R.string.error_general_message)).assertIsDisplayed()
         compose.onNodeWithText("Synthetic private detail", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.error_share_diagnostics)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(co.electriccoin.zcash.ui.design.R.string.general_ok)).assertIsDisplayed()
     }
 

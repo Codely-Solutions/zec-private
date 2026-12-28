@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.screen.error
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -18,9 +17,6 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.navigateFromVisit
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 class ErrorVM(
     private val args: ErrorArgs,
@@ -28,17 +24,18 @@ class ErrorVM(
     private val sendEmailUseCase: SendEmailUseCase,
     private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
-    private var report: Job? = null
+    private val report = DiagnosticReport(this)
+    internal val status = report.status
 
     internal fun endVisit() {
-        report?.cancel()
+        report.cancel()
     }
 
     internal fun state(entryId: String, visit: ScreenVisit?): ErrorState {
         val current = { visit?.isCurrent() == true }
         val close = {
             if (current()) {
-                report?.cancel()
+                report.cancel()
                 navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
             }
         }
@@ -50,12 +47,9 @@ class ErrorVM(
             title = title,
             message = message,
             positive = ButtonState(text = stringRes(dismiss), onClick = close),
-            negative = ButtonState(text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report)) {
-                if (current() && report?.isActive != true) {
-                    report = viewModelScope.launch {
-                        val sent = runCatchingRecoverable { share(args, current) }.getOrDefault(false)
-                        if (sent) navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
-                    }
+            negative = status.value.button {
+                report.open(current, { share(args, current) }) {
+                    navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
                 }
             },
             onBack = close,

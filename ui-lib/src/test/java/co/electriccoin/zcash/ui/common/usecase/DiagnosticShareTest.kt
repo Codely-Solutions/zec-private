@@ -91,6 +91,15 @@ class DiagnosticShareTest {
             vm.state.value.support.onClick()
             runCurrent()
             verify(exactly = 0) { router.custom(any()) }
+            assertEquals(stringRes(co.electriccoin.zcash.ui.R.string.error_retry_share), vm.state.value.support.text)
+            coEvery { reports(error, any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+            vm.state.value.support.onClick()
+            runCurrent()
+            assertEquals(true, vm.state.value.support.isLoading)
+            testScheduler.advanceTimeBy(10_001)
+            runCurrent()
+            assertFalse(vm.state.value.support.isLoading)
+            assertEquals(stringRes(co.electriccoin.zcash.ui.R.string.error_retry_share), vm.state.value.support.text)
             coEvery { reports(error, any()) } returns true
             vm.state.value.support.onClick()
             runCurrent()
@@ -162,6 +171,8 @@ class DiagnosticShareTest {
             state.negative.onClick()
             runCurrent()
             verify(exactly = 0) { router.custom(any()) }
+            val retry = stringRes(co.electriccoin.zcash.ui.R.string.error_retry_share)
+            assertEquals(retry, vm.state("error", visit).negative.text)
 
             val gate = CompletableDeferred<Unit>()
             coEvery { reports(error, any()) } coAnswers {

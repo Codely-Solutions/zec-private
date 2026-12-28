@@ -214,19 +214,7 @@ class MigrationAppHooksImpl(
         navigate: suspend (NavigationCommand.ReplaceAll, () -> Boolean) -> Boolean,
     ): Unit = notificationDelivery.withLock {
         val request = pendingNotification.value ?: return@withLock
-        val accounts = accountDataSource.allAccounts.value ?: return@withLock
-        val target = accounts.firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey }
-        if (!stillPending(request)) {
-            pendingNotification.compareAndSet(request, null)
-            return@withLock
-        }
-        if (target == null) {
-            val members = accountDataSource.membership.value ?: return@withLock
-            if (members.ids.none { it.toStorageKeyId() == request.accountKey }) {
-                pendingNotification.compareAndSet(request, null)
-            }
-            return@withLock
-        }
+        val target = notificationTarget(request) ?: return@withLock
         val stillPresent = {
             canPresent() && stillPending(request)
         }
@@ -248,6 +236,18 @@ class MigrationAppHooksImpl(
         } catch (e: Exception) {
             pendingNotification.compareAndSet(request, null)
             migrationLog("Migration notification could not open progress (${e.javaClass.simpleName}).")
+        }
+    }
+
+    private fun notificationTarget(request: MigrationNotification): WalletAccount? {
+        val members = accountDataSource.membership.value ?: return null
+        if (!stillPending(request) || members.ids.none { it.toStorageKeyId() == request.accountKey }) {
+            pendingNotification.compareAndSet(request, null)
+            return null
+        }
+        // Keep the request queued until the corresponding receiver is ready.
+        return accountDataSource.allAccounts.value?.firstOrNull {
+            it.sdkAccount.accountUuid.toStorageKeyId() == request.accountKey
         }
     }
 

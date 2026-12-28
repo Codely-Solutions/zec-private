@@ -13,7 +13,7 @@ import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.screen.swap.SwapReport
+import co.electriccoin.zcash.ui.screen.error.ReportStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import kotlin.test.assertFalse
@@ -96,7 +96,7 @@ class SwapQuoteMismatchVMTest {
         coEvery { sendEmailUseCase.shareMismatch(args, any()) } returns false
         report()
         runCurrent()
-        assertEquals(SwapReport.Status.FAILED, vm.status.value)
+        assertEquals(ReportStatus.FAILED, vm.status.value)
         assertEquals(stringRes(R.string.private_swap_report_failed), state(vm).paragraphs.first())
         verify(exactly = 0) { navigationRouter.custom(any()) }
         coEvery { sendEmailUseCase.shareMismatch(args, any()) } returns true
@@ -123,7 +123,7 @@ class SwapQuoteMismatchVMTest {
         report()
         report()
         runCurrent()
-        assertEquals(SwapReport.Status.PREPARING, vm.status.value)
+        assertEquals(ReportStatus.PREPARING, vm.status.value)
         visit.end()
         ready.complete(Unit)
         runCurrent()

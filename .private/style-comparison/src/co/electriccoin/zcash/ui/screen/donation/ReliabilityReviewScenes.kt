@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.*
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import co.electriccoin.zcash.ui.design.util.*
-import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.addressbook.*
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceVM
@@ -56,6 +55,13 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
     fun feature(name: String, type: String = "string") =
         context.resources.getIdentifier(name, type, context.packageName).also { check(it != 0) }
     when (screen) {
+        "reliability-sync-retry" -> co.electriccoin.zcash.ui.screen.error.SyncErrorContent(
+            state = co.electriccoin.zcash.ui.screen.error.SyncErrorState.create(
+                retry = {}, server = {}, tor = {}, support = {}, back = {},
+                status = co.electriccoin.zcash.ui.screen.error.ReportStatus.FAILED,
+            ),
+            contentPadding = PaddingValues(0.dp),
+        )
         "reliability-wallet-switch" -> co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarWithAccountSelection(
             co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new(
                 accountSwitchState = co.electriccoin.zcash.ui.common.appbar.AccountSwitchState(
@@ -224,9 +230,14 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
         "reliability-receive-view-only" -> ReceiveView(ReceiveState(
             receiverNotice = if (watch) stringRes(feature("view_only_receive_notice")) else null,
             items = listOfNotNull(ReceiveAddressState(
-                icon = imageRes(
-                    if (watch) feature("view_only_ic_avatar_eye", "drawable") else R.drawable.ic_zec_round_full
-                ),
+                icon = if (watch) {
+                    ImageResource.Layered(
+                        background = androidx.compose.ui.graphics.Color.Unspecified,
+                        foreground = ImageResource.ByDrawable(feature("view_only_ic_avatar_eye", "drawable")),
+                    )
+                } else {
+                    imageRes(R.drawable.ic_zec_round_full)
+                },
                 title = stringRes(
                     if (watch) feature("view_only_receive_shielded_title") else R.string.accounts_zashi_shieldedAddress
                 ),

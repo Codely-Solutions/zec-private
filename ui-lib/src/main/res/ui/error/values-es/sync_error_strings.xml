@@ -4,5 +4,6 @@
     <string name="sync_error_message">Es posible que el saldo y la actividad no estén actualizados. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="sync_error_switch_server">Cambiar servidor</string>
     <string name="sync_error_tor_settings">Revisar ajustes de Tor</string>
-    <string name="sync_error_contact_support">Contactar Soporte</string>
+    <string name="error_share_diagnostics">Compartir diagnóstico</string>
+    <string name="error_retry_share">Error al compartir. Reintentar</string>
 </resources>

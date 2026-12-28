@@ -20,13 +20,14 @@ data class SyncErrorState(
             tor: (() -> Unit)?,
             support: () -> Unit,
             back: () -> Unit,
+            status: ReportStatus = ReportStatus.READY,
         ) = SyncErrorState(
             tryAgain = action(DesignR.string.disconnectHWWallet_tryAgain, R.drawable.ic_sync_error_try_again, retry),
             switchServer = action(R.string.sync_error_switch_server, R.drawable.ic_sync_error_switch_server, server),
             torSettings = tor?.let {
                 action(R.string.sync_error_tor_settings, R.drawable.ic_sync_error_disable_tor, it)
             },
-            support = ButtonState(text = stringRes(R.string.sync_error_contact_support), onClick = support),
+            support = status.button(support),
             onBack = back,
         )
 

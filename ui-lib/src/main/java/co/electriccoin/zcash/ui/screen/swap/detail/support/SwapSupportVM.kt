@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.error.ReportStatus
 import co.electriccoin.zcash.ui.screen.swap.SwapReport
 
 class SwapSupportVM(
@@ -26,9 +27,9 @@ class SwapSupportVM(
     private val report = SwapReport(this, access, navigationRouter, ::share)
     internal val status = report.status
 
-    internal fun state(entryId: String, visit: ScreenVisit?, status: SwapReport.Status): SwapSupportState {
+    internal fun state(entryId: String, visit: ScreenVisit?, status: ReportStatus): SwapSupportState {
         val actions = report.actions(entryId, visit, status, stringRes(R.string.reportSwap_report))
-        val failed = status == SwapReport.Status.FAILED
+        val failed = status == ReportStatus.FAILED
         return SwapSupportState(
             title = stringRes(R.string.reportSwap_title),
             message = stringRes(if (failed) R.string.private_swap_report_failed else R.string.reportSwap_msg),

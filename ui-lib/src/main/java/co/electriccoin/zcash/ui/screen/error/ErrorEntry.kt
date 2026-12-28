@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.error
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import co.electriccoin.zcash.ui.rememberScreenVisit
@@ -37,7 +39,8 @@ internal fun errorStateFor(entry: NavBackStackEntry, args: ErrorArgs): ErrorStat
     DisposableEffect(vm, visit) {
         onDispose { vm.endVisit() }
     }
-    return remember(vm, entry, visit) { vm.state(entry.id, visit) }
+    val status by vm.status.collectAsStateWithLifecycle()
+    return remember(vm, entry, visit, status) { vm.state(entry.id, visit) }
 }
 
 // A paused dismissal may be rejected after the sheet has already slid out of view.

@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.error.ReportStatus
 import co.electriccoin.zcash.ui.screen.swap.SwapReport
 
 class SwapQuoteMismatchVM(
@@ -28,12 +29,12 @@ class SwapQuoteMismatchVM(
     }
     internal val status = report.status
 
-    internal fun state(entryId: String, visit: ScreenVisit?, status: SwapReport.Status): SwapQuoteMismatchState {
+    internal fun state(entryId: String, visit: ScreenVisit?, status: ReportStatus): SwapQuoteMismatchState {
         val actions = report.actions(entryId, visit, status, stringRes(R.string.send_report))
         return SwapQuoteMismatchState(
             title = stringRes(R.string.swap_mismatch_title),
             paragraphs = buildList {
-                if (status == SwapReport.Status.FAILED) add(stringRes(R.string.private_swap_report_failed))
+                if (status == ReportStatus.FAILED) add(stringRes(R.string.private_swap_report_failed))
                 add(stringRes(R.string.swap_mismatch_msg_1))
                 add(stringRes(R.string.swap_mismatch_msg_2))
                 add(stringRes(R.string.swap_mismatch_msg_3))
