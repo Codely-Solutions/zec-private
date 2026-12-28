@@ -7,25 +7,26 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from test_support import patch_environment
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
 spec=importlib.util.spec_from_file_location('private_publish',Path(__file__).with_name('publish.py'))
 publish=importlib.util.module_from_spec(spec)
-with patch.dict(os.environ,{'GITHUB_REPOSITORY':'example/zec-private'}):
+with patch_environment({'GITHUB_REPOSITORY':'example/zec-private'}):
     spec.loader.exec_module(publish)
     import integrate_release
     from integrate_release import state_commit
 
 
 class PublishMetadataTest(unittest.TestCase):
-    @patch.dict(os.environ, {'SIMULATION': 'true'})
+    @patch_environment({'SIMULATION': 'true'})
     @patch.object(publish, 'Metadata')
     def test_upgrade_simulation_has_no_public_archive(self, factory):
         publish.check_unsigned_archive('23', dict(workflow_run_id='23'), 'a' * 40)
         factory.assert_not_called()
 
-    @patch.dict(os.environ, {'SIMULATION': 'false'})
+    @patch_environment({'SIMULATION': 'false'})
     @patch.object(publish, 'Metadata')
     def test_unsigned_archive_before_nonhosted_signing(self, factory):
         from release_metadata import MAX_PRODUCTION_ARCHIVE
@@ -130,7 +131,7 @@ class PublishMetadataTest(unittest.TestCase):
     def test_semantic_transition_explicitly_selects_latest_release(self):
         tag = 'v1.0.0-private.55'
         proof = dict(controller_sha='a'*40, source_sha='b'*40, release_tag=tag, apk_sha256='c'*64)
-        with patch.dict(os.environ, {'ATTESTATION_DIGEST': 'd'*64}), \
+        with patch_environment({'ATTESTATION_DIGEST': 'd'*64}), \
                 patch.object(publish, 'read_attestation', return_value=proof), \
                 patch.object(publish, 'require_current_controller') as current, patch.object(publish, 'run') as run:
             with patch.object(publish, 'verify_distribution') as verify:
@@ -200,7 +201,7 @@ class PublishMetadataTest(unittest.TestCase):
             ('refs/heads/main', controller, 'b' * 40, False),
         ):
             with self.subTest(ref=ref, local=local, remote=remote), \
-                    patch.dict(os.environ, {'GITHUB_REF': ref}), \
+                    patch_environment({'GITHUB_REF': ref}), \
                     patch.object(publish, 'run', side_effect=(local, remote)):
                 if allowed:
                     publish.require_current_controller(controller)
@@ -213,7 +214,7 @@ class PublishMetadataTest(unittest.TestCase):
         self.assertEqual('ZEC Private — Release 18',publish.release_title('v2.3.4-private.18'))
         self.assertEqual('ZEC Private 9.10.11',publish.release_title('v9.10.11-private.120'))
 
-    @patch.dict(os.environ, {'GITHUB_REPOSITORY': 'Codely-Solutions/zec-private'})
+    @patch_environment({'GITHUB_REPOSITORY': 'Codely-Solutions/zec-private'})
     def test_recover_original_publisher_after_verification_only_rerun(self):
         import io
         import zipfile
@@ -255,6 +256,21 @@ class PublishMetadataTest(unittest.TestCase):
             job['run_attempt'] = 1
             live['draft'] = True
             with self.assertRaisesRegex(ValueError, 'Complete matching'):
+                recovery.resolve('7')
+
+            # A verification-only third attempt must recover the second publisher,
+            # even when the first publisher still has a valid archive.
+            live['draft'] = False
+            run['run_attempt'] = 3
+            newer = dict(artifact, id=32, name='release-attestation-2')
+            second = dict(job, run_attempt=2)
+            responses['actions/runs/7/attempts/2/jobs?per_page=100']['jobs'] = [second]
+            for listing in ([newer, artifact], [artifact, newer]):
+                artifacts[:] = listing
+                self.assertEqual(recovery.resolve('7')['attestation_id'], 32)
+            with patch.dict(newer, digest='sha256:' + '0'*64), self.assertRaisesRegex(ValueError, 'digest'):
+                recovery.resolve('7')
+            with patch.dict(second, run_attempt=1), self.assertRaisesRegex(ValueError, 'original publication'):
                 recovery.resolve('7')
 
     def test_recovery_only_accepts_the_matching_main_publisher(self):
