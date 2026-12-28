@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.send.model
 import android.content.Context
 import androidx.compose.runtime.saveable.mapSaver
 import co.electriccoin.zcash.ui.common.wallet.fiatFor
+import co.electriccoin.zcash.ui.common.wallet.lowerFiatEstimate
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.wallet.zatoshiFor
@@ -225,6 +226,22 @@ sealed interface AmountState {
 }
 
 enum class AmountField { ZEC, FIAT }
+
+internal fun AmountState.Valid.roundedFiatEstimate(context: Context, rate: ExchangeRateState): StringResource? {
+    val conversion = rate.usableConversion()?.takeIf { it.fiatCurrency.code == fiatCode } ?: return null
+    val entered = ZashiNumberTextFieldParser.toBigDecimalOrNull(fiatValue.getString(context))
+    return entered?.let { conversion.lowerFiatEstimate(zatoshi.convertZatoshiToZec(), it) }?.let { estimate ->
+        if (estimate.signum() == 0) {
+            stringRes(co.electriccoin.zcash.ui.R.string.send_fiat_under_cent, conversion.fiatCurrency.code)
+        } else {
+            stringRes(
+                co.electriccoin.zcash.ui.R.string.send_fiat_rounded,
+                stringResByNumber(estimate),
+                conversion.fiatCurrency.code
+            )
+        }
+    }
+}
 
 internal fun AmountState.hasInvalidFiatInput(rate: ExchangeRateState.Data): Boolean {
     val editable = rate.usableConversion() != null

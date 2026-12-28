@@ -46,6 +46,12 @@ fun ExchangeRateState.usableConversion(): FiatCurrencyConversion? {
 
 fun FiatCurrencyConversion.fiatFor(zec: BigDecimal): BigDecimal = zec.multiply(priceOfZec.toBigDecimal())
 
+// Compare at the same precision as the wallet's displayed fiat values.
+internal fun FiatCurrencyConversion.lowerFiatEstimate(zec: BigDecimal, entered: BigDecimal): BigDecimal? {
+    val estimate = fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
+    return estimate.takeIf { it < entered.setScale(2, RoundingMode.HALF_EVEN) }
+}
+
 internal fun FiatCurrencyConversion.zatoshiFor(fiat: BigDecimal): Zatoshi? {
     // Check the exact value before truncating. BigDecimal.toLong() can wrap into a valid amount.
     val scaled = fiat.multiply(Zatoshi.ZATOSHI_PER_ZEC.toBigDecimal())

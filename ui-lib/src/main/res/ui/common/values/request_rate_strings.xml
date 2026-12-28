@@ -6,4 +6,6 @@
     <string name="request_switch_currency">Enter amount in %s</string>
     <string name="request_fiat_rounded">Rounded down. This request is worth about %1$s %2$s at the current rate.</string>
     <string name="request_fiat_under_cent">Rounded down. This request is worth less than 0.01 %1$s.</string>
+    <string name="send_fiat_rounded">The ZEC amount is rounded down to about %1$s %2$s. Check it before sending.</string>
+    <string name="send_fiat_under_cent">The ZEC amount is rounded down to less than 0.01 %1$s. Check it before sending.</string>
 </resources>

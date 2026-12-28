@@ -92,6 +92,7 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidget
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.roundedFiatEstimate
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
@@ -727,7 +728,8 @@ fun SendFormAmountTextField(
         }
         if ((amountState as? AmountState.Valid)?.rounded == true) {
             Text(
-                text = stringResource(R.string.send_roundedAmount),
+                text = amountState.roundedFiatEstimate(context, exchangeRateState)?.getValue()
+                    ?: stringResource(R.string.send_roundedAmount),
                 color = ZashiColors.Text.textSecondary,
                 style = ZashiTypography.textSm,
             )

@@ -21,6 +21,7 @@ import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.roundedFiatEstimate
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.refreshSend
@@ -155,7 +156,8 @@ class SendFiatFieldTest {
                 SendFormAmountTextField(refreshed, ImeAction.Done, true, rate, {}, null)
             }
         }
-        compose.onNodeWithText("rounded down", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("rounded down to about 0.02 USD", substring = true).assertIsDisplayed()
+        assertEquals(null, expired.roundedFiatEstimate(context, stale))
         val fiat = compose.onAllNodes(hasSetTextAction())[1]
         assertEquals("0.03", fiat.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }

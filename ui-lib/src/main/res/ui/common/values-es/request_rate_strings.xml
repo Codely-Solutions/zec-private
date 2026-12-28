@@ -6,4 +6,6 @@
     <string name="request_switch_currency">Introducir importe en %s</string>
     <string name="request_fiat_rounded">Importe redondeado hacia abajo. Al cambio actual, solicitas unos %1$s %2$s.</string>
     <string name="request_fiat_under_cent">Importe redondeado hacia abajo. Solicitas menos de 0.01 %1$s.</string>
+    <string name="send_fiat_rounded">El importe en ZEC se redondea hacia abajo a unos %1$s %2$s. Revísalo antes de enviar.</string>
+    <string name="send_fiat_under_cent">Tras redondear hacia abajo, el importe es inferior a 0.01 %1$s. Revísalo antes de enviar.</string>
 </resources>

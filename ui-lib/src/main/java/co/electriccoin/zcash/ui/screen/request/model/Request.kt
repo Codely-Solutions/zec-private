@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.request.model
 
 import android.content.Context
 import co.electriccoin.zcash.ui.common.wallet.fiatFor
+import co.electriccoin.zcash.ui.common.wallet.lowerFiatEstimate
 import cash.z.ecc.android.sdk.ext.convertUsdToZec
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -16,7 +17,6 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
 import java.math.BigDecimal
 import java.math.MathContext
-import java.math.RoundingMode
 
 data class Request(
     val amountState: AmountState,
@@ -41,9 +41,7 @@ data class AmountState(
     internal fun roundedFiatEstimate(conversion: FiatCurrencyConversion?): BigDecimal? {
         if (currency != RequestCurrency.FIAT || conversion == null) return null
         return validZecAmount(conversion)?.let { zec ->
-            val requested = amount.toBigDecimalLocalized()?.setScale(2, RoundingMode.HALF_EVEN)
-            val estimate = conversion.fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
-            estimate.takeIf { requested != null && it < requested }
+            amount.toBigDecimalLocalized()?.let { conversion.lowerFiatEstimate(zec, it) }
         }
     }
 
