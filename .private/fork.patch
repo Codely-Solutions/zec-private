@@ -37700,6 +37700,13 @@ index 930560c21..67b7b160a 100644
 +    fun matchesPendingPaste(value: String): Boolean
 +}
 +
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiVersion.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiVersion.kt
+index 15cb799b5..152af0735 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiVersion.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiVersion.kt
+@@ -51 +51 @@ fun ZashiVersion(
+-            contentDescription = version.getValue()
++            contentDescription = null
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 index 89bb46240..e68897802 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
@@ -46095,7 +46102,7 @@ index 67c1e883c..b2d83bbae 100644
 +    ) : NavigationCommand
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
-index 11ab4c65f..c93b387fa 100644
+index 11ab4c65f..e3199c806 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
 @@ -4,0 +5,2 @@ import android.app.Activity
@@ -46145,10 +46152,11 @@ index 11ab4c65f..c93b387fa 100644
 +            is NavigationCommand.BackTo -> backTo(admitted)
 @@ -48,0 +58 @@ class NavigatorImpl(
 +        return true
-@@ -77 +87 @@ class NavigatorImpl(
+@@ -77 +87,2 @@ class NavigatorImpl(
 -    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll) {
 +    private suspend fun replaceAll(command: NavigationCommand.ReplaceAll, origin: NavigationOrigin?) {
-@@ -80,16 +89,0 @@ class NavigatorImpl(
++        val open = prepareLinks(command.routes, origin) ?: return
+@@ -80,16 +90,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.currentDestination?.parent?.startDestinationId?.let {
@@ -46165,14 +46173,14 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -98 +92,2 @@ class NavigatorImpl(
+@@ -98 +93,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route, origin) && index == 0) {
-@@ -101 +96 @@ class NavigatorImpl(
++                    if (open(route) && index == 0) {
+@@ -101 +97 @@ class NavigatorImpl(
 -                                route = it,
 +                                destinationId = it,
-@@ -106,7 +100,0 @@ class NavigatorImpl(
+@@ -106,7 +101,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46180,10 +46188,11 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -132 +120 @@ class NavigatorImpl(
+@@ -132 +121,2 @@ class NavigatorImpl(
 -    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom) {
 +    private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom, origin: NavigationOrigin?) {
-@@ -136,11 +123,0 @@ class NavigatorImpl(
++        val open = prepareLinks(command.routes, origin) ?: return
+@@ -136,11 +125,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack(destinationId = popUpToId, inclusive = true)
@@ -46195,11 +46204,11 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -149 +126,2 @@ class NavigatorImpl(
+@@ -149 +128,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route, origin) && index == 0) {
-@@ -152,7 +129,0 @@ class NavigatorImpl(
++                    if (open(route) && index == 0) {
+@@ -152,7 +131,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46207,10 +46216,11 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -174 +145 @@ class NavigatorImpl(
+@@ -174 +147,2 @@ class NavigatorImpl(
 -    private suspend fun replace(command: NavigationCommand.Replace) {
 +    private suspend fun replace(command: NavigationCommand.Replace, origin: NavigationOrigin?) {
-@@ -177,11 +147,0 @@ class NavigatorImpl(
++        val open = prepareLinks(command.routes, origin) ?: return
+@@ -177,11 +150,0 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> {
 -                    if (index == 0) {
 -                        navController.popBackStack()
@@ -46222,11 +46232,11 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    createFlexaFlow(flexaViewModel)
 -                }
-@@ -190 +150,2 @@ class NavigatorImpl(
+@@ -190 +153,2 @@ class NavigatorImpl(
 -                    if (index == 0) {
 +                    requireLastRoute(index, command.routes)
-+                    if (startWebBrowser(route, origin) && index == 0) {
-@@ -193,7 +153,0 @@ class NavigatorImpl(
++                    if (open(route) && index == 0) {
+@@ -193,7 +156,0 @@ class NavigatorImpl(
 -
 -                    if (index != command.routes.lastIndex) {
 -                        throw UnsupportedOperationException("External url can be opened as last screen only")
@@ -46234,28 +46244,29 @@ index 11ab4c65f..c93b387fa 100644
 -
 -                    applicationStateProvider.onThirdPartyUiShown()
 -                    startWebBrowser(route)
-@@ -215 +169 @@ class NavigatorImpl(
+@@ -215 +172,2 @@ class NavigatorImpl(
 -    private suspend fun forward(command: NavigationCommand.Forward) {
 +    private suspend fun forward(command: NavigationCommand.Forward, origin: NavigationOrigin?) {
-@@ -218,2 +172,2 @@ class NavigatorImpl(
++        val open = prepareLinks(command.routes, origin) ?: return
+@@ -218,2 +176,2 @@ class NavigatorImpl(
 -                co.electriccoin.zcash.ui.screen.flexa.Flexa -> createFlexaFlow(flexaViewModel)
 -                is ExternalUrl -> startWebBrowser(route)
-+                is ExternalUrl -> startWebBrowser(route, origin)
++                is ExternalUrl -> open(route)
 +                is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
-@@ -222,0 +177,6 @@ class NavigatorImpl(
+@@ -222,0 +181,6 @@ class NavigatorImpl(
 +    }
 +
 +    private fun repeatsExternalGiftScan(route: ScanGiftCardArgs): Boolean =
 +        route.isFromExternalLink && navController.currentBackStackEntry
 +            ?.takeIf { it.destination.hasRoute<ScanGiftCardArgs>() }
 +            ?.toRoute<ScanGiftCardArgs>() == route
-@@ -224,2 +184,3 @@ class NavigatorImpl(
+@@ -224,2 +188,3 @@ class NavigatorImpl(
 -        if (command.routes.lastOrNull() in listOf(ExternalUrl, co.electriccoin.zcash.ui.screen.flexa.Flexa)) {
 -            applicationStateProvider.onThirdPartyUiShown()
 +    private fun requireLastRoute(index: Int, routes: List<Any>) {
 +        if (index != routes.lastIndex) {
 +            throw UnsupportedOperationException("External url can be opened as last screen only")
-@@ -229,7 +190,8 @@ class NavigatorImpl(
+@@ -229,7 +194,12 @@ class NavigatorImpl(
 -    private suspend fun startWebBrowser(route: ExternalUrl) {
 -        WebBrowserUtil.startActivity(
 -            activity = activity,
@@ -46263,15 +46274,19 @@ index 11ab4c65f..c93b387fa 100644
 -            appearanceMode = appearanceModeStorageProvider.getOrSystem(),
 -            isOledEnabled = isOledEnabledStorageProvider.get() == true
 -        )
-+    private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
++    // Resolve preferences and check the initiating visit before any route in this command changes it.
++    private suspend fun prepareLinks(routes: List<Any>, origin: NavigationOrigin?): ((ExternalUrl) -> Boolean)? {
++        if (routes.none { it is ExternalUrl }) return { false }
 +        val mode = appearanceModeStorageProvider.getOrSystem()
 +        val oled = isOledEnabledStorageProvider.get() == true
 +        val current = origin != null && origin.isCurrent() && navController.currentBackStackEntry?.id == origin.entryId
-+        if (!current) return false
-+        val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
-+        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
-+        return opened
-@@ -257,8 +218,0 @@ class NavigatorImpl(
++        val launch: (ExternalUrl) -> Boolean = { route ->
++            val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
++            if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
++            opened
++        }
++        return launch.takeIf { current }
+@@ -257,8 +226,0 @@ class NavigatorImpl(
 -    private fun createFlexaFlow(flexaViewModel: FlexaViewModel) {
 -        applicationStateProvider.onThirdPartyUiShown()
 -        Flexa
@@ -97942,10 +97957,10 @@ index 000000000..f1403c28e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
 new file mode 100644
-index 000000000..e804b9776
+index 000000000..d9c299772
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/BrowserNavigationTest.kt
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,133 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -98011,7 +98026,7 @@ index 000000000..e804b9776
 +            var permitted = true
 +            var whileReading: () -> Unit = {}
 +            val source = NavigationOrigins().apply {
-+                bindOrigin { NavigationOrigin(about.id) { permitted } }
++                bindOrigin { NavigationOrigin(checkNotNull(nav.currentBackStackEntry).id) { permitted } }
 +            }
 +            val navigator = NavigatorImpl(
 +                activity, nav, KeyboardManager(false, null),
@@ -98044,6 +98059,17 @@ index 000000000..e804b9776
 +            navigator.executeCommand(NavigationCommand.Replace(routes))
 +            assertEquals(link.url, activity.opened)
 +            assertEquals(HomeArgs, nav.currentBackStackEntry?.toRoute<HomeArgs>())
++            activity.opened = null
++            val mixed = NavigationCommand.Forward(listOf(AboutArgs, link))
++            whileReading = { permitted = false }
++            navigator.executeCommand(mixed)
++            assertEquals(null, activity.opened)
++            assertEquals(HomeArgs, nav.currentBackStackEntry?.toRoute<HomeArgs>())
++            permitted = true
++            whileReading = {}
++            navigator.executeCommand(mixed)
++            assertEquals(link.url, activity.opened)
++            assertEquals(AboutArgs, nav.currentBackStackEntry?.toRoute<AboutArgs>())
 +        } finally {
 +            controller.pause().stop().destroy()
 +        }
@@ -99373,10 +99399,10 @@ index 000000000..ea311b496
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
 new file mode 100644
-index 000000000..1091842c6
+index 000000000..1ceae20c0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,77 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -99384,6 +99410,7 @@ index 000000000..1091842c6
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -99436,6 +99463,7 @@ index 000000000..1091842c6
 +            }
 +        }
 +        compose.onNodeWithText("Versión 1.0.0").assertIsDisplayed()
++        compose.onNodeWithContentDescription("Versión 1.0.0", useUnmergedTree = true).assertDoesNotExist()
 +        compose.onNodeWithText("ZEC Private 1.2.3 ya está disponible").assertIsDisplayed()
 +        compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
 +        compose.onNodeWithText("Buscar actualizaciones").performClick()
@@ -123498,7 +123526,7 @@ index 000000000..72b2b62fc
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
 new file mode 100644
-index 000000000..8c437f3a3
+index 000000000..bbd928de0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
 @@ -0,0 +1,128 @@
@@ -123546,7 +123574,7 @@ index 000000000..8c437f3a3
 +    private val transport = WalletTransportAccess()
 +    private val access = AppAccessSession().apply { unlock() }
 +    private val fix = FixEnhancementUseCase(provider, access, WalletWriteAccess(), transport)
-+    private val router = NavigationRouterImpl()
++    private val router by lazy { NavigationRouterImpl() }
 +    private var current = true
 +    private val id = "ab".repeat(32)
 +

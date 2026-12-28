@@ -48,7 +48,7 @@ fun ZashiVersion(
             modifier = Modifier.align(CenterHorizontally).width(79.dp),
             painter =
                 painterResource(id = R.drawable.app_logo),
-            contentDescription = version.getValue()
+            contentDescription = null
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(

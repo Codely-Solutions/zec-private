@@ -42,7 +42,7 @@ class EnhancementHotfixVMTest {
     private val transport = WalletTransportAccess()
     private val access = AppAccessSession().apply { unlock() }
     private val fix = FixEnhancementUseCase(provider, access, WalletWriteAccess(), transport)
-    private val router = NavigationRouterImpl()
+    private val router by lazy { NavigationRouterImpl() }
     private var current = true
     private val id = "ab".repeat(32)
 

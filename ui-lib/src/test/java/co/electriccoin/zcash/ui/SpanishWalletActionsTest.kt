@@ -5,6 +5,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -57,6 +58,7 @@ class SpanishWalletActionsTest {
             }
         }
         compose.onNodeWithText("Versión 1.0.0").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Versión 1.0.0", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("ZEC Private 1.2.3 ya está disponible").assertIsDisplayed()
         compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
         compose.onNodeWithText("Buscar actualizaciones").performClick()

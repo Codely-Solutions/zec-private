@@ -63,7 +63,7 @@ class BrowserNavigationTest {
             var permitted = true
             var whileReading: () -> Unit = {}
             val source = NavigationOrigins().apply {
-                bindOrigin { NavigationOrigin(about.id) { permitted } }
+                bindOrigin { NavigationOrigin(checkNotNull(nav.currentBackStackEntry).id) { permitted } }
             }
             val navigator = NavigatorImpl(
                 activity, nav, KeyboardManager(false, null),
@@ -96,6 +96,17 @@ class BrowserNavigationTest {
             navigator.executeCommand(NavigationCommand.Replace(routes))
             assertEquals(link.url, activity.opened)
             assertEquals(HomeArgs, nav.currentBackStackEntry?.toRoute<HomeArgs>())
+            activity.opened = null
+            val mixed = NavigationCommand.Forward(listOf(AboutArgs, link))
+            whileReading = { permitted = false }
+            navigator.executeCommand(mixed)
+            assertEquals(null, activity.opened)
+            assertEquals(HomeArgs, nav.currentBackStackEntry?.toRoute<HomeArgs>())
+            permitted = true
+            whileReading = {}
+            navigator.executeCommand(mixed)
+            assertEquals(link.url, activity.opened)
+            assertEquals(AboutArgs, nav.currentBackStackEntry?.toRoute<AboutArgs>())
         } finally {
             controller.pause().stop().destroy()
         }

@@ -85,12 +85,13 @@ class NavigatorImpl(
     }
 
     private suspend fun replaceAll(command: NavigationCommand.ReplaceAll, origin: NavigationOrigin?) {
+        val open = prepareLinks(command.routes, origin) ?: return
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route, origin) && index == 0) {
+                    if (open(route) && index == 0) {
                         navController.currentDestination?.parent?.startDestinationId?.let {
                             navController.popBackStack(
                                 destinationId = it,
@@ -118,13 +119,14 @@ class NavigatorImpl(
     @SuppressLint("RestrictedApi")
     @OptIn(InternalSerializationApi::class)
     private suspend fun replaceFrom(command: NavigationCommand.ReplaceFrom, origin: NavigationOrigin?) {
+        val open = prepareLinks(command.routes, origin) ?: return
         val popUpToId = command.route.serializer().generateHashCode()
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route, origin) && index == 0) {
+                    if (open(route) && index == 0) {
                         navController.popBackStack(destinationId = popUpToId, inclusive = true)
                     }
                 }
@@ -143,12 +145,13 @@ class NavigatorImpl(
     }
 
     private suspend fun replace(command: NavigationCommand.Replace, origin: NavigationOrigin?) {
+        val open = prepareLinks(command.routes, origin) ?: return
         command.routes.forEachIndexed { index, route ->
             when (route) {
 
                 is ExternalUrl -> {
                     requireLastRoute(index, command.routes)
-                    if (startWebBrowser(route, origin) && index == 0) {
+                    if (open(route) && index == 0) {
                         navController.popBackStack()
                     }
                 }
@@ -167,9 +170,10 @@ class NavigatorImpl(
     }
 
     private suspend fun forward(command: NavigationCommand.Forward, origin: NavigationOrigin?) {
+        val open = prepareLinks(command.routes, origin) ?: return
         command.routes.forEach { route ->
             when (route) {
-                is ExternalUrl -> startWebBrowser(route, origin)
+                is ExternalUrl -> open(route)
                 is ScanGiftCardArgs -> if (!repeatsExternalGiftScan(route)) navController.executeNavigation(route)
                 else -> navController.executeNavigation(route = route)
             }
@@ -187,14 +191,18 @@ class NavigatorImpl(
         }
     }
 
-    private suspend fun startWebBrowser(route: ExternalUrl, origin: NavigationOrigin?): Boolean {
+    // Resolve preferences and check the initiating visit before any route in this command changes it.
+    private suspend fun prepareLinks(routes: List<Any>, origin: NavigationOrigin?): ((ExternalUrl) -> Boolean)? {
+        if (routes.none { it is ExternalUrl }) return { false }
         val mode = appearanceModeStorageProvider.getOrSystem()
         val oled = isOledEnabledStorageProvider.get() == true
         val current = origin != null && origin.isCurrent() && navController.currentBackStackEntry?.id == origin.entryId
-        if (!current) return false
-        val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
-        if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
-        return opened
+        val launch: (ExternalUrl) -> Boolean = { route ->
+            val opened = WebBrowserUtil.startActivity(activity, route.url, mode, oled)
+            if (!opened) Toast.makeText(activity, R.string.private_link_failed, Toast.LENGTH_LONG).show()
+            opened
+        }
+        return launch.takeIf { current }
     }
 
     private fun NavHostController.executeNavigation(
