@@ -41,11 +41,13 @@ class NavigationOrigins {
         pending.remove(route)
     }
 
-    private var origin: ((KClass<*>) -> NavigationOrigin?)? = null
+    private var origin: ((KClass<*>?) -> NavigationOrigin?)? = null
 
     fun captureOrigin(target: KClass<*>) = origin?.invoke(target)
 
-    fun bindOrigin(provider: (KClass<*>) -> NavigationOrigin?): () -> Unit {
+    fun captureVisit(entryId: String) = origin?.invoke(null)?.takeIf { it.entryId == entryId && it.isCurrent() }
+
+    fun bindOrigin(provider: (KClass<*>?) -> NavigationOrigin?): () -> Unit {
         origin = provider
         return { if (origin === provider) origin = null }
     }

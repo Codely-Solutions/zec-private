@@ -119,8 +119,8 @@ class ViewingKeyKoinGraphSmokeTest {
     @Test
     fun viewModels_resolveFromKoin() {
         koin.koin.get<AddVKAccountVM>()
-        koin.koin.get<ImportVKVM>()
-        koin.koin.get<ScanVKVM>()
+        koin.koin.get<ImportVKVM> { parametersOf("import-source") }
+        koin.koin.get<ScanVKVM> { parametersOf("import-source") }
         koin.koin.get<NameVKVM>()
         koin.koin.get<ImportedVKVM>()
         koin.koin.get<AlreadyImportedVKVM>()

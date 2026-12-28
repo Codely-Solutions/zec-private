@@ -272,6 +272,18 @@ class ScanVKVMTest {
         }
 
     @Test
+    fun lateFrameAndBackCannotUseAnotherScreen() = runTest {
+        val vm = vm()
+        collect(vm)
+        navigationRouter.collectImportCommands(entryId = "another-screen")
+        vm.onScanned(KEY)
+        runCurrent()
+        vm.state.value.onBack()
+        coVerify(exactly = 0) { submit.invoke(any(), any(), any()) }
+        verify(exactly = 0) { navigationRouter.back() }
+    }
+
+    @Test
     fun backLeavesTheScanner() =
         runTest {
             val vm = vm()
@@ -303,6 +315,7 @@ class ScanVKVMTest {
 
     private fun vm() =
         ScanVKVM(
+            entryId = "import-source",
             submitViewOnlyKey = submit,
             navigationRouter = navigationRouter,
             navigateToError = navigateToError,

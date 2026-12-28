@@ -16,7 +16,6 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
-import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
@@ -41,6 +40,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * sheet, since nothing is known about the key then, and Continue can be tried again.
  */
 internal class ImportVKVM(
+    private val entryId: String,
     private val submitViewOnlyKey: SubmitViewOnlyKeyUseCase,
     private val clearClipboard: ClearClipboardUseCase,
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
@@ -57,6 +57,7 @@ internal class ImportVKVM(
     internal val fieldPaste = FieldPaste()
     private var pasteOwner: PasteOwner? = null
 
+    private var revision = 0L
     private var submitJob: Job? = null
 
     private var sheetJob: Job? = null
@@ -99,6 +100,7 @@ internal class ImportVKVM(
     )
 
     private fun onValueChange(value: String) {
+        revision++
         fieldPaste.take(value)?.let { owner ->
             pasteOwner = owner.takeIf { ValidateUfvkUseCase.resemblesViewingKey(value) }
         }
@@ -106,18 +108,20 @@ internal class ImportVKVM(
     }
 
     private fun onScanClick() {
-        val origin = navigationRouter.origins?.captureOrigin(ScanVKArgs::class) ?: return
-        navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
+        val version = ++revision
+        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
             NavigationCommand.Forward(listOf(ScanVKArgs))
         }
     }
 
     private fun onContinueClick() {
         if (submitJob?.isActive == true || text.value.isBlank()) return
-        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
+        val version = ++revision
         val submitted = text.value
         val permits = {
-            origin.isCurrent() && text.value == submitted && pendingImportRepository.snapshot().root === root
+            revision == version && origin.isCurrent() && pendingImportRepository.snapshot().root === root
         }
         submitJob =
             viewModelScope.launch {
@@ -149,14 +153,13 @@ internal class ImportVKVM(
      */
     private fun onInvalidKeyScanClick() {
         if (sheetJob?.isActive == true) return
-        val origin = navigationRouter.origins?.captureOrigin(ScanVKArgs::class) ?: return
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
+        val version = ++revision
         sheetJob =
             viewModelScope.launch {
                 hideInvalidKeySheet()
                 delay(350.milliseconds)
-                navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
-                    NavigationCommand.Forward(listOf(ScanVKArgs))
-                }
+                if (revision == version && origin.isCurrent()) onScanClick()
             }
     }
 
@@ -165,12 +168,16 @@ internal class ImportVKVM(
      * clipboard cleared when the key was pasted.
      */
     private fun onBack() {
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
+        val version = ++revision
         sheetJob?.cancel()
         submitJob?.cancel()
-        clearPasted()
-        val pending = pendingImportRepository.snapshot()
-        if (pending.root === root) pending.value?.let { pendingImportRepository.replace(it, null) }
-        navigationRouter.back()
+        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
+            clearPasted()
+            val pending = pendingImportRepository.snapshot()
+            if (pending.root === root) pending.value?.let { pendingImportRepository.replace(it, null) }
+            NavigationCommand.Back
+        }
     }
 
     private fun clearPasted() {

@@ -250,6 +250,43 @@ class ImportVKVMTest {
         }
 
     @Test
+    fun backRevokesQueuedBirthdayAndEditingRevokesDelayedBack() = runTest {
+        val queue = mutableListOf<() -> Unit>()
+        navigationRouter.collectImportCommands(queue = queue)
+        val vm = vm()
+        collect(vm)
+        type(vm, TYPED)
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        vm.state.value.onBack()
+        queue.removeFirst().invoke()
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+        type(vm, "replacement")
+        queue.removeFirst().invoke()
+        verify(exactly = 0) { navigationRouter.back() }
+        vm.state.value.onBack()
+        queue.single().invoke()
+        verify(exactly = 1) { navigationRouter.back() }
+    }
+
+    @Test
+    fun replacedImportCannotClearTheNewKeyOrNavigate() = runTest {
+        val vm = vm()
+        collect(vm)
+        type(vm, TYPED)
+        navigationRouter.collectImportCommands(entryId = "replacement")
+        repository.set(PendingViewOnlyImport(ufvk = "uview1pending", name = ""))
+        vm.state.value.scanButton.onClick()
+        vm.state.value.continueButton.onClick()
+        vm.state.value.onBack()
+        runCurrent()
+        assertNotNull(repository.get())
+        coVerify(exactly = 0) { submit.invoke(any(), any(), any()) }
+        verify(exactly = 0) { navigationRouter.back() }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    @Test
     fun droppedBackLeavesPasteAvailableForRetry() =
         runTest {
             val vm = vm()
@@ -399,6 +436,7 @@ class ImportVKVMTest {
 
     private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =
         ImportVKVM(
+            entryId = "import-source",
             submitViewOnlyKey = submitViewOnlyKey,
             clearClipboard = clearClipboard,
             pendingImportRepository = repository,

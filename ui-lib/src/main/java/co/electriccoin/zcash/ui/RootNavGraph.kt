@@ -125,7 +125,9 @@ private fun WalletNavHost(
             val detach = navigationRouter.origins?.bindOrigin { target ->
                 val resumed = visit.value ?: return@bindOrigin null
                 val permits = access.capture() ?: return@bindOrigin null
-                if (entry.destination.hasRoute(target) || navController.currentBackStackEntry !== entry) {
+                if (navController.currentBackStackEntry !== entry ||
+                    (target != null && entry.destination.hasRoute(target))
+                ) {
                     null
                 } else {
                     NavigationOrigin(entry.id) { resumed.isCurrent() && permits() }

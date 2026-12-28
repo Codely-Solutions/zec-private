@@ -12,7 +12,6 @@ import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
-import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
@@ -47,6 +46,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * parent job that back cancels, so a check still running when the user leaves navigates nowhere.
  */
 internal class ScanVKVM(
+    private val entryId: String,
     private val submitViewOnlyKey: SubmitViewOnlyKeyUseCase,
     private val navigationRouter: NavigationRouter,
     private val navigateToError: NavigateToErrorUseCase,
@@ -101,7 +101,7 @@ internal class ScanVKVM(
         }
 
     private suspend fun handle(text: String, permits: () -> Boolean = { true }) {
-        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         mutex.withLock {
             if (!origin.isCurrent() || !permits() || !accepting) {
                 return@withLock
@@ -138,7 +138,7 @@ internal class ScanVKVM(
      */
     private fun onPasteClick() {
         if (sheetJob?.isActive == true) return
-        val origin = navigationRouter.origins?.captureOrigin(HWDateArgs::class) ?: return
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidQrSheet()
@@ -151,9 +151,10 @@ internal class ScanVKVM(
      * Leaves the scanner: the running check is cancelled first, so it cannot navigate afterwards.
      */
     private fun onBack() {
+        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         sheetJob?.cancel()
         checkJob.cancelChildren()
-        navigationRouter.back()
+        navigationRouter.navigateFromVisit(entryId, origin.isCurrent) { NavigationCommand.Back }
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }
