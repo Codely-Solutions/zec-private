@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationOrigins
 import co.electriccoin.zcash.ui.NavigationRouter
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 
@@ -16,6 +17,7 @@ internal fun NavigationRouter.collectImportCommands(
     val entry = mockk<NavBackStackEntry> { every { id } returns entryId }
     val sources = NavigationOrigins().apply { bindOrigin { NavigationOrigin(entry.id, permits) } }
     every { origins } returns sources
+    coEvery { sendVisit(any()) } answers { custom(firstArg()) }
     every { custom(any()) } answers {
         val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>().invoke(entry)
         val deliver: () -> Unit = {

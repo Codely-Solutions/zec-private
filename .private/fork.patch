@@ -20915,12 +20915,12 @@ index 3ce155796..53784d7dd 100644
 -    ImportVKView(state)
 +    ObserveFieldPaste(vm.fieldPaste) { ImportVKView(state) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..a080475cc 100644
+index 2e49e9a37..86ec3ce57 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
-+import co.electriccoin.zcash.ui.navigateFromVisit
++import co.electriccoin.zcash.ui.queueFromVisit
 @@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 +import co.electriccoin.zcash.ui.common.compose.FieldPaste
 @@ -10 +13,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
@@ -20962,7 +20962,7 @@ index 2e49e9a37..a080475cc 100644
 +    private fun onScanClick() {
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
 +        val version = ++revision
-+        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
++        navigationRouter.queueFromVisit(viewModelScope, entryId, { revision == version && origin.isCurrent() }) {
 +            NavigationCommand.Forward(listOf(ScanVKArgs))
 +        }
 +    }
@@ -20994,11 +20994,11 @@ index 2e49e9a37..a080475cc 100644
 +                        isInvalidKeySheetVisible.update { true }
 +                    } else {
 +                        clearPasted()
-+                        navigationRouter.navigateFromVisit(origin.entryId, permits) {
++                        navigationRouter.queueFromVisit(viewModelScope, entryId, permits) {
 +                            NavigationCommand.Forward(listOf(route))
 @@ -129 +142 @@ internal class ImportVKVM(
 -                    navigateToError(ErrorArgs.General(e))
-+                    if (permits()) navigateToError(ErrorArgs.General(e))
++                    if (permits()) navigateToError.showFromVisit(entryId, permits, ErrorArgs.General(e))
 @@ -142,0 +156,2 @@ internal class ImportVKVM(
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
 +        val version = ++revision
@@ -21013,7 +21013,7 @@ index 2e49e9a37..a080475cc 100644
 -        clearPasted()
 -        pendingImportRepository.clear()
 -        navigationRouter.back()
-+        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
++        navigationRouter.queueFromVisit(viewModelScope, entryId, { revision == version && origin.isCurrent() }) {
 +            clearPasted()
 +            val pending = pendingImportRepository.snapshot()
 +            if (pending.root === root) pending.value?.let { pendingImportRepository.replace(it, null) }
@@ -21147,7 +21147,7 @@ index 51193fc1e..3c53fd21e 100644
 +            if (permits != null && vm.canPickImage) gallery.begin(permits, consume) else null
 +        },
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
-index 3fcfe6745..bd6fe5e4b 100644
+index 3fcfe6745..69299e6cf 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -21155,7 +21155,7 @@ index 3fcfe6745..bd6fe5e4b 100644
 @@ -4,0 +6,3 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.deliverFromVisit
-+import co.electriccoin.zcash.ui.navigateFromVisit
++import co.electriccoin.zcash.ui.queueFromVisit
 @@ -7 +11 @@ import co.electriccoin.zcash.ui.common.model.stateIn
 -import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 +import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
@@ -21232,16 +21232,18 @@ index 3fcfe6745..bd6fe5e4b 100644
 +    }
 @@ -129,0 +141 @@ internal class ScanVKVM(
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
-@@ -134 +146 @@ internal class ScanVKVM(
+@@ -134 +146,3 @@ internal class ScanVKVM(
 -                navigationRouter.back()
-+                navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) { NavigationCommand.Back }
-@@ -142,2 +154,4 @@ internal class ScanVKVM(
++                navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) {
++                    NavigationCommand.Back
++                }
+@@ -142,2 +156,4 @@ internal class ScanVKVM(
 -        checkJob.cancel()
 -        navigationRouter.back()
 +        val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
 +        sheetJob?.cancel()
 +        checkJob.cancelChildren()
-+        navigationRouter.navigateFromVisit(entryId, origin.isCurrent) { NavigationCommand.Back }
++        navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 index 38c9b840b..fa9634849 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
@@ -21656,10 +21658,10 @@ index ea2908fe8..994d858f1 100644
 +                },
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportRouterFixture.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportRouterFixture.kt
 new file mode 100644
-index 000000000..82ac7e0dd
+index 000000000..216a7c935
 --- /dev/null
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportRouterFixture.kt
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,34 @@
 +package co.electriccoin.zcash.ui.screen.viewingkey
 +
 +import androidx.navigation.NavBackStackEntry
@@ -21667,6 +21669,7 @@ index 000000000..82ac7e0dd
 +import co.electriccoin.zcash.ui.NavigationOrigin
 +import co.electriccoin.zcash.ui.NavigationOrigins
 +import co.electriccoin.zcash.ui.NavigationRouter
++import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
 +
@@ -21678,6 +21681,7 @@ index 000000000..82ac7e0dd
 +    val entry = mockk<NavBackStackEntry> { every { id } returns entryId }
 +    val sources = NavigationOrigins().apply { bindOrigin { NavigationOrigin(entry.id, permits) } }
 +    every { origins } returns sources
++    coEvery { sendVisit(any()) } answers { custom(firstArg()) }
 +    every { custom(any()) } answers {
 +        val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>().invoke(entry)
 +        val deliver: () -> Unit = {
@@ -21693,41 +21697,68 @@ index 000000000..82ac7e0dd
 +    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-index 88e642863..3e0419e75 100644
+index 88e642863..384aa26f1 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-@@ -21,0 +22,2 @@ import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
+@@ -4,0 +5,4 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.CustomNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationOrigin
+@@ -5,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
+@@ -17 +21,0 @@ import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
+-import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+@@ -21,0 +26,2 @@ import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
 +import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 +import io.mockk.every
-@@ -64 +66 @@ class ImportVKVMTest {
+@@ -28,0 +35 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.delay
+@@ -40,0 +48 @@ import kotlin.test.Test
++import kotlin.test.assertEquals
+@@ -64 +72 @@ class ImportVKVMTest {
 -    private var result = SubmitViewOnlyKeyResult.Accepted
 +    private var result: SubmitViewOnlyKeyResult = SubmitViewOnlyKeyResult.Accepted("test")
-@@ -67 +69 @@ class ImportVKVMTest {
+@@ -67 +75 @@ class ImportVKVMTest {
 -        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any()) } answers { result } }
 +        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any(), any()) } answers { result } }
-@@ -70,0 +73 @@ class ImportVKVMTest {
+@@ -70,0 +79 @@ class ImportVKVMTest {
 +        navigationRouter.collectImportCommands()
-@@ -107,2 +110,2 @@ class ImportVKVMTest {
+@@ -107,2 +116,2 @@ class ImportVKVMTest {
 -            coVerify(exactly = 1) { submit.invoke(TYPED, any()) }
 -            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +            coVerify(exactly = 1) { submit.invoke(TYPED, any(), any()) }
 +            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly("test"))) }
-@@ -210 +213 @@ class ImportVKVMTest {
+@@ -157,0 +167 @@ class ImportVKVMTest {
++            val allowed = io.mockk.slot<() -> Boolean>()
+@@ -159 +169,3 @@ class ImportVKVMTest {
+-                navigateToError(match { assertIs<ErrorArgs.General>(it).exception is ViewOnlyKeyCheckException }, any())
++                navigateToError.showFromVisit(
++                    "import-source", capture(allowed), match { it.exception is ViewOnlyKeyCheckException }
++                )
+@@ -160,0 +173,3 @@ class ImportVKVMTest {
++            assertTrue(allowed.captured())
++            type(vm, "replacement")
++            assertFalse(allowed.captured())
+@@ -179 +194 @@ class ImportVKVMTest {
+-            verify(exactly = 0) { navigateToError(any(), any()) }
++            verify(exactly = 0) { navigateToError.showFromVisit(any(), any(), any()) }
+@@ -210 +225 @@ class ImportVKVMTest {
 -            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
 +            coEvery { submit.invoke(any(), any(), any()) } coAnswers { gate.await() }
-@@ -221 +224 @@ class ImportVKVMTest {
+@@ -221 +236 @@ class ImportVKVMTest {
 -            gate.complete(SubmitViewOnlyKeyResult.Accepted)
 +            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
-@@ -224 +227 @@ class ImportVKVMTest {
+@@ -224 +239 @@ class ImportVKVMTest {
 -            coVerify(exactly = 1) { submit.invoke(any(), any()) }
 +            coVerify(exactly = 1) { submit.invoke(any(), any(), any()) }
-@@ -231 +234 @@ class ImportVKVMTest {
+@@ -231 +246 @@ class ImportVKVMTest {
 -            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
 +            coEvery { submit.invoke(any(), any(), any()) } coAnswers { gate.await() }
-@@ -241 +244 @@ class ImportVKVMTest {
+@@ -241 +256 @@ class ImportVKVMTest {
 -            gate.complete(SubmitViewOnlyKeyResult.Accepted)
 +            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
-@@ -248,0 +252,65 @@ class ImportVKVMTest {
+@@ -248,0 +264,96 @@ class ImportVKVMTest {
 +    @Test
 +    fun backRevokesQueuedBirthdayAndEditingRevokesDelayedBack() = runTest {
 +        val queue = mutableListOf<() -> Unit>()
@@ -21746,6 +21777,37 @@ index 88e642863..3e0419e75 100644
 +        vm.state.value.onBack()
 +        queue.single().invoke()
 +        verify(exactly = 1) { navigationRouter.back() }
++    }
++
++    @Test
++    fun busyNavigatorDeliversOnlyTheLatestActionWhileClosingTheKeyboard() = runTest {
++        val router = NavigationRouterImpl()
++        val entry = mockk<NavBackStackEntry> { every { id } returns "import-source" }
++        router.origins.bindOrigin { NavigationOrigin(entry.id) { true } }
++        val delivered = mutableListOf<NavigationCommand>()
++        backgroundScope.launch {
++            router.observePipeline().collect { command ->
++                val pending = (command as CustomNavigationCommand).block(entry) as? NavigationCommand.FromEntry
++                delay(500)
++                pending?.resolve(entry)?.let(delivered::add)
++            }
++        }
++        val vm = ImportVKVM(entry.id, submit, clearClipboard, repository, router, NavigateToErrorUseCase(router))
++        collect(vm)
++        type(vm, TYPED)
++        vm.state.value.continueButton.onClick()
++        runCurrent()
++        vm.state.value.onBack()
++        runCurrent()
++        vm.state.value.onBack()
++        advanceTimeBy(1_600)
++        assertEquals(listOf<NavigationCommand>(NavigationCommand.Back), delivered)
++        delivered.clear()
++        vm.state.value.scanButton.onClick()
++        runCurrent()
++        vm.state.value.scanButton.onClick()
++        advanceTimeBy(1_100)
++        assertEquals(listOf(ScanVKArgs), assertIs<NavigationCommand.Forward>(delivered.single()).routes)
 +    }
 +
 +    @Test
@@ -21793,19 +21855,19 @@ index 88e642863..3e0419e75 100644
 +            verify(exactly = 0) { navigationRouter.forward(any()) }
 +        }
 +
-@@ -253,0 +322,2 @@ class ImportVKVMTest {
+@@ -253,0 +365,2 @@ class ImportVKVMTest {
 +            val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
 +            vm.fieldPaste.onRead(owner)
-@@ -260 +330 @@ class ImportVKVMTest {
+@@ -260 +373 @@ class ImportVKVMTest {
 -            verify(exactly = 1) { clearClipboard.invoke() }
 +            verify(exactly = 1) { clearClipboard(owner) }
-@@ -267,0 +338,2 @@ class ImportVKVMTest {
+@@ -267,0 +381,2 @@ class ImportVKVMTest {
 +            val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
 +            vm.fieldPaste.onRead(owner)
-@@ -272 +344 @@ class ImportVKVMTest {
+@@ -272 +387 @@ class ImportVKVMTest {
 -            verify(exactly = 1) { clearClipboard.invoke() }
 +            verify(exactly = 1) { clearClipboard(owner) }
-@@ -274,0 +347,29 @@ class ImportVKVMTest {
+@@ -274,0 +390,29 @@ class ImportVKVMTest {
 +    @Test
 +    fun unrelatedPasteSurvivesBackButRejectedViewingKeysAreStillCleared() = runTest {
 +        val vm = vm()
@@ -21835,10 +21897,10 @@ index 88e642863..3e0419e75 100644
 +        verify(exactly = 0) { clearClipboard(any()) }
 +    }
 +
-@@ -287 +388 @@ class ImportVKVMTest {
+@@ -287 +431 @@ class ImportVKVMTest {
 -            verify(exactly = 0) { clearClipboard.invoke() }
 +            verify(exactly = 0) { clearClipboard(any()) }
-@@ -337,0 +439 @@ class ImportVKVMTest {
+@@ -337,0 +482 @@ class ImportVKVMTest {
 +            entryId = "import-source",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 index 3b9ca0b94..7607fb041 100644
@@ -45811,7 +45873,7 @@ index d3bb1ef01..7441e84b5 100644
 @@ -24 +23,0 @@ object NavigationTargets {
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..0a2da7f2b 100644
+index 67c1e883c..e8718fd31 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -45859,10 +45921,18 @@ index 67c1e883c..0a2da7f2b 100644
 @@ -16,0 +57,2 @@ interface NavigationRouter {
 +    val origins: NavigationOrigins? get() = null
 +
-@@ -55,0 +98,2 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -46,0 +89,2 @@ interface NavigationRouter {
++    suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) = custom(block)
++
+@@ -55,0 +100,2 @@ class NavigationRouterImpl : NavigationRouter {
 +    override val origins = NavigationOrigins()
 +
-@@ -103,0 +148,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -79,0 +126,4 @@ class NavigationRouterImpl : NavigationRouter {
++    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
++        channel.send(CustomNavigationCommand(block))
++    }
++
+@@ -103,0 +154,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    class FromEntry internal constructor(
 +        val resolve: (NavBackStackEntry?) -> NavigationCommand?,
 +    ) : NavigationCommand
@@ -46333,21 +46403,26 @@ index a93926c57..622925fc0 100644
 +            hooks.notificationChanges.collect { hooks.presentNotification(canPresent, navigator::executeWhen) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
 new file mode 100644
-index 000000000..bf22f4a5b
+index 000000000..e4062247d
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,94 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.State
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
++import androidx.navigation.NavBackStackEntry
 +import androidx.lifecycle.LifecycleOwner
 +import androidx.lifecycle.compose.LifecycleResumeEffect
 +import java.util.concurrent.atomic.AtomicBoolean
 +import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.isActive
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
 +
 +/** A callback rendered on one resumed visit loses its authority when that visit ends. */
@@ -46380,7 +46455,25 @@ index 000000000..bf22f4a5b
 +    entryId: String,
 +    isCurrent: () -> Boolean,
 +    command: () -> NavigationCommand?,
-+) = custom { current ->
++) = custom(visitCommand(entryId, isCurrent, command))
++
++/** Wait briefly for the serial navigator to finish closing the keyboard. Recheck ownership at delivery. */
++fun NavigationRouter.queueFromVisit(
++    scope: CoroutineScope,
++    entryId: String,
++    isCurrent: () -> Boolean,
++    command: () -> NavigationCommand?,
++) = scope.launch(start = CoroutineStart.UNDISPATCHED) {
++    withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) {
++        sendVisit(visitCommand(entryId, { scope.isActive && isCurrent() }, command))
++    }
++}
++
++private fun visitCommand(
++    entryId: String,
++    isCurrent: () -> Boolean,
++    command: () -> NavigationCommand?,
++): (NavBackStackEntry?) -> NavigationCommand? = { current ->
 +    if (current?.id != entryId || !isCurrent()) {
 +        null
 +    } else {
@@ -72545,7 +72638,7 @@ index ecf0a7dc2..fccd5bb12 100644
 @@ -249,0 +117 @@ class ErrorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..67a34cdbe 100644
+index 45fe4b8f4..7302257fb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 @@ -4,0 +5,3 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
@@ -72616,7 +72709,7 @@ index 45fe4b8f4..67a34cdbe 100644
 +        return true
 @@ -76 +78,10 @@ class NavigateToErrorUseCase(
 -    fun requireCurrentArgs() = args as ErrorArgs
-+    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
++    fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
 +        navigationRouter.navigateFromVisit(entryId, permits) {
 +            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }

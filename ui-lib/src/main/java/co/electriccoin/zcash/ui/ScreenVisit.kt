@@ -4,11 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.navigation.NavBackStackEntry
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A callback rendered on one resumed visit loses its authority when that visit ends. */
@@ -41,7 +46,25 @@ fun NavigationRouter.navigateFromVisit(
     entryId: String,
     isCurrent: () -> Boolean,
     command: () -> NavigationCommand?,
-) = custom { current ->
+) = custom(visitCommand(entryId, isCurrent, command))
+
+/** Wait briefly for the serial navigator to finish closing the keyboard. Recheck ownership at delivery. */
+fun NavigationRouter.queueFromVisit(
+    scope: CoroutineScope,
+    entryId: String,
+    isCurrent: () -> Boolean,
+    command: () -> NavigationCommand?,
+) = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+    withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) {
+        sendVisit(visitCommand(entryId, { scope.isActive && isCurrent() }, command))
+    }
+}
+
+private fun visitCommand(
+    entryId: String,
+    isCurrent: () -> Boolean,
+    command: () -> NavigationCommand?,
+): (NavBackStackEntry?) -> NavigationCommand? = { current ->
     if (current?.id != entryId || !isCurrent()) {
         null
     } else {

@@ -75,7 +75,7 @@ class NavigateToErrorUseCase(
                 }
             }
 
-    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
+    fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
         navigationRouter.navigateFromVisit(entryId, permits) {
             NavigationCommand.Forward(listOf(routeFor(failure)))
         }

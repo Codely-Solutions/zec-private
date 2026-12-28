@@ -3,7 +3,7 @@ package co.electriccoin.zcash.ui.screen.viewingkey.importvk
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -110,7 +110,7 @@ internal class ImportVKVM(
     private fun onScanClick() {
         val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         val version = ++revision
-        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
+        navigationRouter.queueFromVisit(viewModelScope, entryId, { revision == version && origin.isCurrent() }) {
             NavigationCommand.Forward(listOf(ScanVKArgs))
         }
     }
@@ -134,12 +134,12 @@ internal class ImportVKVM(
                         isInvalidKeySheetVisible.update { true }
                     } else {
                         clearPasted()
-                        navigationRouter.navigateFromVisit(origin.entryId, permits) {
+                        navigationRouter.queueFromVisit(viewModelScope, entryId, permits) {
                             NavigationCommand.Forward(listOf(route))
                         }
                     }
                 } catch (e: ViewOnlyKeyCheckException) {
-                    if (permits()) navigateToError(ErrorArgs.General(e))
+                    if (permits()) navigateToError.showFromVisit(entryId, permits, ErrorArgs.General(e))
                 } finally {
                     isSubmitting.update { false }
                 }
@@ -172,7 +172,7 @@ internal class ImportVKVM(
         val version = ++revision
         sheetJob?.cancel()
         submitJob?.cancel()
-        navigationRouter.navigateFromVisit(entryId, { revision == version && origin.isCurrent() }) {
+        navigationRouter.queueFromVisit(viewModelScope, entryId, { revision == version && origin.isCurrent() }) {
             clearPasted()
             val pending = pendingImportRepository.snapshot()
             if (pending.root === root) pending.value?.let { pendingImportRepository.replace(it, null) }

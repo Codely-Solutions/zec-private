@@ -86,6 +86,8 @@ interface NavigationRouter {
 
     fun custom(block: (NavBackStackEntry?) -> NavigationCommand?)
 
+    suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) = custom(block)
+
     /**
      * Pop all screens from backstack except for the root.
      */
@@ -120,6 +122,10 @@ class NavigationRouterImpl : NavigationRouter {
 
     override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) =
         navigateWithBackoff(CustomNavigationCommand(block))
+
+    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        channel.send(CustomNavigationCommand(block))
+    }
 
     override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
 

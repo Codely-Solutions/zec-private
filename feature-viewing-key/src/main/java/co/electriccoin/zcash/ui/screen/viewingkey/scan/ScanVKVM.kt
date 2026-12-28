@@ -5,7 +5,7 @@ import co.electriccoin.zcash.ui.screen.scan.ScanImageRequest
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.deliverFromVisit
-import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.screen.viewingkey.nextRoute
@@ -143,7 +143,9 @@ internal class ScanVKVM(
             viewModelScope.launch {
                 hideInvalidQrSheet()
                 delay(350.milliseconds)
-                navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) { NavigationCommand.Back }
+                navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) {
+                    NavigationCommand.Back
+                }
             }
     }
 
@@ -154,7 +156,7 @@ internal class ScanVKVM(
         val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         sheetJob?.cancel()
         checkJob.cancelChildren()
-        navigationRouter.navigateFromVisit(entryId, origin.isCurrent) { NavigationCommand.Back }
+        navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }

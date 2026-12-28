@@ -2,7 +2,12 @@ package co.electriccoin.zcash.ui.screen.viewingkey
 
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKeyComponents
 import cash.z.ecc.android.sdk.model.ZcashNetwork
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.CustomNavigationCommand
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositoryImpl
@@ -14,7 +19,6 @@ import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
-import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.importvk.ImportVKVM
@@ -28,6 +32,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -40,6 +45,7 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -158,9 +164,15 @@ class ImportVKVMTest {
             runCurrent()
 
             assertNull(vm.invalidKeySheet.value)
+            val allowed = io.mockk.slot<() -> Boolean>()
             verify(exactly = 1) {
-                navigateToError(match { assertIs<ErrorArgs.General>(it).exception is ViewOnlyKeyCheckException }, any())
+                navigateToError.showFromVisit(
+                    "import-source", capture(allowed), match { it.exception is ViewOnlyKeyCheckException }
+                )
             }
+            assertTrue(allowed.captured())
+            type(vm, "replacement")
+            assertFalse(allowed.captured())
             verify(exactly = 0) { navigationRouter.forward(any()) }
             assertNull(repository.get())
             assertTrue(vm.state.value.continueButton.isEnabled)
@@ -179,7 +191,7 @@ class ImportVKVMTest {
             runCurrent()
 
             assertNotNull(vm.invalidKeySheet.value)
-            verify(exactly = 0) { navigateToError(any(), any()) }
+            verify(exactly = 0) { navigateToError.showFromVisit(any(), any(), any()) }
             assertNull(repository.get())
             assertTrue(vm.state.value.continueButton.isEnabled)
             assertFalse(vm.state.value.continueButton.isLoading)
@@ -267,6 +279,37 @@ class ImportVKVMTest {
         vm.state.value.onBack()
         queue.single().invoke()
         verify(exactly = 1) { navigationRouter.back() }
+    }
+
+    @Test
+    fun busyNavigatorDeliversOnlyTheLatestActionWhileClosingTheKeyboard() = runTest {
+        val router = NavigationRouterImpl()
+        val entry = mockk<NavBackStackEntry> { every { id } returns "import-source" }
+        router.origins.bindOrigin { NavigationOrigin(entry.id) { true } }
+        val delivered = mutableListOf<NavigationCommand>()
+        backgroundScope.launch {
+            router.observePipeline().collect { command ->
+                val pending = (command as CustomNavigationCommand).block(entry) as? NavigationCommand.FromEntry
+                delay(500)
+                pending?.resolve(entry)?.let(delivered::add)
+            }
+        }
+        val vm = ImportVKVM(entry.id, submit, clearClipboard, repository, router, NavigateToErrorUseCase(router))
+        collect(vm)
+        type(vm, TYPED)
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        vm.state.value.onBack()
+        runCurrent()
+        vm.state.value.onBack()
+        advanceTimeBy(1_600)
+        assertEquals(listOf<NavigationCommand>(NavigationCommand.Back), delivered)
+        delivered.clear()
+        vm.state.value.scanButton.onClick()
+        runCurrent()
+        vm.state.value.scanButton.onClick()
+        advanceTimeBy(1_100)
+        assertEquals(listOf(ScanVKArgs), assertIs<NavigationCommand.Forward>(delivered.single()).routes)
     }
 
     @Test
