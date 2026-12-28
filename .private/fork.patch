@@ -47338,41 +47338,20 @@ index 000000000..1908077af
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
-index f441f6847..9230207ae 100644
+index f441f6847..d57b6f275 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
-@@ -6,0 +7 @@ import androidx.compose.runtime.DisposableEffect
-+import androidx.compose.runtime.remember
-@@ -7,0 +9,4 @@ import androidx.compose.runtime.rememberCoroutineScope
-+import androidx.compose.ui.platform.AndroidClipboard
-+import androidx.compose.ui.platform.ClipEntry
-+import androidx.compose.ui.platform.Clipboard
+@@ -7,0 +8 @@ import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.ui.platform.LocalClipboard
-@@ -10 +14,0 @@ import androidx.navigation.compose.rememberNavController
+@@ -10 +10,0 @@ import androidx.navigation.compose.rememberNavController
 -import co.electriccoin.zcash.spackle.FirebaseTestLabUtil
-@@ -11,0 +16,2 @@ import co.electriccoin.zcash.ui.MainActivity
+@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.MainActivity
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
-+import co.electriccoin.zcash.ui.common.usecase.markWalletCopySensitive
-@@ -21,0 +28 @@ fun MainActivity.BindCompLocalProvider(content: @Composable () -> Unit) {
+@@ -21,0 +23 @@ fun MainActivity.BindCompLocalProvider(content: @Composable () -> Unit) {
 +        LocalClipboard provides walletClipboard(),
-@@ -44 +51 @@ private fun ObserveScreenSecurityFlag() {
+@@ -44 +46 @@ private fun ObserveScreenSecurityFlag() {
 -                        val isTest = FirebaseTestLabUtil.isFirebaseTestLab(context)
 +                        val isTest = VersionInfo.testLabFixturesEnabled(context)
-@@ -120,0 +128,14 @@ private fun ObserveScreenTimeoutFlag() {
-+
-+@Composable
-+internal fun walletClipboard(): Clipboard {
-+    val system = LocalClipboard.current
-+    return remember(system) { if (system is AndroidClipboard) WalletClipboard(system) else system }
-+}
-+
-+// Selection and text-field copy/cut bypass the wallet's explicit Copy buttons.
-+private class WalletClipboard(private val system: AndroidClipboard) : AndroidClipboard by system {
-+    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-+        clipEntry?.clipData?.description?.markWalletCopySensitive()
-+        system.setClipEntry(clipEntry)
-+    }
-+}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ObserveFieldPaste.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ObserveFieldPaste.kt
 new file mode 100644
 index 000000000..bce805d9e
@@ -47443,6 +47422,35 @@ index 2b794bc0e..28c845043 100644
 +    }
 +}
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/WalletClipboard.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/WalletClipboard.kt
+new file mode 100644
+index 000000000..a76ab192f
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/WalletClipboard.kt
+@@ -0,0 +1,23 @@
++package co.electriccoin.zcash.ui.common.compose
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.platform.AndroidClipboard
++import androidx.compose.ui.platform.ClipEntry
++import androidx.compose.ui.platform.Clipboard
++import androidx.compose.ui.platform.LocalClipboard
++import co.electriccoin.zcash.ui.common.usecase.markWalletCopySensitive
++
++@Composable
++internal fun walletClipboard(): Clipboard {
++    val system = LocalClipboard.current
++    return remember(system) { if (system is AndroidClipboard) WalletClipboard(system) else system }
++}
++
++// Selection and text-field copy/cut bypass the wallet's explicit Copy buttons.
++private class WalletClipboard(private val system: AndroidClipboard) : AndroidClipboard by system {
++    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
++        clipEntry?.clipData?.description?.markWalletCopySensitive()
++        system.setClipEntry(clipEntry)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ZashiTooltip.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ZashiTooltip.kt
 index a6896cfd7..61a711eb6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ZashiTooltip.kt
@@ -124053,7 +124061,7 @@ index 000000000..d690d45d3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
 new file mode 100644
-index 000000000..6c46dc331
+index 000000000..a042dd014
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
 @@ -0,0 +1,105 @@
@@ -124117,15 +124125,18 @@ index 000000000..6c46dc331
 +    @Test
 +    fun restoringKeepsProgressWithoutRevealingSpendability() {
 +        val visible = mutableStateOf(true)
-+        val restoring = WalletRestoringMessageState(true, 50f) {}
++        val restoring = mutableStateOf(WalletRestoringMessageState(true, 50f) {})
 +        compose.setContent {
 +            ZcashTheme {
 +                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
-+                    HomeMessage(restoring)
++                    HomeMessage(restoring.value)
 +                }
 +            }
 +        }
 +        compose.onNodeWithText("Funds available", substring = true).assertIsDisplayed()
++        restoring.value = WalletRestoringMessageState(true, 100f) {}
++        compose.onNodeWithText("Restoring Your Wallet", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("100.0%", substring = true).assertDoesNotExist()
 +        visible.value = false
 +        compose.onNodeWithText("Funds available", substring = true, useUnmergedTree = true).assertDoesNotExist()
 +        compose.onNodeWithText("Keep ZEC Private open", substring = true).assertIsDisplayed()
@@ -124147,9 +124158,6 @@ index 000000000..6c46dc331
 +        compose.onNodeWithText("99.9%", substring = true).assertIsDisplayed()
 +        message.value = WalletSyncingMessageState(99.96f) {}
 +        compose.onNodeWithText("Syncing wallet").assertIsDisplayed()
-+        message.value = WalletRestoringMessageState(false, 100f) {}
-+        compose.mainClock.advanceTimeBy(2_000)
-+        compose.onNodeWithText("Restoring Your Wallet", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("100.0%", substring = true).assertDoesNotExist()
 +        for (estimate in listOf(99.95f, 101f, Float.NaN, -1f)) {
 +            assertEquals(null, estimate.activeScanPercent())

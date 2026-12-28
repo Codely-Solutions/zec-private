@@ -4,17 +4,12 @@ import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.AndroidClipboard
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.rememberNavController
 import co.electriccoin.zcash.ui.MainActivity
 import co.electriccoin.zcash.ui.common.model.VersionInfo
-import co.electriccoin.zcash.ui.common.usecase.markWalletCopySensitive
 import co.electriccoin.zcash.ui.design.component.LocalScreenBrightness
 import co.electriccoin.zcash.ui.design.component.ScreenBrightnessState
 import co.electriccoin.zcash.ui.design.util.LocalNavController
@@ -123,19 +118,5 @@ private fun ObserveScreenTimeoutFlag() {
             job.cancel()
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-    }
-}
-
-@Composable
-internal fun walletClipboard(): Clipboard {
-    val system = LocalClipboard.current
-    return remember(system) { if (system is AndroidClipboard) WalletClipboard(system) else system }
-}
-
-// Selection and text-field copy/cut bypass the wallet's explicit Copy buttons.
-private class WalletClipboard(private val system: AndroidClipboard) : AndroidClipboard by system {
-    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-        clipEntry?.clipData?.description?.markWalletCopySensitive()
-        system.setClipEntry(clipEntry)
     }
 }
