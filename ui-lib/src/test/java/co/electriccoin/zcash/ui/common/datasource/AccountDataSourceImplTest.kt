@@ -76,6 +76,7 @@ class AccountDataSourceImplTest {
         ledgerBinding: LedgerAccountBindingData? = null,
         addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
         beforeAddress: suspend (Int) -> Unit = {},
+        beforeReceiver: suspend (Account) -> Unit = {},
         engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
         versions: MutableStateFlow<Long> = MutableStateFlow(0L),
         committed: MutableStateFlow<AccountUuid?> = selected,
@@ -88,6 +89,7 @@ class AccountDataSourceImplTest {
                 every { this@mockk.walletBalances } returns walletBalances
                 every { supportsTPQSpending } returns true
                 coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
+                    beforeReceiver(firstArg())
                     beforeAddress(addressRequests.size)
                     "unified-address-${addressRequests.size}"
                 }
@@ -445,6 +447,33 @@ class AccountDataSourceImplTest {
     }
 
     @Test
+    fun coldStartKeepsReadyWalletsSelectableWhileTheSavedAccountIsLoading() = runBlocking {
+        val loading = Account.new(AccountUuid.new(ByteArray(16) { 7 }))
+        val resume = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            sdkRows = listOf(account, loading),
+            selected = MutableStateFlow(loading.accountUuid),
+            beforeReceiver = { if (it.accountUuid == loading.accountUuid) resume.await() },
+            addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
+        )
+        try {
+            withTimeout(5000L) {
+                val ready = source.allAccounts.filterNotNull().first().single()
+                assertEquals(accountUuid, ready.sdkAccount.accountUuid)
+                assertFalse(ready.isSelected)
+                assertFalse(source.isCommittedSelection(ready))
+                assertNull(source.completeAccounts.first())
+                resume.complete(Unit)
+                val active = source.getAllAccounts().single { it.isSelected }
+                assertEquals(loading.accountUuid, active.sdkAccount.accountUuid)
+            }
+        } finally {
+            resume.complete(Unit)
+        }
+    }
+
+    @Test
     fun pendingImportKeepsExistingAccountsAvailableWithoutFakingACompleteList() = runBlocking {
         val imported = Account.new(AccountUuid.new(ByteArray(16) { 7 }))
         val roster = MutableStateFlow(listOf(account))
@@ -496,7 +525,7 @@ class AccountDataSourceImplTest {
         )
         withTimeout(5000L) {
             val rows = source.allAccounts.filterNotNull()
-            val software = rows.first().single { it.isSelected }
+            val software = rows.first { it.size == 2 }.single { it.isSelected }
             assertEquals(accountUuid, software.sdkAccount.accountUuid)
             assertEquals(1, selected.subscriptionCount.value)
             selected.value = hardware

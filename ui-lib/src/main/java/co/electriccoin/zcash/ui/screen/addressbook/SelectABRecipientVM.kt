@@ -36,8 +36,7 @@ class SelectABRecipientVM(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), RecipientRows())
 
     internal fun render(rows: RecipientRows, actions: PickerActions): AddressBookState {
-        val recipients = rows.accounts?.takeIf { it.size > 1 && it.count { row -> row.isSelected } == 1 }
-            ?.filterNot { it.isSelected }.orEmpty()
+        val recipients = rows.accounts.eligibleRecipients()
         val items = buildList {
             if (recipients.isNotEmpty()) {
                 add(AddressBookItem.Title(stringRes(R.string.accounts_addressBook_your)))
@@ -95,9 +94,12 @@ internal class RecipientRows(
     val colors: Map<AccountUuid, Color> = emptyMap(),
 )
 
+private fun List<WalletAccount>?.eligibleRecipients() =
+    this?.takeIf { it.count { row -> row.isSelected } == 1 }?.filterNot { it.isSelected }.orEmpty()
+
 // An account can disappear or rotate its address before the picker redraws.
 internal fun List<WalletAccount>?.hasRecipient(displayed: WalletAccount): Boolean =
-    this?.any {
-        !it.isSelected && it.sdkAccount.accountUuid == displayed.sdkAccount.accountUuid &&
+    eligibleRecipients().any {
+        it.sdkAccount.accountUuid == displayed.sdkAccount.accountUuid &&
             it.unifiedAddress == displayed.unifiedAddress
-    } == true
+    }

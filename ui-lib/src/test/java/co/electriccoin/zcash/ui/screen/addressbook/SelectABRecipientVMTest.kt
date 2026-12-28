@@ -50,6 +50,8 @@ class SelectABRecipientVMTest {
             val (wallet, old) = mixed.items.filterIsInstance<AddressBookItem.Contact>()
             wallet.state.onClick()
             old.state.onClick()
+            wallets.value = listOf(target)
+            wallet.state.onClick()
             wallets.value = listOf(payer)
             wallet.state.onClick()
             val replacement = saved.copy(contact = saved.contact.copy(address = "new"))

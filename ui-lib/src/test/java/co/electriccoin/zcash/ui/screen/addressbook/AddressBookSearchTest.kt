@@ -37,10 +37,12 @@ class AddressBookSearchTest {
     fun walletPickerRejectsRemovedSelectedOrRotatedReceivers() {
         val shown = EditAccountFixtures.viewOnly().copy(isSelected = false)
         val other = EditAccountFixtures.zodl().copy(isSelected = false, unifiedAddress = shown.unifiedAddress)
-        assertTrue(listOf(shown).hasRecipient(shown))
+        val payer = other.copy(isSelected = true)
+        assertTrue(listOf(payer, shown).hasRecipient(shown))
+        assertFalse(listOf(shown).hasRecipient(shown))
         assertFalse(listOf(other).hasRecipient(shown))
         assertFalse(listOf(shown.copy(isSelected = true)).hasRecipient(shown))
-        assertFalse(listOf(shown.copy(unifiedAddress = "rotated")).hasRecipient(shown))
+        assertFalse(listOf(payer, shown.copy(unifiedAddress = "rotated")).hasRecipient(shown))
         assertFalse(null.hasRecipient(shown))
     }
 

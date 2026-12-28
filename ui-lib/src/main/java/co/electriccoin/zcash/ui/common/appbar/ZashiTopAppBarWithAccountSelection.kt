@@ -100,7 +100,7 @@ private fun AccountSwitch(state: AccountSwitchState?) {
     ) {
         if (state == null) {
             ShimmerableImage(modifier = Modifier.size(32.dp), painter = null)
-        } else {
+        } else if (state.icon != null) {
             state.icon.Compose(modifier = Modifier.size(32.dp))
         }
         Spacer(8.dp)

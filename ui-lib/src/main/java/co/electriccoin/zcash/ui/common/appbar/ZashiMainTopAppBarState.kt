@@ -66,7 +66,7 @@ data class ZashiMainTopAppBarState(
  * @param subtitle A small label above [name], or null for an account that needs none.
  */
 data class AccountSwitchState(
-    val icon: ImageResource,
+    val icon: ImageResource?,
     val name: StringResource,
     val subtitle: StringResource?,
     val onAccountTypeClick: (() -> Unit)?,

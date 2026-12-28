@@ -195,10 +195,12 @@ class AccountDataSourceImpl(
                     ?.filterNotNull()
                     ?.flatMapLatest accounts@{ sdkAccounts ->
                         if (sdkAccounts.isEmpty()) return@accounts flowOf(AccountRows(emptyList(), null, emptyList()))
-                        sdkAccounts.map { observeAccount(synchronizer, it) }.combineToFlow()
-                            .onStart { emit(emptyList()) }
+                        sdkAccounts.map { account ->
+                            val loading: Flow<AccountSnapshot?> = observeAccount(synchronizer, account)
+                            loading.onStart { emit(null) }
+                        }.combineToFlow()
                             .combine(selectedAccountUUIDProvider.uuid) { rows, saved ->
-                                AccountRows(sdkAccounts, selectedId(sdkAccounts, saved), rows)
+                                AccountRows(sdkAccounts, selectedId(sdkAccounts, saved), rows.filterNotNull())
                             }
                     }
                     ?: flowOf(null)
@@ -744,9 +746,10 @@ private data class AccountRows(
     val rows: List<AccountSnapshot>,
 ) {
     fun retainMembers(previous: AccountRows?): AccountRows {
-        if (members.isEmpty() || rows.isNotEmpty() || previous == null) return this
-        val ids = members.mapTo(mutableSetOf()) { it.accountUuid }
-        return copy(rows = previous.rows.filter { it.account.accountUuid in ids })
+        if (isComplete || previous == null) return this
+        val missing = members.mapTo(mutableSetOf()) { it.accountUuid }
+        rows.forEach { missing.remove(it.account.accountUuid) }
+        return copy(rows = rows + previous.rows.filter { it.account.accountUuid in missing })
     }
 
     val isComplete: Boolean get() = rows.size == members.size

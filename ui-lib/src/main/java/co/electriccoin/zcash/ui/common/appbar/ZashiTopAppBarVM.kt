@@ -83,6 +83,13 @@ class ZashiTopAppBarVM(
                         subtitle = subtitleOf(account),
                         onAccountTypeClick = ::onAccountTypeClicked,
                     )
+                } ?: accounts?.takeIf { it.isNotEmpty() }?.let {
+                    AccountSwitchState(
+                        icon = null,
+                        name = stringRes(R.string.accounts_addressBook_your),
+                        subtitle = null,
+                        onAccountTypeClick = ::onAccountTypeClicked,
+                    )
                 },
             balanceVisibilityButton =
                 IconButtonState(

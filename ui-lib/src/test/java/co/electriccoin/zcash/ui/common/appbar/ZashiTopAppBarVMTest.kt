@@ -96,9 +96,14 @@ class ZashiTopAppBarVMTest {
     }
 
     @Test
-    fun theSwitchShimmersUntilAnAccountIsSelected() {
+    fun theSwitchOpensWalletsWhenOnlyUnselectedAccountsAreReady() {
         assertNull(vm(accounts = null).state.value.accountSwitchState)
-        assertNull(vm(listOf(zodl(isSelected = false))).state.value.accountSwitchState)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val bar = vm(listOf(zodl(isSelected = false)), navigationRouter = router)
+        val switch = assertNotNull(bar.state.value.accountSwitchState)
+        assertNull(switch.icon)
+        assertNotNull(switch.onAccountTypeClick).invoke()
+        verify(exactly = 1) { router.forward(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs) }
     }
 
     @Test
