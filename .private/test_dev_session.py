@@ -31,6 +31,10 @@ class AdmissionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'holds admission'):
             session.wait_for_admission(busy, lambda: sum(delays), delays.append)
         self.assertEqual(sum(delays), 90)
+        delays.clear()
+        with self.assertRaisesRegex(ValueError, 'holds admission'):
+            session.wait_for_admission(busy, lambda: sum(delays), delays.append, wait_for_slot=True)
+        self.assertEqual(sum(delays), 900)
         drift = mock.Mock(side_effect=ValueError('configuration drift'))
         with self.assertRaisesRegex(ValueError, 'configuration drift'):
             session.wait_for_admission(drift, sleep=self.fail)
@@ -41,7 +45,7 @@ class AdmissionTest(unittest.TestCase):
             admitted()
             raise ValueError(self.busy)
         with self.assertRaisesRegex(ValueError, 'holds admission'):
-            session.wait_for_admission(run, sleep=self.fail)
+            session.wait_for_admission(run, sleep=self.fail, wait_for_slot=True)
 
 
 class SessionTest(unittest.TestCase):

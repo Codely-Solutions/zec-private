@@ -11,12 +11,13 @@ import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
+import co.electriccoin.zcash.ui.screen.home.syncing.WalletSyncingMessageState
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
@@ -78,6 +79,21 @@ class HomeMessagePrivacyTest {
         assertEquals(true, home.blocksNotices(balancesVisible = true))
         assertEquals(true, home.copy(isSyncComplete = false).blocksNotices(balancesVisible = false))
         assertEquals(true, HomeState.preview.blocksNotices(balancesVisible = false))
+    }
+
+    @Test
+    fun activeScanCannotAnnounceCompletionEvenWhenTheEstimateRoundsUp() {
+        val message = mutableStateOf<HomeMessageState>(WalletSyncingMessageState(99.94f) {})
+        compose.setContent { ZcashTheme { HomeMessage(message.value) } }
+        compose.onNodeWithText("99.9%", substring = true).assertIsDisplayed()
+        message.value = WalletSyncingMessageState(99.96f) {}
+        compose.onNodeWithText("Syncing wallet").assertIsDisplayed()
+        message.value = WalletRestoringMessageState(false, 100f) {}
+        compose.onNodeWithText("Restoring Your Wallet", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("100.0%", substring = true).assertDoesNotExist()
+        for (estimate in listOf(99.95f, 101f, Float.NaN, -1f)) {
+            assertEquals(null, estimate.activeScanPercent())
+        }
     }
 
     private fun assertShieldAbsent() {

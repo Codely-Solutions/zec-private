@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.home.restoring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,12 +11,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankSurface
-import co.electriccoin.zcash.ui.design.component.ZashiCircularProgressIndicatorByPercent
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.screen.home.HomeMessageState
 import co.electriccoin.zcash.ui.screen.home.HomeMessageWrapper
+import co.electriccoin.zcash.ui.screen.home.WalletScanIndicator
+import co.electriccoin.zcash.ui.screen.home.activeScanPercent
 
 @Suppress("ModifierNaming")
 @Composable
@@ -26,19 +26,20 @@ fun WalletRestoringMessage(
     state: WalletRestoringMessageState,
     innerModifier: Modifier = Modifier,
 ) {
+    val percent = state.progress.activeScanPercent()
     HomeMessageWrapper(
         innerModifier = innerModifier,
         contentPadding = contentPadding,
         onClick = state.onClick,
-        start = {
-            ZashiCircularProgressIndicatorByPercent(
-                modifier = Modifier.size(20.dp),
-                progressPercent = state.progress,
-            )
-        },
+        start = { WalletScanIndicator(percent) },
         title = {
             Text(
-                text = stringResource(R.string.smartBanner_content_restore_title, state.progress),
+                text =
+                    if (percent == null) {
+                        stringResource(R.string.walletStatus_restoringWallet)
+                    } else {
+                        stringResource(R.string.smartBanner_content_restore_title, percent)
+                    },
             )
         },
         subtitle = {

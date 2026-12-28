@@ -333,9 +333,9 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
         idle_start = clock()
 
 
-def wait_for_admission(action, clock=time.monotonic, sleep=time.sleep):
+def wait_for_admission(action, clock=time.monotonic, sleep=time.sleep, *, wait_for_slot=False):
     """Retry only a busy guard lock before this operation takes ownership."""
-    deadline = clock() + 90
+    deadline = clock() + (900 if wait_for_slot else 90)
     admitted = False
 
     def mark_admitted(*_):
@@ -361,6 +361,7 @@ def main():
     parser.add_argument('--guards', type=Path, default=GUARDS)
     parser.add_argument('--state', type=Path)
     parser.add_argument('--policy', type=Path, default=Path(__file__).with_name('development-policy.json'))
+    parser.add_argument('--wait-for-slot', action='store_true', help='Allow up to 15 minutes for guard admission')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding='utf-8-sig'))
@@ -390,7 +391,8 @@ def main():
                 output.write(log.read_bytes()[-1048576:])
         return {'retained': 'Per-operation source/config bindings, reports and bounded interrupted logs'}
     result = wait_for_admission(
-        lambda admitted: guard.run(spec, state, args.policy, prepare=admitted, finalize=retain_interrupted)
+        lambda admitted: guard.run(spec, state, args.policy, prepare=admitted, finalize=retain_interrupted),
+        wait_for_slot=args.wait_for_slot,
     )
     write_once(args.evidence/'session.json', result)
     shared = state/('receipt-'+result['job']+'.json')
@@ -405,7 +407,7 @@ def main():
                 if shared.read_bytes() != archived.read_bytes():
                     raise ValueError('Archived guard receipt mismatch')
                 shared.unlink()
-        wait_for_admission(retire_receipt)
+        wait_for_admission(retire_receipt, wait_for_slot=args.wait_for_slot)
     return 0 if result['accepted'] else 1
 
 

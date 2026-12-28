@@ -2,7 +2,7 @@
 
 Use [dev_session.py](dev_session.py) for related compilation/unit checks, with the existing Windows resource guard and [development-policy.json](development-policy.json). Keep a source checkout, Gradle project cache and incremental outputs at stable paths until the bounded session ends. SDK/JDK/dependency caches remain managed separately. Release preparation continues to use the release workflow.
 
-If another task holds the guard lock, the runner waits up to 90 seconds for admission. The same limit applies when retiring the archived receipt. An admitted operation never restarts automatically. Interrupted jobs and configuration drift still require reconciliation.
+If another task holds the guard lock, the runner waits up to 90 seconds for admission. For longer shared builds, pass `--wait-for-slot` to allow up to 15 minutes instead. The selected limit also applies when retiring the archived receipt. The build time limit stays unchanged. An admitted operation never restarts automatically. Interrupted jobs and configuration drift still require reconciliation.
 
 ## Run related checks
 

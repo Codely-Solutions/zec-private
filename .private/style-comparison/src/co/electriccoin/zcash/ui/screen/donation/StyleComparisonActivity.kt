@@ -258,6 +258,10 @@ private fun ComparisonScreens(requested: String) {
                         co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState(
                             stringRes("Public funds"), {}, {}
                         )
+                    screen.startsWith("privacy-sync-end") ->
+                        co.electriccoin.zcash.ui.screen.home.syncing.WalletSyncingMessageState(99.96f) {}
+                    screen.startsWith("privacy-restore-end") ->
+                        co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState(true, 100f) {}
                     screen.startsWith("privacy-restore") ->
                         co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState(true, 50f) {}
                     else -> null
