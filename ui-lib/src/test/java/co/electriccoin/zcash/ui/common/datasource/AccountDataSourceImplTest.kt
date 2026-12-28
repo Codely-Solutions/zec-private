@@ -3,9 +3,8 @@ package co.electriccoin.zcash.ui.common.datasource
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountBalance
-import cash.z.ecc.android.sdk.model.TPQBalance
-import co.electriccoin.zcash.ui.common.model.ownedTotal
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.TPQBalance
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -15,6 +14,8 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccountBindingData
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.ownedTotal
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
@@ -23,16 +24,6 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -40,6 +31,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * MOB-1723: a null balances snapshot from the synchronizer must propagate as null through every
@@ -474,7 +476,15 @@ class AccountDataSourceImplTest {
                 assertFalse(hardware.canConnectKeystone)
                 assertTrue(hardware.canConnectLedger)
                 assertNull(source.completeAccounts.first())
+                val own = source.resolvedRows(accountUuid.toStorageKeyId()).first()
+                assertEquals(accountUuid, own.single().sdkAccount.accountUuid)
+                assertTrue(source.resolvedRows("removed").first().isEmpty())
+                val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                    source.resolvedRows(loading.accountUuid.toStorageKeyId()).first()
+                }
+                assertFalse(pending.isCompleted)
                 resume.complete(Unit)
+                assertTrue(pending.await().any { it.sdkAccount.accountUuid == loading.accountUuid })
                 val active = source.getAllAccounts().single { it.isSelected }
                 assertEquals(loading.accountUuid, active.sdkAccount.accountUuid)
             }

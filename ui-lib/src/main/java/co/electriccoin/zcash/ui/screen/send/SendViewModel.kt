@@ -119,14 +119,14 @@ class SendViewModel(
         recipientAddressState
             .flatMapLatest { recipientAddressState ->
                 combine(
-                    observeWalletAccounts.require(),
+                    observeWalletAccounts.complete(),
                     observeContactByAddress(recipientAddressState.address)
                 ) { accounts, contact -> accounts to contact }
                     .flatMapLatest { (accounts, contact) ->
                         flow {
                             val exists =
                                 contact?.match != null ||
-                                    accounts.any { it.unifiedAddress == recipientAddressState.address }
+                                    accounts?.any { it.unifiedAddress == recipientAddressState.address } != false
                             val isValid = recipientAddressState.type?.isNotValid == false
                             val mode =
                                 if (isValid && contact != null) {

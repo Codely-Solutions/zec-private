@@ -100,14 +100,14 @@ class ReviewTransactionVM(
             observeContactByAddress(proposal.destination.address),
             combine(isReceiverExpanded, visit) { expanded, current -> expanded to current },
             exchangeRate,
-            getWalletAccounts.observe(),
-        ) { colors, contact, receiver, rate, accounts ->
+            getWalletAccounts.membership(),
+        ) { colors, contact, receiver, rate, membership ->
             val icon = observeAccountIcon.iconOf(colors, account)
             when (proposal) {
                 is Zip321TransactionProposal -> createZip321State(
                     expected, contact, icon, receiver.first, rate, receiver.second
                 )
-                else -> createState(account, icon, proposal, contact?.match, rate, accounts)
+                else -> createState(account, icon, proposal, contact?.match, rate, membership?.ids?.size != 1)
             } to expected
         }
     }
@@ -160,7 +160,7 @@ class ReviewTransactionVM(
         transactionProposal: SendTransactionProposal,
         addressBookContact: EnhancedABContact?,
         exchangeRateState: ExchangeRateState,
-        accounts: List<WalletAccount>?
+        showSender: Boolean
     ) = ReviewTransactionState(
         title =
             when (selectedWallet) {
@@ -191,7 +191,7 @@ class ReviewTransactionVM(
                     title = stringRes(R.string.accounts_sendingFrom),
                     icon = selectedWalletIcon,
                     name = selectedWallet.name
-                ).takeIf { (accounts?.size ?: 0) > 1 },
+                ).takeIf { showSender },
                 FinancialInfoState(
                     title = stringRes(R.string.send_amount),
                     amount = transactionProposal.amount

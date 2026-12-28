@@ -351,6 +351,7 @@ class DisconnectVMTest {
             mockk<GetWalletAccountsUseCase> {
                 every { observe() } returns accounts
                 every { require() } returns accounts.filterNotNull()
+                every { resolvedRows(any()) } returns accounts.filterNotNull()
             },
         disconnect = disconnect,
         navigationRouter = navigationRouter,

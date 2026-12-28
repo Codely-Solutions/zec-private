@@ -388,7 +388,7 @@ class TransactionDetailVM(
         val live = swap.status
         val saved = data.metadata.swapMetadata?.takeIf {
             it.depositAddress == data.transaction.recipient &&
-                (live == null || live.status == INCOMPLETE_DEPOSIT && live.depositAddress.address == it.depositAddress)
+                (live == null || live.depositAddress.address == it.depositAddress)
         } ?: return null
         return getSwapMessage.savedButton(live?.status ?: saved.status, saved.depositAddress) { address ->
             val visit = captureDetailVisit?.invoke()
@@ -404,7 +404,7 @@ class TransactionDetailVM(
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (data.swap?.status?.status == INCOMPLETE_DEPOSIT) {
+        if (getSwapMessage.canRefresh(data.swap?.status?.status)) {
             return ButtonState(
                 text = stringRes(R.string.private_refresh_swap),
                 onClick = { data.reloadHandle.requestReload() },

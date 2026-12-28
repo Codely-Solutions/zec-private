@@ -365,8 +365,9 @@ class SwapDetailVMTest {
     }
 
     @Test
-    fun genuineFailedAndRefundedStatusesKeepTheirSupportMessages() = runTest {
+    fun failedExpiredAndRefundedSwapsAllowRefreshAndDiagnostics() = runTest {
         for ((settlement, type) in listOf(
+            SwapStatus.EXPIRED to ZashiMessageState.Type.ERROR,
             SwapStatus.FAILED to ZashiMessageState.Type.ERROR,
             SwapStatus.REFUNDED to ZashiMessageState.Type.WARNING,
         )) {
@@ -378,6 +379,10 @@ class SwapDetailVMTest {
                 stringRes(R.string.errorPage_action_contactSupport),
                 assertNotNull(harness.state().primaryButton).text,
             )
+            val refresh = assertNotNull(harness.state().refresh)
+            assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
+            refresh.onClick()
+            assertEquals(1, harness.reloadRequests())
             harness.state().primaryButton!!.onClick()
             verify(exactly = 1) { harness.router.forward(SwapSupportArgs(DEPOSIT)) }
         }

@@ -12,41 +12,42 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
-import cash.z.ecc.android.sdk.tool.DerivationTool
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import cash.z.ecc.android.sdk.tool.DerivationTool
+import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.AccountEdit
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccountBindingData
+import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountAlreadyExistsException
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountImportException
-import co.electriccoin.zcash.ui.common.model.VersionInfo
-import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.checkAccountEdit
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
-import co.electriccoin.zcash.ui.common.model.AccountEdit
-import co.electriccoin.zcash.ui.common.model.checkAccountEdit
-import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.spackle.Twig
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -62,15 +63,16 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Duration.Companion.seconds
 
 @Suppress("TooManyFunctions")
 interface AccountDataSource {
@@ -79,6 +81,9 @@ interface AccountDataSource {
 
     /** Wait for every member when checking uniqueness or planning across accounts. */
     val completeAccounts: Flow<List<WalletAccount>?> get() = allAccounts
+
+    /** Wait for this route's account or confirmed removal, independently of other receivers. */
+    fun resolvedRows(keyId: String): Flow<List<WalletAccount>> = completeAccounts.filterNotNull()
 
     val selectedAccount: Flow<WalletAccount?>
 
@@ -231,6 +236,16 @@ class AccountDataSourceImpl(
 
     override val completeAccounts =
         accountRows.map { rows -> rows?.takeIf { it.isComplete }?.availableAccounts() }
+
+    override fun resolvedRows(keyId: String): Flow<List<WalletAccount>> =
+        accountRows.filterNotNull().mapNotNull { snapshot ->
+            val owner = snapshot.members.firstOrNull { it.accountUuid.toStorageKeyId() == keyId }
+            when {
+                owner == null -> emptyList()
+                snapshot.rows.none { it.account.accountUuid == owner.accountUuid } -> null
+                else -> snapshot.availableAccounts()
+            }
+        }
 
     private fun AccountRows.availableAccounts(): List<WalletAccount>? =
         rows.takeUnless { it.isEmpty() && members.isNotEmpty() }

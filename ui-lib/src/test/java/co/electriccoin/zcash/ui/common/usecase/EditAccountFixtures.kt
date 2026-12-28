@@ -107,6 +107,7 @@ internal object EditAccountFixtures {
         mockk<GetWalletAccountsUseCase> {
             every { observe() } returns accounts
             every { require() } returns accounts.filterNotNull()
+            every { resolvedRows(any()) } returns accounts.filterNotNull()
         }
 
     /**

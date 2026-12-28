@@ -17,14 +17,14 @@ internal class GetViewOnlyAccountUseCase(
 ) {
     /** The account once the accounts are loaded, or null when it is missing or not view-only. */
     suspend operator fun invoke(accountKeyId: String): ViewOnlyAccount? =
-        getWalletAccounts.require().first().findViewOnly(accountKeyId)
+        getWalletAccounts.resolvedRows(accountKeyId).first().findViewOnly(accountKeyId)
 
     /**
      * The account as it changes, a rename included. Emits nothing until the accounts are loaded,
      * then null whenever the account is missing or not view-only.
      */
     fun observe(accountKeyId: String): Flow<ViewOnlyAccount?> =
-        getWalletAccounts.require().map { it.findViewOnly(accountKeyId) }
+        getWalletAccounts.resolvedRows(accountKeyId).map { it.findViewOnly(accountKeyId) }
 
     private fun List<WalletAccount>.findViewOnly(accountKeyId: String): ViewOnlyAccount? =
         firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId } as? ViewOnlyAccount

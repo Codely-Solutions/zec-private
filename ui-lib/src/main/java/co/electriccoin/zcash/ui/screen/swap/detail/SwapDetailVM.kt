@@ -102,7 +102,7 @@ class SwapDetailVM(
                             )
                         } else null
                     },
-                    refresh = if (swapData.status?.status == INCOMPLETE_DEPOSIT && swapData.error == null) {
+                    refresh = if (getSwapMessage.canRefresh(swapData.status?.status) && swapData.error == null) {
                         ButtonState(
                             text = stringRes(R.string.private_refresh_swap),
                             style = ButtonStyle.SECONDARY,
@@ -238,7 +238,13 @@ class SwapDetailVM(
     ): ButtonState? {
         if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
             return ButtonState(
-                text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
+                text = stringRes(
+                    if (getSwapMessage.canRefresh(swapData.status?.status)) {
+                        R.string.private_refresh_swap
+                    } else {
+                        co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
+                    }
+                ),
                 onClick = { swapData.handle.requestReload() },
                 style = ButtonStyle.SECONDARY,
             )

@@ -951,12 +951,12 @@
     <string name="swapAndPay_executedSlippage">Slippage realizado</string>
     <string name="swapAndPay_maxSlippageTitle">Slippage máximo</string>
     <string name="transactionHistory_timestamp">Marca de tiempo</string>
-    <string name="swapAndPay_refundInfo">Se detectó tu depósito, pero el swap no pudo completarse. El proveedor indica un reembolso, menos las comisiones. Si no llegó, conserva los detalles y consulta su estado con el proveedor.</string>
-    <string name="swapAndPay_refundTitle">Fondos devueltos</string>
+    <string name="swapAndPay_refundInfo">El proveedor informa de un reembolso. Revisa la billetera de tu dirección de reembolso. Las comisiones pueden reducir el importe.</string>
+    <string name="swapAndPay_refundTitle">Reembolso informado</string>
     <string name="swapAndPay_processingMsg">Tu swap se ha demorado. Los swaps generalmente se completan en minutos, pero pueden tardar más según las condiciones del mercado.</string>
-    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos, conserva los detalles y revisa su estado o reembolso con el proveedor antes de enviar de nuevo.</string>
+    <string name="swapAndPay_failedMsg">Si enviaste fondos, toca Actualizar estado para ver si el proveedor informa de un reembolso.</string>
     <string name="swapAndPay_failedTitle">Swap fallido</string>
-    <string name="swapAndPay_expiredMsg">Este swap caducó. Si no enviaste fondos, no debes hacer nada. Si enviaste, conserva los detalles y revisa su estado o reembolso con el proveedor.</string>
+    <string name="swapAndPay_expiredMsg">Si enviaste fondos, toca Actualizar estado para comprobar qué pasó con tu depósito. Si no enviaste fondos, no hace falta hacer nada.</string>
     <string name="swapAndPay_expiredTitle">Swap expirado</string>
     <string name="reportSwap_report">Reportar problema</string>
     <string name="reportSwap_title">Reportar problema con swap</string>

@@ -1003,12 +1003,12 @@
     <string name="swapAndPay_executedSlippage">Realized slippage</string>
     <string name="swapAndPay_maxSlippageTitle">Max slippage</string>
     <string name="transactionHistory_timestamp">Timestamp</string>
-    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. The provider reports a refund, minus transaction fees. If it has not arrived, preserve the swap details and check its status with the provider.</string>
-    <string name="swapAndPay_refundTitle">Funds Returned</string>
+    <string name="swapAndPay_refundInfo">The provider reports a refund. Check the wallet that owns your refund address. Fees may reduce the amount.</string>
+    <string name="swapAndPay_refundTitle">Refund reported</string>
     <string name="swapAndPay_processingMsg">Your swap has been delayed. Swaps typically complete in minutes but may take longer depending on market conditions.</string>
-    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds, preserve the swap details and inspect its status or refund with the provider before sending again.</string>
+    <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>
     <string name="swapAndPay_failedTitle">Swap Failed</string>
-    <string name="swapAndPay_expiredMsg">This swap expired. If you did not send funds, no action is needed. If you did, preserve the swap details and inspect its status or refund with the provider.</string>
+    <string name="swapAndPay_expiredMsg">If you sent funds, tap Refresh status to check what happened to your deposit. Otherwise, no action is needed.</string>
     <string name="swapAndPay_expiredTitle">Swap Expired</string>
     <string name="reportSwap_report">Report Issue</string>
     <string name="reportSwap_title">Report Swap Issue</string>

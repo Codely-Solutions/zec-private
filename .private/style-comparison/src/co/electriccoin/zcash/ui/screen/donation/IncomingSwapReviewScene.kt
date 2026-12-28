@@ -18,9 +18,15 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 /** Synthetic saved state with inert actions; production state transitions have JVM coverage. */
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
-    if (screen !in setOf("outgoing-offline", "outgoing-hidden", "incoming-hidden", "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed")) return false
+    val examples = setOf(
+        "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
+        "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
+    )
+    if (screen !in examples) return false
+    val providerFailure = screen == "incoming-provider-failure"
     val outgoing = screen.startsWith("outgoing-")
     val short = screen == "incoming-short" || screen == "incoming-hidden"
+    val canRefresh = short || providerFailure
     val failedRefresh = screen == "incoming-failed-refresh"
     val completed = screen == "incoming-saved-completed"
     val empty = TransactionDetailInfoRowState(stringRes(""), message = null)
@@ -30,7 +36,13 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
         SwapDetailView(
             state = SwapDetailState(
                 transactionHeader = TransactionDetailHeaderState(
-                    title = stringRes(if (outgoing) R.string.swapAndPay_failedTitle else if (completed) R.string.private_swap_saved_output else R.string.swapAndPay_status_pendingDeposit),
+                    title = stringRes(
+                        when {
+                            outgoing || providerFailure -> R.string.swapAndPay_failedTitle
+                            completed -> R.string.private_swap_saved_output
+                            else -> R.string.swapAndPay_status_pendingDeposit
+                        }
+                    ),
                     amount = stringRes(if (outgoing) "0.01" else "0.07799797"),
                     ticker = if (outgoing) "BTC" else "ZEC",
                     icons = listOf(
@@ -41,15 +53,20 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 ),
                 quoteHeader = SwapQuoteHeaderState(null, null),
                 status = TransactionDetailSwapStatusRowState(
-                    title = stringRes(R.string.private_swap_saved_status),
-                    status = if (outgoing) SwapStatus.FAILED else if (short || failedRefresh) SwapStatus.INCOMPLETE_DEPOSIT else if (completed) SwapStatus.SUCCESS else SwapStatus.PENDING,
+                    title = stringRes(if (providerFailure) R.string.swapAndPay_status else R.string.private_swap_saved_status),
+                    status = when {
+                        outgoing || providerFailure -> SwapStatus.FAILED
+                        short || failedRefresh -> SwapStatus.INCOMPLETE_DEPOSIT
+                        completed -> SwapStatus.SUCCESS
+                        else -> SwapStatus.PENDING
+                    },
                     mode = if (outgoing) TransactionDetailSwapStatusRowState.Mode.SWAP_FROM_ZEC else TransactionDetailSwapStatusRowState.Mode.SWAP_INTO_ZEC,
                 ),
                 minimumDeposit = if (short) TransactionDetailInfoRowState(
                     stringRes(R.string.private_minimum_deposit), stringRes("0.0995 BTC").withStyle()
                 ) else null,
-                refresh = if (short) ButtonState(stringRes(R.string.private_refresh_swap)) else null,
-                depositTo = if (outgoing) null else if (short) TransactionDetailInfoRowState(
+                refresh = if (canRefresh) ButtonState(stringRes(R.string.private_refresh_swap)) else null,
+                depositTo = if (outgoing) null else if (canRefresh) TransactionDetailInfoRowState(
                     stringRes(R.string.private_past_deposit),
                     co.electriccoin.zcash.ui.design.util.stringResByAddress(
                         "demo0123456789012345678901234567890123456789", co.electriccoin.zcash.ui.design.util.Ellipsize.NONE
@@ -65,7 +82,13 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 timestamp = TransactionDetailInfoRowState(
                     stringRes(R.string.private_swap_saved_update), stringRes("20 November 2026, 12:00").withStyle()
                 ),
-                message = if (failedRefresh) {
+                message = if (providerFailure) {
+                    co.electriccoin.zcash.ui.design.component.ZashiMessageState(
+                        title = stringRes(R.string.swapAndPay_failedTitle),
+                        text = co.electriccoin.zcash.ui.design.util.styledStringResource(R.string.swapAndPay_failedMsg),
+                        type = co.electriccoin.zcash.ui.design.component.ZashiMessageState.Type.ERROR,
+                    )
+                } else if (failedRefresh) {
                     co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
                         null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
                     )
@@ -80,9 +103,12 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     type = co.electriccoin.zcash.ui.design.component.ZashiMessageState.Type.WARNING
                 ) else null,
                 errorFooter = null,
-                infoFooter = if (short) null else stringRes(R.string.private_swap_refresh_unavailable),
+                infoFooter = if (canRefresh) null else stringRes(R.string.private_swap_refresh_unavailable),
                 primaryButton = ButtonState(
-                    text = stringRes(if (short) R.string.errorPage_action_contactSupport else co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
+                    text = stringRes(
+                        if (canRefresh) R.string.errorPage_action_contactSupport
+                        else co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
+                    ),
                     onClick = {}, style = ButtonStyle.SECONDARY,
                 ),
                 offlineSupport = if (outgoing || failedRefresh) ButtonState(

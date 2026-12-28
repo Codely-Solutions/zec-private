@@ -70,18 +70,18 @@ class SwapSupportMapper {
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
         quoteStatus?.let {
-            val eligible = supportsDiagnostics(it.status) ||
+            val eligible = canRefresh(it.status) ||
                 (it.status == SwapStatus.PROCESSING && isProcessingLongEnough(it))
             if (eligible) supportButton { onSupportClicked(it.depositAddress.address) } else null
         }
 
     fun savedButton(status: SwapStatus, address: String, onSupportClicked: (String) -> Unit): ButtonState? =
-        if (supportsDiagnostics(status)) supportButton { onSupportClicked(address) } else null
+        if (canRefresh(status)) supportButton { onSupportClicked(address) } else null
 
-    private fun supportsDiagnostics(status: SwapStatus) =
+    internal fun canRefresh(status: SwapStatus?) =
         when (status) {
             SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
-            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS -> false
+            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
         }
 
     private fun supportButton(onClick: () -> Unit) =

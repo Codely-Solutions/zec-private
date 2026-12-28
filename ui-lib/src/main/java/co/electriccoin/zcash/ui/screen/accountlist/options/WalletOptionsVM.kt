@@ -50,8 +50,8 @@ internal class WalletOptionsVM(
 
     init {
         viewModelScope.launch {
-            combine(accounts, owners) { rows, owner ->
-                owner?.takeIf { rows != null && rows.findAccount() == null }
+            combine(getWalletAccounts.resolvedRows(args.accountKeyId), owners) { rows, owner ->
+                owner?.takeIf { rows.findAccount() == null }
             }.distinctUntilChanged().collect { owner ->
                 if (owner != null) {
                     navigationRouter.navigateFromVisit(owner.entryId, owner::permits) {

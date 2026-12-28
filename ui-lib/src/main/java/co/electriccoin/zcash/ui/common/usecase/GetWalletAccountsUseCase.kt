@@ -10,5 +10,9 @@ class GetWalletAccountsUseCase(
 
     fun membership() = accountDataSource.membership
 
+    fun resolvedRows(keyId: String) = accountDataSource.resolvedRows(keyId)
+
+    fun complete() = accountDataSource.completeAccounts
+
     fun require() = accountDataSource.allAccounts.filterNotNull()
 }

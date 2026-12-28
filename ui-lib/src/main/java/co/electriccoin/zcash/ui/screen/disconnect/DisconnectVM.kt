@@ -57,7 +57,7 @@ class DisconnectVM(
                 if (accountKeyId == null) {
                     observeSelectedWalletAccount.require().first()
                 } else {
-                    getWalletAccounts.require().first().findByKeyId(accountKeyId)
+                    getWalletAccounts.resolvedRows(accountKeyId).first().findByKeyId(accountKeyId)
                 }
             if (account !is HWWalletAccount) navigationRouter.back()
         }

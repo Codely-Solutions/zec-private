@@ -93,7 +93,7 @@ class GetOrchardMigrationSdkUseCase(
      */
     suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? {
         val account =
-            accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
+            accountDataSource.resolvedRows(accountKeyId).first().findByAccountKeyId(accountKeyId) ?: run {
                 migrationLog("GetOrchardMigrationSdk: account unavailable")
                 return null
             }

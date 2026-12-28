@@ -424,7 +424,7 @@ class TransactionDetailVMTest {
     }
 
     @Test
-    fun actualProviderFailureShowsFailureAndRoutesToSwapSupport() = runTest(dispatcher) {
+    fun providerFailureKeepsDiagnosticsAndRefreshesWithoutSendingAgain() = runTest(dispatcher) {
         val remote = status(SwapStatus.FAILED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
         val state = state(data(sent, swapMetadata(SwapStatus.PENDING), SwapQuoteStatusData(remote, false)))
         assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header.title)
@@ -434,11 +434,12 @@ class TransactionDetailVMTest {
         assertEquals(stringRes(R.string.swapAndPay_failedTitle), info.message?.title)
         assertNull(info.donationBasisZec)
         assertNull(state.errorFooter)
-        assertEquals(stringRes(R.string.errorPage_action_contactSupport), state.primaryButton?.text)
-
-        assertNotNull(state.primaryButton).onClick()
-        verify(exactly = 1) { router.forward(SwapSupportArgs("fixture-deposit")) }
-        verify(exactly = 0) { reload.requestReload() }
+        assertEquals(stringRes(R.string.errorPage_action_contactSupport), assertNotNull(info.diagnostics).text)
+        val refresh = assertNotNull(state.primaryButton)
+        assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
+        refresh.onClick()
+        verify(exactly = 0) { router.forward(any()) }
+        verify(exactly = 1) { reload.requestReload() }
     }
 
     private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {

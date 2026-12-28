@@ -71,7 +71,7 @@ class EditAccountVM(
 ) : ViewModel() {
     /** The account the route names while it is the Zodl account or a view-only one, otherwise null. */
     private val account: Flow<WalletAccount?> =
-        getWalletAccounts.require().map { accounts ->
+        getWalletAccounts.resolvedRows(args.accountKeyId).map { accounts ->
             accounts
                 .firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == args.accountKeyId }
                 ?.takeIf { it is ZodlAccount || it is ViewOnlyAccount }

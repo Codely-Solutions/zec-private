@@ -175,6 +175,7 @@ class WalletOptionsVMTest {
                 mockk<GetWalletAccountsUseCase> {
                     every { observe() } returns accounts
                     every { require() } returns accounts.filterNotNull()
+                    every { resolvedRows(any()) } returns accounts.filterNotNull()
                 },
             navigationRouter = navigationRouter,
             appAccess = AppAccessSession().apply { unlock() },
