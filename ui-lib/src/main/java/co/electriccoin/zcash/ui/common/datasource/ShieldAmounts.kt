@@ -10,21 +10,21 @@ internal data class ShieldAmounts(val publicInput: Zatoshi, val fee: Zatoshi, va
 internal fun ShieldTransactionProposal.reviewAmounts(): ShieldAmounts {
     val steps = ProposalOuterClass.Proposal.parseFrom(proposal.toByteArray()).stepsList
     require(steps.isNotEmpty())
-    var total = Zatoshi.ZERO
-    var net = Zatoshi.ZERO
-    var fee = Zatoshi.ZERO
+    var total = Zatoshi(0)
+    var net = Zatoshi(0)
+    var fee = Zatoshi(0)
     for (step in steps) {
         require(step.isShielding && step.paymentOutputPoolsCount == 0 && step.inputsCount > 0)
-        val received = step.inputsList.fold(Zatoshi.ZERO) { sum, input ->
+        val received = step.inputsList.fold(Zatoshi(0)) { sum, input ->
             require(input.hasReceivedOutput() && input.receivedOutput.valuePool == ValuePool.Transparent)
             sum + Zatoshi(input.receivedOutput.value)
         }
-        val change = step.balance.proposedChangeList.fold(Zatoshi.ZERO) { sum, output ->
+        val change = step.balance.proposedChangeList.fold(Zatoshi(0)) { sum, output ->
             require(!output.isEphemeral && output.valuePool in setOf(ValuePool.Orchard, ValuePool.Ironwood))
             sum + Zatoshi(output.value)
         }
         val cost = Zatoshi(step.balance.feeRequired)
-        require(change > Zatoshi.ZERO && received == change + cost)
+        require(change > Zatoshi(0) && received == change + cost)
         total += received
         net += change
         fee += cost

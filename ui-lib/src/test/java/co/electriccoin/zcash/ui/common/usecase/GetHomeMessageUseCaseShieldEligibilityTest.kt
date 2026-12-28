@@ -1,16 +1,32 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import android.content.Context
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.di.coreModule
+import co.electriccoin.zcash.di.useCaseModule
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
+import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
+import co.electriccoin.zcash.ui.common.migration.MigrationHomeMessageSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
-import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.common.provider.CrashReportingStorageProvider
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepository
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
+import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
+import co.electriccoin.zcash.ui.design.util.stringRes
+import io.mockk.mockk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 
 /**
  * The shield-funds home message is offered only to an account that can spend, since shielding spends
@@ -49,6 +65,29 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
             isCrashReportingVisible = false,
         )
         assertEquals(HomeMessageData.EnableTor, notice)
+    }
+
+    @Test
+    fun homeMessagesResolveWithTheProductionPrivacyPreference() {
+        val dependencies = module {
+            single<Context> { mockk() }
+            single<WalletBackupMessageUseCase> { mockk() }
+            single<CrashReportingStorageProvider> { mockk() }
+            single<WalletSnapshotDataSource> { mockk() }
+            single<ExchangeRateRepository> { mockk() }
+            single<AccountDataSource> { mockk() }
+            single<MessageAvailabilityDataSource> { mockk() }
+            single<HomeMessageCacheRepository> { mockk() }
+            single<IsTorEnabledStorageProvider> { mockk() }
+            single<MigrationHomeMessageSource> { mockk() }
+            single<VotingHomeMessageSource> { mockk() }
+        }
+        val graph = koinApplication { modules(coreModule, useCaseModule, dependencies) }
+        try {
+            assertNotNull(graph.koin.get<GetHomeMessageUseCase>())
+        } finally {
+            graph.close()
+        }
     }
 
     private fun zodl(transparent: Zatoshi) =
