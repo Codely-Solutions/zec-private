@@ -116,14 +116,18 @@ class ErrorMapperUseCase(
             recoveryAccess == null && sendEmail(error.cause as? Exception ?: Exception(error.cause), current)
         }
     ) { support, cancel ->
+        val local = recoveryAccess != null
         ZashiConfirmationState.error(
             title = title,
             message = message,
-            primaryStyle = primaryStyle ?: if (recoveryAccess == null) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
-            secondaryStyle = secondaryStyle ?: if (recoveryAccess == null) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
+            primaryStyle = primaryStyle ?: if (local) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
+            secondaryStyle = secondaryStyle ?: if (local) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
             secondaryText = stringRes(
-                if (recoveryAccess == null) co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_contactSupport
-                else co.electriccoin.zcash.ui.design.R.string.general_close
+                if (local) {
+                    co.electriccoin.zcash.ui.design.R.string.general_close
+                } else {
+                    co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_contactSupport
+                }
             ),
             isSecondaryFirst = isSupportFirst,
             icon = icon ?: R.drawable.ic_reset_zashi_warning,

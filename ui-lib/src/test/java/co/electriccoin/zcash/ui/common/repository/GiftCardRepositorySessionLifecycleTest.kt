@@ -42,6 +42,20 @@ class GiftCardRepositorySessionLifecycleTest {
     private val store = GiftCardLinkStoreImpl()
 
     @Test
+    fun walletResetRetiresLinksEvenBeforeTheRedeemScreenStarts() = runTest {
+        val repository = repository()
+        val before = store.stash("before")
+        repository.quiesceForWalletReset()
+        val during = store.stash("during")
+        repository.resumeSessions()
+        assertEquals(null, store.take(before))
+        assertEquals(null, store.take(during))
+        val after = store.stash("after")
+        repository.resumeSessions() // A cancelled confirmation must leave a new link alone.
+        assertEquals("after", store.take(after))
+    }
+
+    @Test
     fun giftCardLinksAreRecognisedByTheirShapeOnly() =
         runTest {
             val repository = repository()

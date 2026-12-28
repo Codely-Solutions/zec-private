@@ -53939,8 +53939,35 @@ index a74efab27..000000000
 -}
 -
 -private const val DEFAULT_BALANCE = .0
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardLinkStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardLinkStore.kt
+index 283e05d16..4e3b9b221 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardLinkStore.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardLinkStore.kt
+@@ -38,0 +39,5 @@ interface GiftCardLinkStore {
++    /** Retire unclaimed secrets and refuse new ones until reset finishes. */
++    fun beginReset()
++
++    fun resumeAfterReset()
++
+@@ -51 +56 @@ class GiftCardLinkStoreImpl : GiftCardLinkStore {
+-    private val links = MutableStateFlow(emptyMap<String, String>())
++    private val links = MutableStateFlow<Map<String, String>?>(emptyMap())
+@@ -58 +63,3 @@ class GiftCardLinkStoreImpl : GiftCardLinkStore {
+-        UUID.randomUUID().toString().also { id -> links.update { it + (id to link) } }
++        UUID.randomUUID().toString().also { id -> links.update { it?.plus(id to link) } }
++
++    override fun take(id: String): String? = links.getAndUpdate { it?.minus(id) }?.get(id)
+@@ -60 +67,7 @@ class GiftCardLinkStoreImpl : GiftCardLinkStore {
+-    override fun take(id: String): String? = links.getAndUpdate { it - id }[id]
++    override fun beginReset() {
++        links.value = null
++    }
++
++    override fun resumeAfterReset() {
++        links.compareAndSet(null, emptyMap())
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
-index f1a3fd737..e1c1bfbfd 100644
+index f1a3fd737..d3a4a8dff 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -53980,10 +54007,11 @@ index f1a3fd737..e1c1bfbfd 100644
 +            session.redeemJob = launchSessionJobLocked { redeem(session, toAddress) }
 @@ -244,0 +259 @@ class GiftCardRepositoryImpl(
 +                if (sessionsBlocked) return
-@@ -249,0 +265,31 @@ class GiftCardRepositoryImpl(
+@@ -249,0 +265,35 @@ class GiftCardRepositoryImpl(
 +    override suspend fun quiesceForWalletReset() {
 +        val shutdown = synchronized(lock) {
 +            isResetting = true
++            giftCardLinkStore.beginReset()
 +            shutdownJob?.takeUnless { it.isCompleted } ?: beginShutdownLocked().also { shutdownJob = it }
 +        }
 +        shutdown.await()
@@ -53993,7 +54021,10 @@ index f1a3fd737..e1c1bfbfd 100644
 +    }
 +
 +    override fun resumeSessions() {
-+        synchronized(lock) { isResetting = false }
++        synchronized(lock) {
++            isResetting = false
++            giftCardLinkStore.resumeAfterReset()
++        }
 +    }
 +
 +    private fun beginShutdownLocked(): Deferred<Unit> {
@@ -54012,20 +54043,20 @@ index f1a3fd737..e1c1bfbfd 100644
 +        }
 +    }
 +
-@@ -254 +300 @@ class GiftCardRepositoryImpl(
+@@ -254 +304 @@ class GiftCardRepositoryImpl(
 -        links[linkId]?.value?.takeIf { !it.isClosed && !it.isBusyLocked() }
 +        links[linkId]?.value?.takeIf { !sessionsBlocked && !it.isClosed && !it.isBusyLocked() }
-@@ -257,0 +304,4 @@ class GiftCardRepositoryImpl(
+@@ -257,0 +308,4 @@ class GiftCardRepositoryImpl(
 +            if (sessionsBlocked) {
 +                giftCardLinkStore.take(linkId)
 +                return MutableStateFlow(Session(emptySet()).apply { update { it.copy(phase = LINK_UNAVAILABLE) } })
 +            }
-@@ -261,2 +311,2 @@ class GiftCardRepositoryImpl(
+@@ -261,2 +315,2 @@ class GiftCardRepositoryImpl(
 -                session.workJob = scope.launch { start(session) }
 -                session.idleJob = scope.launch { closeWhenIdle(session) }
 +                session.workJob = launchSessionJobLocked { start(session) }
 +                session.idleJob = launchSessionJobLocked { closeWhenIdle(session) }
-@@ -266,0 +317,7 @@ class GiftCardRepositoryImpl(
+@@ -266,0 +321,7 @@ class GiftCardRepositoryImpl(
 +    private fun launchSessionJobLocked(block: suspend () -> Unit): Job =
 +        scope.launch(start = CoroutineStart.LAZY) { block() }.also { job ->
 +            sessionJobs += job
@@ -54033,10 +54064,10 @@ index f1a3fd737..e1c1bfbfd 100644
 +            job.start()
 +        }
 +
-@@ -380 +437 @@ class GiftCardRepositoryImpl(
+@@ -380 +441 @@ class GiftCardRepositoryImpl(
 -                session.pollJob = scope.launch { pollWhilePending(session) }
 +                session.pollJob = launchSessionJobLocked { pollWhilePending(session) }
-@@ -457 +514 @@ class GiftCardRepositoryImpl(
+@@ -457 +518 @@ class GiftCardRepositoryImpl(
 -        toAddress: suspend () -> String
 +        toAddress: suspend () -> GiftDestination
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardSecretDetector.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardSecretDetector.kt
@@ -57967,7 +57998,7 @@ index fb4c6bfa9..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt
-index 565cd3bea..0f665ba87 100644
+index 565cd3bea..70a9f6dc1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt
 @@ -17,2 +16,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
@@ -57979,21 +58010,25 @@ index 565cd3bea..0f665ba87 100644
 +            recoveryAccess = recoveryAccess,
 @@ -112,0 +113 @@ class ErrorMapperUseCase(
 +        recoveryAccess: (() -> Boolean)?,
-@@ -113,0 +115,4 @@ class ErrorMapperUseCase(
+@@ -113,0 +115,5 @@ class ErrorMapperUseCase(
 +        share = { current ->
 +            recoveryAccess == null && sendEmail(error.cause as? Exception ?: Exception(error.cause), current)
 +        }
 +    ) { support, cancel ->
-@@ -117,2 +122,6 @@ class ErrorMapperUseCase(
++        val local = recoveryAccess != null
+@@ -117,2 +123,9 @@ class ErrorMapperUseCase(
 -            primaryStyle = primaryStyle ?: ButtonStyle.TERTIARY,
 -            secondaryStyle = secondaryStyle ?: ButtonStyle.PRIMARY,
-+            primaryStyle = primaryStyle ?: if (recoveryAccess == null) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
-+            secondaryStyle = secondaryStyle ?: if (recoveryAccess == null) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
++            primaryStyle = primaryStyle ?: if (local) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
++            secondaryStyle = secondaryStyle ?: if (local) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
 +            secondaryText = stringRes(
-+                if (recoveryAccess == null) co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_contactSupport
-+                else co.electriccoin.zcash.ui.design.R.string.general_close
++                if (local) {
++                    co.electriccoin.zcash.ui.design.R.string.general_close
++                } else {
++                    co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_contactSupport
++                }
 +            ),
-@@ -121,3 +130,6 @@ class ErrorMapperUseCase(
+@@ -121,3 +134,6 @@ class ErrorMapperUseCase(
 -            onPrimary = error.restart,
 -            onBack = error.dismiss,
 -            onSecondary = {
@@ -58003,14 +58038,14 @@ index 565cd3bea..0f665ba87 100644
 +            },
 +            onBack = {
 +                cancel()
-@@ -125,3 +137,3 @@ class ErrorMapperUseCase(
+@@ -125,3 +141,3 @@ class ErrorMapperUseCase(
 -                scope.launch {
 -                    sendEmail(error.cause as? Exception ?: Exception(error.cause.message, error.cause))
 -                }
 +            },
 +            onSecondary = if (recoveryAccess == null) support else {
 +                { if (recoveryAccess()) error.dismiss() }
-@@ -130 +142 @@ class ErrorMapperUseCase(
+@@ -130 +146 @@ class ErrorMapperUseCase(
 -    )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
@@ -105563,20 +105598,35 @@ index 5eaa9d009..7711bf93c 100644
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
-index a03e6bda5..9cef938c6 100644
+index a03e6bda5..405b17477 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
 +import co.electriccoin.zcash.ui.common.model.GiftDestination
-@@ -153 +154 @@ class GiftCardRepositorySessionLifecycleTest {
+@@ -42,0 +44,14 @@ class GiftCardRepositorySessionLifecycleTest {
++    @Test
++    fun walletResetRetiresLinksEvenBeforeTheRedeemScreenStarts() = runTest {
++        val repository = repository()
++        val before = store.stash("before")
++        repository.quiesceForWalletReset()
++        val during = store.stash("during")
++        repository.resumeSessions()
++        assertEquals(null, store.take(before))
++        assertEquals(null, store.take(during))
++        val after = store.stash("after")
++        repository.resumeSessions() // A cancelled confirmation must leave a new link alone.
++        assertEquals("after", store.take(after))
++    }
++
+@@ -153 +168 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -198,2 +199,2 @@ class GiftCardRepositorySessionLifecycleTest {
+@@ -198,2 +213,2 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 -            repository.redeem("missing") { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 +            repository.redeem("missing") { GiftDestination(ADDRESS) { true } }
-@@ -468 +469 @@ class GiftCardRepositorySessionLifecycleTest {
+@@ -468 +483 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt

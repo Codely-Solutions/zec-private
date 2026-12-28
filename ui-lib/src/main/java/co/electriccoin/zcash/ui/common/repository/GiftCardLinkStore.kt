@@ -36,6 +36,11 @@ interface GiftCardLinkStore {
      */
     fun take(id: String): String?
 
+    /** Retire unclaimed secrets and refuse new ones until reset finishes. */
+    fun beginReset()
+
+    fun resumeAfterReset()
+
     /**
      * Records that a gift card link arrived from outside the app. The link itself is deliberately not an argument.
      */
@@ -48,16 +53,24 @@ interface GiftCardLinkStore {
 }
 
 class GiftCardLinkStoreImpl : GiftCardLinkStore {
-    private val links = MutableStateFlow(emptyMap<String, String>())
+    private val links = MutableStateFlow<Map<String, String>?>(emptyMap())
 
     private val scanRequested = MutableStateFlow(false)
 
     override val isInAppScanRequested: StateFlow<Boolean> = scanRequested.asStateFlow()
 
     override fun stash(link: String): String =
-        UUID.randomUUID().toString().also { id -> links.update { it + (id to link) } }
+        UUID.randomUUID().toString().also { id -> links.update { it?.plus(id to link) } }
 
-    override fun take(id: String): String? = links.getAndUpdate { it - id }[id]
+    override fun take(id: String): String? = links.getAndUpdate { it?.minus(id) }?.get(id)
+
+    override fun beginReset() {
+        links.value = null
+    }
+
+    override fun resumeAfterReset() {
+        links.compareAndSet(null, emptyMap())
+    }
 
     override fun requestInAppScan() {
         scanRequested.update { true }

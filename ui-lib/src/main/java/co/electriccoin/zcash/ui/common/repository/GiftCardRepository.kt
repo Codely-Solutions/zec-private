@@ -265,6 +265,7 @@ class GiftCardRepositoryImpl(
     override suspend fun quiesceForWalletReset() {
         val shutdown = synchronized(lock) {
             isResetting = true
+            giftCardLinkStore.beginReset()
             shutdownJob?.takeUnless { it.isCompleted } ?: beginShutdownLocked().also { shutdownJob = it }
         }
         shutdown.await()
@@ -274,7 +275,10 @@ class GiftCardRepositoryImpl(
     }
 
     override fun resumeSessions() {
-        synchronized(lock) { isResetting = false }
+        synchronized(lock) {
+            isResetting = false
+            giftCardLinkStore.resumeAfterReset()
+        }
     }
 
     private fun beginShutdownLocked(): Deferred<Unit> {
