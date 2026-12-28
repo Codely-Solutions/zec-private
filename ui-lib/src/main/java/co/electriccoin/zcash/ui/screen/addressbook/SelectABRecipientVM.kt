@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -13,13 +12,10 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
-import co.electriccoin.zcash.ui.design.util.ImageResource
-import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -34,77 +30,33 @@ class SelectABRecipientVM(
         combine(
             getAddressBookContacts.observe(zcashContactsOnly = true),
             walletAccounts,
-            observeAccountIcon.observeAll()
-        ) { contacts, accounts, colors ->
-            if (accounts != null && accounts.size > 1) {
-                { actions: PickerActions -> createStateWithAccounts(contacts, accounts, colors, actions) }
-            } else {
-                { actions: PickerActions -> createStateWithoutAccounts(contacts, actions) }
+            observeAccountIcon.observeAll(),
+            ::RecipientRows,
+        ).flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), RecipientRows())
+
+    internal fun render(rows: RecipientRows, actions: PickerActions): AddressBookState {
+        val recipients = rows.accounts?.takeIf { it.size > 1 && it.count { row -> row.isSelected } == 1 }
+            ?.filterNot { it.isSelected }.orEmpty()
+        val items = buildList {
+            if (recipients.isNotEmpty()) {
+                add(AddressBookItem.Title(stringRes(R.string.accounts_addressBook_your)))
+                recipients.forEach { add(walletRow(it, rows.colors, actions)) }
+                when {
+                    rows.contacts == null -> Unit
+                    rows.contacts.isEmpty() -> add(AddressBookItem.Empty)
+                    else -> add(AddressBookItem.Title(stringRes(R.string.accounts_addressBook_contacts)))
+                }
             }
-        }.flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = { actions: PickerActions -> createStateWithoutAccounts(null, actions) }
-            )
-
-    @Suppress("SpreadOperator")
-    private fun createStateWithAccounts(
-        contacts: List<EnhancedABContact>?,
-        accounts: List<WalletAccount>,
-        colors: Map<AccountUuid, Color>,
-        actions: PickerActions,
-    ): AddressBookState {
-        val accountItems =
-            listOf(
-                AddressBookItem.Title(stringRes(R.string.accounts_addressBook_your)),
-                *accounts
-                    .filter { !it.isSelected }
-                    .map { account ->
-                        AddressBookItem.Contact(
-                            account.unifiedAddress,
-                            ContactListItemState(
-                                bigIcon = observeAccountIcon.iconOf(colors, account),
-                                smallIcon = null,
-                                isShielded = false,
-                                name = account.name,
-                                address = stringResByAddress(account.unifiedAddress),
-                                onClick = {
-                                    if (walletAccounts.value.hasRecipient(account)) actions.pick(account.unifiedAddress)
-                                }
-                            )
-                        )
-                    }.toTypedArray()
-            )
-
-        val addressBookItems =
-            if (contacts == null) {
-                emptyList()
-            } else if (contacts.isEmpty()) {
-                listOf(AddressBookItem.Empty)
-            } else {
-                listOf(
-                    AddressBookItem.Title(stringRes(R.string.accounts_addressBook_contacts)),
-                    *contacts
-                        .map { contact ->
-                            AddressBookItem.Contact(
-                                contact.address,
-                                ContactListItemState(
-                                    bigIcon = getContactInitials(contact),
-                                    smallIcon = null,
-                                    isShielded = false,
-                                    name = stringRes(contact.name),
-                                    address = stringResByAddress(contact.address),
-                                    onClick = { actions.pick(contact.address) }
-                                )
-                            )
-                        }.toTypedArray()
-                )
+            rows.contacts.orEmpty().forEach { contact ->
+                add(contact.row {
+                    if (state.value.contacts?.contains(contact) == true) actions.pick(contact.address)
+                })
             }
-
+        }
         return AddressBookState(
-            isLoading = contacts == null,
-            items = accountItems + addressBookItems,
+            isLoading = rows.contacts == null,
+            items = items,
             onBack = actions.back,
             manualButton =
                 ButtonState(
@@ -121,52 +73,27 @@ class SelectABRecipientVM(
         )
     }
 
-    private fun createStateWithoutAccounts(
-        contacts: List<EnhancedABContact>?,
-        actions: PickerActions,
-    ): AddressBookState =
-        AddressBookState(
-            isLoading = contacts == null,
-            items =
-                contacts
-                    ?.map { contact ->
-                        AddressBookItem.Contact(
-                            contact.address,
-                            ContactListItemState(
-                                bigIcon = getContactInitials(contact),
-                                smallIcon = null,
-                                isShielded = false,
-                                name = stringRes(contact.name),
-                                address = stringResByAddress(contact.address),
-                                onClick = { actions.pick(contact.address) },
-                            )
-                        )
-                    }.orEmpty(),
-            onBack = actions.back,
-            manualButton =
-                ButtonState(
-                    onClick = actions.add,
-                    text = stringRes(R.string.addressBook_manualEntry)
-                ),
-            scanButton =
-                ButtonState(
-                    onClick = actions.scan,
-                    text = stringRes(R.string.addressBook_scanAddress)
-                ),
-            title = stringRes(R.string.addressBook_selectRecipient),
-            info = null
-        )
-
-    private fun getContactInitials(contact: EnhancedABContact): ImageResource =
-        imageRes(
-            contact.name
-                .split(" ")
-                .mapNotNull { part ->
-                    part.takeIf { it.isNotEmpty() }?.first()?.toString()
-                }.take(2)
-                .joinToString(separator = "")
+    private fun walletRow(account: WalletAccount, colors: Map<AccountUuid, Color>, actions: PickerActions) =
+        AddressBookItem.Contact(
+            account.unifiedAddress,
+            ContactListItemState(
+                bigIcon = observeAccountIcon.iconOf(colors, account),
+                smallIcon = null,
+                isShielded = false,
+                name = account.name,
+                address = stringResByAddress(account.unifiedAddress),
+                onClick = {
+                    if (walletAccounts.value.hasRecipient(account)) actions.pick(account.unifiedAddress)
+                },
+            )
         )
 }
+
+internal class RecipientRows(
+    val contacts: List<EnhancedABContact>? = null,
+    val accounts: List<WalletAccount>? = null,
+    val colors: Map<AccountUuid, Color> = emptyMap(),
+)
 
 // An account can disappear or rotate its address before the picker redraws.
 internal fun List<WalletAccount>?.hasRecipient(displayed: WalletAccount): Boolean =

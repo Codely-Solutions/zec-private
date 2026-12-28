@@ -1,10 +1,6 @@
 package co.electriccoin.zcash.ui.screen.donation
 
-import co.electriccoin.zcash.ui.screen.swap.refundwarning.*
 import androidx.compose.foundation.layout.PaddingValues
-import co.electriccoin.zcash.ui.common.model.SubmitResult
-import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressView
-import co.electriccoin.zcash.ui.screen.transactionprogress.incompletePaymentProgress
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -12,37 +8,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.WalletInitializationState
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.*
+import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import co.electriccoin.zcash.ui.design.util.*
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.addressbook.*
+import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceVM
 import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceView
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessage
 import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState
-import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsState
 import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsView
 import co.electriccoin.zcash.ui.screen.onboarding.view.Onboarding
 import co.electriccoin.zcash.ui.screen.receive.*
-import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
-import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.screen.send.view.Send
-import co.electriccoin.zcash.ui.screen.send.model.*
-import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.screen.restore.seed.*
 import co.electriccoin.zcash.ui.screen.reviewtransaction.FinancialInfoState
 import co.electriccoin.zcash.ui.screen.reviewtransaction.PublicPaymentNotice
 import co.electriccoin.zcash.ui.screen.reviewtransaction.ReceiverState
 import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionState
 import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
-import co.electriccoin.zcash.ui.screen.restore.seed.*
-import co.electriccoin.zcash.ui.screen.addressbook.*
-import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
+import co.electriccoin.zcash.ui.screen.send.model.*
+import co.electriccoin.zcash.ui.screen.send.view.Send
+import co.electriccoin.zcash.ui.screen.swap.refundwarning.*
+import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressView
+import co.electriccoin.zcash.ui.screen.transactionprogress.incompletePaymentProgress
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -207,7 +208,14 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
         )
         "reliability-receive-unified-only", "reliability-receive-transparent",
         "reliability-receive-view-only" -> ReceiveView(ReceiveState(
-            viewOnly = screen == "reliability-receive-view-only",
+            receiverNotice = if (screen == "reliability-receive-view-only") {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val id = context.resources.getIdentifier("view_only_receive_notice", "string", context.packageName)
+                check(id != 0)
+                stringRes(id)
+            } else {
+                null
+            },
             items = listOfNotNull(ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),
                 title = stringRes(R.string.accounts_zashi_shieldedAddress),

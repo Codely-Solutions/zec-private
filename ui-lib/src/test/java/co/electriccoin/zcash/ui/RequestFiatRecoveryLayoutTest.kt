@@ -1,43 +1,44 @@
 package co.electriccoin.zcash.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
-import co.electriccoin.zcash.ui.screen.request.view.RequestQrCodeView
-import cash.z.ecc.android.sdk.model.WalletAddress
-import kotlin.test.assertFalse
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import co.electriccoin.zcash.ui.screen.exchangerate.widget.StyledExchangeBalance
-import cash.z.ecc.android.sdk.model.Zatoshi
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performClick
+import cash.z.ecc.android.sdk.model.WalletAddress
+import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.type.ZcashCurrency
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.exchangerate.widget.StyledExchangeBalance
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
 import co.electriccoin.zcash.ui.screen.request.model.QrCodeState
 import co.electriccoin.zcash.ui.screen.request.model.Request
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
+import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.screen.request.view.RequestAmountView
+import co.electriccoin.zcash.ui.screen.request.view.RequestQrCodeView
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
@@ -98,7 +99,7 @@ class RequestFiatRecoveryLayoutTest {
         val address = io.mockk.mockk<WalletAddress.Unified>()
         var copies = 0
         val state = RequestState.QrCode(
-            viewOnly = true,
+            receiverNotice = stringRes("View only"),
             icon = R.drawable.ic_zec_qr_shielded,
             request = Request(
                 AmountState(amount, RequestCurrency.ZEC, true),
@@ -122,7 +123,7 @@ class RequestFiatRecoveryLayoutTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertFalse(layouts.single().hasVisualOverflow)
         val app = RuntimeEnvironment.getApplication()
-        compose.onNodeWithText(app.getString(R.string.receive_view_only_notice)).assertIsDisplayed()
+        compose.onNodeWithText("View only").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))

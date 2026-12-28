@@ -509,7 +509,6 @@
     <string name="qr_code_wallet_address_transparent_keystone">Dirección Transparente de Keystone</string>
 
     <!-- ===== receive ===== -->
-    <string name="receive_view_only_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
     <string name="receive_title">Recibir %s</string>
     <string name="receive_copy">Copiar</string>
     <string name="receive_request">Solicitar</string>

@@ -2,27 +2,22 @@ package co.electriccoin.zcash.ui.screen.swap.ab
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.navigateFromVisit
-import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
+import co.electriccoin.zcash.ui.common.usecase.PickerVisit
 import co.electriccoin.zcash.ui.design.component.ButtonState
-import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
-import co.electriccoin.zcash.ui.design.util.ImageResource
-import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByAddress
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.addressbook.AddressBookItem
 import co.electriccoin.zcash.ui.screen.addressbook.AddressBookState
+import co.electriccoin.zcash.ui.screen.addressbook.row
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -47,7 +42,7 @@ class SelectSwapABRecipientVM(
             }.flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = null
             )
 
@@ -57,17 +52,9 @@ class SelectSwapABRecipientVM(
             items =
                 contacts
                     ?.map { contact ->
-                        AddressBookItem.Contact(
-                            contact.contact.address,
-                            ContactListItemState(
-                                bigIcon = getContactInitials(contact),
-                                smallIcon = contact.blockchain?.chainIcon,
-                                isShielded = false,
-                                name = stringRes(contact.contact.name),
-                                address = stringResByAddress(contact.contact.address),
-                                onClick = visit.guard { onContactClick(contact) },
-                            )
-                        )
+                        contact.row(visit.guard {
+                            if (this.contacts.value?.contains(contact) == true) onContactClick(contact)
+                        })
                     }.orEmpty().let { items ->
                         if (args.network == null || contacts == null || items.isNotEmpty()) {
                             items
@@ -97,16 +84,6 @@ class SelectSwapABRecipientVM(
                 args.network?.let { stringRes(R.string.private_contacts_network_title, stringRes(it.uppercase())) }
                     ?: stringRes(R.string.addressBook_selectRecipient),
             info = null
-        )
-
-    private fun getContactInitials(contact: EnhancedABContact): ImageResource =
-        imageRes(
-            contact.contact.name
-                .split(" ")
-                .mapNotNull { part ->
-                    part.takeIf { it.isNotEmpty() }?.first()?.toString()
-                }.take(2)
-                .joinToString(separator = "")
         )
 
     private fun onBack() = navigateToSelectSwapRecipient.onSelectionCancelled(args)

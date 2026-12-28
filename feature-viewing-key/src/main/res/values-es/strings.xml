@@ -8,6 +8,7 @@
     <string name="view_only_unsupported_title">No disponible</string>
     <string name="view_only_unsupported_message">Esta cuenta se importó con una clave de visualización. Puede ver su saldo y su actividad, pero no puede enviar, proteger, intercambiar, votar ni migrar fondos.</string>
     <string name="view_only_receive_shielded_title">Dirección protegida de Zcash</string>
+    <string name="view_only_receive_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
     <string name="view_only_receive_transparent_title">Dirección transparente de Zcash</string>
     <string name="view_only_integrations_disabled_info">Cambia de una cuenta de solo lectura a ZEC Private para usar Flexa.</string>
 

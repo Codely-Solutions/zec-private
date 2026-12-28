@@ -248,15 +248,15 @@ private fun QrCodeContents(
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 
-        if (state.viewOnly) ViewOnlyReceiverNotice()
+        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
         QrCodePanel(state)
     }
 }
 
 @Composable
-internal fun ViewOnlyReceiverNotice() {
+internal fun ViewOnlyReceiverNotice(text: String) {
     Text(
-        text = stringResource(R.string.receive_view_only_notice),
+        text = text,
         color = ZashiColors.Text.textPrimary,
         style = ZashiTypography.textSm,
         textAlign = TextAlign.Center,

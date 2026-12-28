@@ -81,7 +81,7 @@ private fun ReceiveScaffold(
                     transparentTitle = transparent?.title?.getValue().orEmpty(),
                     copy = stringResource(R.string.receive_copy),
                     request = stringResource(R.string.receive_request),
-                    accountNotice = if (state.viewOnly) stringResource(R.string.receive_view_only_notice) else null,
+                    accountNotice = state.receiverNotice?.getValue(),
                 ),
                 style = receiveStyle(shielded.colorMode == ReceiveAddressState.ColorMode.ZASHI),
                 shieldedBadge = painterResource(DesignR.drawable.ic_zec_shielded),

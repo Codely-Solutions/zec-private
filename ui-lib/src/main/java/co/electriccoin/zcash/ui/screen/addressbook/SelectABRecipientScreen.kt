@@ -37,16 +37,18 @@ internal fun SelectABRecipientScreen(controller: NavController, entry: NavBackSt
     val owner = remember(entry) { controller.previousBackStackEntry?.takeIf { it.destination.hasRoute<Send>() } }
     val send = owner?.let { koinViewModel<SendViewModel>(viewModelStoreOwner = it) }
     val viewModel = koinViewModel<SelectABRecipientVM>()
-    val render by viewModel.state.collectAsStateWithLifecycle()
-    val actions = remember(visit, owner, send) {
-        val current = { visit?.isCurrent() == true && controller.currentBackStackEntry === entry }
+    val grant = access.grant.collectAsStateWithLifecycle().value
+    val rows by viewModel.state.collectAsStateWithLifecycle()
+    val actions = remember(visit, owner, send, grant) {
+        val current = {
+            visit?.isCurrent() == true && controller.currentBackStackEntry === entry && access.permits(grant)
+        }
         fun navigate(command: NavigationCommand) {
-            val grant = access.capture() ?: return
-            router.navigateFromVisit(entry.id, { current() && grant() }) { command }
+            router.navigateFromVisit(entry.id, current) { command }
         }
         PickerActions(
             pick = { address ->
-                if (send != null && current() && access.capture()?.invoke() == true) {
+                if (send != null && current()) {
                     returnRecipient(controller, entry, owner, address, send::editRecipient)
                 }
             },
@@ -56,8 +58,7 @@ internal fun SelectABRecipientScreen(controller: NavController, entry: NavBackSt
         )
     }
     BackHandler { actions.back() }
-    val grant = access.grant.collectAsStateWithLifecycle().value
-    AddressBookView(state = remember(render, actions) { render(actions) }, visit = visit to grant)
+    AddressBookView(state = remember(rows, actions) { viewModel.render(rows, actions) }, visit = visit to grant)
 }
 
 internal fun returnRecipient(

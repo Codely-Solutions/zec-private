@@ -2,31 +2,42 @@ package co.electriccoin.zcash.ui.screen.request.viewmodel
 
 import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavBackStackEntry
-import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.NavigationCommand
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
-import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
-import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
+import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
-import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
+import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
-import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.math.BigDecimal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,15 +51,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.math.BigDecimal
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
-import kotlin.time.Clock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -332,7 +334,7 @@ class RequestFiatRecoveryTest {
             amount(vm).onAmount(OnAmount.Number(1))
             amount(vm).onDone()
             assertIs<RequestState.Memo>(vm.state.value).onDone()
-            kotlin.test.assertTrue(assertIs<RequestState.QrCode>(vm.state.value).viewOnly)
+            kotlin.test.assertTrue(assertIs<RequestState.QrCode>(vm.state.value).receiverNotice != null)
         }
     }
 
@@ -345,7 +347,7 @@ class RequestFiatRecoveryTest {
             amount(vm).onDone()
             val memo = assertIs<RequestState.Memo>(vm.state.value)
             memo.onDone()
-            kotlin.test.assertFalse(assertIs<RequestState.QrCode>(vm.state.value).viewOnly)
+            kotlin.test.assertFalse(assertIs<RequestState.QrCode>(vm.state.value).receiverNotice != null)
             selected.value = listOf(account.copy(unifiedAddress = "different"))
             memo.onDone()
             assertEquals("", amount(vm).request.qrCodeState.requestUri)
@@ -425,6 +427,7 @@ class RequestFiatRecoveryTest {
             every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "synthetic-request-uri"
         }
         val vm = RequestVM(
+            viewOnlyContent = mockk<ViewOnlyContent> { every { receiveNotice } returns stringRes("View only") },
             addressTypeOrdinal = ordinal,
             application = RuntimeEnvironment.getApplication(),
             exchangeRateRepository = mockk<ExchangeRateRepository> { every { state } returns rates },

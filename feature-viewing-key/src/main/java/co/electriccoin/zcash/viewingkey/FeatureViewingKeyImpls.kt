@@ -56,6 +56,7 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
     override val unsupportedOperationMessage = stringRes(R.string.view_only_unsupported_message)
 
     override val receiveShieldedTitle = stringRes(R.string.view_only_receive_shielded_title)
+    override val receiveNotice = stringRes(R.string.view_only_receive_notice)
 
     override val receiveTransparentTitle = stringRes(R.string.view_only_receive_transparent_title)
 

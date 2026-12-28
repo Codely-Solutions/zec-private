@@ -540,7 +540,6 @@
     <string name="qr_code_wallet_address_transparent_keystone">Keystone Transparent Address</string>
 
     <!-- ===== receive ===== -->
-    <string name="receive_view_only_notice">View only. You can track payments here, but you can’t spend them from this account.</string>
     <string name="receive_title">Receive %s</string>
     <string name="receive_clipboard_tag">Zcash Wallet Address</string>
     <string name="accounts_keystone_shieldedAddress">Zcash Shielded Address</string>

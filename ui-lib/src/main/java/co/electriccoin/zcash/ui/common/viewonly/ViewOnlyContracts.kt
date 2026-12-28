@@ -99,6 +99,7 @@ interface ViewOnlyContent {
 
     /** Title of the account's shielded receive address. */
     val receiveShieldedTitle: StringResource
+    val receiveNotice: StringResource
 
     /** Title of the account's transparent receive address. */
     val receiveTransparentTitle: StringResource

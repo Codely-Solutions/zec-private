@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.addressbook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.navigateFromVisit
@@ -21,7 +20,6 @@ import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -37,7 +35,7 @@ class AddressBookVM(
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = null
             )
 
@@ -47,17 +45,7 @@ class AddressBookVM(
             items =
                 contacts
                     ?.map { contact ->
-                        AddressBookItem.Contact(
-                            contact.address,
-                            ContactListItemState(
-                                bigIcon = getContactInitials(contact),
-                                smallIcon = contact.blockchain?.chainIcon,
-                                isShielded = false,
-                                name = stringRes(contact.name),
-                                address = stringResByAddress(value = contact.address),
-                                onClick = visit.guard { onContactClick(contact, visit) },
-                            )
-                        )
+                        contact.row(visit.guard { onContactClick(contact, visit) })
                     }.orEmpty(),
             onBack = visit.guard { onBack(visit) },
             manualButton =
@@ -74,21 +62,12 @@ class AddressBookVM(
             info = null
         )
 
-    private fun getContactInitials(contact: EnhancedABContact) =
-        imageRes(
-            contact.name
-                .split(" ")
-                .mapNotNull { part ->
-                    part.takeIf { it.isNotEmpty() }?.first()?.toString()
-                }.take(2)
-                .joinToString(separator = "")
-        )
-
     private fun onBack(visit: PickerVisit) =
         navigationRouter.navigateFromVisit(visit.entryId, visit.current) { NavigationCommand.Back }
 
     private fun onContactClick(contact: EnhancedABContact, visit: PickerVisit) {
-        navigationRouter.navigateFromVisit(visit.entryId, visit.current) {
+        val current = { visit.current() && contacts.value?.contains(contact) == true }
+        navigationRouter.navigateFromVisit(visit.entryId, current) {
             NavigationCommand.Forward(listOf(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity)))
         }
     }
@@ -106,3 +85,16 @@ class AddressBookVM(
 }
 
 const val ADDRESS_MAX_LENGTH = 20
+
+internal fun EnhancedABContact.row(onClick: () -> Unit) =
+    AddressBookItem.Contact(
+        address,
+        ContactListItemState(
+            bigIcon = imageRes(name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("")),
+            smallIcon = blockchain?.chainIcon,
+            isShielded = false,
+            name = stringRes(name),
+            address = stringResByAddress(address),
+            onClick = onClick,
+        )
+    )

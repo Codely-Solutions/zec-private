@@ -9,7 +9,7 @@ data class ReceiveState(
     val items: List<ReceiveAddressState>?,
     val isLoading: Boolean,
     val onBack: () -> Unit,
-    val viewOnly: Boolean = false,
+    val receiverNotice: StringResource? = null,
 )
 
 data class ReceiveAddressState(

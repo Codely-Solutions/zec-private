@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
@@ -18,11 +19,11 @@ import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
-import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode
 import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoArgs
 import co.electriccoin.zcash.ui.screen.request.RequestArgs
@@ -30,6 +31,14 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,14 +49,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 /**
  * The receive screen's address rows: a view-only account shows its coloured icon, the view-only
@@ -72,7 +73,7 @@ class ReceiveVMTest {
     fun anOrchardOnlyViewingAccountHasNoTransparentReceiveAction() = runTest {
         val account = EditAccountFixtures.viewOnly().copy(transparentAddress = null)
         val state = receive(MutableStateFlow(account)).states(ENTRY_ID, ScreenVisit()).first { !it.isLoading }
-        assertTrue(state.viewOnly)
+        assertTrue(state.receiverNotice != null)
         val items = assertNotNull(state.items)
 
         assertEquals(1, items.size)
@@ -272,6 +273,7 @@ class ReceiveVMTest {
                 viewOnlyContent =
                     mockk<ViewOnlyContent> {
                         every { receiveShieldedTitle } returns VIEW_ONLY_SHIELDED
+                        every { receiveNotice } returns stringRes("View only")
                         every { receiveTransparentTitle } returns VIEW_ONLY_TRANSPARENT
                     },
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),

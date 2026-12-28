@@ -48,7 +48,7 @@ internal sealed class RequestState {
         override val onBack: () -> Unit,
         val onClose: () -> Unit,
         val zcashCurrency: ZcashCurrency,
-        val viewOnly: Boolean = false,
+        val receiverNotice: StringResource? = null,
     ) : Prepared(onBack) {
         fun toQrState(
             contentDescription: StringResource? = null,

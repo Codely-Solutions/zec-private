@@ -8,6 +8,7 @@
     <string name="view_only_unsupported_title">Not available</string>
     <string name="view_only_unsupported_message">This account was imported with a viewing key. It can see its balance and activity, but it cannot send, shield, swap, vote or migrate funds.</string>
     <string name="view_only_receive_shielded_title">Zcash Shielded Address</string>
+    <string name="view_only_receive_notice">View only. You can track payments here, but you can’t spend them from this account.</string>
     <string name="view_only_receive_transparent_title">Zcash Transparent Address</string>
     <string name="view_only_integrations_disabled_info">Switch from a view-only account to ZEC Private to use Flexa.</string>
 

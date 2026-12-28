@@ -4,34 +4,36 @@ import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.PickerVisit
+import co.electriccoin.zcash.ui.common.usecase.ScanResult
 import co.electriccoin.zcash.ui.screen.addressbook.AddressBookItem
 import co.electriccoin.zcash.ui.screen.addressbook.AddressBookVM
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Instant
-import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
-import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
-import co.electriccoin.zcash.ui.common.usecase.ScanResult
-import io.mockk.coEvery
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SelectSwapABRecipientVMTest {
@@ -116,9 +118,10 @@ class SelectSwapABRecipientVMTest {
     }
 
     @Test
-    fun addressBookChecksAddEditAndBackAtDelivery() {
+    fun addressBookChecksAddEditAndBackAtDelivery() = runTest {
+        val source = MutableStateFlow<List<EnhancedABContact>?>(emptyList())
         val contacts = mockk<GetABContactsUseCase> {
-            every { observe(false) } returns MutableStateFlow<List<EnhancedABContact>?>(emptyList())
+            every { observe(false) } returns source
         }
         val vm = AddressBookVM(contacts, navigation, scan)
         val entry = mockk<NavBackStackEntry> { every { id } returns "picker" }
@@ -127,6 +130,9 @@ class SelectSwapABRecipientVMTest {
         every { navigation.custom(capture(command)) } returns Unit
         val contact = AddressBookContact("Alice", "test", Instant.fromEpochMilliseconds(0), null)
         val rows = listOf(EnhancedABContact(contact, null))
+        source.value = rows
+        backgroundScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { vm.contacts.collect {} }
+        vm.contacts.first { it == rows }
         var live = true
         val old = vm.render(rows, PickerVisit("picker") { live })
         val edit = (old.items.single() as AddressBookItem.Contact).state.onClick
@@ -136,6 +142,9 @@ class SelectSwapABRecipientVMTest {
             assertNull(command.captured(other))
             assertIs<NavigationCommand.FromEntry>(command.captured(entry))
         }
+        source.value = emptyList()
+        vm.contacts.first { it?.isEmpty() == true }
+        assertNull(queued[1].resolve(entry))
         live = false
         queued.forEach { assertNull(it.resolve(entry)) }
         actions.forEach { it() }
