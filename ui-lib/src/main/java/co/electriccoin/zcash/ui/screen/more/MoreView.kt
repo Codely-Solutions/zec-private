@@ -31,7 +31,6 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.dimensions.ZashiDimensions
 import co.electriccoin.zcash.ui.design.util.ImageResource
-import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.scaffoldScrollPadding
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -74,7 +73,6 @@ fun MoreView(state: MoreState) {
                                     SettingsListItemLeadingIcon(
                                         modifier = modifier,
                                         drawableRes = icon.resource,
-                                        contentDescription = item.title.getValue()
                                     )
                                 }
                             }

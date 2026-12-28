@@ -57,7 +57,6 @@ fun ZashiExpandedCheckboxListItem(
                 modifier = it,
                 icon = imageRes(state.icon),
                 badge = null,
-                contentDescription = state.title.getValue()
             )
         },
         content = {

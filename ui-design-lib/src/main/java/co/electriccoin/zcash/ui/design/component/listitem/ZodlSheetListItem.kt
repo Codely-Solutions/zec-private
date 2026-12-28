@@ -11,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
@@ -50,10 +49,9 @@ fun ZodlSheetListItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ZashiListItemDefaults.LeadingItem(
-                    modifier = Modifier.size(40.dp).clearAndSetSemantics { },
+                    modifier = Modifier.size(40.dp),
                     icon = icon,
                     badge = null,
-                    contentDescription = title.getValue()
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -73,8 +71,7 @@ fun ZodlSheetListItem(
         },
         trailing = {
             ZashiListItemDefaults.TrailingItem(
-                modifier = it.clearAndSetSemantics { },
-                contentDescription = title.getValue()
+                modifier = it,
             )
         },
         color = ZashiColors.Surfaces.bgPrimary,

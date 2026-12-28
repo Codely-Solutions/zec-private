@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.common.appbar
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
+import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -20,10 +22,21 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,12 +46,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 /**
  * The top app bar shows the selected account as the account itself describes it - its avatar and
@@ -185,6 +192,37 @@ class ZashiTopAppBarVMTest {
             )
         }
 
+    @Test
+    fun balanceActionMatchesItsLabelAndDoesNotQueueOrReverseStaleTaps() =
+        runTest {
+            val key = StandardPreferenceKeys.IS_HIDE_BALANCES.key
+            val hidden = MutableStateFlow<String?>("true")
+            val preferences = mockk<PreferenceProvider>(relaxed = true)
+            every { preferences.observe(key) } returns hidden
+            coEvery { preferences.getString(key) } answers { hidden.value }
+            val provider = mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns preferences }
+            val vm = vm(listOf(zodl(isSelected = true)), provider = provider)
+            val loading = vm.state.value.balanceVisibilityButton
+            assertFalse(loading.isEnabled)
+            loading.onClick()
+            collect(vm)
+            coVerify(exactly = 0) { preferences.putString(any(), any()) }
+
+            val show = vm.state.value.balanceVisibilityButton
+            assertTrue(show.isEnabled)
+            assertEquals(stringRes(R.string.show_balances_content_description), show.contentDescription)
+            show.onClick()
+            hidden.value = "false"
+            val hide = vm.state.value.balanceVisibilityButton
+            assertTrue(hide.isEnabled)
+            assertEquals(stringRes(R.string.hide_balances_content_description), hide.contentDescription)
+            hide.onClick()
+            hidden.value = "true"
+            hide.onClick()
+            coVerify(exactly = 1) { preferences.putString(key, "false") }
+            coVerify(exactly = 1) { preferences.putString(key, "true") }
+        }
+
     private fun TestScope.collect(vm: ZashiTopAppBarVM) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
     }
@@ -192,12 +230,13 @@ class ZashiTopAppBarVMTest {
     private fun vm(
         accounts: List<WalletAccount>?,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        provider: StandardPreferenceProvider = mockk(relaxed = true),
     ) = ZashiTopAppBarVM(
         getWalletAccountsUseCase =
             mockk<GetWalletAccountsUseCase> {
                 every { observe() } returns MutableStateFlow(accounts)
             },
-        standardPreferenceProvider = mockk(relaxed = true),
+        standardPreferenceProvider = provider,
         navigationRouter = navigationRouter,
         viewOnlyContent =
             mockk<ViewOnlyContent> {

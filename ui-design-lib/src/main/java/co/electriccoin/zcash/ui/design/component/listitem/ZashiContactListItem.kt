@@ -45,7 +45,7 @@ fun ZashiContactListItem(
         modifier = modifier,
         leading = { ContactItemLeading(modifier = it.clearAndSetSemantics {}, state = state) },
         content = { ContactItemContent(modifier = it, state = state) },
-        trailing = { ZashiListItemDefaults.TrailingItem(contentDescription = null, modifier = it) },
+        trailing = { ZashiListItemDefaults.TrailingItem(modifier = it) },
         onClick = state.onClick,
         contentPadding =
             PaddingValues(

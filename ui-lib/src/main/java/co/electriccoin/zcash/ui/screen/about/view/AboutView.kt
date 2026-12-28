@@ -211,7 +211,6 @@ fun AboutMainContent(
                 SettingsListItemLeadingIcon(
                     modifier = modifier,
                     drawableRes = R.drawable.ic_settings_info,
-                    contentDescription = stringResource(R.string.about_privacyPolicy)
                 )
             }
         )
@@ -230,7 +229,6 @@ fun AboutMainContent(
                 SettingsListItemLeadingIcon(
                     modifier = modifier,
                     drawableRes = R.drawable.ic_terms_of_use,
-                    contentDescription = stringResource(R.string.about_termsOfUse)
                 )
             }
         )

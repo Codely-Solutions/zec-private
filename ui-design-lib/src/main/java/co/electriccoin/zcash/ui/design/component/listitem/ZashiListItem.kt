@@ -94,7 +94,6 @@ fun ZashiListItem(
                     modifier = it,
                     icon = icon,
                     badge = state.smallIcon,
-                    contentDescription = state.title.getValue()
                 )
             }
         },
@@ -102,7 +101,6 @@ fun ZashiListItem(
         if (state.isEnabled && state.onClick != null) {
             {
                 ZashiListItemDefaults.TrailingItem(
-                    contentDescription = state.title.getValue(),
                     modifier = it
                 )
             }
@@ -135,7 +133,6 @@ fun ZashiListItem(
 private fun ZashiListLeadingItem(
     bigIcon: ImageResource?,
     smallIcon: ImageResource?,
-    contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
     if (bigIcon is ImageResource.ByDrawable) {
@@ -143,7 +140,7 @@ private fun ZashiListLeadingItem(
             Image(
                 modifier = Modifier.fillMaxSize(),
                 painter = painterResource(bigIcon.resource),
-                contentDescription = contentDescription,
+                contentDescription = null,
                 contentScale = ContentScale.FillHeight
             )
             if (smallIcon is ImageResource.ByDrawable) {
@@ -154,7 +151,7 @@ private fun ZashiListLeadingItem(
                             .align(Alignment.BottomEnd)
                             .offset(3.dp, 3.dp),
                     painter = painterResource(smallIcon.resource),
-                    contentDescription = contentDescription,
+                    contentDescription = null,
                 )
             }
         }
@@ -163,7 +160,6 @@ private fun ZashiListLeadingItem(
 
 @Composable
 private fun ZashiListTrailingItem(
-    contentDescription: String?,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -172,7 +168,7 @@ private fun ZashiListTrailingItem(
     ) {
         Image(
             painter = painterResource(R.drawable.ic_chevron_right),
-            contentDescription = contentDescription,
+            contentDescription = null,
             colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary),
         )
     }
@@ -270,15 +266,13 @@ object ZashiListItemDefaults {
     fun LeadingItem(
         icon: ImageResource,
         badge: ImageResource?,
-        contentDescription: String,
         modifier: Modifier = Modifier,
-    ) = ZashiListLeadingItem(icon, badge, contentDescription, modifier)
+    ) = ZashiListLeadingItem(icon, badge, modifier)
 
     @Composable
     fun TrailingItem(
-        contentDescription: String?,
         modifier: Modifier = Modifier
-    ) = ZashiListTrailingItem(contentDescription, modifier)
+    ) = ZashiListTrailingItem(modifier)
 
     @Composable
     fun ContentItem(

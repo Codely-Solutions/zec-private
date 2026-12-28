@@ -16,7 +16,6 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 @Composable
 fun SettingsListItemLeadingIcon(
     @DrawableRes drawableRes: Int,
-    contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -26,7 +25,7 @@ fun SettingsListItemLeadingIcon(
         Icon(
             modifier = Modifier.size(40.dp),
             painter = painterResource(drawableRes),
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = ZashiColors.Text.textPrimary
         )
     }

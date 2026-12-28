@@ -49,6 +49,8 @@
     <string name="balance_widget_available">Saldo disponible:</string>
     <string name="hide_balance_placeholder">-----</string>
     <string name="hide_balances_content_description">Ocultar saldos</string>
+    <string name="show_balances_content_description">Mostrar saldos</string>
+    <string name="balance_visibility_loading">Cargando visibilidad de saldos</string>
     <string name="unable_to_open_email">No se pudo abrir la app de correo.</string>
     <string name="restoring_wallet_label">[Restaurando tu billetera…]</string>
     <string name="walletStatus_restoringWallet">Restaurando tu billetera…</string>

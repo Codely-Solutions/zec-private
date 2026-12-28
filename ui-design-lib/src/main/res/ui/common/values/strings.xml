@@ -53,6 +53,8 @@
     <string name="balance_widget_available">Available Balance:</string>
     <string name="hide_balance_placeholder">-----</string>
     <string name="hide_balances_content_description">Hide balances</string>
+    <string name="show_balances_content_description">Show balances</string>
+    <string name="balance_visibility_loading">Loading balance visibility</string>
     <string name="unable_to_open_email">Unable to launch email app.</string>
     <string name="restoring_wallet_label">[Restoring Your Wallet…]</string>
     <string name="walletStatus_restoringWallet">Restoring Your Wallet…</string>

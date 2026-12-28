@@ -24,13 +24,12 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
+import kotlin.time.Duration
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -53,7 +52,7 @@ class ZashiTopAppBarVM(
             createState(accounts, isHideBalances, colors)
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
             initialValue =
                 createState(
                     accounts = getWalletAccountsUseCase.observe().value,
@@ -85,23 +84,7 @@ class ZashiTopAppBarVM(
                         onAccountTypeClick = ::onAccountTypeClicked,
                     )
                 },
-            balanceVisibilityButton =
-                IconButtonState(
-                    icon =
-                        if (isHideBalances == true) {
-                            R.drawable.ic_app_bar_balances_hide
-                        } else {
-                            R.drawable.ic_app_bar_balances_show
-                        },
-                    onClick = ::onShowOrHideBalancesClicked,
-                    contentDescription = stringRes(co.electriccoin.zcash.ui.R.string.hide_balances_content_description),
-                    hapticFeedbackType =
-                        if (isHideBalances == true) {
-                            HapticFeedbackType.ToggleOn
-                        } else {
-                            HapticFeedbackType.ToggleOff
-                        }
-                ),
+            balanceVisibilityButton = balanceButton(isHideBalances),
             moreButton =
                 IconButtonState(
                     icon = co.electriccoin.zcash.ui.R.drawable.ic_home_more,
@@ -122,9 +105,13 @@ class ZashiTopAppBarVM(
 
     private fun onAccountTypeClicked() = navigationRouter.forward(AccountListArgs)
 
-    private fun onShowOrHideBalancesClicked() =
-        viewModelScope.launch {
-            setBooleanPreference(StandardPreferenceKeys.IS_HIDE_BALANCES, isHideBalances.filterNotNull().first().not())
+    private fun balanceButton(hidden: Boolean?) =
+        balanceVisibilityButton(hidden) { hide ->
+            if (hidden == isHideBalances.value) {
+                viewModelScope.launch {
+                    StandardPreferenceKeys.IS_HIDE_BALANCES.putValue(standardPreferenceProvider(), hide)
+                }
+            }
         }
 
     private fun booleanStateFlow(default: BooleanPreferenceDefault): StateFlow<Boolean?> =
@@ -132,16 +119,29 @@ class ZashiTopAppBarVM(
             emitAll(default.observe(standardPreferenceProvider()))
         }.stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
             null
         )
-
-    private fun setBooleanPreference(
-        default: BooleanPreferenceDefault,
-        newState: Boolean
-    ) {
-        viewModelScope.launch {
-            default.putValue(standardPreferenceProvider(), newState)
-        }
-    }
 }
+
+internal fun balanceVisibilityButton(
+    hidden: Boolean?,
+    setHidden: (Boolean) -> Unit
+): IconButtonState =
+    IconButtonState(
+        icon =
+            if (hidden == true) {
+                R.drawable.ic_app_bar_balances_hide
+            } else {
+                R.drawable.ic_app_bar_balances_show
+            },
+        isEnabled = hidden != null,
+        contentDescription =
+            when (hidden) {
+                true -> stringRes(R.string.show_balances_content_description)
+                false -> stringRes(R.string.hide_balances_content_description)
+                null -> stringRes(R.string.balance_visibility_loading)
+            },
+        hapticFeedbackType = if (hidden == true) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff,
+        onClick = { if (hidden != null) setHidden(!hidden) }
+    )

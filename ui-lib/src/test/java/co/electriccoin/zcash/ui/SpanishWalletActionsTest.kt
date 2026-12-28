@@ -2,17 +2,24 @@ package co.electriccoin.zcash.ui
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
+import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarWithAccountSelection
+import co.electriccoin.zcash.ui.common.appbar.balanceVisibilityButton
+import co.electriccoin.zcash.ui.design.component.listitem.ZashiListItem
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
 import co.electriccoin.zcash.ui.screen.about.view.AboutMainContent
 import co.electriccoin.zcash.ui.screen.hotfix.enhancement.transactionRefreshState
@@ -32,6 +39,44 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
 class SpanishWalletActionsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun balanceControlNamesWhatTheNextTapWillDo() {
+        val hidden = mutableStateOf<Boolean?>(null)
+        compose.setContent {
+            ZcashTheme {
+                ZashiTopAppBarWithAccountSelection(
+                    ZashiMainTopAppBarState.preview.copy(
+                        balanceVisibilityButton = balanceVisibilityButton(hidden.value) { hidden.value = it }
+                    )
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Cargando visibilidad de saldos").assertIsNotEnabled()
+        compose.runOnIdle { hidden.value = true }
+        compose.onNodeWithContentDescription("Mostrar saldos").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Ocultar saldos").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Mostrar saldos").assertIsDisplayed()
+    }
+
+    @Test
+    fun decoratedRowExposesItsTextAndOneActionWithoutRepeatingTheTitle() {
+        var clicks = 0
+        compose.setContent {
+            ZcashTheme {
+                ZashiListItem(
+                    title = "Cuenta",
+                    subtitle = "Solo lectura",
+                    icon = imageRes(R.drawable.ic_home_more),
+                    badge = imageRes(R.drawable.ic_home_more),
+                    onClick = { clicks++ }
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Cuenta", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Solo lectura").assertIsDisplayed().performClick()
+        assertEquals(1, clicks)
+    }
 
     @Test
     fun narrowNoticeKeepsBothUpdateActionsAvailable() {
