@@ -43,7 +43,7 @@ class MigrationWalletSyncTest {
                 listOf(selected.sdkAccount.accountUuid, owner.sdkAccount.accountUuid),
             )
         )
-        coEvery { getAllAccounts() } returns rows
+        coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
     }
     private val sdk = mockk<GetOrchardMigrationSdkUseCase>()
     private val drive = mockk<MigrationDriveOnce>()
@@ -60,11 +60,11 @@ class MigrationWalletSyncTest {
             coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
         }
         coEvery { sdk.invoke() } returns inactive
-        coEvery { sdk.fromHydratedAccounts(selectedKey) } returns inactive
-        coEvery { sdk.fromHydratedAccounts(ownerKey) } returns active
+        coEvery { sdk.forRegisteredOwner(selectedKey) } returns inactive
+        coEvery { sdk.forRegisteredOwner(ownerKey) } returns active
         assertTrue(gate.isMigrationActive())
         assertFalse(gate.isRestartAvailable())
-        coEvery { sdk.fromHydratedAccounts(ownerKey) } returns inactive
+        coEvery { sdk.forRegisteredOwner(ownerKey) } returns inactive
         var ran = false
         coEvery { drive.runDailySync(any()) } returns Unit
         gate.runDailySyncIfIdle { ran = true }
@@ -76,16 +76,28 @@ class MigrationWalletSyncTest {
         blocked.value = false
         gate.runDailySyncIfIdle { ran = true }
         assertTrue(ran)
+        coVerify(exactly = 0) { source.getAllAccounts() }
+        coEvery { sdk.forRegisteredOwner(ownerKey) } coAnswers {
+            every { source.membership } returns MutableStateFlow(null)
+            inactive
+        }
+        assertTrue(gate.isMigrationActive())
     }
 
     @Test
     fun dailyCheckBoundsStartupAndDistinguishesCancellationFromUnavailableState() = runTest {
-        coEvery { source.getAllAccounts() } coAnswers { awaitCancellation() }
+        coEvery { sdk.forRegisteredOwner(selectedKey) } returns null
         assertTrue(gate.isMigrationActive())
-        coEvery { source.getAllAccounts() } throws java.io.IOException()
+        coEvery { sdk.forRegisteredOwner(selectedKey) } throws java.io.IOException()
         assertTrue(gate.isMigrationActive())
-        coEvery { source.getAllAccounts() } throws CancellationException()
+        coEvery { sdk.forRegisteredOwner(selectedKey) } throws CancellationException()
         assertFailsWith<CancellationException> { gate.isMigrationActive() }
+        val members = checkNotNull(source.membership.value)
+        val empty = members.copy(ids = emptyList(), spendableIds = emptyList())
+        every { source.membership } returns MutableStateFlow(empty)
+        assertTrue(gate.isMigrationActive())
+        every { source.membership } returns MutableStateFlow(null)
+        assertTrue(gate.isMigrationActive())
     }
 
     @Test

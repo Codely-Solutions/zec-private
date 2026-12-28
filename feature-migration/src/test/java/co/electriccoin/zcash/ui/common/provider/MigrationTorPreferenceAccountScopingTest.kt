@@ -190,6 +190,8 @@ private class InMemoryPreferenceProvider : PreferenceProvider {
 private class FakeAccountDataSource(
     private val selected: MutableStateFlow<WalletAccount?>
 ) : AccountDataSource {
+    override val registeredNames: Flow<Map<String, co.electriccoin.zcash.ui.design.util.StringResource>>
+        get() = error("unsupported")
     override val membership = MutableStateFlow<AccountMembership?>(null)
     override val allAccounts: StateFlow<List<WalletAccount>?> = MutableStateFlow(null)
     override val selectedAccount: Flow<WalletAccount?> = selected

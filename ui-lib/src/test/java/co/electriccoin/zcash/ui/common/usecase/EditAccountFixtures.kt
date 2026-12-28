@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.R as UiR
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -16,11 +17,11 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.every
 import io.mockk.mockk
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import java.util.Locale
-import co.electriccoin.zcash.ui.R as UiR
+import kotlinx.coroutines.flow.map
 
 /**
  * Real Zodl and view-only accounts for the rename and Edit Account tests, so `is` checks and names
@@ -126,7 +127,11 @@ internal object EditAccountFixtures {
     /** The real duplicate-name rule over the names [accounts] show; null means not loaded yet. */
     fun isAccountNameTaken(accounts: StateFlow<List<WalletAccount>?>) =
         IsAccountNameTakenUseCase(
-            accountDataSource = mockk<AccountDataSource> { every { completeAccounts } returns accounts },
+            accountDataSource = mockk<AccountDataSource> {
+                every { registeredNames } returns accounts.filterNotNull().map { rows ->
+                    rows.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name }
+                }
+            },
             context = context,
         )
 

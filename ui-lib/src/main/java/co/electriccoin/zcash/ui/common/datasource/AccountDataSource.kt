@@ -37,6 +37,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlin.time.Duration.Companion.seconds
@@ -79,7 +80,10 @@ interface AccountDataSource {
     val allAccounts: StateFlow<List<WalletAccount>?>
     val membership: StateFlow<AccountMembership?>
 
-    /** Wait for every member when checking uniqueness or planning across accounts. */
+    /** Includes every registered name even while individual addresses are being derived. */
+    val registeredNames: Flow<Map<String, StringResource>>
+
+    /** Wait for every receiver when planning across accounts. */
     val completeAccounts: Flow<List<WalletAccount>?> get() = allAccounts
 
     /** Wait for this route's account or confirmed removal, independently of other receivers. */
@@ -235,6 +239,22 @@ class AccountDataSourceImpl(
             )
         }
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    override val registeredNames =
+        accountRows.filterNotNull().map { rows ->
+            rows.members.associate { it.accountUuid.toStorageKeyId() to displayName(it) }
+        }.distinctUntilChanged()
+
+    private fun displayName(account: Account): StringResource =
+        when {
+            isLedgerAccount(account) -> stringRes(R.string.accounts_ledger)
+            isKeystoneAccount(account) -> stringRes(R.string.accounts_keystone)
+            isViewOnlyAccount(account) -> account.customViewOnlyName()?.let { stringRes(it) }
+                ?: viewOnlyContent.defaultAccountName
+            else -> stringRes(R.string.accounts_zashi)
+        }
+
+    private fun Account.customViewOnlyName() = accountName?.takeIf { it.isNotBlank() }
 
     override val completeAccounts =
         accountRows.map { rows -> rows?.takeIf { it.isComplete }?.availableAccounts() }
@@ -639,7 +659,6 @@ class AccountDataSourceImpl(
             }
 
             isViewOnlyAccount(sdkAccount) -> {
-                val customName = sdkAccount.accountName?.takeIf { it.isNotBlank() }
                 ViewOnlyAccount(
                     sdkAccount = sdkAccount,
                     unifiedAddress = snapshot.unifiedAddress,
@@ -650,8 +669,8 @@ class AccountDataSourceImpl(
                     transparentBalance = snapshot.balance?.unshielded,
                     pqBalance = snapshot.balance?.tpq,
                     isSelected = isSelected,
-                    name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
-                    customName = customName,
+                    name = displayName(sdkAccount),
+                    customName = sdkAccount.customViewOnlyName(),
                     icon = viewOnlyContent.accountIcon,
                 )
             }

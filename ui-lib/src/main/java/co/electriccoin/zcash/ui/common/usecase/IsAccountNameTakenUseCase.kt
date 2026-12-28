@@ -3,12 +3,10 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.design.util.getString
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -45,11 +43,9 @@ class IsAccountNameTakenUseCase(
 
     /** The name every account shows, keyed by its storage key id, emitted again only when one changes. */
     private fun observeNames(): Flow<Map<String, String>> =
-        accountDataSource.completeAccounts
-            .filterNotNull()
-            .map { accounts ->
-                accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }
-            }.distinctUntilChanged()
+        accountDataSource.registeredNames
+            .map { names -> names.mapValues { it.value.getString(context) } }
+            .distinctUntilChanged()
 
     private fun isTaken(
         name: String,

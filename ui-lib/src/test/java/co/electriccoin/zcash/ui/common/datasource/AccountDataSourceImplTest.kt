@@ -20,6 +20,8 @@ import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.common.usecase.IsAccountNameTakenUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import io.mockk.coEvery
 import io.mockk.every
@@ -449,6 +451,35 @@ class AccountDataSourceImplTest {
     }
 
     @Test
+    fun duplicateCheckIncludesAnUnresolvedViewOnlyNameWithoutWaitingForItsAddress() = runBlocking {
+        val loading = mockk<Account> {
+            every { accountUuid } returns AccountUuid.new(ByteArray(16) { 9 })
+            every { keySource } returns "view_only"
+            every { accountName } returns "Savings"
+            every { ufvk } returns null
+            every { hdAccountIndex } returns null
+        }
+        val resume = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            sdkRows = listOf(account, loading),
+            beforeReceiver = { if (it.accountUuid == loading.accountUuid) resume.await() },
+            addressRequests = java.util.concurrent.CopyOnWriteArrayList(),
+        )
+        try {
+            withTimeout(5000L) {
+                val taken = IsAccountNameTakenUseCase(source, EditAccountFixtures.context)
+                assertTrue(taken(" savings "))
+                assertFalse(taken("Savings", excludingAccountKeyId = loading.accountUuid.toStorageKeyId()))
+                assertFalse(taken("Travel"))
+                assertNull(source.completeAccounts.first())
+            }
+        } finally {
+            resume.complete(Unit)
+        }
+    }
+
+    @Test
     fun coldStartKeepsReadyWalletsSelectableWhileTheSavedAccountIsLoading() = runBlocking {
         val loading = mockk<Account> {
             every { accountUuid } returns AccountUuid.new(ByteArray(16) { 7 })
@@ -473,6 +504,7 @@ class AccountDataSourceImplTest {
                 val hardware = source.membership.filterNotNull().first()
                 assertEquals(listOf(accountUuid, loading.accountUuid), hardware.ids)
                 assertEquals(hardware.ids, hardware.spendableIds)
+                assertTrue(IsAccountNameTakenUseCase(source, EditAccountFixtures.context)("Keystone"))
                 assertFalse(hardware.canConnectKeystone)
                 assertTrue(hardware.canConnectLedger)
                 assertTrue(source.getLedgerAccounts().isEmpty())

@@ -83,6 +83,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -107,14 +108,12 @@ class MigrationGateImpl(
     internal suspend fun isMigrationActive(): Boolean =
         try {
             withTimeoutOrNull(ACCOUNT_CHECK_TIMEOUT) {
-                val rows = accounts.getAllAccounts()
-                rows.isEmpty() || rows.any { account ->
-                    if (!account.isSpendable) return@any false
-                    val key = account.sdkAccount.accountUuid.toStorageKeyId()
-                    val sdk = getOrchardMigrationSdk.fromHydratedAccounts(key) ?: return@any true
+                val members = accounts.membership.filterNotNull().first()
+                members.ids.isEmpty() || members.spendableIds.any { id ->
+                    val sdk = getOrchardMigrationSdk.forRegisteredOwner(id.toStorageKeyId()) ?: return@any true
                     sdk.getMigrationStateUnreconciled() is cash.z.ecc.android.sdk.MigrationState.InProgress ||
                         sdk.isSyncBlocked().first()
-                }
+                } || accounts.membership.value != members
             } ?: true
         } catch (cancelled: CancellationException) {
             throw cancelled

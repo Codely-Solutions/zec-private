@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.R as UiR
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -13,11 +14,11 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.every
 import io.mockk.mockk
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import java.util.Locale
-import co.electriccoin.zcash.ui.R as UiR
+import kotlinx.coroutines.flow.map
 
 /**
  * Accounts for the remove and naming tests: a real [ViewOnlyAccount] (so `is` checks and its name
@@ -89,7 +90,11 @@ internal object ViewOnlyAccountFixtures {
     /** The real duplicate-name rule over the names [accounts] show; null means not loaded yet. */
     fun isAccountNameTaken(accounts: StateFlow<List<WalletAccount>?>) =
         IsAccountNameTakenUseCase(
-            accountDataSource = mockk<AccountDataSource> { every { completeAccounts } returns accounts },
+            accountDataSource = mockk<AccountDataSource> {
+                every { registeredNames } returns accounts.filterNotNull().map { rows ->
+                    rows.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name }
+                }
+            },
             context = context,
         )
 
