@@ -7,15 +7,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.design.util.tryRequestFocus
 import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixView
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EnhancementHotfixScreen() {
-    val vm = koinViewModel<EnhancementHotfixVM>()
+fun EnhancementHotfixScreen(entry: NavBackStackEntry) {
+    val vm = koinViewModel<EnhancementHotfixVM> { parametersOf(entry.id) }
     val state by vm.state.collectAsStateWithLifecycle()
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }
     EphemeralHotfixView(

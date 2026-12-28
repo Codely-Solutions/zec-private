@@ -26,6 +26,13 @@
     <string name="private_support_home_message">Ayuda a financiar el desarrollo y el mantenimiento de la app.</string>
     <string name="private_support_donate">Donar</string>
     <string name="private_support_later">Recordar más tarde</string>
+    <string name="private_tx_title">Actualizar transacción</string>
+    <string name="private_tx_description">Ingresa el ID de una transacción de Zcash. La billetera solicitará los detalles al servidor.</string>
+    <string name="private_tx_request">Solicitar actualización</string>
+    <string name="private_tx_invalid">Usa el ID completo de 64 caracteres. Solo se permiten 0–9 y A–F.</string>
+    <string name="private_tx_requested">Actualización solicitada. Consulta la sección Actividad.</string>
+    <string name="private_tx_failed">No se pudo solicitar la actualización. Espera a que empiece la sincronización e inténtalo de nuevo.</string>
+    <string name="private_enter_paste">Escribe o pega…</string>
     <string name="private_link_failed">No se pudo abrir el enlace. Comprueba que haya un navegador disponible.</string>
     <string name="private_updates_title">Actualizaciones de la app</string>
     <string name="private_updates_check">Buscar actualizaciones</string>

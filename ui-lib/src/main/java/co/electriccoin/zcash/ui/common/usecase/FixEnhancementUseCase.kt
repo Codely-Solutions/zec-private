@@ -1,27 +1,33 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import android.content.Context
-import android.widget.Toast
 import cash.z.ecc.android.sdk.model.TransactionId
-import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class FixEnhancementUseCase(
-    private val synchronizerProvider: SynchronizerProvider,
-    private val navigationRouter: NavigationRouter,
-    private val context: Context
+    private val synchronizers: SynchronizerProvider,
+    private val access: AppAccessSession,
+    private val writes: WalletWriteAccess,
+    private val transport: WalletTransportAccess,
 ) {
-    @Suppress("TooGenericExceptionCaught")
-    suspend operator fun invoke(id: String) {
-        try {
-            synchronizerProvider.getSynchronizer().enhanceTransaction(TransactionId.new(id))
-            navigationRouter.back()
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main.immediate) {
-                Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
-            }
+    // The SDK schedules a refresh. Returning from this call does not confirm a transaction.
+    suspend operator fun invoke(id: String, current: () -> Boolean) {
+        require(validTransactionId(id))
+        val grant = checkNotNull(access.capture())
+        val token = writes.token()
+        val engine = checkNotNull(synchronizers.synchronizer.value)
+        transport.whileOperating {
+            currentCoroutineContext().ensureActive()
+            check(current() && grant() && writes.permits(token) && synchronizers.isCurrentSynchronizer(engine))
+            engine.enhanceTransaction(TransactionId.new(id))
         }
     }
 }
+
+private val transactionIdPattern = Regex("[0-9a-fA-F]{64}")
+
+internal fun validTransactionId(value: String) = transactionIdPattern.matches(value)

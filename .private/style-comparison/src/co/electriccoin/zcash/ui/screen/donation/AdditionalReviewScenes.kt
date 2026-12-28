@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.*
 import co.electriccoin.zcash.ui.screen.swap.quote.*
 
 /** Synthetic display-only state. Every payment, clipboard and destructive action is inert. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: ZashiMainTopAppBarState): Boolean {
     var selectedMode by remember(screen) {
@@ -31,6 +32,12 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
     }
     var selectedOled by remember(screen) { mutableStateOf(screen == "dark-look-oled") }
     when (screen) {
+        "tx-refresh", "tx-invalid" -> co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixView(
+            co.electriccoin.zcash.ui.screen.hotfix.enhancement.transactionRefreshState(
+                if (screen == "tx-invalid") "abcd" else "ab".repeat(32),
+                false, null, {}, {}, onBack,
+            )
+        )
         "server-badged" -> co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerView(
             co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerState(
                 connectionMode = co.electriccoin.zcash.ui.screen.chooseserver.ServerConnectionModeState(

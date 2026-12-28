@@ -407,7 +407,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
         dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it) }
         dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it) }
-        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen() }
+        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen(it) }
         dialogComposable<EphemeralLockArgs> { ExpiredPaymentScreen(it, navigationRouter) }
         debugWalletRoutes()
         composable<ResyncConfirmArgs> { ResyncConfirmScreen() }

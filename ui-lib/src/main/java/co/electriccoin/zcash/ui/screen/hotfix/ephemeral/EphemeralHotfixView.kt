@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.TextFieldState
@@ -68,7 +69,7 @@ fun EphemeralHotfixView(
             modifier = Modifier.focusRequester(focusRequester),
             state = innerState.address,
             placeholder = {
-                Text(text = "Enter or paste...")
+                Text(text = stringRes(R.string.private_enter_paste).getValue())
             },
         )
         if (innerState.info != null) {

@@ -24,6 +24,13 @@
     <string name="private_support_home_message">Help fund continued development and maintenance.</string>
     <string name="private_support_donate">Donate</string>
     <string name="private_support_later">Remind me later</string>
+    <string name="private_tx_title">Refresh transaction</string>
+    <string name="private_tx_description">Enter a Zcash transaction ID. Your wallet will ask the wallet server for its details.</string>
+    <string name="private_tx_request">Request refresh</string>
+    <string name="private_tx_invalid">Use the full 64-character ID. Only 0–9 and A–F are valid.</string>
+    <string name="private_tx_requested">Refresh requested. Check Activity for updates.</string>
+    <string name="private_tx_failed">Couldn’t request a refresh. Wait for wallet sync to start and try again.</string>
+    <string name="private_enter_paste">Enter or paste…</string>
     <string name="private_link_failed">Couldn’t open the link. Check that a browser is available.</string>
     <string name="private_updates_title">App updates</string>
     <string name="private_updates_check">Check for updates</string>

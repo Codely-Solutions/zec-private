@@ -46790,7 +46790,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..8786be25d 100644
+index 4b540bea1..f776170b3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -46948,19 +46948,20 @@ index 4b540bea1..8786be25d 100644
 +        composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
 +        composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
 +        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it) }
-@@ -382,3 +407,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -382,9 +407,6 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute()) }
 -        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
 -        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute()) }
-+        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
-+        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it) }
-+        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it) }
-@@ -386,5 +411,2 @@ fun NavGraphBuilder.walletNavGraph(
+-        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen() }
 -        dialogComposable<EphemeralLockArgs> { EphemeralLockScreen() }
 -        composable<DebugArgs> { DebugScreen() }
 -        composable<DebugDBArgs> { DebugDBScreen() }
 -        composable<DebugOrchardBalanceArgs> { DebugOrchardBalanceScreen() }
 -        dialogComposable<DebugTextArgs> { DebugTextScreen(it.toRoute()) }
++        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it) }
++        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it) }
++        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it) }
++        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen(it) }
 +        dialogComposable<EphemeralLockArgs> { ExpiredPaymentScreen(it, navigationRouter) }
 +        debugWalletRoutes()
 @@ -413,0 +436,9 @@ fun NavGraphBuilder.walletNavGraph(
@@ -59415,6 +59416,56 @@ index 4507e5ed3..f407f5e85 100644
 +        }.toList()
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEnhancementUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEnhancementUseCase.kt
+index 853ebb4d5..af822b137 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEnhancementUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEnhancementUseCase.kt
+@@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import android.content.Context
+-import android.widget.Toast
+@@ -6 +4 @@ import cash.z.ecc.android.sdk.model.TransactionId
+-import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -8,2 +6,4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.withContext
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
+@@ -12,3 +12,4 @@ class FixEnhancementUseCase(
+-    private val synchronizerProvider: SynchronizerProvider,
+-    private val navigationRouter: NavigationRouter,
+-    private val context: Context
++    private val synchronizers: SynchronizerProvider,
++    private val access: AppAccessSession,
++    private val writes: WalletWriteAccess,
++    private val transport: WalletTransportAccess,
+@@ -16,9 +17,10 @@ class FixEnhancementUseCase(
+-    @Suppress("TooGenericExceptionCaught")
+-    suspend operator fun invoke(id: String) {
+-        try {
+-            synchronizerProvider.getSynchronizer().enhanceTransaction(TransactionId.new(id))
+-            navigationRouter.back()
+-        } catch (e: Exception) {
+-            withContext(Dispatchers.Main.immediate) {
+-                Toast.makeText(context, e.message, Toast.LENGTH_LONG).show()
+-            }
++    // The SDK schedules a refresh. Returning from this call does not confirm a transaction.
++    suspend operator fun invoke(id: String, current: () -> Boolean) {
++        require(validTransactionId(id))
++        val grant = checkNotNull(access.capture())
++        val token = writes.token()
++        val engine = checkNotNull(synchronizers.synchronizer.value)
++        transport.whileOperating {
++            currentCoroutineContext().ensureActive()
++            check(current() && grant() && writes.permits(token) && synchronizers.isCurrentSynchronizer(engine))
++            engine.enhanceTransaction(TransactionId.new(id))
+@@ -27,0 +30,4 @@ class FixEnhancementUseCase(
++
++private val transactionIdPattern = Regex("[0-9a-fA-F]{64}")
++
++internal fun validTransactionId(value: String) = transactionIdPattern.matches(value)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEphemeralAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEphemeralAddressUseCase.kt
 index b7fd29555..ca4924cc9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FixEphemeralAddressUseCase.kt
@@ -75592,6 +75643,158 @@ index 000000000..5628d6f73
 +    SideEffect { target.value = current }
 +    ShieldReviewHost(current.review)
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixScreen.kt
+index 4f3cef0c6..112379dd9 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixScreen.kt
+@@ -9,0 +10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.navigation.NavBackStackEntry
+@@ -13,0 +15 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -17,2 +19,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun EnhancementHotfixScreen() {
+-    val vm = koinViewModel<EnhancementHotfixVM>()
++fun EnhancementHotfixScreen(entry: NavBackStackEntry) {
++    val vm = koinViewModel<EnhancementHotfixVM> { parametersOf(entry.id) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
+index 1c8689431..4119fffab 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVM.kt
+@@ -5 +5 @@ import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+@@ -7,0 +10 @@ import co.electriccoin.zcash.ui.common.usecase.FixEnhancementUseCase
++import co.electriccoin.zcash.ui.common.usecase.validTransactionId
+@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.queueFromVisit
+@@ -11,0 +16 @@ import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixState
++import kotlinx.coroutines.Job
+@@ -13,6 +18 @@ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.asStateFlow
+@@ -21,0 +22 @@ class EnhancementHotfixVM(
++    private val entryId: String,
+@@ -23 +24 @@ class EnhancementHotfixVM(
+-    private val fixEnhancement: FixEnhancementUseCase
++    private val fixEnhancement: FixEnhancementUseCase,
+@@ -25 +26,5 @@ class EnhancementHotfixVM(
+-    private val text = MutableStateFlow<String?>(null)
++    private var text = ""
++    private var request: Job? = null
++    private var revision = 0L
++    private val content: MutableStateFlow<EphemeralHotfixState> = MutableStateFlow(render())
++    val state = content.asStateFlow()
+@@ -27,33 +32,12 @@ class EnhancementHotfixVM(
+-    private val isError = MutableStateFlow(false)
+-
+-    val state: StateFlow<EphemeralHotfixState?> =
+-        combine(
+-            text,
+-            isError
+-        ) { text, isError ->
+-            EphemeralHotfixState(
+-                address =
+-                    TextFieldState(
+-                        value = stringRes(text.orEmpty()),
+-                        onValueChange = { new -> this.text.update { new } },
+-                        error = stringRes("").takeIf { isError }
+-                    ),
+-                button =
+-                    ButtonState(
+-                        stringRes("Fetch Data"),
+-                        onClick = ::onFetchDataClick,
+-                        isEnabled = !text.isNullOrBlank()
+-                    ),
+-                info = null,
+-                onBack = ::onBack,
+-                title = stringRes("Refresh Transaction Data"),
+-                message =
+-                    stringRes(
+-                        "If you confirm, Zodl will fetch transaction data for a transaction ID you provide"
+-                    ),
+-                subtitle = stringRes("Transaction ID"),
+-            )
+-        }.stateIn(
+-            scope = viewModelScope,
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-            initialValue = null
++    private fun render(loading: Boolean = false, notice: Int? = null): EphemeralHotfixState {
++        val version = ++revision
++        return transactionRefreshState(
++            text, loading, notice,
++            onEdit = {
++                if (request?.isActive != true) {
++                    text = it
++                    content.value = render()
++                }
++            },
++            onRefresh = { if (version == revision && notice != R.string.private_tx_requested) refresh(text) },
++            onBack = ::onBack,
+@@ -60,0 +45,7 @@ class EnhancementHotfixVM(
++    }
++
++    private fun onBack() {
++        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
++        request?.cancel()
++        navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
++    }
+@@ -62 +53,18 @@ class EnhancementHotfixVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun refresh(id: String) {
++        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
++        if (request?.isActive == true || !validTransactionId(id.trim())) return
++        request = viewModelScope.launch {
++            content.value = render(loading = true)
++            try {
++                val result = runCatchingRecoverable { fixEnhancement(id.trim(), visit.isCurrent) }
++                if (visit.isCurrent()) {
++                    content.value = render(
++                        notice = if (result.isSuccess) R.string.private_tx_requested else R.string.private_tx_failed
++                    )
++                }
++            } finally {
++                if (content.value.button.isLoading) content.value = render()
++            }
++        }
++    }
++}
+@@ -64 +72,27 @@ class EnhancementHotfixVM(
+-    private fun onFetchDataClick() = viewModelScope.launch { fixEnhancement(text.value.orEmpty()) }
++internal fun transactionRefreshState(
++    text: String,
++    loading: Boolean,
++    notice: Int?,
++    onEdit: (String) -> Unit,
++    onRefresh: () -> Unit,
++    onBack: () -> Unit,
++): EphemeralHotfixState {
++    val valid = validTransactionId(text.trim())
++    return EphemeralHotfixState(
++        address = TextFieldState(value = stringRes(text), isEnabled = !loading, onValueChange = onEdit),
++        button = ButtonState(
++            text = stringRes(R.string.private_tx_request),
++            isEnabled = valid && !loading && notice != R.string.private_tx_requested,
++            isLoading = loading,
++            onClick = onRefresh,
++        ),
++        info = when {
++            text.isNotBlank() && !valid -> stringRes(R.string.private_tx_invalid)
++            notice != null -> stringRes(notice)
++            else -> null
++        },
++        onBack = onBack,
++        title = stringRes(R.string.private_tx_title),
++        message = stringRes(R.string.private_tx_description),
++        subtitle = stringRes(R.string.transactionList_transactionId),
++    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt
 index 5d228be72..9509bc810 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt
@@ -75691,6 +75894,15 @@ index 17abc0b59..80f945dd1 100644
 +            }
 +        }
 +    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixView.kt
+index a76da9bbe..1033719dd 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixView.kt
+@@ -17,0 +18 @@ import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.R
+@@ -71 +72 @@ fun EphemeralHotfixView(
+-                Text(text = "Enter or paste...")
++                Text(text = stringRes(R.string.private_enter_paste).getValue())
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt
 index 035170813..726b03f85 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/insufficientfunds/InsufficientFundsView.kt
@@ -94958,10 +95170,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..8a954e48b
+index 000000000..312d2f973
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,54 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -94990,6 +95202,13 @@ index 000000000..8a954e48b
 +    <string name="private_support_home_message">Ayuda a financiar el desarrollo y el mantenimiento de la app.</string>
 +    <string name="private_support_donate">Donar</string>
 +    <string name="private_support_later">Recordar más tarde</string>
++    <string name="private_tx_title">Actualizar transacción</string>
++    <string name="private_tx_description">Ingresa el ID de una transacción de Zcash. La billetera solicitará los detalles al servidor.</string>
++    <string name="private_tx_request">Solicitar actualización</string>
++    <string name="private_tx_invalid">Usa el ID completo de 64 caracteres. Solo se permiten 0–9 y A–F.</string>
++    <string name="private_tx_requested">Actualización solicitada. Consulta la sección Actividad.</string>
++    <string name="private_tx_failed">No se pudo solicitar la actualización. Espera a que empiece la sincronización e inténtalo de nuevo.</string>
++    <string name="private_enter_paste">Escribe o pega…</string>
 +    <string name="private_link_failed">No se pudo abrir el enlace. Comprueba que haya un navegador disponible.</string>
 +    <string name="private_updates_title">Actualizaciones de la app</string>
 +    <string name="private_updates_check">Buscar actualizaciones</string>
@@ -97142,10 +97361,10 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..1fc1cea01
+index 000000000..4c5e1460a
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,53 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee">Zcash network fee</string>
 +    <string name="private_provider_costs">NEAR platform fee</string>
@@ -97172,6 +97391,13 @@ index 000000000..1fc1cea01
 +    <string name="private_support_home_message">Help fund continued development and maintenance.</string>
 +    <string name="private_support_donate">Donate</string>
 +    <string name="private_support_later">Remind me later</string>
++    <string name="private_tx_title">Refresh transaction</string>
++    <string name="private_tx_description">Enter a Zcash transaction ID. Your wallet will ask the wallet server for its details.</string>
++    <string name="private_tx_request">Request refresh</string>
++    <string name="private_tx_invalid">Use the full 64-character ID. Only 0–9 and A–F are valid.</string>
++    <string name="private_tx_requested">Refresh requested. Check Activity for updates.</string>
++    <string name="private_tx_failed">Couldn’t request a refresh. Wait for wallet sync to start and try again.</string>
++    <string name="private_enter_paste">Enter or paste…</string>
 +    <string name="private_link_failed">Couldn’t open the link. Check that a browser is available.</string>
 +    <string name="private_updates_title">App updates</string>
 +    <string name="private_updates_check">Check for updates</string>
@@ -123268,6 +123494,140 @@ index 000000000..72b2b62fc
 +            every { totalFeeRequired() } returns Zatoshi(fee)
 +        }
 +        return ShieldTransactionProposal(sdk)
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
+new file mode 100644
+index 000000000..8c437f3a3
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/enhancement/EnhancementHotfixVMTest.kt
+@@ -0,0 +1,128 @@
++package co.electriccoin.zcash.ui.screen.hotfix.enhancement
++
++import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.zcash.ui.NavigationOrigin
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.usecase.FixEnhancementUseCase
++import co.electriccoin.zcash.ui.design.util.stringRes
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class EnhancementHotfixVMTest {
++    private val engine = mockk<Synchronizer>(relaxed = true)
++    private val active = MutableStateFlow<Synchronizer?>(engine)
++    private val provider = mockk<SynchronizerProvider> {
++        every { synchronizer } returns active
++        every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === active.value }
++    }
++    private val transport = WalletTransportAccess()
++    private val access = AppAccessSession().apply { unlock() }
++    private val fix = FixEnhancementUseCase(provider, access, WalletWriteAccess(), transport)
++    private val router = NavigationRouterImpl()
++    private var current = true
++    private val id = "ab".repeat(32)
++
++    @BeforeTest
++    fun setup() {
++        Dispatchers.setMain(StandardTestDispatcher())
++        router.origins.bindOrigin { NavigationOrigin("refresh") { current } }
++    }
++
++    @AfterTest
++    fun tearDown() = Dispatchers.resetMain()
++
++    @Test
++    fun invalidEditedAndRepeatedRequestsNeverReachTheServerTwice() = runTest {
++        val vm = EnhancementHotfixVM("refresh", router, fix)
++        fun state() = vm.state.value
++        for (bad in listOf("abcd", "g".repeat(64), id + "0")) {
++            state().address.onValueChange(bad)
++            assertFalse(state().button.isEnabled)
++            assertEquals(stringRes(R.string.private_tx_invalid), state().info)
++            state().button.onClick()
++        }
++        state().address.onValueChange(id)
++        val stale = state().button
++        state().address.onValueChange("  " + id.uppercase() + "  ")
++        stale.onClick()
++        runCurrent()
++        verify(exactly = 0) { engine.enhanceTransaction(any()) }
++        val button = state().button
++        button.onClick()
++        button.onClick()
++        runCurrent()
++        button.onClick()
++        runCurrent()
++        assertFalse(state().button.isEnabled)
++        assertEquals(stringRes(R.string.private_tx_requested), state().info)
++        verify(exactly = 1) { engine.enhanceTransaction(any()) }
++    }
++
++    @Test
++    fun missingEngineDoesNotWaitForAReplacementAndFailuresAreSanitized() = runTest {
++        active.value = null
++        val vm = EnhancementHotfixVM("refresh", router, fix)
++        vm.state.value.address.onValueChange(id)
++        vm.state.value.button.onClick()
++        runCurrent()
++        assertEquals(stringRes(R.string.private_tx_failed), vm.state.value.info)
++        coVerify(exactly = 0) { provider.getSynchronizer() }
++        active.value = engine
++        every { engine.enhanceTransaction(any()) } throws IllegalStateException(id)
++        vm.state.value.button.onClick()
++        runCurrent()
++        assertEquals(stringRes(R.string.private_tx_failed), vm.state.value.info)
++        assertTrue(vm.state.value.button.isEnabled)
++        verify(exactly = 1) { engine.enhanceTransaction(any()) }
++    }
++
++    @Test
++    fun transportWaitCannotOutliveTheEngineGrantOrVisit() = runTest {
++        val replacement = mockk<Synchronizer>(relaxed = true)
++        for (change in listOf<() -> Unit>(
++            { active.value = replacement },
++            { access.lock(); access.unlock() },
++            { current = false },
++        )) {
++            val gate = CompletableDeferred<Unit>()
++            launch { transport.changeModeIfIdle { gate.await(); true } }
++            runCurrent()
++            val vm = EnhancementHotfixVM("refresh", router, fix)
++            vm.state.value.address.onValueChange(id)
++            vm.state.value.button.onClick()
++            runCurrent()
++            assertTrue(vm.state.value.button.isLoading)
++            change()
++            gate.complete(Unit)
++            runCurrent()
++            assertFalse(vm.state.value.button.isLoading)
++            active.value = engine
++        }
++        verify(exactly = 0) { engine.enhanceTransaction(any()) }
++        verify(exactly = 0) { replacement.enhanceTransaction(any()) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt
