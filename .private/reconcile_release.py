@@ -36,13 +36,18 @@ def publisher_job(run, jobs, run_id, repository):
 def resolve(run_id):
     require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Invalid signing run ID')
     run = gh(f'actions/runs/{run_id}')
-    jobs = gh(f'actions/runs/{run_id}/attempts/{run["run_attempt"]}/jobs?per_page=100')['jobs']
-    publisher_job(run, jobs, int(run_id), os.environ['GITHUB_REPOSITORY'])
+    # Verification-only reruns advance run_attempt without producing a new attestation.
     pages = gh(f'actions/runs/{run_id}/artifacts?per_page=100', '--paginate', '--slurp')
-    name = f'release-attestation-{run["run_attempt"]}'
-    assets = [item for page in pages for item in page['artifacts'] if item['name'] == name]
-    require(len(assets) == 1 and not assets[0]['expired'], 'Expected one live publisher attestation')
-    artifact = assets[0]
+    assets = [item for page in pages for item in page['artifacts']
+              if re.fullmatch(r'release-attestation-[1-9][0-9]*', item['name'])]
+    attempt = max((int(item['name'].rsplit('-', 1)[1]) for item in assets), default=0)
+    matches = [item for item in assets if item['name'] == f'release-attestation-{attempt}']
+    require(len(matches) == 1 and not matches[0]['expired'], 'Expected one live publisher attestation')
+    artifact = matches[0]
+    require(attempt <= run['run_attempt'], 'Invalid publication attempt')
+    jobs = gh(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+    job = publisher_job(run, jobs, int(run_id), os.environ['GITHUB_REPOSITORY'])
+    require(job.get('run_attempt') == attempt, 'Expected the original publication attempt')
     require(artifact['workflow_run']['id'] == int(run_id)
             and artifact['workflow_run']['head_sha'] == run['head_sha']
             and 0 < artifact['size_in_bytes'] <= 300 * 1024, 'Attestation producer or size mismatch')

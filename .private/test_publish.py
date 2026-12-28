@@ -213,6 +213,50 @@ class PublishMetadataTest(unittest.TestCase):
         self.assertEqual('ZEC Private — Release 18',publish.release_title('v2.3.4-private.18'))
         self.assertEqual('ZEC Private 9.10.11',publish.release_title('v9.10.11-private.120'))
 
+    @patch.dict(os.environ, {'GITHUB_REPOSITORY': 'Codely-Solutions/zec-private'})
+    def test_recover_original_publisher_after_verification_only_rerun(self):
+        import io
+        import zipfile
+        import reconcile_release as recovery
+
+        run = dict(id=7, path='.github/workflows/build-release.yml', event='workflow_dispatch',
+                   head_branch='main', head_repository={'full_name': os.environ['GITHUB_REPOSITORY']},
+                   head_sha='a'*40, status='completed', run_attempt=2)
+        job = dict(name='publish', run_id=7, head_sha=run['head_sha'], run_attempt=1,
+                   status='completed', conclusion='success')
+        tag = 'v1.2.0-private.64'
+        proof = json.dumps(dict(controller_sha=run['head_sha'], release_tag=tag, apk_sha256='b'*64)).encode()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr('release-attestation.json', proof)
+        data = buf.getvalue()
+        artifact = dict(id=31, name='release-attestation-1', expired=False, workflow_run=run,
+                        size_in_bytes=len(data), digest='sha256:' + recovery.digest(data))
+        live = dict(tag_name=tag, draft=False, prerelease=False,
+                    assets=[dict(name='zec-private-latest.apk', digest='sha256:' + 'b'*64), dict(name='SHA256SUMS')])
+        artifacts = [artifact]
+        responses = {'actions/runs/7': run,
+                     'actions/runs/7/artifacts?per_page=100': [dict(artifacts=artifacts)],
+                     'actions/runs/7/attempts/1/jobs?per_page=100': dict(jobs=[job]),
+                     'actions/runs/7/attempts/2/jobs?per_page=100': dict(jobs=[]),
+                     'releases/tags/' + tag: live}
+        with patch.object(recovery, 'gh', side_effect=lambda path, *args: responses[path]), \
+                patch.object(subprocess, 'check_output', return_value=data):
+            self.assertEqual(recovery.resolve('7')['attestation_id'], 31)
+            for extra in (dict(artifact, id=32), dict(artifact, id=33, name='release-attestation-3'),
+                          dict(artifact, id=34, name='release-attestation-2', expired=True)):
+                artifacts.append(extra)
+                with self.assertRaises(ValueError):
+                    recovery.resolve('7')
+                artifacts.pop()
+            job['run_attempt'] = 2
+            with self.assertRaises(ValueError):
+                recovery.resolve('7')
+            job['run_attempt'] = 1
+            live['draft'] = True
+            with self.assertRaisesRegex(ValueError, 'Complete matching'):
+                recovery.resolve('7')
+
     def test_recovery_only_accepts_the_matching_main_publisher(self):
         from reconcile_release import publisher_job
 
