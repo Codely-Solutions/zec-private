@@ -278,6 +278,7 @@ class SessionTest(unittest.TestCase):
                 path.write_text('<testsuite><testcase name="screen"><failure message="' + message +
                                 '">trace\n Suppressed: example.Failure: private message\n'
                                 ' at co.electriccoin.zcash.ui.Fixture.test(Fixture.kt:42)\n'
+                                ' at co.electriccoin.zcash.ui.Caller.test(Caller.kt:73)\n'
                                 ' Caused by: example.Inner: private message</failure></testcase><system-out>ignored</system-out></testsuite>')
             if name == '0001':
                 report(results/'TEST-stale.xml', 'old')

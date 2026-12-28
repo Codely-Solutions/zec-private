@@ -414,10 +414,7 @@ class TransactionDetailVM(
                 onClick = { data.reloadHandle.requestReload() },
             )
         }
-        val supportButton =
-            data.swap?.status?.let { report ->
-                getSwapMessage.getButton(report) { onContactSupport(data, report.depositAddress.address) }
-            }
+        val supportButton = liveDiagnostics(data)
         return when {
             supportButton != null -> {
                 supportButton
@@ -456,6 +453,13 @@ class TransactionDetailVM(
                 }
             }
         }
+    }
+
+    private fun liveDiagnostics(data: DetailedTransactionData): ButtonState? {
+        val report = data.swap?.status ?: return null
+        val address = report.depositAddress.address
+        if (address != data.transaction.recipient) return null
+        return getSwapMessage.getButton(report) { onContactSupport(data, address) }
     }
 
     private fun onContactSupport(data: DetailedTransactionData, depositAddress: String) {

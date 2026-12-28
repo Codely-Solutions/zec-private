@@ -85,7 +85,7 @@ def nested_errors(trace):
             if len(hints) == 4:
                 break
             hints.append(dict(type=match[1][:160]))
-        elif hints and 'source' not in hints:
+        elif hints and 'source' not in hints[-1]:
             frame = re.fullmatch(r'at co\.electriccoin\.zcash\.[\w.$-]+\(([\w.-]+\.(?:kt|java):[0-9]+)\)', line)
             if frame:
                 hints[-1]['source'] = frame[1][:160]

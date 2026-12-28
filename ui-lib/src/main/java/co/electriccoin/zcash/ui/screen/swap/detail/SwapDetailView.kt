@@ -178,11 +178,11 @@ fun SwapDetailView(
                                 }
                                 state.refundedAmount?.let {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it, stacked = true)
+                                    TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
                                 }
                                 if (state.showLiveDetails) {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.totalFees, stacked = true)
+                                    TransactionDetailInfoRow(state.totalFees, stacked = true, selectableValue = true)
                                     ZashiHorizontalDivider()
                                     CompositionLocalProvider(LocalBalancesAvailable provides true) {
                                         TransactionDetailInfoRow(state.maxSlippage)
@@ -191,9 +191,7 @@ fun SwapDetailView(
                             }
                         }
                         ZashiHorizontalDivider()
-                        androidx.compose.foundation.text.selection.SelectionContainer {
-                            TransactionDetailInfoRow(state = state.timestamp, stacked = true)
-                        }
+                        TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
                     }
                     state.message?.let {
                         Spacer(8.dp)

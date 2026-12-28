@@ -50,6 +50,7 @@ fun TransactionDetailInfoRow(
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     wrapMessage: Boolean = false,
     stacked: Boolean = false,
+    selectableValue: Boolean = false,
 ) {
     TransactionDetailRowSurface(
         onClick = state.onClick,
@@ -59,12 +60,15 @@ fun TransactionDetailInfoRow(
         if (stacked && state.message != null) {
             Column(Modifier.weight(1f)) {
                 Text(state.title.getValue(), style = ZashiTypography.textSm, color = ZashiColors.Text.textTertiary)
-                Text(
-                    text = state.message orHiddenString
-                        stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
-                    style = ZashiTypography.textSm,
-                    color = ZashiColors.Text.textPrimary,
-                )
+                val value: @Composable () -> Unit = {
+                    Text(
+                        text = state.message orHiddenString
+                            stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+                        style = ZashiTypography.textSm,
+                        color = ZashiColors.Text.textPrimary,
+                    )
+                }
+                if (selectableValue) SelectionContainer(content = value) else value()
             }
         } else {
             Text(
