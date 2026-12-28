@@ -141,8 +141,12 @@ private fun ComparisonScreens(requested: String) {
     var invitationDismissed by remember { mutableStateOf(false) }
 
     if (screen == "gift-paste") {
+        val sample = co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkState.previewPasted
+        val empty = co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkState.preview
+        var pasted by remember { mutableStateOf(false) }
         co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkView(
-            co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkState.previewPasted
+            if (pasted) sample.copy(fieldButton = sample.fieldButton.copy(onClick = { pasted = false }))
+            else empty.copy(fieldButton = empty.fieldButton.copy(onClick = { pasted = true }))
         )
         return
     }

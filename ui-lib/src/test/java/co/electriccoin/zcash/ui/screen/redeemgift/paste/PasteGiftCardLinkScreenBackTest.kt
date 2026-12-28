@@ -76,7 +76,7 @@ class PasteGiftCardLinkScreenBackTest {
         val owner = object : LifecycleOwner {
             override val lifecycle = LifecycleRegistry(this)
         }
-        val entry = mutableStateOf(PasteGiftCardLinkState.previewPasted)
+        val entry = mutableStateOf(PasteGiftCardLinkState.preview)
         compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
@@ -90,6 +90,8 @@ class PasteGiftCardLinkScreenBackTest {
             val displayed = config[SemanticsProperties.EditableText].text
             assertTrue(displayed.isNotEmpty() && displayed.all { it == '•' })
         }
+        compose.onNodeWithText("Show link").assertDoesNotExist()
+        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewPasted }
         masked()
         compose.onNodeWithText("Show link").performClick()
         compose.onNodeWithText("Hide link").assertExists()
@@ -104,6 +106,16 @@ class PasteGiftCardLinkScreenBackTest {
         compose.runOnIdle { entry.value = PasteGiftCardLinkState.preview }
         compose.onNodeWithText("Hide link").assertDoesNotExist()
         compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewInvalid }
+        masked()
+        compose.onNodeWithText("Show link").performClick()
+        compose.onNodeWithText("Hide link").assertExists()
+        compose.runOnIdle {
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        }
+        masked()
+        compose.onNodeWithText("Show link").performClick()
+        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewPasted }
         masked()
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.DESTROYED }
     }

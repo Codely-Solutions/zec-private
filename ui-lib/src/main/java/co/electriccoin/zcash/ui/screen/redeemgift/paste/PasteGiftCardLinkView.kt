@@ -138,8 +138,9 @@ private fun Content(
 private fun LinkField(state: PasteGiftCardLinkState) {
     val invalidHint = state.invalidHint?.getValue()
     val populated = state.field.value.getValue().isNotEmpty()
-    var visible by remember(populated) { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) {
+    val reveal = remember(state.field.value) { mutableStateOf(false) }
+    var visible by reveal
+    LifecycleResumeEffect(reveal) {
         onPauseOrDispose { visible = false }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -151,7 +152,10 @@ private fun LinkField(state: PasteGiftCardLinkState) {
         )
         Spacer(Modifier.height(ZashiDimensions.Spacing.spacingSm))
         ZashiTextField(
-            state = state.field,
+            state = state.field.copy(onValueChange = {
+                visible = false
+                state.field.onValueChange(it)
+            }),
             modifier =
                 Modifier
                     .fillMaxWidth()

@@ -77771,7 +77771,7 @@ index e3623fc9a..21e0ebfc3 100644
 +        pasteOwner = null
 +        clearClipboard(owner)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
-index 9c47b604d..0385757a6 100644
+index 9c47b604d..adfa9ec42 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
 @@ -16,0 +17,4 @@ import androidx.compose.runtime.Composable
@@ -77791,13 +77791,14 @@ index 9c47b604d..0385757a6 100644
 -import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
 @@ -32,0 +41 @@ import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 +import co.electriccoin.zcash.ui.design.component.ZashiTextButton
-@@ -130,0 +140,5 @@ private fun LinkField(state: PasteGiftCardLinkState) {
+@@ -130,0 +140,6 @@ private fun LinkField(state: PasteGiftCardLinkState) {
 +    val populated = state.field.value.getValue().isNotEmpty()
-+    var visible by remember(populated) { mutableStateOf(false) }
-+    LifecycleResumeEffect(Unit) {
++    val reveal = remember(state.field.value) { mutableStateOf(false) }
++    var visible by reveal
++    LifecycleResumeEffect(reveal) {
 +        onPauseOrDispose { visible = false }
 +    }
-@@ -139,36 +153,40 @@ private fun LinkField(state: PasteGiftCardLinkState) {
+@@ -139,36 +154,43 @@ private fun LinkField(state: PasteGiftCardLinkState) {
 -        WithoutPersonalizedLearning {
 -            ZashiTextField(
 -                state = state.field,
@@ -77835,7 +77836,10 @@ index 9c47b604d..0385757a6 100644
 -                }
 -            )
 +        ZashiTextField(
-+            state = state.field,
++            state = state.field.copy(onValueChange = {
++                visible = false
++                state.field.onValueChange(it)
++            }),
 +            modifier =
 +                Modifier
 +                    .fillMaxWidth()
@@ -124563,10 +124567,10 @@ index 4ff11b7a6..2f2a57094 100644
 +        val origin = GiftScreenOrigin(router.entryId) { true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
 new file mode 100644
-index 000000000..db32d501d
+index 000000000..08cc5611f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,147 @@
 +package co.electriccoin.zcash.ui.screen.redeemgift.paste
 +
 +import androidx.activity.OnBackPressedDispatcher
@@ -124645,7 +124649,7 @@ index 000000000..db32d501d
 +        val owner = object : LifecycleOwner {
 +            override val lifecycle = LifecycleRegistry(this)
 +        }
-+        val entry = mutableStateOf(PasteGiftCardLinkState.previewPasted)
++        val entry = mutableStateOf(PasteGiftCardLinkState.preview)
 +        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
 +        compose.setContent {
 +            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
@@ -124659,6 +124663,8 @@ index 000000000..db32d501d
 +            val displayed = config[SemanticsProperties.EditableText].text
 +            assertTrue(displayed.isNotEmpty() && displayed.all { it == '•' })
 +        }
++        compose.onNodeWithText("Show link").assertDoesNotExist()
++        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewPasted }
 +        masked()
 +        compose.onNodeWithText("Show link").performClick()
 +        compose.onNodeWithText("Hide link").assertExists()
@@ -124673,6 +124679,16 @@ index 000000000..db32d501d
 +        compose.runOnIdle { entry.value = PasteGiftCardLinkState.preview }
 +        compose.onNodeWithText("Hide link").assertDoesNotExist()
 +        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewInvalid }
++        masked()
++        compose.onNodeWithText("Show link").performClick()
++        compose.onNodeWithText("Hide link").assertExists()
++        compose.runOnIdle {
++            owner.lifecycle.currentState = Lifecycle.State.STARTED
++            owner.lifecycle.currentState = Lifecycle.State.RESUMED
++        }
++        masked()
++        compose.onNodeWithText("Show link").performClick()
++        compose.runOnIdle { entry.value = PasteGiftCardLinkState.previewPasted }
 +        masked()
 +        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.DESTROYED }
 +    }
