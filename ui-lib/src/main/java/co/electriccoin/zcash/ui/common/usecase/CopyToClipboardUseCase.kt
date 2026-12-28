@@ -16,14 +16,6 @@ import kotlinx.coroutines.runBlocking
 class CopyToClipboardUseCase(
     private val context: Context
 ) {
-    private val extraIsSensitive: String
-        get() =
-            if (AndroidApiVersion.isAtLeastTiramisu) {
-                ClipDescription.EXTRA_IS_SENSITIVE
-            } else {
-                "android.content.extra.IS_SENSITIVE"
-            }
-
     // The system clipboard confirmation chip (API 33+) is only shown to the admin/primary user (API 34+).
     // Non-admin profiles never receive it — this is an upstream AOSP limitation across all OEMs.
     private val needsManualClipboardToast: Boolean
@@ -65,7 +57,7 @@ class CopyToClipboardUseCase(
             ClipData
                 .newPlainText("", value)
                 .apply {
-                    description.extras = PersistableBundle(metadata).apply { putBoolean(extraIsSensitive, true) }
+                    description.markWalletCopySensitive(metadata)
                 }
         if (AndroidApiVersion.isAtLeastTiramisu) {
             clipboardManager.setPrimaryClip(data)
@@ -76,4 +68,14 @@ class CopyToClipboardUseCase(
             }
         }
     }
+}
+
+internal fun ClipDescription.markWalletCopySensitive(metadata: PersistableBundle? = extras) {
+    val flag =
+        if (AndroidApiVersion.isAtLeastTiramisu) {
+            ClipDescription.EXTRA_IS_SENSITIVE
+        } else {
+            "android.content.extra.IS_SENSITIVE"
+        }
+    extras = (metadata?.let { PersistableBundle(it) } ?: PersistableBundle()).apply { putBoolean(flag, true) }
 }

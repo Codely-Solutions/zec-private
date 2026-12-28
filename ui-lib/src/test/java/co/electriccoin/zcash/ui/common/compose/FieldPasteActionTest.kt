@@ -20,16 +20,18 @@ import co.electriccoin.zcash.ui.common.usecase.PasteOwner
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -54,16 +56,18 @@ class FieldPasteActionTest {
         val owners = mutableListOf<PasteOwner?>()
         compose.setContent {
             CompositionLocalProvider(LocalClipboard provides delegate) {
-                ObserveFieldPaste(paste) {
-                    ZcashTheme {
-                        ZashiTextField(
-                            value = value.value,
-                            innerModifier = Modifier.testTag("sample"),
-                            onValueChange = {
-                                owners += paste.take(it)
-                                value.value = it
-                            }
-                        )
+                CompositionLocalProvider(LocalClipboard provides walletClipboard()) {
+                    ObserveFieldPaste(paste) {
+                        ZcashTheme {
+                            ZashiTextField(
+                                value = value.value,
+                                innerModifier = Modifier.testTag("sample"),
+                                onValueChange = {
+                                    owners += paste.take(it)
+                                    value.value = it
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -79,6 +83,14 @@ class FieldPasteActionTest {
         field.performTextInputSelection(TextRange(0, value.value.length))
         compose.waitForIdle()
         assertEquals(1, owners.size)
+        field.performSemanticsAction(SemanticsActions.CopyText)
+        compose.waitForIdle()
+        val outgoing = slot<ClipEntry>()
+        coVerify(exactly = 1) { delegate.setClipEntry(capture(outgoing)) }
+        val clip = outgoing.captured.clipData
+        assertEquals("sample text", clip.getItemAt(0).text.toString())
+        assertTrue(clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+        field.performTextInputSelection(TextRange(0, value.value.length))
         field.performSemanticsAction(SemanticsActions.PasteText)
         compose.waitForIdle()
         assertEquals(listOf(10L, 11L), owners.map { it?.timestamp })

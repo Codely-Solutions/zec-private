@@ -89,6 +89,7 @@ class HomeMessagePrivacyTest {
         message.value = WalletSyncingMessageState(99.96f) {}
         compose.onNodeWithText("Syncing wallet").assertIsDisplayed()
         message.value = WalletRestoringMessageState(false, 100f) {}
+        compose.mainClock.advanceTimeBy(2_000)
         compose.onNodeWithText("Restoring Your Wallet", substring = true).assertIsDisplayed()
         compose.onNodeWithText("100.0%", substring = true).assertDoesNotExist()
         for (estimate in listOf(99.95f, 101f, Float.NaN, -1f)) {

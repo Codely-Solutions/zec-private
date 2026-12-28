@@ -47338,16 +47338,41 @@ index 000000000..1908077af
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
-index f441f6847..f6b5418e7 100644
+index f441f6847..9230207ae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/CompositionLocalBinder.kt
-@@ -10 +9,0 @@ import androidx.navigation.compose.rememberNavController
+@@ -6,0 +7 @@ import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.remember
+@@ -7,0 +9,4 @@ import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.ui.platform.AndroidClipboard
++import androidx.compose.ui.platform.ClipEntry
++import androidx.compose.ui.platform.Clipboard
++import androidx.compose.ui.platform.LocalClipboard
+@@ -10 +14,0 @@ import androidx.navigation.compose.rememberNavController
 -import co.electriccoin.zcash.spackle.FirebaseTestLabUtil
-@@ -11,0 +11 @@ import co.electriccoin.zcash.ui.MainActivity
+@@ -11,0 +16,2 @@ import co.electriccoin.zcash.ui.MainActivity
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
-@@ -44 +44 @@ private fun ObserveScreenSecurityFlag() {
++import co.electriccoin.zcash.ui.common.usecase.markWalletCopySensitive
+@@ -21,0 +28 @@ fun MainActivity.BindCompLocalProvider(content: @Composable () -> Unit) {
++        LocalClipboard provides walletClipboard(),
+@@ -44 +51 @@ private fun ObserveScreenSecurityFlag() {
 -                        val isTest = FirebaseTestLabUtil.isFirebaseTestLab(context)
 +                        val isTest = VersionInfo.testLabFixturesEnabled(context)
+@@ -120,0 +128,14 @@ private fun ObserveScreenTimeoutFlag() {
++
++@Composable
++internal fun walletClipboard(): Clipboard {
++    val system = LocalClipboard.current
++    return remember(system) { if (system is AndroidClipboard) WalletClipboard(system) else system }
++}
++
++// Selection and text-field copy/cut bypass the wallet's explicit Copy buttons.
++private class WalletClipboard(private val system: AndroidClipboard) : AndroidClipboard by system {
++    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
++        clipEntry?.clipData?.description?.markWalletCopySensitive()
++        system.setClipEntry(clipEntry)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ObserveFieldPaste.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ObserveFieldPaste.kt
 new file mode 100644
 index 000000000..bce805d9e
@@ -58531,10 +58556,19 @@ index 000000000..713683319
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-index 8f2c7efe7..e60a8f483 100644
+index 8f2c7efe7..97c5c532d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-@@ -35,0 +36,27 @@ class CopyToClipboardUseCase(
+@@ -19,8 +18,0 @@ class CopyToClipboardUseCase(
+-    private val extraIsSensitive: String
+-        get() =
+-            if (AndroidApiVersion.isAtLeastTiramisu) {
+-                ClipDescription.EXTRA_IS_SENSITIVE
+-            } else {
+-                "android.content.extra.IS_SENSITIVE"
+-            }
+-
+@@ -35,0 +28,27 @@ class CopyToClipboardUseCase(
 +        copyWithMetadata(value, PersistableBundle())
 +    }
 +
@@ -58562,13 +58596,24 @@ index 8f2c7efe7..e60a8f483 100644
 +    }
 +
 +    private fun writeClip(value: String, metadata: PersistableBundle) {
-@@ -41 +68 @@ class CopyToClipboardUseCase(
+@@ -41 +60 @@ class CopyToClipboardUseCase(
 -                    description.extras = PersistableBundle().apply { putBoolean(extraIsSensitive, true) }
-+                    description.extras = PersistableBundle(metadata).apply { putBoolean(extraIsSensitive, true) }
-@@ -51,3 +77,0 @@ class CopyToClipboardUseCase(
++                    description.markWalletCopySensitive(metadata)
+@@ -51,3 +69,0 @@ class CopyToClipboardUseCase(
 -        if (needsManualClipboardToast) {
 -            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
 -        }
+@@ -55,0 +72,10 @@ class CopyToClipboardUseCase(
++
++internal fun ClipDescription.markWalletCopySensitive(metadata: PersistableBundle? = extras) {
++    val flag =
++        if (AndroidApiVersion.isAtLeastTiramisu) {
++            ClipDescription.EXTRA_IS_SENSITIVE
++        } else {
++            "android.content.extra.IS_SENSITIVE"
++        }
++    extras = (metadata?.let { PersistableBundle(it) } ?: PersistableBundle()).apply { putBoolean(flag, true) }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCase.kt
 deleted file mode 100644
 index 572bbb6b4..000000000
@@ -100779,10 +100824,10 @@ index 000000000..99e29f393
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/FieldPasteActionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/FieldPasteActionTest.kt
 new file mode 100644
-index 000000000..27d8944ed
+index 000000000..a2100fd1b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/FieldPasteActionTest.kt
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,102 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.content.ClipData
@@ -100805,16 +100850,18 @@ index 000000000..27d8944ed
 +import co.electriccoin.zcash.ui.design.component.ZashiTextField
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import io.mockk.coEvery
++import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.slot
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
 +import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
@@ -100839,16 +100886,18 @@ index 000000000..27d8944ed
 +        val owners = mutableListOf<PasteOwner?>()
 +        compose.setContent {
 +            CompositionLocalProvider(LocalClipboard provides delegate) {
-+                ObserveFieldPaste(paste) {
-+                    ZcashTheme {
-+                        ZashiTextField(
-+                            value = value.value,
-+                            innerModifier = Modifier.testTag("sample"),
-+                            onValueChange = {
-+                                owners += paste.take(it)
-+                                value.value = it
-+                            }
-+                        )
++                CompositionLocalProvider(LocalClipboard provides walletClipboard()) {
++                    ObserveFieldPaste(paste) {
++                        ZcashTheme {
++                            ZashiTextField(
++                                value = value.value,
++                                innerModifier = Modifier.testTag("sample"),
++                                onValueChange = {
++                                    owners += paste.take(it)
++                                    value.value = it
++                                }
++                            )
++                        }
 +                    }
 +                }
 +            }
@@ -100864,6 +100913,14 @@ index 000000000..27d8944ed
 +        field.performTextInputSelection(TextRange(0, value.value.length))
 +        compose.waitForIdle()
 +        assertEquals(1, owners.size)
++        field.performSemanticsAction(SemanticsActions.CopyText)
++        compose.waitForIdle()
++        val outgoing = slot<ClipEntry>()
++        coVerify(exactly = 1) { delegate.setClipEntry(capture(outgoing)) }
++        val clip = outgoing.captured.clipData
++        assertEquals("sample text", clip.getItemAt(0).text.toString())
++        assertTrue(clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
++        field.performTextInputSelection(TextRange(0, value.value.length))
 +        field.performSemanticsAction(SemanticsActions.PasteText)
 +        compose.waitForIdle()
 +        assertEquals(listOf(10L, 11L), owners.map { it?.timestamp })
@@ -100875,23 +100932,24 @@ index 000000000..27d8944ed
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt
 new file mode 100644
-index 000000000..6ccfc0517
+index 000000000..05e47adec
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,56 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.content.ClipDescription
 +import androidx.compose.foundation.text.selection.SelectionContainer
 +import androidx.compose.material3.Text
++import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.ui.input.key.Key
 +import androidx.compose.ui.platform.Clipboard
 +import androidx.compose.ui.platform.LocalClipboard
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
-+import androidx.compose.ui.test.longClick
++import androidx.compose.ui.test.doubleClick
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performKeyInput
-+import androidx.compose.ui.test.performTouchInput
++import androidx.compose.ui.test.performMouseInput
 +import androidx.compose.ui.test.pressKey
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
@@ -100910,16 +100968,19 @@ index 000000000..6ccfc0517
 +class WalletClipboardTest {
 +    @get:Rule val compose = createComposeRule()
 +
++    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 +    @Test
 +    fun selectingWalletTextMarksTheOutgoingClipSensitive() =
 +        runTest {
 +            lateinit var system: Clipboard
 +            compose.setContent {
 +                system = LocalClipboard.current
-+                SelectionContainer { Text("12345") }
++                CompositionLocalProvider(LocalClipboard provides walletClipboard()) {
++                    SelectionContainer { Text("12345") }
++                }
 +            }
 +            val value = compose.onNodeWithText("12345")
-+            value.performTouchInput { longClick() }
++            value.performMouseInput { doubleClick() }
 +            value.performKeyInput {
 +                keyDown(Key.CtrlLeft)
 +                pressKey(Key.C)
@@ -123992,10 +124053,10 @@ index 000000000..d690d45d3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
 new file mode 100644
-index 000000000..8e68228d4
+index 000000000..6c46dc331
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeMessagePrivacyTest.kt
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -124087,6 +124148,7 @@ index 000000000..8e68228d4
 +        message.value = WalletSyncingMessageState(99.96f) {}
 +        compose.onNodeWithText("Syncing wallet").assertIsDisplayed()
 +        message.value = WalletRestoringMessageState(false, 100f) {}
++        compose.mainClock.advanceTimeBy(2_000)
 +        compose.onNodeWithText("Restoring Your Wallet", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("100.0%", substring = true).assertDoesNotExist()
 +        for (estimate in listOf(99.95f, 101f, Float.NaN, -1f)) {
