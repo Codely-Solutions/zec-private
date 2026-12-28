@@ -432,6 +432,9 @@ class AccountDataSourceImplTest {
                 assertFalse(owner.canOperate())
                 assertFalse(source.isCommittedSelection(previous))
                 assertTrue(source.isCommittedSelection(remaining))
+                kotlinx.coroutines.test.runTest {
+                    assertEquals(remaining.unifiedAddress, source.requestNextShieldedAddress())
+                }
                 resume.complete(Unit)
                 source.selectedAccount.filterNotNull().first { it.unifiedAddress == "unified-address-3" }
             }

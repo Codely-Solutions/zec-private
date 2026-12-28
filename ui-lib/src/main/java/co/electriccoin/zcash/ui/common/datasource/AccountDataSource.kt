@@ -61,8 +61,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
@@ -189,16 +191,21 @@ class AccountDataSourceImpl(
                     ?.accountsFlow
                     ?.filterNotNull()
                     ?.flatMapLatest accounts@{ sdkAccounts ->
-                        if (sdkAccounts.isEmpty()) return@accounts flowOf(emptyList<WalletAccount>())
-                        val snapshots = sdkAccounts.map { observeAccount(synchronizer, it) }.combineToFlow()
-                        snapshots.combine(selectedAccountUUIDProvider.uuid) { rows, saved ->
-                            val selected = selectedId(sdkAccounts, saved)
-                            rows.map { createWalletAccount(it, it.account.accountUuid == selected) }
-                        }
+                        if (sdkAccounts.isEmpty()) return@accounts flowOf(AccountRows(emptyList(), null, emptyList()))
+                        sdkAccounts.map { observeAccount(synchronizer, it) }.combineToFlow()
+                            .onStart { emit(emptyList()) }
+                            .combine(selectedAccountUUIDProvider.uuid) { rows, saved ->
+                                AccountRows(sdkAccounts, selectedId(sdkAccounts, saved), rows)
+                            }
                     }
                     ?: flowOf(null)
-            }.map { it?.sortedDescending() }
-            .retainWhileWalletExists(persistableWalletProvider)
+            }.retainWhileWalletExists(persistableWalletProvider)
+            .scan(null as AccountRows?) { previous, current -> current?.retainMembers(previous) }
+            .map { current ->
+                current?.readyRows()?.map { row ->
+                    createWalletAccount(row, row.account.accountUuid == current.selected)
+                }?.sortedDescending()
+            }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
@@ -719,6 +726,23 @@ private data class AddressRequest(
     val reply: CompletableDeferred<String?>,
     val current: () -> Boolean,
 )
+
+// Publish removals and selection changes even if deriving a remaining receiver stalls.
+// An empty SDK roster is authoritative. An empty snapshot for a nonempty roster means loading.
+private data class AccountRows(
+    val members: List<Account>,
+    val selected: AccountUuid?,
+    val rows: List<AccountSnapshot>,
+) {
+    fun retainMembers(previous: AccountRows?): AccountRows {
+        if (members.isEmpty() || rows.isNotEmpty() || previous == null) return this
+        val ids = members.mapTo(mutableSetOf()) { it.accountUuid }
+        return copy(rows = previous.rows.filter { it.account.accountUuid in ids })
+    }
+
+    fun readyRows(): List<AccountSnapshot>? =
+        rows.takeIf { it.size == members.size }
+}
 
 private data class AccountSnapshot(
     val account: Account,

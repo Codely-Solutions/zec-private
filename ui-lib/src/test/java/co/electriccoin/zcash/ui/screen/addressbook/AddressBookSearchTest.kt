@@ -2,26 +2,29 @@ package co.electriccoin.zcash.ui.screen.addressbook
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w400dp-h840dp")
@@ -29,6 +32,17 @@ import kotlin.test.assertEquals
 class AddressBookSearchTest {
     @get:Rule
     val ui = createComposeRule()
+
+    @Test
+    fun walletPickerRejectsRemovedSelectedOrRotatedReceivers() {
+        val shown = EditAccountFixtures.viewOnly().copy(isSelected = false)
+        val other = EditAccountFixtures.zodl().copy(isSelected = false, unifiedAddress = shown.unifiedAddress)
+        assertTrue(listOf(shown).hasRecipient(shown))
+        assertFalse(listOf(other).hasRecipient(shown))
+        assertFalse(listOf(shown.copy(isSelected = true)).hasRecipient(shown))
+        assertFalse(listOf(shown.copy(unifiedAddress = "rotated")).hasRecipient(shown))
+        assertFalse(null.hasRecipient(shown))
+    }
 
     @Test
     fun matchesHiddenAddressWithoutChangingSelectionOrKeepingQueryAcrossVisits() {

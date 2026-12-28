@@ -29,10 +29,11 @@ class SelectABRecipientVM(
     getWalletAccountsUseCase: GetWalletAccountsUseCase,
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
+    private val walletAccounts = getWalletAccountsUseCase.observe()
     internal val state =
         combine(
             getAddressBookContacts.observe(zcashContactsOnly = true),
-            getWalletAccountsUseCase.observe(),
+            walletAccounts,
             observeAccountIcon.observeAll()
         ) { contacts, accounts, colors ->
             if (accounts != null && accounts.size > 1) {
@@ -68,7 +69,9 @@ class SelectABRecipientVM(
                                 isShielded = false,
                                 name = account.name,
                                 address = stringResByAddress(account.unifiedAddress),
-                                onClick = { actions.pick(account.unifiedAddress) }
+                                onClick = {
+                                    if (walletAccounts.value.hasRecipient(account)) actions.pick(account.unifiedAddress)
+                                }
                             )
                         )
                     }.toTypedArray()
@@ -164,3 +167,10 @@ class SelectABRecipientVM(
                 .joinToString(separator = "")
         )
 }
+
+// An account can disappear or rotate its address before the picker redraws.
+internal fun List<WalletAccount>?.hasRecipient(displayed: WalletAccount): Boolean =
+    this?.any {
+        !it.isSelected && it.sdkAccount.accountUuid == displayed.sdkAccount.accountUuid &&
+            it.unifiedAddress == displayed.unifiedAddress
+    } == true
