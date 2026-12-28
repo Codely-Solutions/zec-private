@@ -202,6 +202,7 @@ class RequestVM(
 
                 RequestStage.QR_CODE -> {
                     RequestState.QrCode(
+                        viewOnly = !account.isSpendable,
                         icon =
                             if (walletAddress is WalletAddress.Transparent) {
                                 R.drawable.ic_zec_qr_transparent

@@ -8,7 +8,8 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
 data class ReceiveState(
     val items: List<ReceiveAddressState>?,
     val isLoading: Boolean,
-    val onBack: () -> Unit
+    val onBack: () -> Unit,
+    val viewOnly: Boolean = false,
 )
 
 data class ReceiveAddressState(

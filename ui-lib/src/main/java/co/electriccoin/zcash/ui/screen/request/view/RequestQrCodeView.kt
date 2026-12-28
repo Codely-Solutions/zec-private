@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.qrcode.ViewOnlyReceiverNotice
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
 
 @Composable
@@ -48,6 +49,7 @@ internal fun RequestQrCodeView(
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 
+        if (state.viewOnly) ViewOnlyReceiverNotice()
         when (state.walletAddress) {
             is WalletAddress.Transparent -> {
                 ZashiBadge(

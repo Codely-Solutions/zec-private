@@ -326,6 +326,17 @@ class RequestFiatRecoveryTest {
     }
 
     @Test
+    fun viewOnlyRequestIdentifiesTheRecipientBeforeSharing() = runTest {
+        val account = EditAccountFixtures.viewOnly().copy(isSelected = true)
+        fixture(ReceiveAddressType.Unified, MutableStateFlow(listOf(account))) { vm, _, _ ->
+            amount(vm).onAmount(OnAmount.Number(1))
+            amount(vm).onDone()
+            assertIs<RequestState.Memo>(vm.state.value).onDone()
+            kotlin.test.assertTrue(assertIs<RequestState.QrCode>(vm.state.value).viewOnly)
+        }
+    }
+
+    @Test
     fun changingRecipientClearsInvoiceAndRetiredMemoActions() = runTest {
         val account = EditAccountFixtures.zodl()
         val selected = MutableStateFlow<List<WalletAccount>?>(listOf(account))
@@ -334,7 +345,7 @@ class RequestFiatRecoveryTest {
             amount(vm).onDone()
             val memo = assertIs<RequestState.Memo>(vm.state.value)
             memo.onDone()
-            assertIs<RequestState.QrCode>(vm.state.value)
+            kotlin.test.assertFalse(assertIs<RequestState.QrCode>(vm.state.value).viewOnly)
             selected.value = listOf(account.copy(unifiedAddress = "different"))
             memo.onDone()
             assertEquals("", amount(vm).request.qrCodeState.requestUri)

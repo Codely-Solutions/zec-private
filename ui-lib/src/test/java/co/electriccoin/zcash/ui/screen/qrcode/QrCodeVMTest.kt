@@ -165,6 +165,8 @@ class QrCodeVMTest {
                     viewOnlyContent = viewOnlyContent
                 )
 
+            kotlin.test.assertTrue(assertIs<QrCodeState.Prepared>(shielded.state.value).viewOnly)
+            kotlin.test.assertTrue(assertIs<QrCodeState.Prepared>(transparent.state.value).viewOnly)
             assertEquals(VIEW_ONLY_SHIELDED, assertIs<QrCodeState.Prepared>(shielded.state.value).title)
             assertEquals(VIEW_ONLY_TRANSPARENT, assertIs<QrCodeState.Prepared>(transparent.state.value).title)
         }

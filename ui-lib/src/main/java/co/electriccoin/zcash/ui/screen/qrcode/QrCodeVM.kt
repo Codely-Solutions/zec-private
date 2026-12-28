@@ -78,6 +78,7 @@ class QrCodeVM(
                             )
                         }
                     },
+                    viewOnly = !account.isSpendable,
                     title = addressTitle(account, walletAddress)
                 )
             }

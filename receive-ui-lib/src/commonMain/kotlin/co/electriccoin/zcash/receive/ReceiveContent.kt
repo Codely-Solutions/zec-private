@@ -68,6 +68,7 @@ data class ReceiveLabels(
     val transparentTitle: String,
     val copy: String,
     val request: String,
+    val accountNotice: String? = null,
 )
 
 @Suppress("LongParameterList")
@@ -90,6 +91,14 @@ fun ReceiveContent(
                 .then(modifier)
                 .padding(style.smallSpacing),
     ) {
+        labels.accountNotice?.let { notice ->
+            BasicText(
+                text = notice,
+                style = style.body.copy(color = style.primaryText),
+                modifier = Modifier.padding(horizontal = 8.dp).fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         addresses.rows().forEachIndexed { index, row ->
             if (index != 0) Spacer(Modifier.height(8.dp))
             AddressPanel(

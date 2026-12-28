@@ -98,6 +98,7 @@ class RequestFiatRecoveryLayoutTest {
         val address = io.mockk.mockk<WalletAddress.Unified>()
         var copies = 0
         val state = RequestState.QrCode(
+            viewOnly = true,
             icon = R.drawable.ic_zec_qr_shielded,
             request = Request(
                 AmountState(amount, RequestCurrency.ZEC, true),
@@ -121,7 +122,8 @@ class RequestFiatRecoveryLayoutTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertFalse(layouts.single().hasVisualOverflow)
         val app = RuntimeEnvironment.getApplication()
-        compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.receive_view_only_notice)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
             .performScrollTo().assertIsDisplayed().performClick()

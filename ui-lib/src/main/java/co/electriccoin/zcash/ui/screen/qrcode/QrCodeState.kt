@@ -15,6 +15,7 @@ sealed class QrCodeState {
         val walletAddress: WalletAddress,
         val onAddressCopy: (String) -> Unit,
         val onQrCodeShare: (String) -> Unit,
+        val viewOnly: Boolean = false,
     ) : QrCodeState() {
         fun toQrState(
             contentDescription: StringResource? = null,

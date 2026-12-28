@@ -97,6 +97,7 @@ class ReceiveVM(
                         ) },
                     ),
                 isLoading = false,
+                viewOnly = !account.isSpendable,
                 onBack = { onBack(entryId, visit) }
             )
         }

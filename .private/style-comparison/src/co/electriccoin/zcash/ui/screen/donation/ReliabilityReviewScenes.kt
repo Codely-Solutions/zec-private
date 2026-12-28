@@ -205,7 +205,9 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 onBack = {}
             )
         )
-        "reliability-receive-unified-only", "reliability-receive-transparent" -> ReceiveView(ReceiveState(
+        "reliability-receive-unified-only", "reliability-receive-transparent",
+        "reliability-receive-view-only" -> ReceiveView(ReceiveState(
+            viewOnly = screen == "reliability-receive-view-only",
             items = listOfNotNull(ReceiveAddressState(
                 icon = imageRes(R.drawable.ic_zec_round_full),
                 title = stringRes(R.string.accounts_zashi_shieldedAddress),
