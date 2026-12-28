@@ -63445,7 +63445,7 @@ index 73da2bea1..5ea3def6e 100644
 +                visit.matches(it, message.owner, message.zatoshi)
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..cf01615cd 100644
+index c6e75900c..d1fc3e1b9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -63468,7 +63468,7 @@ index c6e75900c..cf01615cd 100644
 @@ -30,0 +42,2 @@ class ShieldFundsUseCase(
 +    // The standalone balance preview has no wallet. Koin supplies the shared session in the app.
 +    private val access: AppAccessSession = AppAccessSession(),
-@@ -40,2 +53,24 @@ class ShieldFundsUseCase(
+@@ -40,2 +53,14 @@ class ShieldFundsUseCase(
 -    operator fun invoke(closeCurrentScreen: Boolean) {
 -        if (job?.isActive == true) return
 +    private fun selectedAccount(matches: (WalletAccount) -> Boolean): WalletAccount? =
@@ -63484,32 +63484,22 @@ index c6e75900c..cf01615cd 100644
 +        val account = selectedAccount(matches) ?: return
 +        val revision = accountDataSource.selectionRevision
 +        val current = { unlocked() && revision == accountDataSource.selectionRevision }
-+        val confirm: ReviewShield = { proposal, valid ->
-+            val live = { valid() && selectedAccount(matches) != null }
-+            val approved = live() && review(proposal, live) && live()
-+            if (approved && account is ZodlAccount) {
-+                if (closeCurrentScreen) navigationRouter.custom {
-+                    NavigationCommand.FromEntry { NavigationCommand.Back.takeIf { live() } }
-+                }
-+                messageAvailabilityDataSource.onShieldingInitiated(account)
-+            }
-+            approved
-+        }
-@@ -44 +79 @@ class ShieldFundsUseCase(
++        val confirm = confirmation(review, account, closeCurrentScreen, matches)
+@@ -44,6 +69 @@ class ShieldFundsUseCase(
 -                messageAvailabilityDataSource.onShieldingInitiated()
-+                if (!current()) return@launch
-@@ -46,8 +81,2 @@ class ShieldFundsUseCase(
+-
 -                when (accountDataSource.getSelectedAccount()) {
 -                    is KeystoneAccount -> {
 -                        createKeystoneShieldProposal()
 -                    }
--
++                if (!current()) return@launch
+@@ -51,3 +71,2 @@ class ShieldFundsUseCase(
 -                    is LedgerAccount -> {
 -                        createLedgerShieldProposal()
 -                    }
 +                when (account) {
 +                    is KeystoneAccount, is LedgerAccount -> shieldHardware(account, current, matches, confirm)
-@@ -63,6 +92 @@ class ShieldFundsUseCase(
+@@ -63,6 +82 @@ class ShieldFundsUseCase(
 -                    is ZodlAccount -> {
 -                        if (closeCurrentScreen) {
 -                            navigationRouter.back()
@@ -63517,8 +63507,43 @@ index c6e75900c..cf01615cd 100644
 -                        shieldZashiFunds()
 -                    }
 +                    is ZodlAccount -> shieldZashiFunds(account, current, confirm)
-@@ -74 +98,20 @@ class ShieldFundsUseCase(
+@@ -73,15 +87,11 @@ class ShieldFundsUseCase(
+-    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun shieldZashiFunds() {
+-        try {
+-            zashiProposalRepository.createShieldProposal()
+-            when (val result = zashiProposalRepository.submit()) {
+-                is SubmitResult.Failure,
+-                is SubmitResult.GrpcFailure,
+-                is SubmitResult.Error,
+-                is SubmitResult.Partial -> {
+-                    navigateToError(ErrorArgs.ShieldingError(result))
+-                }
+-
+-                is SubmitResult.Success -> {
+-                    // do nothing
+-                }
++    private fun confirmation(
++        review: ReviewShield,
++        account: WalletAccount,
++        closeCurrentScreen: Boolean,
++        matches: (WalletAccount) -> Boolean,
++    ): ReviewShield = { proposal, valid ->
++        val live = { valid() && selectedAccount(matches) != null }
++        val approved = live() && review(proposal, live) && live()
++        if (approved && account is ZodlAccount) {
++            if (closeCurrentScreen) navigationRouter.custom {
++                NavigationCommand.FromEntry { NavigationCommand.Back.takeIf { live() } }
+@@ -89,4 +99 @@ class ShieldFundsUseCase(
+-        } catch (e: Exception) {
+-            navigateToError(ErrorArgs.ShieldingGeneralError(e))
+-        } finally {
+-            zashiProposalRepository.clear()
++            messageAvailabilityDataSource.onShieldingInitiated(account)
+@@ -93,0 +101 @@ class ShieldFundsUseCase(
++        approved
+@@ -97 +105,20 @@ class ShieldFundsUseCase(
+-    private suspend fun createKeystoneShieldProposal() {
 +    private suspend fun shieldZashiFunds(
 +        account: ZodlAccount,
 +        current: () -> Boolean,
@@ -63539,47 +63564,35 @@ index c6e75900c..cf01615cd 100644
 +            if (current()) showShieldUnavailable(current)
 +            return
 +        }
-@@ -76,2 +119,3 @@ class ShieldFundsUseCase(
--            zashiProposalRepository.createShieldProposal()
--            when (val result = zashiProposalRepository.submit()) {
+@@ -99,3 +126,6 @@ class ShieldFundsUseCase(
+-            keystoneProposalRepository.createShieldProposal()
+-            keystoneProposalRepository.createPCZTFromProposal()
+-            navigationRouter.forward(SignKeystoneTransactionArgs)
 +            val result = zashiProposalRepository.submitShield(account, { confirm(it, permitted) }, permitted)
-+                ?: return
-+            when (result) {
-@@ -82 +126 @@ class ShieldFundsUseCase(
--                    navigateToError(ErrorArgs.ShieldingError(result))
-+                    if (current()) navigateToError(ErrorArgs.ShieldingError(result, current))
-@@ -88,0 +133,2 @@ class ShieldFundsUseCase(
++            if (result != null && result !is SubmitResult.Success && current()) {
++                navigateToError(ErrorArgs.ShieldingError(result, current))
++            }
 +        } catch (e: CancellationException) {
 +            throw e
-@@ -90,3 +136,5 @@ class ShieldFundsUseCase(
+@@ -103,2 +133,5 @@ class ShieldFundsUseCase(
+-            keystoneProposalRepository.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
--        } finally {
--            zashiProposalRepository.clear()
 +            if (permitted()) {
 +                navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
 +            } else if (current()) {
 +                showShieldUnavailable(current)
 +            }
-@@ -96,10 +144,3 @@ class ShieldFundsUseCase(
--    @Suppress("TooGenericExceptionCaught")
--    private suspend fun createKeystoneShieldProposal() {
--        try {
--            keystoneProposalRepository.createShieldProposal()
--            keystoneProposalRepository.createPCZTFromProposal()
--            navigationRouter.forward(SignKeystoneTransactionArgs)
--        } catch (e: Exception) {
--            keystoneProposalRepository.clear()
--            navigateToError(ErrorArgs.ShieldingGeneralError(e))
--        }
-+    private fun showShieldUnavailable(current: () -> Boolean) {
-+        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
-+        navigateToError(ErrorArgs.ShieldingError(failure, current))
-@@ -108,4 +148,0 @@ class ShieldFundsUseCase(
+@@ -108,4 +141,5 @@ class ShieldFundsUseCase(
 -    /**
 -     * A cancelled shield drops its half-made proposal, as nothing but the sign sheet would hold it,
 -     * and propagates the cancellation instead of reporting it as a shielding error.
 -     */
-@@ -113 +150,11 @@ class ShieldFundsUseCase(
++    private fun showShieldUnavailable(current: () -> Boolean) {
++        val failure = SubmitResult.Error(IllegalStateException("Shielding unavailable"))
++        navigateToError(ErrorArgs.ShieldingError(failure, current))
++    }
++
+@@ -113 +147,10 @@ class ShieldFundsUseCase(
 -    private suspend fun createLedgerShieldProposal() {
 +    private suspend fun shieldHardware(
 +        account: WalletAccount,
@@ -63587,12 +63600,11 @@ index c6e75900c..cf01615cd 100644
 +        matches: (WalletAccount) -> Boolean,
 +        confirm: ReviewShield,
 +    ) {
-+        val repository: HardwarePaymentApprovalRepository =
-+            if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
++        val repository = hardwareRepository(account)
 +        val live = { current() && selectedAccount(matches) != null }
 +        var prepared: ShieldTransactionProposal? = null
 +        val delivered = CompletableDeferred<Boolean>()
-@@ -115,3 +162,17 @@ class ShieldFundsUseCase(
+@@ -115,3 +158,17 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.createShieldProposal()
 -            ledgerProposalPipeline.createPCZTFromProposal()
 -            ledgerNavigator.forwardToSign()
@@ -63613,9 +63625,9 @@ index c6e75900c..cf01615cd 100644
 +                BoundKeystoneSignArgs(approval.id)
 +            }
 +            deliverShield(account, route, delivered) { live() && payments.find(approval.id) === approval }
-@@ -119 +179,0 @@ class ShieldFundsUseCase(
+@@ -119 +175,0 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
-@@ -122,2 +182,21 @@ class ShieldFundsUseCase(
+@@ -122,2 +178,24 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            if (live()) navigateToError(ErrorArgs.ShieldingGeneralError(e, current))
@@ -63623,6 +63635,9 @@ index c6e75900c..cf01615cd 100644
 +            if (delivered.complete(false)) prepared?.let(repository::clear)
 +        }
 +    }
++
++    private fun hardwareRepository(account: WalletAccount): HardwarePaymentApprovalRepository =
++        if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
 +
 +    private suspend fun deliverShield(
 +        account: WalletAccount,
@@ -63639,7 +63654,7 @@ index c6e75900c..cf01615cd 100644
 +                    null
 +                }
 +            }
-@@ -124,0 +204 @@ class ShieldFundsUseCase(
+@@ -124,0 +203 @@ class ShieldFundsUseCase(
 +        withTimeoutOrNull(2.seconds) { delivered.await() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644

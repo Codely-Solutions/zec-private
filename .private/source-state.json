@@ -1745,7 +1745,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt": "30dcb9c7c932b949c591c58f510578b05f75ab28f178c81f67b9e865256bbc32",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareViewingKeyText.kt": "e89c27220058d3ad6109dd57b3fd63ca6f9ccccbdd642bd9b1c18e2d5a9b9caa",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt": "e92387f00f42ff72e4580df091482ce562abd2d0ccd75b5b39afb0dac1db659f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt": "37633d65f5f74d7badd5783386b59f798c8fc3bba6cf6131211a3845c5da58eb",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt": "27088983d0fa9aefdb5919e8759e186d01f3691a3e6c71bf305d20a8445af5c0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShowErrorUseCase.kt": "74a6215b5da4ec431acf91e15d70b659e4a95a858e399908afe61305b4f2d338",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt": "6f187c690b921cbc027e992ea3497397a4b21c91133cedaea489d0c5ff2dc34b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt": "5d26469afacdf20dca9541441cb6f8f4fe1a58db5a515e8e32fc234784b4ffca",

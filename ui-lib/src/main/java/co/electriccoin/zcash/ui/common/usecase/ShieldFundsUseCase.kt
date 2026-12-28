@@ -63,17 +63,7 @@ class ShieldFundsUseCase(
         val account = selectedAccount(matches) ?: return
         val revision = accountDataSource.selectionRevision
         val current = { unlocked() && revision == accountDataSource.selectionRevision }
-        val confirm: ReviewShield = { proposal, valid ->
-            val live = { valid() && selectedAccount(matches) != null }
-            val approved = live() && review(proposal, live) && live()
-            if (approved && account is ZodlAccount) {
-                if (closeCurrentScreen) navigationRouter.custom {
-                    NavigationCommand.FromEntry { NavigationCommand.Back.takeIf { live() } }
-                }
-                messageAvailabilityDataSource.onShieldingInitiated(account)
-            }
-            approved
-        }
+        val confirm = confirmation(review, account, closeCurrentScreen, matches)
         job =
             scope.launch {
                 if (!current()) return@launch
@@ -92,6 +82,23 @@ class ShieldFundsUseCase(
                     is ZodlAccount -> shieldZashiFunds(account, current, confirm)
                 }
             }
+    }
+
+    private fun confirmation(
+        review: ReviewShield,
+        account: WalletAccount,
+        closeCurrentScreen: Boolean,
+        matches: (WalletAccount) -> Boolean,
+    ): ReviewShield = { proposal, valid ->
+        val live = { valid() && selectedAccount(matches) != null }
+        val approved = live() && review(proposal, live) && live()
+        if (approved && account is ZodlAccount) {
+            if (closeCurrentScreen) navigationRouter.custom {
+                NavigationCommand.FromEntry { NavigationCommand.Back.takeIf { live() } }
+            }
+            messageAvailabilityDataSource.onShieldingInitiated(account)
+        }
+        approved
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -117,18 +124,8 @@ class ShieldFundsUseCase(
         }
         try {
             val result = zashiProposalRepository.submitShield(account, { confirm(it, permitted) }, permitted)
-                ?: return
-            when (result) {
-                is SubmitResult.Failure,
-                is SubmitResult.GrpcFailure,
-                is SubmitResult.Error,
-                is SubmitResult.Partial -> {
-                    if (current()) navigateToError(ErrorArgs.ShieldingError(result, current))
-                }
-
-                is SubmitResult.Success -> {
-                    // do nothing
-                }
+            if (result != null && result !is SubmitResult.Success && current()) {
+                navigateToError(ErrorArgs.ShieldingError(result, current))
             }
         } catch (e: CancellationException) {
             throw e
@@ -153,8 +150,7 @@ class ShieldFundsUseCase(
         matches: (WalletAccount) -> Boolean,
         confirm: ReviewShield,
     ) {
-        val repository: HardwarePaymentApprovalRepository =
-            if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
+        val repository = hardwareRepository(account)
         val live = { current() && selectedAccount(matches) != null }
         var prepared: ShieldTransactionProposal? = null
         val delivered = CompletableDeferred<Boolean>()
@@ -184,6 +180,9 @@ class ShieldFundsUseCase(
             if (delivered.complete(false)) prepared?.let(repository::clear)
         }
     }
+
+    private fun hardwareRepository(account: WalletAccount): HardwarePaymentApprovalRepository =
+        if (account is LedgerAccount) ledgerProposalPipeline else keystoneProposalRepository
 
     private suspend fun deliverShield(
         account: WalletAccount,
