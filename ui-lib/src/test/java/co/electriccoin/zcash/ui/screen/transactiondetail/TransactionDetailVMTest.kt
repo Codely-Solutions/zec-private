@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
+import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.util.Ellipsize
@@ -45,6 +46,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveTransparent
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShieldedState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -80,6 +82,7 @@ class TransactionDetailVMTest {
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
     private val router = mockk<NavigationRouter>(relaxed = true)
+    private val readMemo = mockk<MarkTxMemoAsReadUseCase>(relaxed = true)
     private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
     private val reload = mockk<ReloadHandle>(relaxed = true)
     private val overview = mockk<TransactionOverview> {
@@ -144,6 +147,24 @@ class TransactionDetailVMTest {
     fun missingSendFeeDoesNotClaimAnUpperBound() = runTest(dispatcher) {
         val info = assertIs<SendShieldedState>(state(data(sent.copy(fee = null))).info)
         assertEquals(stringRes(R.string.transaction_detail_fee_unavailable), info.fee)
+    }
+
+    @Test
+    fun onlyUnreadMemosForTheDisplayedAccountTriggerAWrite() = runTest(dispatcher) {
+        val account = AccountUuid.new(ByteArray(16) { 3 })
+        val received = ReceiveTransaction.Success(
+            TransactionId.new(ByteArray(32) { 2 }), Zatoshi(123_000_000), Instant.EPOCH,
+            1, emptyList(), overview, null, account
+        )
+        val seen = data(received)
+        val unread = seen.metadata.copy(isRead = false)
+        val other = TransactionNoteOwner(AccountUuid.new(ByteArray(16) { 4 }), 0L)
+        state(seen)
+        state(seen.copy(metadata = unread.copy(noteOwner = other)))
+        state(data(received.copy(memoCount = 0)).copy(metadata = unread))
+        coVerify(exactly = 0) { readMemo(any(), any()) }
+        state(seen.copy(metadata = unread))
+        coVerify(exactly = 1) { readMemo(received.id.txIdString(), TransactionNoteOwner(account, 0L)) }
     }
 
     @Test
@@ -566,7 +587,7 @@ class TransactionDetailVMTest {
         }
         val vm = TransactionDetailVM(
             getTransactionDetailById = details,
-            markTxMemoAsRead = mockk(relaxed = true),
+            markTxMemoAsRead = readMemo,
             transactionDetailArgs = TransactionDetailArgs(data.transaction.id.txIdString()),
             copyToClipboard = clipboard,
             navigationRouter = router,
