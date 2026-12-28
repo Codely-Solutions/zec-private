@@ -77794,7 +77794,7 @@ index 09793ccec..d42c017aa 100644
 +        snackbarHostState = snackbarHostState,
 +        onBack = back,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
-index 02df13d1e..d80f3e680 100644
+index 02df13d1e..4ca315f4b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -77809,7 +77809,7 @@ index 02df13d1e..d80f3e680 100644
 -    val isValid: Boolean?
 +    val isValid: Boolean?,
 +    val fiatCurrency: FiatCurrency? = null,
-@@ -27,0 +33,38 @@ data class AmountState(
+@@ -27,0 +33,39 @@ data class AmountState(
 +    internal fun validZecAmount(conversion: FiatCurrencyConversion?): BigDecimal? {
 +        val zec = convertedZecAmount(conversion) ?: return null
 +        return zec.takeIf { isValid == true && it <= BigDecimal(MAX_ZCASH_SUPPLY) }
@@ -77820,10 +77820,11 @@ index 02df13d1e..d80f3e680 100644
 +    // Match the two-decimal fiat preview. Keep the invoice in exact ZEC.
 +    internal fun roundedFiatEstimate(conversion: FiatCurrencyConversion?): BigDecimal? {
 +        if (currency != RequestCurrency.FIAT || conversion == null) return null
-+        val zec = validZecAmount(conversion) ?: return null
-+        val requested = amount.toBigDecimalLocalized()?.setScale(2, RoundingMode.HALF_EVEN)
-+        val estimate = conversion.fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
-+        return estimate.takeIf { requested != null && it < requested }
++        return validZecAmount(conversion)?.let { zec ->
++            val requested = amount.toBigDecimalLocalized()?.setScale(2, RoundingMode.HALF_EVEN)
++            val estimate = conversion.fiatFor(zec).setScale(2, RoundingMode.HALF_EVEN)
++            estimate.takeIf { requested != null && it < requested }
++        }
 +    }
 +
 +    internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =
@@ -77848,11 +77849,11 @@ index 02df13d1e..d80f3e680 100644
 +        }
 +    }
 +
-@@ -47,2 +90 @@ data class AmountState(
+@@ -47,2 +91 @@ data class AmountState(
 -        val priceOfZec = BigDecimal(conversion.priceOfZec)
 -        val fiat = zecAmount.multiply(priceOfZec, MathContext.DECIMAL128)
 +        val fiat = conversion.fiatFor(zecAmount)
-@@ -88,0 +131,7 @@ data class QrCodeState(
+@@ -88,0 +132,7 @@ data class QrCodeState(
 +
 +internal const val MAX_ZCASH_SUPPLY = 21_000_000
 +
