@@ -86818,7 +86818,7 @@ index aaaf70d12..7961e25ee 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-index 3ce660e34..ab7e052f3 100644
+index 3ce660e34..152e25f3b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -86911,7 +86911,7 @@ index 3ce660e34..ab7e052f3 100644
 +                    null -> state.value = ScanValidationState.UNAVAILABLE
 +                    false -> onInvalid()
 +                    true -> Unit
-@@ -67,0 +94,27 @@ internal class ScanZashiAddressVM(
+@@ -67,0 +94,24 @@ internal class ScanZashiAddressVM(
 +        } finally {
 +            mutex.unlock()
 +        }
@@ -86933,13 +86933,10 @@ index 3ce660e34..ab7e052f3 100644
 +            }
 +            // Never drop an amount or memo to turn a failed payment request into a plain address.
 +            is Zip321ParseUriValidation.SingleAddress -> {
-+                if (link == "zcash:" + payment.address) {
-+                    validateAddress(payment.address, origin, current)
-+                }
-+                hasBeenScannedSuccessfully
++                link == "zcash:" + payment.address && validateAddress(payment.address, origin, current)
 +            }
 +            Zip321ParseUriValidation.Invalid -> false
-@@ -69,10 +121,0 @@ internal class ScanZashiAddressVM(
+@@ -69,10 +118,0 @@ internal class ScanZashiAddressVM(
 -
 -    private fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
@@ -86950,16 +86947,16 @@ index 3ce660e34..ab7e052f3 100644
 -    private fun onInvalidScan() {
 -        hasBeenScannedSuccessfully = false
 -        state.update { ScanValidationState.INVALID }
-@@ -81 +124 @@ internal class ScanZashiAddressVM(
+@@ -81 +121 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onAddressScanned(
 +    private suspend fun handleScan(
-@@ -83 +126,4 @@ internal class ScanZashiAddressVM(
+@@ -83 +123,4 @@ internal class ScanZashiAddressVM(
 -        addressValidationResult: AddressType
 +        origin: PaymentReviewOrigin?,
 +        visit: ScreenVisit?,
 +        canDeliver: () -> Boolean,
 +        gift: GiftScreenOrigin?,
-@@ -85,3 +131,17 @@ internal class ScanZashiAddressVM(
+@@ -85,3 +128,17 @@ internal class ScanZashiAddressVM(
 -        state.update { ScanValidationState.VALID }
 -        onAddressScanned(result, addressValidationResult, args)
 -        hasBeenScannedSuccessfully = true
@@ -86980,7 +86977,7 @@ index 3ce660e34..ab7e052f3 100644
 +                else -> validateAddress(result, origin, isCurrent)
 +            }
 +        }.onFailure { if (isCurrent()) state.value = ScanValidationState.UNAVAILABLE }
-@@ -90,7 +150,18 @@ internal class ScanZashiAddressVM(
+@@ -90,12 +147,7 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321SingleAddressScanned(zip321ValidationResult: Zip321ParseUriValidation.SingleAddress) {
 -        val singleAddressValidation =
 -            synchronizerProvider
@@ -86988,6 +86985,11 @@ index 3ce660e34..ab7e052f3 100644
 -                .validateAddress(zip321ValidationResult.address)
 -        if (singleAddressValidation is AddressType.Invalid) {
 -            state.update { ScanValidationState.INVALID }
+-        } else {
+-            state.update { ScanValidationState.VALID }
+-            onAddressScanned(zip321ValidationResult.address, singleAddressValidation, args)
+-        }
+-        hasBeenScannedSuccessfully = true
 +    private suspend fun onGiftCardScanned(link: String, gift: GiftScreenOrigin?, isCurrent: () -> Boolean) {
 +        if (gift == null) return
 +        val permits = { isCurrent() && gift.permits() }
@@ -86995,29 +86997,37 @@ index 3ce660e34..ab7e052f3 100644
 +            state.value = ScanValidationState.VALID
 +            hasBeenScannedSuccessfully = true
 +        }.join()
-+    }
-+
-+    private suspend fun validateAddress(address: String, origin: PaymentReviewOrigin?, isCurrent: () -> Boolean) {
-+        val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
-+        currentCoroutineContext().ensureActive()
-+        if (!isCurrent()) return
-+        if (validation is AddressType.Valid) {
-+            if (onAddressScanned(address, validation, args, origin)) {
-+                state.value = ScanValidationState.VALID
-+                hasBeenScannedSuccessfully = true
-+            }
-@@ -98,2 +169 @@ internal class ScanZashiAddressVM(
--            state.update { ScanValidationState.VALID }
--            onAddressScanned(zip321ValidationResult.address, singleAddressValidation, args)
-+            state.value = ScanValidationState.INVALID
-@@ -101 +170,0 @@ internal class ScanZashiAddressVM(
--        hasBeenScannedSuccessfully = true
-@@ -104,5 +173,13 @@ internal class ScanZashiAddressVM(
+@@ -104,4 +156,19 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 -        zip321Scanned(zip321ValidationResult, args)
 -        hasBeenScannedSuccessfully = true
--    }
++    private suspend fun validateAddress(
++        address: String,
++        origin: PaymentReviewOrigin?,
++        isCurrent: () -> Boolean,
++    ): Boolean {
++        val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
++        currentCoroutineContext().ensureActive()
++        if (!isCurrent()) return false
++        if (validation !is AddressType.Valid) {
++            state.value = ScanValidationState.INVALID
++            return false
++        }
++        if (onAddressScanned(address, validation, args, origin)) {
++            state.value = ScanValidationState.VALID
++            hasBeenScannedSuccessfully = true
++        } else if (isCurrent()) {
++            state.value = ScanValidationState.UNAVAILABLE
++        }
++        return true
+@@ -110,6 +177,21 @@ internal class ScanZashiAddressVM(
+-    fun onScannedError() =
+-        viewModelScope.launch {
+-            mutex.withLock {
+-                if (!hasBeenScannedSuccessfully) {
+-                    state.update { ScanValidationState.INVALID }
+-                }
 +    private suspend fun onZip321Scanned(
 +        zip321ValidationResult: Zip321ParseUriValidation.Valid,
 +        origin: PaymentReviewOrigin?,
@@ -87031,22 +87041,17 @@ index 3ce660e34..ab7e052f3 100644
 +                hasBeenScannedSuccessfully = true
 +                state.value = ScanValidationState.VALID
 +            }
-@@ -110,6 +187,3 @@ internal class ScanZashiAddressVM(
--    fun onScannedError() =
--        viewModelScope.launch {
--            mutex.withLock {
--                if (!hasBeenScannedSuccessfully) {
--                    state.update { ScanValidationState.INVALID }
--                }
++
 +            Delivery.OVERLAY_OPENED -> {
 +                overlayVisit = visit
 +                state.value = ScanValidationState.VALID
-@@ -116,0 +191,2 @@ internal class ScanZashiAddressVM(
++            }
 +
-+            Delivery.REFUSED -> Unit
-@@ -117,0 +194 @@ internal class ScanZashiAddressVM(
++            Delivery.REFUSED -> if (origin?.isCurrent?.invoke() == true && visit?.isCurrent() != false) {
++                state.value = ScanValidationState.UNAVAILABLE
+@@ -117,0 +200 @@ internal class ScanZashiAddressVM(
 +    }
-@@ -119 +196,6 @@ internal class ScanZashiAddressVM(
+@@ -119 +202,6 @@ internal class ScanZashiAddressVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(
 +        result: ImageToQrCodeResult,
@@ -87054,13 +87059,13 @@ index 3ce660e34..ab7e052f3 100644
 +        visit: ScreenVisit? = null,
 +        gift: GiftScreenOrigin? = null,
 +    ) =
-@@ -122 +204 @@ internal class ScanZashiAddressVM(
+@@ -122 +210 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan(visit)) {
-@@ -125 +207 @@ internal class ScanZashiAddressVM(
+@@ -125 +213 @@ internal class ScanZashiAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, origin, visit, { true }, gift)
-@@ -140 +222 @@ internal class ScanZashiAddressVM(
+@@ -140 +228 @@ internal class ScanZashiAddressVM(
 -        }
 +        }.also { visit?.cancelOnEnd(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
@@ -137077,10 +137082,10 @@ index 000000000..dab801c9c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
 new file mode 100644
-index 000000000..0fd85dd2e
+index 000000000..e133b40ff
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,434 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.navigation.NavBackStackEntry
@@ -137221,8 +137226,8 @@ index 000000000..0fd85dd2e
 +        }
 +        val from = origin(original)
 +        val args = ScanArgs(ScanFlow.SEND, true, "send")
-+        val address = mockk<co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase>()
-+        coEvery { address("recipient", type, args, from) } returns true
++        val drafts = mockk<PrefillSendUseCase>(relaxed = true)
++        val address = co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase(navigation, drafts, mockk())
 +        val scanner = ScanZashiAddressVM(
 +            args, mockk { coEvery { getSynchronizer() } returns engine }, parser, address, mockk(), mockk(),
 +        )
@@ -137234,12 +137239,21 @@ index 000000000..0fd85dd2e
 +        paste("zcash:recipient?memo=YWJj")
 +        paste("zcash:other")
 +        assertEquals(3, invalid)
-+        io.mockk.coVerify(exactly = 0) { address(any(), any(), any(), any()) }
-+        paste("zcash:recipient")
++        assertEquals(false, command.isCaptured)
++        val first = scanner.pastePayment(from, original, { "zcash:recipient" }) { invalid++ }
++        runCurrent()
++        val expired = pendingDelivery()
++        first.join()
++        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
++        assertNull(expired.resolve(scannerEntry))
++        val retry = scanner.pastePayment(from, original, { "zcash:recipient" }) { invalid++ }
++        runCurrent()
++        assertIs<NavigationCommand.Back>(pendingDelivery().resolve(scannerEntry))
++        retry.join()
 +        paste("zcash:recipient")
 +        assertEquals(3, invalid)
 +        assertEquals(ScanValidationState.VALID, scanner.state.value)
-+        io.mockk.coVerify(exactly = 1) { address("recipient", type, args, from) }
++        io.mockk.verify(exactly = 1) { drafts.request("send", null, PrefillSendData.FromAddressScan("recipient")) }
 +    }
 +
 +    @Test

@@ -138,8 +138,8 @@ class ScanPaymentOverlayTest {
         }
         val from = origin(original)
         val args = ScanArgs(ScanFlow.SEND, true, "send")
-        val address = mockk<co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase>()
-        coEvery { address("recipient", type, args, from) } returns true
+        val drafts = mockk<PrefillSendUseCase>(relaxed = true)
+        val address = co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase(navigation, drafts, mockk())
         val scanner = ScanZashiAddressVM(
             args, mockk { coEvery { getSynchronizer() } returns engine }, parser, address, mockk(), mockk(),
         )
@@ -151,12 +151,21 @@ class ScanPaymentOverlayTest {
         paste("zcash:recipient?memo=YWJj")
         paste("zcash:other")
         assertEquals(3, invalid)
-        io.mockk.coVerify(exactly = 0) { address(any(), any(), any(), any()) }
-        paste("zcash:recipient")
+        assertEquals(false, command.isCaptured)
+        val first = scanner.pastePayment(from, original, { "zcash:recipient" }) { invalid++ }
+        runCurrent()
+        val expired = pendingDelivery()
+        first.join()
+        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
+        assertNull(expired.resolve(scannerEntry))
+        val retry = scanner.pastePayment(from, original, { "zcash:recipient" }) { invalid++ }
+        runCurrent()
+        assertIs<NavigationCommand.Back>(pendingDelivery().resolve(scannerEntry))
+        retry.join()
         paste("zcash:recipient")
         assertEquals(3, invalid)
         assertEquals(ScanValidationState.VALID, scanner.state.value)
-        io.mockk.coVerify(exactly = 1) { address("recipient", type, args, from) }
+        io.mockk.verify(exactly = 1) { drafts.request("send", null, PrefillSendData.FromAddressScan("recipient")) }
     }
 
     @Test

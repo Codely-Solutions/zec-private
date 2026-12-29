@@ -112,10 +112,7 @@ internal class ScanZashiAddressVM(
             }
             // Never drop an amount or memo to turn a failed payment request into a plain address.
             is Zip321ParseUriValidation.SingleAddress -> {
-                if (link == "zcash:" + payment.address) {
-                    validateAddress(payment.address, origin, current)
-                }
-                hasBeenScannedSuccessfully
+                link == "zcash:" + payment.address && validateAddress(payment.address, origin, current)
             }
             Zip321ParseUriValidation.Invalid -> false
         }
@@ -156,18 +153,25 @@ internal class ScanZashiAddressVM(
         }.join()
     }
 
-    private suspend fun validateAddress(address: String, origin: PaymentReviewOrigin?, isCurrent: () -> Boolean) {
+    private suspend fun validateAddress(
+        address: String,
+        origin: PaymentReviewOrigin?,
+        isCurrent: () -> Boolean,
+    ): Boolean {
         val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
         currentCoroutineContext().ensureActive()
-        if (!isCurrent()) return
-        if (validation is AddressType.Valid) {
-            if (onAddressScanned(address, validation, args, origin)) {
-                state.value = ScanValidationState.VALID
-                hasBeenScannedSuccessfully = true
-            }
-        } else {
+        if (!isCurrent()) return false
+        if (validation !is AddressType.Valid) {
             state.value = ScanValidationState.INVALID
+            return false
         }
+        if (onAddressScanned(address, validation, args, origin)) {
+            state.value = ScanValidationState.VALID
+            hasBeenScannedSuccessfully = true
+        } else if (isCurrent()) {
+            state.value = ScanValidationState.UNAVAILABLE
+        }
+        return true
     }
 
     private suspend fun onZip321Scanned(
@@ -189,7 +193,9 @@ internal class ScanZashiAddressVM(
                 state.value = ScanValidationState.VALID
             }
 
-            Delivery.REFUSED -> Unit
+            Delivery.REFUSED -> if (origin?.isCurrent?.invoke() == true && visit?.isCurrent() != false) {
+                state.value = ScanValidationState.UNAVAILABLE
+            }
         }
     }
 
