@@ -112,6 +112,23 @@ class RestoreNavigationScreensTest {
     }
 
     @Test
+    fun returningToRecoveryRequiresAnExplicitTapBeforeShowingWords() {
+        install()
+        val next = pasteAndAwaitNext()
+        compose.onNodeWithText(next).performClick()
+        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).assertIsDisplayed()
+        compose.runOnIdle { controller.popBackStack() }
+        val show = RuntimeEnvironment.getApplication().getString(R.string.restore_show_words)
+        compose.onNodeWithText(show).assertIsDisplayed()
+        compose.onNodeWithTag(RestoreSeedTag.SEED_WORD_TEXT_FIELD).assertDoesNotExist()
+        compose.onNodeWithTag(RestoreSeedTag.AUTOCOMPLETE_LAYOUT).assertDoesNotExist()
+        compose.onNodeWithText(next).assertDoesNotExist()
+        compose.onNodeWithText(show).performClick()
+        awaitSeedEntry()
+        compose.onNodeWithText(next).assertIsDisplayed()
+    }
+
+    @Test
     fun lostRestoreSessionClearsTheDraftAndReturnsToSeedAboveOnboarding() {
         install()
         val next = pasteAndAwaitNext()

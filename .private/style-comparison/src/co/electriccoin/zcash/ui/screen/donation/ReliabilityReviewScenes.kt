@@ -152,14 +152,16 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 onScanClick = {}, onBack = {}, walletRoutesAllowed = screen == "payment-link",
             )
         )
-        "restore-ready", "restore-width", "reliability-restore-blank", "reliability-restore-paste-error",
-        "reliability-restore-word" -> RestoreSeedView(
-            state = RestoreSeedState(
+        "restore-covered", "restore-ready", "restore-width",
+        "reliability-restore-blank", "reliability-restore-paste-error",
+        "reliability-restore-word" -> {
+            val covered = remember(screen) { androidx.compose.runtime.mutableStateOf(screen == "restore-covered") }
+            val state = RestoreSeedState(
                 seed = SeedTextFieldState((1..24).map {
                     SeedWordTextFieldState(
                         innerState = SeedWordInnerTextFieldState(
                             when {
-                                screen == "restore-ready" -> "wideword"
+                                screen == "restore-ready" || screen == "restore-covered" -> "wideword"
                                 screen == "restore-width" && it in setOf(1, 10, 24) -> "wideword"
                                 else -> ""
                             },
@@ -170,7 +172,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 }),
                 onBack = {},
                 dialogButton = IconButtonState(R.drawable.ic_help) {},
-                nextButton = if (screen == "restore-ready") {
+                nextButton = if (screen == "restore-ready" || screen == "restore-covered") {
                     ButtonState(text = stringRes(R.string.general_next), onClick = {})
                 } else null,
                 pasteButton = ButtonState(
@@ -178,9 +180,10 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 ),
                 isPhraseError = screen == "reliability-restore-word",
                 isPasteError = screen == "reliability-restore-paste-error"
-            ),
-            suggestionsState = RestoreSeedSuggestionsState(isVisible = false, suggestions = emptyList())
-        )
+            )
+            if (covered.value) CoveredRecoveryWords(state) { covered.value = false }
+            else RestoreSeedView(state, RestoreSeedSuggestionsState(isVisible = false, suggestions = emptyList()))
+        }
         "reliability-balance-pending", "reliability-balance-remainder" -> {
             val account = remember(screen) {
                 originalAccount.copy(

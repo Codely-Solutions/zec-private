@@ -138,6 +138,32 @@ fun RestoreSeedView(
 }
 
 @Composable
+fun CoveredRecoveryWords(state: RestoreSeedState, onShow: () -> Unit) {
+    BlankBgScaffold(topBar = { AppBar(state) }) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).scaffoldPadding(padding)
+        ) {
+            Text(
+                text = stringResource(R.string.restore_hidden_title),
+                style = ZashiTypography.header6,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.restore_hidden_detail),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(Modifier.height(20.dp))
+            ZashiButton(
+                state = ButtonState(text = stringRes(R.string.restore_show_words), onClick = onShow),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun Content(
     state: RestoreSeedState,
     handle: SeedTextFieldHandle,

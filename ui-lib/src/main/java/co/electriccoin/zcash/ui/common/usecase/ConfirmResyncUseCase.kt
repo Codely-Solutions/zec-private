@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class ConfirmResyncUseCase(
@@ -34,18 +36,19 @@ class ConfirmResyncUseCase(
             val actual = checkNotNull(synchronizer.rewindToNearestHeight(blockHeight)) { "Wallet rewind failed" }
             val coversRequest = actual.value <= blockHeight.value
             // Completion uses the same write lock. Retire the engine before it can clear RESYNCING.
-            access.write(owner) {
-                check(current()) { "Wallet changed during rewind" }
-                withContext(NonCancellable) {
+            withContext(NonCancellable) {
+                access.write(owner) {
+                    check(current()) { "Wallet changed during rewind" }
                     synchronizerProvider.resetSynchronizer()
                     if (coversRequest) {
                         walletRestoringStateProvider.store(WalletRestoringState.RESYNCING)
                         isKeepScreenOnDuringRestoreProvider.clear()
                     }
+                    coversRequest
                 }
-                coversRequest
             }
         }
+        currentCoroutineContext().ensureActive()
         check(covered != null && access.permits(owner)) { "Wallet changed during rewind" }
         if (!covered) return false
         navigationRouter.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC))

@@ -4,4 +4,7 @@
     <string name="recovery_copy_birthday">Copiar altura de creación de la billetera</string>
     <string name="recovery_copy_notice">Quien tenga tu frase de recuperación puede gastar tus fondos. Otras apps podrían leer el portapapeles. Intentamos borrar la copia tras 60 segundos si la billetera está abierta.</string>
     <string name="recovery_copy_failed">No se pudo copiar. Mantén la app abierta e inténtalo de nuevo.</string>
+    <string name="restore_hidden_title">Palabras de recuperación ocultas</string>
+    <string name="restore_hidden_detail">Tus palabras siguen aquí. Antes de continuar, asegúrate de que nadie pueda ver la pantalla.</string>
+    <string name="restore_show_words">Mostrar palabras</string>
 </resources>

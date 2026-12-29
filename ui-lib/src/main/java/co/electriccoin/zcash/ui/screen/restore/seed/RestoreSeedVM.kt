@@ -41,6 +41,7 @@ class RestoreSeedVM(
 ) : ViewModel() {
     internal val fieldPaste = FieldPaste()
     internal val restoreSession = RestoreSession()
+    internal val covered = androidx.compose.runtime.mutableStateOf(false)
 
     init {
         addCloseable(AutoCloseable { restoreSession.clear() })
@@ -140,7 +141,13 @@ class RestoreSeedVM(
             ).takeIf { accepted }
     )
 
+    internal fun coverDraft() {
+        fieldPaste.onRead(null)
+        covered.value = seedWords.value.any { it.innerState.value.isNotEmpty() }
+    }
+
     internal fun discardDraft() {
+        covered.value = false
         fieldPaste.onRead(null)
         restoreSession.clear()
         pasteError.value = false
@@ -160,7 +167,7 @@ class RestoreSeedVM(
 
     private fun onNextClicked() {
         viewModelScope.launch {
-            if (pasteError.value) return@launch
+            if (covered.value || pasteError.value) return@launch
             val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
             navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
@@ -170,6 +177,7 @@ class RestoreSeedVM(
         index: Int,
         state: SeedWordInnerTextFieldState
     ) {
+        if (covered.value) return
         val pasted = fieldPaste.take(state.value)
         if (state.value.trim().any { it.isWhitespace() }) {
             if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
@@ -179,6 +187,7 @@ class RestoreSeedVM(
     }
 
     private fun onPasteClicked() {
+        if (covered.value) return
         fieldPaste.onRead(null)
         val paste = readClipboardText()
         if (pasteSeed(paste?.text.orEmpty())) paste?.owner?.let { clearClipboard(it) }

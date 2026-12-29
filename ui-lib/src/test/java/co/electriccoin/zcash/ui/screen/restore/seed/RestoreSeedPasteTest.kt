@@ -60,6 +60,25 @@ class RestoreSeedPasteTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun pausingWithAPartialDraftPreventsStalePasteAndEdits() = runVmTest {
+        val vm = vm()
+        val initial = vm.state.first { it != null }!!
+        vm.coverDraft()
+        assertEquals(false, vm.covered.value)
+        val field = initial.seed.values.first()
+        field.onValueChange(SeedWordInnerTextFieldState("manual"))
+        vm.coverDraft()
+        assertEquals(true, vm.covered.value)
+        initial.pasteButton!!.onClick()
+        field.onValueChange(SeedWordInnerTextFieldState("changed"))
+        verify(exactly = 0) { readClipboard() }
+        val draft = vm.state.first { it?.seed?.values?.first()?.innerState?.value?.isNotEmpty() == true }
+        assertEquals("manual", draft?.seed?.values?.first()?.innerState?.value)
+        vm.discardDraft()
+        assertEquals(false, vm.covered.value)
+    }
+
+    @Test
     fun wholePhraseFieldPasteWorksInRelease() = runVmTest {
         val vm = vm()
         val initial = vm.state.first { it != null }!!

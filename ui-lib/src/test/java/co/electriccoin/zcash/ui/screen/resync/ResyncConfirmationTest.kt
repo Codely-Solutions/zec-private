@@ -37,6 +37,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -45,6 +46,41 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResyncConfirmationTest {
+    @Test
+    fun leavingWhileAnotherWriteFinishesCannotAbandonAnAcceptedRewind() = runTest {
+        val requested = BlockHeight.new(100)
+        val tip = BlockHeight.new(102)
+        for (actual in listOf(requested, tip)) {
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val provider = mockk<SynchronizerProvider>(relaxed = true)
+            val state = mockk<WalletRestoringStateProvider>(relaxed = true)
+            val keep = mockk<IsKeepScreenOnDuringRestoreProvider>(relaxed = true)
+            val engine = mockk<Synchronizer> {
+                every { fullyScannedHeight } returns MutableStateFlow(tip)
+                coEvery { rewindToNearestHeight(requested) } returns actual
+            }
+            coEvery { provider.getSynchronizer() } returns engine
+            every { provider.isCurrentSynchronizer(engine) } returns true
+            val access = WalletWriteAccess()
+            val confirm = ConfirmResyncUseCase(provider, keep, state, router, access)
+            val writer = launch { access.write<Unit>(access.token()) { awaitCancellation() } }
+            runCurrent()
+            val caller = launch { confirm(requested) }
+            runCurrent()
+            coVerify(exactly = 1) { engine.rewindToNearestHeight(requested) }
+            verify(exactly = 0) { provider.resetSynchronizer() }
+            caller.cancel()
+            runCurrent()
+            writer.cancelAndJoin()
+            caller.join()
+            verify(exactly = 1) { provider.resetSynchronizer() }
+            val changes = if (actual == requested) 1 else 0
+            coVerify(exactly = changes) { state.store(WalletRestoringState.RESYNCING) }
+            coVerify(exactly = changes) { keep.clear() }
+            verify(exactly = 0) { router.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC)) }
+        }
+    }
+
     @Test
     fun failedRewindLeavesStateAloneAndAValidNearestHeightAllowsRetry() = runTest {
         val router = mockk<NavigationRouter>(relaxed = true)
