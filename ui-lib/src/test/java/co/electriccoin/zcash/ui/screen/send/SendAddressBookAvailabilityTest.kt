@@ -87,6 +87,29 @@ class SendAddressBookAvailabilityTest {
     }
 
     @Test
+    fun publicMemoNeedsAnExplicitDiscardBeforeReview() {
+        var memo by mutableStateOf(MemoState.new("reference"))
+        val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }
+        compose.setContent {
+            ZcashTheme {
+                Column {
+                    co.electriccoin.zcash.ui.screen.send.view.PublicMemoConflict { memo = MemoState.new("") }
+                    SendButton(
+                        AmountState.Valid(stringRes("1"), stringRes(""), AmountField.ZEC, Zatoshi(100000000)),
+                        memo,
+                        {},
+                        RecipientAddressState("recipient", AddressType.Transparent),
+                        wallet,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsNotEnabled()
+        compose.onNodeWithText("Discard memo").performClick()
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsEnabled()
+    }
+
+    @Test
     fun pqRecipientShowsMinimumAndPublicPaymentNotice() {
         var value by mutableStateOf(56L)
         val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }

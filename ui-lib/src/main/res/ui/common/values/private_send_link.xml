@@ -5,4 +5,5 @@
     <string name="send_link_conflict">Clear the amount and message to use this link, or enter an address instead.</string>
     <string name="send_address_only">Use a Zcash address here. Open a new payment to use a link.</string>
     <string name="send_link_clear">Clear amount and message</string>
+    <string name="send_public_memo_conflict">This address cannot receive your memo. Use a shielded address or discard the memo to continue.</string>
 </resources>

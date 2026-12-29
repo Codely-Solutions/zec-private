@@ -13,11 +13,14 @@ class SendMemoReviewTest {
     private val tooLong = MemoState.new("x".repeat(513))
 
     @Test
-    fun publicRecipientsIgnoreHiddenMemosAndRequireAPositiveAmount() {
+    fun publicRecipientsRequireExplicitDiscardAndPositiveAmount() {
         for (type in listOf(AddressType.Tex, AddressType.Transparent)) {
-            assertEquals("", type.memoForReview(Zatoshi(1), memo))
-            assertEquals("", type.memoForReview(Zatoshi(1), tooLong))
-            assertNull(type.memoForReview(Zatoshi(0), memo))
+            for (draft in listOf(memo, tooLong, MemoState.TooLong("", 600))) {
+                assertNull(type.memoForReview(Zatoshi(1), draft))
+            }
+            val empty = MemoState.new("")
+            assertEquals("", type.memoForReview(Zatoshi(1), empty))
+            assertNull(type.memoForReview(Zatoshi(0), empty))
         }
     }
 

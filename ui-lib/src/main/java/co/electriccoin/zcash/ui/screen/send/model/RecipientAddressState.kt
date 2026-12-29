@@ -25,12 +25,12 @@ internal val AddressType?.isPublicRecipient: Boolean
 internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): String? =
     when {
         this !is AddressType.Valid || amount == null -> null
-        isPublicRecipient -> if (amount.value > 0L) "" else null
+        isPublicRecipient -> if (amount.value > 0L && !memo.hasDraft) "" else null
         else -> (memo as? MemoState.Correct)?.text
     }
 
 internal fun RecipientAddressState.maxMemo(memo: MemoState): String? = when {
     paymentType !is AddressType.Valid -> null
-    paymentType.isPublicRecipient -> ""
+    paymentType.isPublicRecipient -> "".takeUnless { memo.hasDraft }
     else -> (memo as? MemoState.Correct)?.text
 }

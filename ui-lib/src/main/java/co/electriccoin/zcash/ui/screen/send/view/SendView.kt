@@ -91,6 +91,7 @@ import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.roundedFiatEstimate
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.hasDraft
 import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
@@ -264,9 +265,6 @@ private fun SendForm(
 
         Spacer(24.dp)
 
-        // TODO [#1256]: Consider Send.Form TextFields scrolling
-        // TODO [#1256]: https://github.com/Electric-Coin-Company/zashi-android/issues/1256
-
         SendFormAddressTextField(
             hasCameraFeature = hasCameraFeature,
             onQrScannerOpen = onQrScannerOpen,
@@ -314,11 +312,15 @@ private fun SendForm(
 
         Spacer(Modifier.size(ZcashTheme.dimens.spacingDefault))
 
-        SendFormMemoTextField(
-            memoState = memoState,
-            setMemoState = setMemoState,
-            isMemoFieldAvailable = isMemoFieldAvailable,
-        )
+        if (recipientAddressState.paymentType.isPublicRecipient && memoState.hasDraft) {
+            PublicMemoConflict { setMemoState(MemoState.new("")) }
+        } else {
+            SendFormMemoTextField(
+                memoState = memoState,
+                setMemoState = setMemoState,
+                isMemoFieldAvailable = isMemoFieldAvailable,
+            )
+        }
 
         Spacer(
             modifier =
@@ -342,8 +344,20 @@ private fun SendForm(
     }
 }
 
+@Composable
+internal fun PublicMemoConflict(discard: () -> Unit) {
+    Text(
+        text = stringResource(R.string.send_public_memo_conflict),
+        color = ZashiColors.Text.textPrimary,
+        style = ZashiTypography.textSm,
+    )
+    ZashiTextButton(onClick = discard, enabled = true) {
+        Text(stringResource(R.string.send_memo_discard))
+    }
+}
+
 private fun AmountState.readyForLink(memo: MemoState) =
-    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty() && !memo.needsReplacement
+    value.isEmpty() && fiatValue.isEmpty() && !memo.hasDraft
 
 @Composable
 internal fun PaymentLinkAction(
@@ -436,7 +450,8 @@ fun SendButton(
     ZashiButton(
         onClick = {
             scope.launch {
-                if (!sendButtonEnabled || preparing || amount == null || reviewMemo == null) return@launch
+                if (!sendButtonEnabled || preparing) return@launch
+                if (amount == null || reviewMemo == null) return@launch
                 val destination = recipientAddressState.destination() ?: return@launch
                 onCreateZecSend(ZecSend(destination, amount, Memo(reviewMemo), null))
             }

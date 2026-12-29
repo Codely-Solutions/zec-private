@@ -5,4 +5,5 @@
     <string name="send_link_conflict">Borra el importe y el mensaje para usar este enlace o introduce una dirección.</string>
     <string name="send_address_only">Usa una dirección de Zcash aquí. Para usar un enlace, inicia otro pago.</string>
     <string name="send_link_clear">Borrar importe y mensaje</string>
+    <string name="send_public_memo_conflict">Esta dirección no admite memos. Usa una dirección blindada o descarta el memo para continuar.</string>
 </resources>

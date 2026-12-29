@@ -121,7 +121,7 @@ class SendViewModelLedgerTest {
     }
 
     @Test
-    fun maxIsBoundToTheRenderedFormAndDropsHiddenMemo() = runTest {
+    fun maxRequiresAnEmptyPublicMemoAndTheRenderedForm() = runTest {
         val proposal = mockk<CreateProposalUseCase>()
         val captured = io.mockk.slot<PaymentReviewOrigin>()
         val draft = io.mockk.slot<PaymentDraft>()
@@ -135,7 +135,10 @@ class SendViewModelLedgerTest {
         val rendered = vm.formRevision
         val oversized = MemoState.TooLong("x".repeat(513), 513)
         assertEquals(null, RecipientAddressState.new("shielded", AddressType.Unified).maxMemo(oversized))
-        fun tap() = vm.reviewShieldedMax(recipient, oversized, origin, rendered, { mockk() }) {}
+        vm.reviewShieldedMax(recipient, oversized, origin, rendered, { mockk() }) {}
+        runCurrent()
+        coVerify(exactly = 0) { proposal.open(any(), any()) }
+        fun tap() = vm.reviewShieldedMax(recipient, MemoState.new(""), origin, rendered, { mockk() }) {}
         tap()
         tap()
         runCurrent()

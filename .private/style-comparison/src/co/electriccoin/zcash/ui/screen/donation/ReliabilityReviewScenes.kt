@@ -250,23 +250,24 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "send-link", "send-link-busy", "send-link-conflict", "send-link-empty", "reliability-max" -> Send(
+        "send-public-memo", "send-link", "send-link-busy", "send-link-conflict", "send-link-empty", "reliability-max" -> Send(
             balanceWidgetState = BalanceWidgetState(true, Zatoshi(500000L), null, ExchangeRateState.OptedOut),
             sendStage = if (screen == "send-link-busy") SendStage.Proposing else SendStage.Form,
             onCreateZecSend = {}, onBack = {}, onQrScannerOpen = {},
             hasCameraFeature = true,
             recipientAddressState = when (screen) {
+                "send-public-memo" -> RecipientAddressState.new("t1example", AddressType.Transparent)
                 "send-link-empty" -> RecipientAddressState.new("")
                 "reliability-max" -> RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified)
                 else -> RecipientAddressState.new("zcash:example?amount=0.1")
             },
             onRecipientAddressChange = {}, setAmountState = {},
             amountState = AmountState.newFromZec("", "", false, ExchangeRateState.OptedOut),
-            setMemoState = {}, memoState = MemoState.new(if (screen == "send-link-conflict") "draft" else ""),
+            setMemoState = {}, memoState = MemoState.new(if (screen in listOf("send-link-conflict", "send-public-memo")) "draft" else ""),
             selectedAccount = originalAccount, onReviewLink = {},
             exchangeRateState = ExchangeRateState.OptedOut,
             sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
-            zashiMainTopAppBarState = null, onReviewMax = {}
+            zashiMainTopAppBarState = null, onReviewMax = if (screen == "send-public-memo") null else ({})
         )
         "reliability-public", "reliability-pq" -> ReviewTransactionView(
             ReviewTransactionState(

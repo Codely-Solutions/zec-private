@@ -71,3 +71,4 @@ sealed class MemoState(
 }
 
 internal val MemoState.needsReplacement get() = this is MemoState.TooLong && text.isEmpty()
+internal val MemoState.hasDraft get() = text.isNotEmpty() || needsReplacement
