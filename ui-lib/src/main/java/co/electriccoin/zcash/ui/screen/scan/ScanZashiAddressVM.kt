@@ -40,20 +40,15 @@ internal class ScanZashiAddressVM(
 
     fun onVisit(visit: ScreenVisit) =
         viewModelScope.launch {
-            mutex.withLock { clearOverlayFeedbackOnReturn(visit) }
+            mutex.withLock { acceptsScan(visit) }
         }
-
-    private fun clearOverlayFeedbackOnReturn(visit: ScreenVisit?) {
-        val shownDuring = overlayVisit ?: return
-        if (visit?.isCurrent() == true && visit !== shownDuring) {
-            overlayVisit = null
-            state.value = ScanValidationState.NONE
-        }
-    }
 
     private fun acceptsScan(visit: ScreenVisit?): Boolean {
         if (visit?.isCurrent() == false) return false
-        clearOverlayFeedbackOnReturn(visit)
+        if (visit != null && overlayVisit != null && visit !== overlayVisit) {
+            overlayVisit = null
+            state.value = ScanValidationState.NONE
+        }
         return !hasBeenScannedSuccessfully && overlayVisit == null
     }
 
@@ -85,19 +80,39 @@ internal class ScanZashiAddressVM(
         try {
             if (acceptsScan(visit) && origin.isCurrent()) {
                 val link = readLink()
-                val payment = link?.let { runCatchingRecoverable { zip321ParseUriValidationUseCase(it) }.getOrNull() }
-                currentCoroutineContext().ensureActive()
-                if (visit.isCurrent() && origin.isCurrent()) {
-                    if (payment is Zip321ParseUriValidation.Valid) {
-                        runCatchingRecoverable { onZip321Scanned(payment, origin, visit) }
-                            .onFailure { if (origin.isCurrent()) onInvalid() }
-                    } else {
-                        onInvalid()
-                    }
-                }
+                val current = { visit.isCurrent() && origin.isCurrent() }
+                val handled = runCatchingRecoverable {
+                    link != null && acceptPaste(link, origin, visit, current)
+                }.getOrDefault(false)
+                if (!handled && current()) onInvalid()
             }
         } finally {
             mutex.unlock()
+        }
+    }
+
+    private suspend fun acceptPaste(
+        link: String,
+        origin: PaymentReviewOrigin,
+        visit: ScreenVisit,
+        current: () -> Boolean,
+    ): Boolean {
+        val payment = zip321ParseUriValidationUseCase(link)
+        currentCoroutineContext().ensureActive()
+        if (!current()) return false
+        return when (payment) {
+            is Zip321ParseUriValidation.Valid -> {
+                onZip321Scanned(payment, origin, visit)
+                true
+            }
+            // Never drop an amount or memo to turn a failed payment request into a plain address.
+            is Zip321ParseUriValidation.SingleAddress -> {
+                if (link == "zcash:" + payment.address) {
+                    validateAddress(payment.address, origin, current)
+                }
+                hasBeenScannedSuccessfully
+            }
+            Zip321ParseUriValidation.Invalid -> false
         }
     }
 

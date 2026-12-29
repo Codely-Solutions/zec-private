@@ -128,6 +128,38 @@ class ScanPaymentOverlayTest {
     }
 
     @Test
+    fun pasteAcceptsAnAddressOnlyLinkWithoutDroppingOtherRequestFields() = runTest(dispatcher) {
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(any()) } returns Zip321ParseUriValidation.SingleAddress("recipient")
+        }
+        val type = cash.z.ecc.android.sdk.type.AddressType.Unified
+        val engine = mockk<cash.z.ecc.android.sdk.Synchronizer> {
+            coEvery { validateAddress("recipient") } returns type
+        }
+        val from = origin(original)
+        val args = ScanArgs(ScanFlow.SEND, true, "send")
+        val address = mockk<co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase>()
+        coEvery { address("recipient", type, args, from) } returns true
+        val scanner = ScanZashiAddressVM(
+            args, mockk { coEvery { getSynchronizer() } returns engine }, parser, address, mockk(), mockk(),
+        )
+        var invalid = 0
+        suspend fun paste(link: String) {
+            scanner.pastePayment(from, original, { link }) { invalid++ }.join()
+        }
+        paste("zcash:recipient?amount=1")
+        paste("zcash:recipient?memo=YWJj")
+        paste("zcash:other")
+        assertEquals(3, invalid)
+        io.mockk.coVerify(exactly = 0) { address(any(), any(), any(), any()) }
+        paste("zcash:recipient")
+        paste("zcash:recipient")
+        assertEquals(3, invalid)
+        assertEquals(ScanValidationState.VALID, scanner.state.value)
+        io.mockk.coVerify(exactly = 1) { address("recipient", type, args, from) }
+    }
+
+    @Test
     fun pasteRequiresAnActivePaymentRouteAndPreservesTheSameReview() = runTest(dispatcher) {
         assertEquals(false, ScanArgs(ScanFlow.ADDRESS_BOOK).acceptsPaymentLink)
         assertEquals(false, ScanArgs(ScanFlow.SEND, false, "send").acceptsPaymentLink)
