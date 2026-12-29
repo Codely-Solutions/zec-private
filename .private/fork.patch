@@ -75301,10 +75301,10 @@ index 000000000..ee2f64c76
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt
 new file mode 100644
-index 000000000..31a6432f2
+index 000000000..f625185d5
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,73 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -75331,7 +75331,6 @@ index 000000000..31a6432f2
 +        prepare: (File) -> (() -> Unit),
 +    ): Boolean {
 +        val allowed = { wallet.permits(token) && current() }
-+        if (!allowed()) return false
 +        val original = wallet.write(token) {
 +            withContext(Dispatchers.IO) { if (allowed()) source() else null }
 +        } ?: return false

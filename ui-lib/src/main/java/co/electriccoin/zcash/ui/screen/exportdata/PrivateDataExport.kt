@@ -24,7 +24,6 @@ internal class PrivateDataExport(
         prepare: (File) -> (() -> Unit),
     ): Boolean {
         val allowed = { wallet.permits(token) && current() }
-        if (!allowed()) return false
         val original = wallet.write(token) {
             withContext(Dispatchers.IO) { if (allowed()) source() else null }
         } ?: return false
