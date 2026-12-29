@@ -373,6 +373,7 @@ class MigrationTransferInvalidVMTest {
         val accountDataSource = mockk<AccountDataSource> {
             every { allAccounts } returns MutableStateFlow(listOf(walletAccount))
             every { selectionRevision } returns 0L
+            every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
             coEvery { isCommittedSelection(walletAccount) } returns true
         }
         val sdkLookup = mockk<GetOrchardMigrationSdkUseCase> {

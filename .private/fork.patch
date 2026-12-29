@@ -17264,7 +17264,7 @@ index 000000000..e9278ef4e
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
-index 60f75827b..c7c152089 100644
+index 60f75827b..115774582 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.AttentionReason
@@ -17424,7 +17424,7 @@ index 60f75827b..c7c152089 100644
 +        transport: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(relaxed = true),
 @@ -243,0 +370 @@ class MigrationTransferInvalidVMTest {
 +                every { isSelected } returns true
-@@ -245,3 +372,13 @@ class MigrationTransferInvalidVMTest {
+@@ -245,3 +372,14 @@ class MigrationTransferInvalidVMTest {
 -        val getSelectedWalletAccount =
 -            mockk<GetSelectedWalletAccountUseCase> {
 -                coEvery { this@mockk() } returns walletAccount
@@ -17432,6 +17432,7 @@ index 60f75827b..c7c152089 100644
 +        val accountDataSource = mockk<AccountDataSource> {
 +            every { allAccounts } returns MutableStateFlow(listOf(walletAccount))
 +            every { selectionRevision } returns 0L
++            every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
 +            coEvery { isCommittedSelection(walletAccount) } returns true
 +        }
 +        val sdkLookup = mockk<GetOrchardMigrationSdkUseCase> {
@@ -17441,15 +17442,15 @@ index 60f75827b..c7c152089 100644
 +        val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +            coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
 +                firstArg<suspend () -> MigrationRestartOutcome?>()()
-@@ -248,0 +386 @@ class MigrationTransferInvalidVMTest {
+@@ -248,0 +387 @@ class MigrationTransferInvalidVMTest {
 +        }
-@@ -250,2 +388,3 @@ class MigrationTransferInvalidVMTest {
+@@ -250,2 +389,3 @@ class MigrationTransferInvalidVMTest {
 -            getOrchardMigrationSdk = getOrchardMigrationSdk,
 -            getSelectedWalletAccount = getSelectedWalletAccount,
 +            chooseTransport = transport,
 +            getOrchardMigrationSdk = sdkLookup,
 +            writes = MigrationWalletWrites(accountDataSource, sdkLookup, walletWrites, drive),
-@@ -254 +393 @@ class MigrationTransferInvalidVMTest {
+@@ -254 +394 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { this@mockk(owner) } returns snapshot
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneNavigationTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneNavigationTest.kt
