@@ -335,8 +335,8 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
         private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
-        // Error destinations now include an opaque token, which changes their Navigation IDs.
-        private const val NAVIGATION_STATE_VERSION = 4
+        // The scheduled migration walkthrough now takes an account ID, changing its Navigation ID.
+        private const val NAVIGATION_STATE_VERSION = 5
 
         internal fun stampNavigationState(state: Bundle) {
             state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)

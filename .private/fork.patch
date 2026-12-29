@@ -46024,7 +46024,7 @@ index 000000000..e61e0729f
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
-index 048340e48..fdcd4fb69 100644
+index 048340e48..3ec6bfef1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 @@ -9,0 +10 @@ import android.os.Bundle
@@ -46127,8 +46127,8 @@ index 048340e48..fdcd4fb69 100644
 @@ -335,0 +336,12 @@ class MainActivity : FragmentActivity() {
 +        private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
 +        private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
-+        // Error destinations now include an opaque token, which changes their Navigation IDs.
-+        private const val NAVIGATION_STATE_VERSION = 4
++        // The scheduled migration walkthrough now takes an account ID, changing its Navigation ID.
++        private const val NAVIGATION_STATE_VERSION = 5
 +
 +        internal fun stampNavigationState(state: Bundle) {
 +            state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)
@@ -100381,10 +100381,10 @@ index 000000000..2cacbeb71
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
 new file mode 100644
-index 000000000..4f41b05e7
+index 000000000..07ea3c036
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,158 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
@@ -100516,6 +100516,8 @@ index 000000000..4f41b05e7
 +        assertNull(MainActivity.restorableNavigationState(release51))
 +        val beforeErrorTokens = Bundle().apply { putInt("wallet_navigation_state_version", 3) }
 +        assertNull(MainActivity.restorableNavigationState(beforeErrorTokens))
++        val unboundWalkthrough = Bundle().apply { putInt("wallet_navigation_state_version", 4) }
++        assertNull(MainActivity.restorableNavigationState(unboundWalkthrough))
 +        val current = Bundle()
 +        MainActivity.stampNavigationState(current)
 +        assertSame(current, MainActivity.restorableNavigationState(current))
