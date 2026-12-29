@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.pay
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.errorText
+import co.electriccoin.zcash.ui.common.model.fitsAsset
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -394,8 +395,6 @@ internal class ExactOutputVMMapper {
         )
     }
 }
-
-internal fun BigDecimal.fitsAsset(asset: SwapAsset): Boolean = stripTrailingZeros().scale() <= asset.decimals
 
 private data class ExactOutputInternalState(
     override val address: String,

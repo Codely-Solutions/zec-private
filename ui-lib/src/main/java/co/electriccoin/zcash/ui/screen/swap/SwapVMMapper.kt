@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.errorText
+import co.electriccoin.zcash.ui.common.model.fitsAsset
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapDirection
@@ -166,10 +167,13 @@ internal class SwapVMMapper {
         val converted = if (state.currencyType == TOKEN) amountFiat else originAmount
         val positiveInput = state.amountTextState.amount?.signum() == 1
         val unavailable = positiveInput && converted == null
-        val canSwitch = !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
+        val precisionError = state.originAsset?.takeIf { originAmount?.fitsAsset(it) == false }?.let {
+            stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
+        }
+        val canSwitch = precisionError == null && !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
         return SwapAmountTextFieldState(
             title = stringRes(R.string.swapAndPay_from),
-            error =
+            error = precisionError ?:
                 when (state.swapDirection) {
                     SWAP_FROM_ZEC -> {
                         if (originAmount != null && state.canSpend(originAmount.convertZecToZatoshi()) == false) {
@@ -416,7 +420,7 @@ internal class SwapVMMapper {
                     onTryAgainClick()
                 } else {
                     val address = state.selectedContact?.address ?: state.addressText
-                    amount?.takeIf { it.signum() > 0 }?.let {
+                    amount?.takeIf { it.signum() > 0 && !textField.isError }?.let {
                         onRequestSwapQuoteClick(it, state.getOriginFiatAmount(), address)
                     }
                 }

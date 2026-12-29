@@ -37,7 +37,7 @@ internal fun RecipientReviewScene(
     balance: BalanceWidgetState,
 ): Boolean {
     if (screen !in setOf(
-            "recipient-swap-mismatch", "recipient-swap-corrected", "recipient-pay-mismatch",
+            "recipient-swap-precision", "recipient-swap-mismatch", "recipient-swap-corrected", "recipient-pay-mismatch",
             "recipient-pay-precision", "recipient-pay-corrected", "recipient-pay-typed",
             "recipient-qr-mismatch", "recipient-swap-empty"
         )) return false
@@ -65,7 +65,7 @@ internal fun RecipientReviewScene(
     val empty = screen == "recipient-swap-empty"
     val qr = screen == "recipient-qr-mismatch"
     val precision = screen == "recipient-pay-precision"
-    val corrected = precision || screen.endsWith("corrected") || screen == "recipient-pay-typed"
+    val corrected = precision || screen == "recipient-swap-precision" || screen.endsWith("corrected") || screen == "recipient-pay-typed"
     val selected = if (corrected) wbtc else btc
     val contact = if (qr || empty || screen == "recipient-pay-typed") null else EnhancedABContact(
         AddressBookContact("Synthetic WBTC contact", address, Instant.fromEpochMilliseconds(0), "eth"),
@@ -92,7 +92,9 @@ internal fun RecipientReviewScene(
     } else {
         val state = SwapInternalState(
             account = account, swapAsset = selected, currencyType = CurrencyType.TOKEN,
-            amountTextState = NumberTextFieldInnerState.fromAmount(BigDecimal("0.01")),
+            amountTextState = NumberTextFieldInnerState.fromAmount(
+                BigDecimal(if (screen == "recipient-swap-precision") "0.010000009" else "0.01")
+            ),
             addressText = recipient, slippage = BigDecimal("2"), swapAssets = assets,
             isRequestingQuote = false, selectedContact = contact, swapDirection = SwapDirection.SWAP_FROM_ZEC,
             isEphemeralAddressLocked = false,

@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.fitsAsset
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.resolveSelection
@@ -378,6 +379,8 @@ internal class SwapVM(
             val asset = snapshot.swapAsset ?: return@launch
             val slippage = snapshot.slippage
             val direction = snapshot.swapDirection.coerceFor(isSelectedAccountSpendable.value)
+            val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
+            if (origin == null || !amount.fitsAsset(origin)) return@launch
             val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
             val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
             if (currentAddress != address || !validateSwapRecipient(

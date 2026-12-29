@@ -78,6 +78,32 @@ class SwapVMMapperChangeModeTest {
     }
 
     @Test
+    fun excessTokenDigitsBlockQuotesAndCurrencySwitchesInBothDirections() {
+        val controls = callbacks.copy(
+            onSwapCurrencyTypeClick = { error("Converted invalid amount") },
+            onRequestSwapQuoteClick = { _, _, _ -> error("Quoted invalid amount") },
+        )
+        for (direction in SwapDirection.entries) {
+            val draft = internalState(account(isSpendable = true)).copy(
+                amountTextState = NumberTextFieldInnerState.fromAmount(BigDecimal("0.010000009")),
+                addressText = btcAddress,
+                swapDirection = direction,
+            )
+            val screen = mapper.createState(draft, controls)
+            assertNotNull(screen.amountTextField.error)
+            assertFalse(screen.amountTextField.isSwapChangeEnabled)
+            screen.amountTextField.onSwapChange()
+            val button = assertNotNull(screen.primaryButton)
+            assertFalse(button.isEnabled)
+            button.onClick()
+            val corrected = draft.copy(
+                amountTextState = NumberTextFieldInnerState.fromAmount(BigDecimal("0.010000000")),
+            )
+            assertTrue(assertNotNull(mapper.createState(corrected, callbacks).primaryButton).isEnabled)
+        }
+    }
+
+    @Test
     fun fiatQuoteFloorsExactTokenAmountInBothDirections() {
         val price = BigDecimal("1.00000000000000000000000000000000000001")
         val asset = SwapAssetTestFixture.asset(usdPrice = price, decimals = 8)

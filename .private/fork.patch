@@ -52267,12 +52267,12 @@ index 824587029..62e2eee7a 100644
 +            TIMEOUT,
 +            SDK_STATE_UNCERTAIN,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapAsset.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapAsset.kt
-index f57f2066d..f420b726b 100644
+index f57f2066d..4eeda8188 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapAsset.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapAsset.kt
 @@ -13,0 +14 @@ interface SwapAsset {
 +    val contractAddress: String? get() = null
-@@ -35,0 +37,13 @@ val SwapAsset.isZCashAsset: Boolean
+@@ -35,0 +37,15 @@ val SwapAsset.isZCashAsset: Boolean
 +
 +internal const val NATIVE_ZEC_DECIMALS = 8
 +
@@ -52286,6 +52286,8 @@ index f57f2066d..f420b726b 100644
 +
 +internal fun List<SwapAsset>.resolveSelection(selected: SwapAsset): SwapAsset? =
 +    singleOrNull { it.assetId == selected.assetId }?.takeIf { it.matchesSelection(selected) }
++
++internal fun BigDecimal.fitsAsset(asset: SwapAsset): Boolean = stripTrailingZeros().scale() <= asset.decimals
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
 index 7402a484f..55fcfc7a6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapMode.kt
@@ -79577,21 +79579,22 @@ index fc469c300..bf276aed9 100644
 +                }
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-index b6549dd8b..f19735897 100644
+index b6549dd8b..7c7bb4abe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-@@ -4,0 +5,2 @@ import co.electriccoin.zcash.ui.R
+@@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.errorText
++import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -8 +9,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -8 +10,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayContainGiftCardSecret
-@@ -34,0 +36 @@ import java.math.MathContext
+@@ -34,0 +37 @@ import java.math.MathContext
 +import java.math.RoundingMode
-@@ -47,0 +50 @@ internal class ExactOutputVMMapper {
+@@ -47,0 +51 @@ internal class ExactOutputVMMapper {
 +                    contentDescription = stringRes(R.string.crosspay_help_action),
-@@ -80 +82,0 @@ internal class ExactOutputVMMapper {
+@@ -80 +83,0 @@ internal class ExactOutputVMMapper {
 -            isABHintVisible = state.isABHintVisible,
-@@ -102,11 +104,11 @@ internal class ExactOutputVMMapper {
+@@ -102,11 +105,11 @@ internal class ExactOutputVMMapper {
 -    private fun createZecAmount(state: ExactOutputInternalState): StyledStringResource =
 -        stringResByDynamicCurrencyNumber(state.getZec() ?: BigDecimal(0), CURRENCY_TICKER).withStyle(
 -            StyledStringStyle(
@@ -79614,15 +79617,15 @@ index b6549dd8b..f19735897 100644
 +        return stringResByDynamicCurrencyNumber(estimate ?: BigDecimal.ZERO, CURRENCY_TICKER)
 +            .withStyle(StyledStringStyle(color = color))
 +    }
-@@ -124 +126 @@ internal class ExactOutputVMMapper {
+@@ -124 +127 @@ internal class ExactOutputVMMapper {
 -                amount.multiply(asset.usdPrice, MathContext.DECIMAL128)
 +                amount.multiply(asset.usdPrice)
-@@ -129 +131,3 @@ internal class ExactOutputVMMapper {
+@@ -129 +132,3 @@ internal class ExactOutputVMMapper {
 -                    value = fiat?.let { stringResByDynamicNumber(it) } ?: stringRes(""),
 +                    value = fiat?.let {
 +                        stringResByDynamicNumber(it, includeGroupingSeparator = false)
 +                    } ?: stringRes(""),
-@@ -145,4 +149,4 @@ internal class ExactOutputVMMapper {
+@@ -145,4 +150,4 @@ internal class ExactOutputVMMapper {
 -            if (fiat == null || asset?.usdPrice == null) {
 -                null
 -            } else {
@@ -79631,15 +79634,15 @@ index b6549dd8b..f19735897 100644
 +                selected.usdPrice?.takeIf { it.signum() > 0 }?.let { price ->
 +                    fiat?.divide(price, selected.decimals, RoundingMode.DOWN)
 +                }
-@@ -155 +159 @@ internal class ExactOutputVMMapper {
+@@ -155 +160 @@ internal class ExactOutputVMMapper {
 -                            ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 +                            ?.let { stringResByNumber(it, minDecimals = 0, includeGroupingSeparator = false) }
-@@ -165 +169,3 @@ internal class ExactOutputVMMapper {
+@@ -165 +170,3 @@ internal class ExactOutputVMMapper {
 -        if (state.isInsufficientFunds) {
 +        if (state.precisionError != null) {
 +            state.precisionError
 +        } else if (state.isInsufficientFunds) {
-@@ -178,26 +184,6 @@ internal class ExactOutputVMMapper {
+@@ -178,26 +185,6 @@ internal class ExactOutputVMMapper {
 -                val amount = amountInnerState.amount
 -                val asset = state.asset
 -                val fiat =
@@ -79672,10 +79675,10 @@ index b6549dd8b..f19735897 100644
 +                    createFiatAmountInnerState(amountInnerState, state.fiatAmount, state.asset)
 +                }
 +                onTextFieldChange(amountInnerState, fiat)
-@@ -207 +193 @@ internal class ExactOutputVMMapper {
+@@ -207 +194 @@ internal class ExactOutputVMMapper {
 -                if (state.isInsufficientFunds) {
 +                if (state.precisionError != null || state.isInsufficientFunds) {
-@@ -221,23 +207,6 @@ internal class ExactOutputVMMapper {
+@@ -221,23 +208,6 @@ internal class ExactOutputVMMapper {
 -                val fiat = fiatInnerState.amount
 -                val asset = state.asset
 -                val amount =
@@ -79705,15 +79708,15 @@ index b6549dd8b..f19735897 100644
 +                    createAmountInnerState(fiatInnerState, state.amount, state.asset)
 +                }
 +                onTextFieldChange(amount, fiatInnerState)
-@@ -369 +338 @@ internal class ExactOutputVMMapper {
+@@ -369 +339 @@ internal class ExactOutputVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 && state.precisionError == null }?.let {
-@@ -387,2 +356,2 @@ internal class ExactOutputVMMapper {
+@@ -387,2 +357,2 @@ internal class ExactOutputVMMapper {
 -                            state.asset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.asset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -393 +362,6 @@ internal class ExactOutputVMMapper {
+@@ -393 +363,6 @@ internal class ExactOutputVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedABContact?.address ?: state.address) &&
 +                            validateSwapRecipient(
 +                                state.selectedABContact?.address ?: state.address,
@@ -79721,7 +79724,7 @@ index b6549dd8b..f19735897 100644
 +                                state.asset.tokenTicker,
 +                                state.selectedABContact?.blockchain?.chainTicker
 +                            ).isValid &&
-@@ -411,6 +385,6 @@ internal class ExactOutputVMMapper {
+@@ -411,6 +386,6 @@ internal class ExactOutputVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -79734,19 +79737,16 @@ index b6549dd8b..f19735897 100644
 +                    state.asset?.tokenTicker,
 +                    state.selectedABContact?.blockchain?.chainTicker
 +                ).errorText(state.asset?.chainTicker),
-@@ -423,0 +398,2 @@ internal class ExactOutputVMMapper {
-+internal fun BigDecimal.fitsAsset(asset: SwapAsset): Boolean = stripTrailingZeros().scale() <= asset.decimals
-+
-@@ -434 +409,0 @@ private data class ExactOutputInternalState(
+@@ -434 +408,0 @@ private data class ExactOutputInternalState(
 -    override val isABHintVisible: Boolean,
-@@ -447 +421,0 @@ private data class ExactOutputInternalState(
+@@ -447 +420,0 @@ private data class ExactOutputInternalState(
 -        isABHintVisible = original.isABHintVisible,
-@@ -457,0 +432,4 @@ private data class ExactOutputInternalState(
+@@ -457,0 +431,4 @@ private data class ExactOutputInternalState(
 +    val precisionError = asset?.takeIf { amount.amount?.fitsAsset(it) == false }?.let {
 +        stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
 +    }
 +
-@@ -459,7 +437,2 @@ private data class ExactOutputInternalState(
+@@ -459,7 +436,2 @@ private data class ExactOutputInternalState(
 -        val tokenAmount = amount.amount
 -        val usdPrice = asset?.usdPrice
 -        return if (tokenAmount == null || usdPrice == null) {
@@ -79756,7 +79756,7 @@ index b6549dd8b..f19735897 100644
 -        }
 +        val price = asset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginTokenAmount()?.multiply(price, MathContext.DECIMAL128)
-@@ -470,11 +443 @@ private data class ExactOutputInternalState(
+@@ -470,11 +442 @@ private data class ExactOutputInternalState(
 -    fun getZatoshi(): Zatoshi? {
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
@@ -79769,7 +79769,7 @@ index b6549dd8b..f19735897 100644
 -        }
 -    }
 +    fun getZatoshi(): Zatoshi? = getZec()?.convertZecToZatoshi()
-@@ -483,8 +446,2 @@ private data class ExactOutputInternalState(
+@@ -483,8 +445,2 @@ private data class ExactOutputInternalState(
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
 -            null
@@ -79780,7 +79780,7 @@ index b6549dd8b..f19735897 100644
 -        }
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginFiatAmount()?.divide(price, MathContext.DECIMAL128)
-@@ -511,0 +469,3 @@ internal data class ExactOutputStateCallbacks(
+@@ -511,0 +468,3 @@ internal data class ExactOutputStateCallbacks(
 +
 +internal fun NumberTextFieldInnerState.sameInputAs(other: NumberTextFieldInnerState): Boolean =
 +    amount == other.amount && innerTextFieldState.value == other.innerTextFieldState.value
@@ -79791,32 +79791,33 @@ index c2f3bd73f..35a84e0f6 100644
 @@ -29 +28,0 @@ internal data class PayState(
 -    val isABHintVisible: Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-index 5cf20b207..aadadd00c 100644
+index 5cf20b207..26d00cfc0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -9,0 +11 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.resolveSelection
-@@ -19,0 +22 @@ import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
+@@ -19,0 +23 @@ import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SwapPreselection
-@@ -21 +23,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+@@ -21 +24,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 -import co.electriccoin.zcash.ui.common.usecase.IsABContactHintVisibleUseCase
-@@ -27,0 +30 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCas
+@@ -27,0 +31 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCas
 +import co.electriccoin.zcash.ui.common.usecase.afterRefundWarning
-@@ -35 +37,0 @@ import co.electriccoin.zcash.ui.screen.swap.SwapCancelState
+@@ -35 +38,0 @@ import co.electriccoin.zcash.ui.screen.swap.SwapCancelState
 -import kotlinx.coroutines.ExperimentalCoroutinesApi
-@@ -41,2 +42,0 @@ import kotlinx.coroutines.flow.combine
+@@ -41,2 +43,0 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.distinctUntilChanged
 -import kotlinx.coroutines.flow.flatMapLatest
-@@ -62 +61,0 @@ internal class PayVM(
+@@ -62 +62,0 @@ internal class PayVM(
 -    private val isABContactHintVisible: IsABContactHintVisibleUseCase,
-@@ -68 +67 @@ internal class PayVM(
+@@ -68 +68 @@ internal class PayVM(
 -    // VM-owned state. The externally-observed `swapAssets`/`account`/`isABHintVisible` fields are
 +    // VM-owned state. The externally-observed `swapAssets`/`account` fields are
-@@ -74 +72,0 @@ internal class PayVM(
+@@ -74 +73,0 @@ internal class PayVM(
 -                isABHintVisible = false,
-@@ -88,9 +86 @@ internal class PayVM(
+@@ -88,9 +87 @@ internal class PayVM(
 -
 -    @OptIn(ExperimentalCoroutinesApi::class)
 -    private val isABHintVisible =
@@ -79827,28 +79828,28 @@ index 5cf20b207..aadadd00c 100644
 -                isABContactHintVisible.observe(selectedContact = contact, text = address)
 -            }
 +    private var quoteActionInProgress = false
-@@ -127 +117 @@ internal class PayVM(
+@@ -127 +118 @@ internal class PayVM(
 -    // Stable method references — created once and reused across every state emission.
 +    // Stable handlers; quote dispatch adds a guard for the state used by each rendered button.
-@@ -148,2 +138 @@ internal class PayVM(
+@@ -148,2 +139 @@ internal class PayVM(
 -            isABHintVisible,
 -        ) { state, swapAssets, account, isABHintVisible ->
 +        ) { state, swapAssets, account ->
-@@ -154,2 +143 @@ internal class PayVM(
+@@ -154,2 +144 @@ internal class PayVM(
 -                        account = account,
 -                        isABHintVisible = isABHintVisible
 +                        account = account
-@@ -157 +145,5 @@ internal class PayVM(
+@@ -157 +146,5 @@ internal class PayVM(
 -                callbacks = callbacks
 +                callbacks = callbacks.copy(
 +                    onRequestSwapQuoteClick = { amount, fiatAmount, address ->
 +                        if (internalState.value == state) onRequestSwapQuoteClick(amount, fiatAmount, address)
 +                    }
 +                )
-@@ -164,0 +157,2 @@ internal class PayVM(
+@@ -164,0 +158,2 @@ internal class PayVM(
 +    private val preselection: SwapPreselection
 +
-@@ -166,7 +160,2 @@ internal class PayVM(
+@@ -166,7 +161,2 @@ internal class PayVM(
 -        viewModelScope.launch {
 -            val asset = getPreselectedSwapAsset()
 -            val currentAssets = swapRepository.assets.value
@@ -79858,15 +79859,15 @@ index 5cf20b207..aadadd00c 100644
 -            internalState.update { if (it.asset == null) it.withAsset(resolvedAsset) else it }
 +        preselection = SwapPreselection(viewModelScope, getPreselectedSwapAsset, swapRepository) { asset ->
 +            internalState.update { if (it.asset == null) it.withAsset(asset) else it }
-@@ -179 +168 @@ internal class PayVM(
+@@ -179 +169 @@ internal class PayVM(
 -                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
 +                    val refreshed = catalog.resolveSelection(selected)
-@@ -181,3 +170 @@ internal class PayVM(
+@@ -181,3 +171 @@ internal class PayVM(
 -                        refreshed == selected -> state
 -                        refreshed != null && selected.usdPrice != null -> state.copy(asset = refreshed)
 -                        refreshed != null -> state.withAsset(refreshed)
 +                        refreshed != null -> state.selectAsset(refreshed)
-@@ -198,5 +185,5 @@ internal class PayVM(
+@@ -198,5 +186,5 @@ internal class PayVM(
 -            val selected = navigateToSelectSwapRecipient()
 -
 -            if (selected != null) {
@@ -79877,7 +79878,7 @@ index 5cf20b207..aadadd00c 100644
 +                navigateToSelectSwapRecipient(network = network)
 +            } ?: return@launch
 +            internalState.update { it.copy(selectedABContact = selected, address = "") }
-@@ -209,13 +196 @@ internal class PayVM(
+@@ -209,13 +197 @@ internal class PayVM(
 -                navigationRouter.back()
 -                internalState.update {
 -                    it.copy(
@@ -79892,13 +79893,13 @@ index 5cf20b207..aadadd00c 100644
 -                    )
 -                }
 +                onAddressChange(result.rawInput ?: result.address)
-@@ -274 +249,4 @@ internal class PayVM(
+@@ -274 +250,4 @@ internal class PayVM(
 -        internalState.update { it.copy(amount = amount, fiatAmount = fiat) }
 +        internalState.update {
 +            val edited = it.hasEditedRequestAmount || !amount.sameInputAs(it.amount) || !fiat.sameInputAs(it.fiatAmount)
 +            it.copy(amount = amount, fiatAmount = fiat, hasEditedRequestAmount = edited)
 +        }
-@@ -280,4 +258,30 @@ internal class PayVM(
+@@ -280,4 +259,30 @@ internal class PayVM(
 -            val asset = internalState.value.asset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            if (!navigateToSwapRefundWarning(fiatAmount = fiatAmount, mode = SwapMode.EXACT_OUTPUT)) {
@@ -79933,7 +79934,7 @@ index 5cf20b207..aadadd00c 100644
 +            } finally {
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
-@@ -285,9 +288,0 @@ internal class PayVM(
+@@ -285,9 +289,0 @@ internal class PayVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            requestSwapQuote.requestExactOutput(
 -                amount = amount,
@@ -79943,7 +79944,7 @@ index 5cf20b207..aadadd00c 100644
 -                canNavigateToSwapQuote = { !isCancelStateVisible.value }
 -            )
 -            internalState.update { it.copy(isRequestingQuote = false) }
-@@ -299 +294,13 @@ internal class PayVM(
+@@ -299 +295,13 @@ internal class PayVM(
 -        internalState.update { it.copy(selectedABContact = null, address = new) }
 +        internalState.update { state ->
 +            val recipient = validateSwapRecipient(new, state.asset?.chainTicker, state.asset?.tokenTicker)
@@ -79958,7 +79959,7 @@ index 5cf20b207..aadadd00c 100644
 +                fiatAmount = NumberTextFieldInnerState()
 +            ).withAsset(state.asset)
 +        }
-@@ -303,9 +310,6 @@ internal class PayVM(
+@@ -303,9 +311,6 @@ internal class PayVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -79974,7 +79975,7 @@ index 5cf20b207..aadadd00c 100644
 +                val current = swapRepository.assets.value.data?.resolveSelection(picked)
 +                if (state.isRequestingQuote || current == null) state
 +                else state.selectAsset(current)
-@@ -315,26 +319,29 @@ internal class PayVM(
+@@ -315,26 +320,29 @@ internal class PayVM(
 -    /**
 -     * Sets the selected asset and atomically recomputes the fiat amount inner state in a single
 -     * update so the displayed fiat value always reflects the current asset's USD price — without an
@@ -80030,18 +80031,18 @@ index 5cf20b207..aadadd00c 100644
 +                amountState
 +            }
 +            return copy(asset = asset, amount = converted)
-@@ -341,0 +349,6 @@ internal class PayVM(
+@@ -341,0 +350,6 @@ internal class PayVM(
 +        return copy(
 +            asset = asset,
 +            amount = amountState,
 +            fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
 +        )
 +    }
-@@ -346 +358,0 @@ internal interface InternalState {
+@@ -346 +359,0 @@ internal interface InternalState {
 -    val isABHintVisible: Boolean
-@@ -367 +378,0 @@ internal data class InternalStateImpl(
+@@ -367 +379,0 @@ internal data class InternalStateImpl(
 -    override val isABHintVisible: Boolean,
-@@ -376 +387,3 @@ internal data class InternalStateImpl(
+@@ -376 +388,3 @@ internal data class InternalStateImpl(
 -    override val isEphemeralAddressLocked: Boolean
 +    override val isEphemeralAddressLocked: Boolean,
 +    // A pending URI amount may prefill after asset selection until the user edits either amount field.
@@ -89172,32 +89173,33 @@ index 000000000..c51321f7e
 +    data class Actions(val button: ButtonState, val dismiss: () -> Unit)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..fcfa8092f 100644
+index 79f574053..a4db53b8b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -9,0 +11 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 +import co.electriccoin.zcash.ui.common.model.resolveSelection
-@@ -10,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapDirection
+@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.common.model.SwapDirection
 +import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs
-@@ -22,0 +26 @@ import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
+@@ -22,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SwapPreselection
-@@ -30,0 +35 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCas
+@@ -30,0 +36 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCas
 +import co.electriccoin.zcash.ui.common.usecase.afterRefundWarning
-@@ -38,0 +44 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
+@@ -38,0 +45 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByNumber
-@@ -50,0 +57 @@ import java.math.BigDecimal
+@@ -50,0 +58 @@ import java.math.BigDecimal
 +import java.math.RoundingMode
-@@ -52,0 +60,2 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -52,0 +61,2 @@ import kotlin.time.Duration.Companion.milliseconds
 +private const val ZEC_DECIMALS = 8
 +
-@@ -90,0 +100 @@ internal class SwapVM(
+@@ -90,0 +101 @@ internal class SwapVM(
 +    private var quoteActionInProgress = false
-@@ -146,0 +157,2 @@ internal class SwapVM(
+@@ -146,0 +158,2 @@ internal class SwapVM(
 +    private val preselection: SwapPreselection
 +
-@@ -158,7 +170,2 @@ internal class SwapVM(
+@@ -158,7 +171,2 @@ internal class SwapVM(
 -        viewModelScope.launch {
 -            val asset = getPreselectedSwapAsset()
 -            val currentAssets = swapRepository.assets.value
@@ -89207,13 +89209,13 @@ index 79f574053..fcfa8092f 100644
 -            internalState.update { if (it.swapAsset == null) it.copy(swapAsset = resolvedAsset) else it }
 +        preselection = SwapPreselection(viewModelScope, getPreselectedSwapAsset, swapRepository) { asset ->
 +            internalState.update { if (it.swapAsset == null) it.copy(swapAsset = asset) else it }
-@@ -171 +178 @@ internal class SwapVM(
+@@ -171 +179 @@ internal class SwapVM(
 -                    val refreshed = catalog.firstOrNull { it.assetId == selected.assetId }
 +                    val refreshed = catalog.resolveSelection(selected)
-@@ -183 +190 @@ internal class SwapVM(
+@@ -183 +191 @@ internal class SwapVM(
 -    // Stable method references — created once and reused across every state emission.
 +    // Only the quote and unit switch depend on the amounts computed for a particular render.
-@@ -203,2 +210,17 @@ internal class SwapVM(
+@@ -203,2 +211,17 @@ internal class SwapVM(
 -    private fun createState(internalState: InternalStateImpl): SwapState =
 -        swapVMMapper.createState(internalState = internalState, callbacks = callbacks)
 +    private fun createState(rendered: InternalStateImpl): SwapState {
@@ -89233,7 +89235,7 @@ index 79f574053..fcfa8092f 100644
 +            )
 +        )
 +    }
-@@ -207 +229,7 @@ internal class SwapVM(
+@@ -207 +230,7 @@ internal class SwapVM(
 -        // navigationRouter.forward(SpendableBalanceArgs)
 +        val current = internalState.value
 +        if (current.isRequestingQuote || quoteActionInProgress) return
@@ -89242,7 +89244,7 @@ index 79f574053..fcfa8092f 100644
 +        ) {
 +            navigationRouter.forward(SpendableBalanceArgs)
 +        }
-@@ -236,5 +264,12 @@ internal class SwapVM(
+@@ -236,5 +265,12 @@ internal class SwapVM(
 -            val selected = navigateToSelectSwapRecipient()
 -
 -            if (selected != null) {
@@ -89260,7 +89262,7 @@ index 79f574053..fcfa8092f 100644
 +            }
 +            internalState.update {
 +                it.copy(selectedContact = selected, addressText = "", swapAsset = it.swapAsset ?: matching)
-@@ -244,17 +278,0 @@ internal class SwapVM(
+@@ -244,17 +279,0 @@ internal class SwapVM(
 -    private fun preselectChain(selected: EnhancedABContact) {
 -        if (internalState.value.swapDirection != SWAP_INTO_ZEC) return
 -
@@ -89278,9 +89280,9 @@ index 79f574053..fcfa8092f 100644
 -        }
 -    }
 -
-@@ -265 +282,0 @@ internal class SwapVM(
+@@ -265 +283,0 @@ internal class SwapVM(
 -                navigationRouter.back()
-@@ -269,7 +286 @@ internal class SwapVM(
+@@ -269,7 +287 @@ internal class SwapVM(
 -                        addressText = result.address,
 -                        amountTextState =
 -                            if (result.amount != null) {
@@ -89289,12 +89291,12 @@ index 79f574053..fcfa8092f 100644
 -                                it.amountTextState
 -                            }
 +                        addressText = result.rawInput ?: result.address
-@@ -330,4 +340,0 @@ internal class SwapVM(
+@@ -330,4 +341,0 @@ internal class SwapVM(
 -        val value =
 -            newTextFieldAmount
 -                ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 -                ?: stringRes("")
-@@ -334,0 +342,16 @@ internal class SwapVM(
+@@ -334,0 +343,16 @@ internal class SwapVM(
 +            val isTokenInput = it.currencyType == CurrencyType.FIAT
 +            val decimals = if (it.swapDirection == SWAP_FROM_ZEC) ZEC_DECIMALS else it.swapAsset?.decimals
 +            val amount =
@@ -89311,19 +89313,19 @@ index 79f574053..fcfa8092f 100644
 +                        stringResByDynamicNumber(number, includeGroupingSeparator = false)
 +                    }
 +                } ?: stringRes("")
-@@ -339,2 +362,2 @@ internal class SwapVM(
+@@ -339,2 +363,2 @@ internal class SwapVM(
 -                        amount = newTextFieldAmount,
 -                        lastValidAmount = newTextFieldAmount
 +                        amount = amount,
 +                        lastValidAmount = amount
-@@ -342,5 +365 @@ internal class SwapVM(
+@@ -342,5 +366 @@ internal class SwapVM(
 -                currencyType =
 -                    when (it.currencyType) {
 -                        CurrencyType.TOKEN -> CurrencyType.FIAT
 -                        CurrencyType.FIAT -> CurrencyType.TOKEN
 -                    }
 +                currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
-@@ -357,26 +376,41 @@ internal class SwapVM(
+@@ -357,26 +377,43 @@ internal class SwapVM(
 -            val asset = internalState.value.swapAsset ?: return@launch
 -            val slippage = internalState.value.slippage
 -            val direction = internalState.value.swapDirection.coerceFor(isSelectedAccountSpendable.value)
@@ -89355,6 +89357,8 @@ index 79f574053..fcfa8092f 100644
 +            val asset = snapshot.swapAsset ?: return@launch
 +            val slippage = snapshot.slippage
 +            val direction = snapshot.swapDirection.coerceFor(isSelectedAccountSpendable.value)
++            val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
++            if (origin == null || !amount.fitsAsset(origin)) return@launch
 +            val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
 +            val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
 +            if (currentAddress != address || !validateSwapRecipient(
@@ -89391,13 +89395,13 @@ index 79f574053..fcfa8092f 100644
 +                            )
 +                        }
 +                    }
-@@ -383,0 +418,3 @@ internal class SwapVM(
+@@ -383,0 +421,3 @@ internal class SwapVM(
 +            } finally {
 +                quoteActionInProgress = false
 +                internalState.update { it.copy(isRequestingQuote = false) }
-@@ -385 +421,0 @@ internal class SwapVM(
+@@ -385 +424,0 @@ internal class SwapVM(
 -            internalState.update { it.copy(isRequestingQuote = false) }
-@@ -395,9 +431,6 @@ internal class SwapVM(
+@@ -395,9 +434,6 @@ internal class SwapVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -89414,32 +89418,39 @@ index 79f574053..fcfa8092f 100644
 +                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
 +                else state.copy(swapAsset = current)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
-index d7080a80c..e4f91bddc 100644
+index d7080a80c..d16f95551 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.ext.Conversions
 -import cash.z.ecc.android.sdk.ext.Conversions.ZEC_FORMATTER
-@@ -7,0 +7,2 @@ import co.electriccoin.zcash.ui.R
+@@ -7,0 +7,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.errorText
++import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -14 +14,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -14 +15,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayContainGiftCardSecret
-@@ -40,0 +41 @@ import java.math.MathContext
+@@ -40,0 +42 @@ import java.math.MathContext
 +import java.math.RoundingMode
-@@ -83,0 +85 @@ internal class SwapVMMapper {
+@@ -83,0 +86 @@ internal class SwapVMMapper {
 +                    contentDescription = stringRes(R.string.swap_help_action),
-@@ -117,0 +120,3 @@ internal class SwapVMMapper {
+@@ -117,0 +121,3 @@ internal class SwapVMMapper {
 +                    contentDescription = stringRes(
 +                        if (state.swapDirection == SWAP_FROM_ZEC) R.string.swap_receive_zec else R.string.swap_send_zec
 +                    ),
-@@ -160,0 +166,4 @@ internal class SwapVMMapper {
+@@ -160,0 +167,7 @@ internal class SwapVMMapper {
 +        val converted = if (state.currencyType == TOKEN) amountFiat else originAmount
 +        val positiveInput = state.amountTextState.amount?.signum() == 1
 +        val unavailable = positiveInput && converted == null
-+        val canSwitch = !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
-@@ -183 +191,0 @@ internal class SwapVMMapper {
++        val precisionError = state.originAsset?.takeIf { originAmount?.fitsAsset(it) == false }?.let {
++            stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
++        }
++        val canSwitch = precisionError == null && !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
+@@ -163 +176 @@ internal class SwapVMMapper {
+-            error =
++            error = precisionError ?:
+@@ -183 +195,0 @@ internal class SwapVMMapper {
 -                            smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-@@ -189,15 +197 @@ internal class SwapVMMapper {
+@@ -189,15 +201 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -89456,12 +89467,12 @@ index d7080a80c..e4f91bddc 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -229 +223,3 @@ internal class SwapVMMapper {
+@@ -229 +227,3 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 +                if (unavailable) {
 +                    stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
 +                } else when (state.currencyType) {
-@@ -250,21 +246 @@ internal class SwapVMMapper {
+@@ -250,21 +250 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 -                    TOKEN -> {
 -                        onSwapCurrencyTypeClick(amountFiat.takeIf { it != BigDecimal.ZERO })
@@ -89484,11 +89495,11 @@ index d7080a80c..e4f91bddc 100644
 -                    }
 -                }
 +                if (canSwitch) onSwapCurrencyTypeClick(converted?.takeIf { it.signum() > 0 })
-@@ -272 +248,2 @@ internal class SwapVMMapper {
+@@ -272 +252,2 @@ internal class SwapVMMapper {
 -            isSwapChangeEnabled = !state.isRequestingQuote
 +            enterFiat = state.currencyType == TOKEN,
 +            isSwapChangeEnabled = canSwitch
-@@ -290,37 +267,5 @@ internal class SwapVMMapper {
+@@ -290,37 +271,5 @@ internal class SwapVMMapper {
 -        return when {
 -            b.totalBalance > b.spendableShieldedBalance &&
 -                b.isShieldedPending &&
@@ -89531,7 +89542,7 @@ index d7080a80c..e4f91bddc 100644
 +            FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
 +                stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +            } ?: stringRes(b.paymentBalance)
-@@ -327,0 +273,20 @@ internal class SwapVMMapper {
+@@ -327,0 +277,20 @@ internal class SwapVMMapper {
 +        return ButtonState(
 +            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
 +            isEnabled = !state.isRequestingQuote,
@@ -89552,7 +89563,7 @@ index d7080a80c..e4f91bddc 100644
 +            onClick = onClick,
 +            isEnabled = !state.isRequestingQuote
 +        )
-@@ -334,5 +299,4 @@ internal class SwapVMMapper {
+@@ -334,5 +303,4 @@ internal class SwapVMMapper {
 -        val fiatText =
 -            stringResByDynamicCurrencyNumber(
 -                amount = state.getOriginFiatAmount() ?: 0,
@@ -89562,7 +89573,7 @@ index d7080a80c..e4f91bddc 100644
 +        val unavailable = destination == null && state.amountTextState.amount?.signum() == 1
 +        val displayAmount = destination ?: BigDecimal.ZERO
 +        val fiatText = stringResByDynamicCurrencyNumber(state.getOriginFiatAmount() ?: 0, FiatCurrency.USD.symbol)
-@@ -344,15 +308 @@ internal class SwapVMMapper {
+@@ -344,15 +312 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -89579,7 +89590,7 @@ index d7080a80c..e4f91bddc 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -372,22 +322,14 @@ internal class SwapVMMapper {
+@@ -372,22 +326,14 @@ internal class SwapVMMapper {
 -            text =
 -                when (state.currencyType) {
 -                    TOKEN -> stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
@@ -89616,18 +89627,18 @@ index d7080a80c..e4f91bddc 100644
 +                    displayAmount, state.destinationAsset?.tokenTicker.orEmpty()
 +                )
 +            }
-@@ -448 +390 @@ internal class SwapVMMapper {
+@@ -448 +394 @@ internal class SwapVMMapper {
 -        val amount = textField.textField.innerState.amount
 +        val amount = state.getOriginTokenAmount()
-@@ -477 +419 @@ internal class SwapVMMapper {
+@@ -477 +423 @@ internal class SwapVMMapper {
 -                    state.getOriginTokenAmount()?.let {
-+                    amount?.takeIf { it.signum() > 0 }?.let {
-@@ -495,2 +437,2 @@ internal class SwapVMMapper {
++                    amount?.takeIf { it.signum() > 0 && !textField.isError }?.let {
+@@ -495,2 +441,2 @@ internal class SwapVMMapper {
 -                            state.swapAsset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.swapAsset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -501 +443,7 @@ internal class SwapVMMapper {
+@@ -501 +447,7 @@ internal class SwapVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedContact?.address ?: state.addressText) &&
 +                            validateSwapRecipient(
 +                                state.selectedContact?.address ?: state.addressText,
@@ -89636,7 +89647,7 @@ index d7080a80c..e4f91bddc 100644
 +                                state.selectedContact?.blockchain?.chainTicker,
 +                                allowPaymentAmount = false
 +                            ).isValid &&
-@@ -517,6 +465,7 @@ internal class SwapVMMapper {
+@@ -517,6 +469,7 @@ internal class SwapVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -89650,7 +89661,7 @@ index d7080a80c..e4f91bddc 100644
 +                    state.selectedContact?.blockchain?.chainTicker,
 +                    allowPaymentAmount = false
 +                ).errorText(state.swapAsset?.chainTicker),
-@@ -594,12 +543,3 @@ private data class SwapInternalState(
+@@ -594,12 +547,3 @@ private data class SwapInternalState(
 -    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
 -        fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
 -            BigDecimal(this, MathContext.DECIMAL128)
@@ -89666,25 +89677,25 @@ index d7080a80c..e4f91bddc 100644
 +    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal? {
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return paymentAmount.value.toBigDecimal().divide(Conversions.ONE_ZEC_IN_ZATOSHI).multiply(price)
-@@ -612 +552 @@ private data class SwapInternalState(
+@@ -612 +556 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val usdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -616 +556 @@ private data class SwapInternalState(
+@@ -616 +560 @@ private data class SwapInternalState(
 -                    tokenAmount.multiply(usdPrice, MathContext.DECIMAL128)
 +                    tokenAmount.multiply(usdPrice)
-@@ -633 +573,2 @@ private data class SwapInternalState(
+@@ -633 +577,2 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val asset = originAsset ?: return null
 +                val usdPrice = asset.usdPrice?.takeIf { it.signum() > 0 }
-@@ -637 +578 @@ private data class SwapInternalState(
+@@ -637 +582 @@ private data class SwapInternalState(
 -                    fiatAmount.divide(usdPrice, MathContext.DECIMAL128)
 +                    fiatAmount.divide(usdPrice, asset.decimals, RoundingMode.DOWN)
-@@ -645,2 +586,2 @@ private data class SwapInternalState(
+@@ -645,2 +590,2 @@ private data class SwapInternalState(
 -        val originUsdPrice = originAsset?.usdPrice
 -        val destinationUsdPrice = destinationAsset?.usdPrice
 +        val originUsdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        val destinationUsdPrice = destinationAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -657,23 +598,3 @@ private data class SwapInternalState(
+@@ -657,23 +602,3 @@ private data class SwapInternalState(
 -        if (originAsset == null || destinationAsset == null) return null
 -
 -        return when (swapDirection) {
@@ -138037,7 +138048,7 @@ index 000000000..35feb698a
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
-index 35abdfd66..177d31005 100644
+index 35abdfd66..80585d301 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -138063,7 +138074,33 @@ index 35abdfd66..177d31005 100644
 +        val next = mapper.createState(other, callbacks)
 +        assertEquals(stringRes(R.string.swap_receive_zec), assertNotNull(next.changeModeButton).contentDescription)
 +        assertFalse(next.amountTextField.enterFiat)
-@@ -62,0 +80,133 @@ class SwapVMMapperChangeModeTest {
+@@ -62,0 +80,159 @@ class SwapVMMapperChangeModeTest {
++    @Test
++    fun excessTokenDigitsBlockQuotesAndCurrencySwitchesInBothDirections() {
++        val controls = callbacks.copy(
++            onSwapCurrencyTypeClick = { error("Converted invalid amount") },
++            onRequestSwapQuoteClick = { _, _, _ -> error("Quoted invalid amount") },
++        )
++        for (direction in SwapDirection.entries) {
++            val draft = internalState(account(isSpendable = true)).copy(
++                amountTextState = NumberTextFieldInnerState.fromAmount(BigDecimal("0.010000009")),
++                addressText = btcAddress,
++                swapDirection = direction,
++            )
++            val screen = mapper.createState(draft, controls)
++            assertNotNull(screen.amountTextField.error)
++            assertFalse(screen.amountTextField.isSwapChangeEnabled)
++            screen.amountTextField.onSwapChange()
++            val button = assertNotNull(screen.primaryButton)
++            assertFalse(button.isEnabled)
++            button.onClick()
++            val corrected = draft.copy(
++                amountTextState = NumberTextFieldInnerState.fromAmount(BigDecimal("0.010000000")),
++            )
++            assertTrue(assertNotNull(mapper.createState(corrected, callbacks).primaryButton).isEnabled)
++        }
++    }
++
 +    @Test
 +    fun fiatQuoteFloorsExactTokenAmountInBothDirections() {
 +        val price = BigDecimal("1.00000000000000000000000000000000000001")

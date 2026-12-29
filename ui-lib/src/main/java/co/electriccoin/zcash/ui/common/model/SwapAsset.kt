@@ -47,3 +47,5 @@ internal fun SwapAsset.matchesSelection(selected: SwapAsset): Boolean =
 
 internal fun List<SwapAsset>.resolveSelection(selected: SwapAsset): SwapAsset? =
     singleOrNull { it.assetId == selected.assetId }?.takeIf { it.matchesSelection(selected) }
+
+internal fun BigDecimal.fitsAsset(asset: SwapAsset): Boolean = stripTrailingZeros().scale() <= asset.decimals
