@@ -225,6 +225,7 @@ class RestoreNavigationScreensTest {
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText(next).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText(next).assertIsDisplayed()
         return next
     }
 
