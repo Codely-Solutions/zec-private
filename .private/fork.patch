@@ -92667,173 +92667,44 @@ index e9a82f687..b00147c17 100644
 -        viewModelScope.launch { navigateToSlippage.onSelectionCancelled(args) }
 +        navigateToSlippage.onSelectionCancelled(args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
-index 9ab88c494..87afa23c5 100644
+index 9ab88c494..70987bda1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
-@@ -6,0 +7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
-+import androidx.compose.foundation.layout.Arrangement
-@@ -7,0 +9 @@ import androidx.compose.foundation.layout.Box
-+import androidx.compose.foundation.layout.BoxWithConstraints
-@@ -8,0 +11 @@ import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.FlowRow
-@@ -13,0 +17 @@ import androidx.compose.foundation.layout.size
-+import androidx.compose.foundation.layout.width
-@@ -25,0 +30 @@ import androidx.compose.ui.graphics.ColorFilter
-+import androidx.compose.ui.platform.LocalDensity
-@@ -27,0 +33,2 @@ import androidx.compose.ui.res.painterResource
+@@ -25,0 +26 @@ import androidx.compose.ui.graphics.ColorFilter
++import androidx.compose.ui.layout.Layout
+@@ -27,0 +29,3 @@ import androidx.compose.ui.res.painterResource
 +import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.semantics.Role
-@@ -28,0 +36 @@ import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.TextStyle
+@@ -28,0 +33 @@ import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.text.rememberTextMeasurer
-@@ -114,6 +122,16 @@ private fun SwapTextFieldCard(
+@@ -29,0 +35 @@ import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.Constraints
+@@ -52,0 +59 @@ import co.electriccoin.zcash.ui.screen.swap.SwapTag
++import kotlin.math.roundToInt
+@@ -114,7 +121,3 @@ private fun SwapTextFieldCard(
 -            Row(
 -                modifier = Modifier.fillMaxWidth(),
 -                verticalAlignment = CenterVertically
 -            ) {
 -                Box(
 -                    modifier = Modifier.weight(.425f)
+-                ) {
 +            val amountStyle = ZashiTypography.header4.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
-+            val measurer = rememberTextMeasurer()
-+            val density = LocalDensity.current
-+            val value = state.textField.innerState.innerTextFieldState.value.getValue()
-+            // Keep one field mounted as the user types across the wrap point.
-+            BoxWithConstraints(Modifier.fillMaxWidth()) {
-+                val width = with(density) { measurer.measure(value, amountStyle, maxLines = 1).size.width.toDp() }
-+                val chrome = if (state.textFieldPrefix == null) 28.dp else 56.dp
-+                val assetWidth = maxWidth * .425f
-+                val inlineWidth = maxWidth * .55f
-+                val fieldWidth = if (width + chrome > inlineWidth) maxWidth else inlineWidth
-+                FlowRow(
-+                    modifier = Modifier.fillMaxWidth(),
-+                    horizontalArrangement = Arrangement.SpaceBetween,
-+                    verticalArrangement = Arrangement.spacedBy(8.dp),
-+                    itemVerticalAlignment = CenterVertically,
-@@ -121,3 +139,61 @@ private fun SwapTextFieldCard(
--                    ZashiAssetCard(
--                        state = state.token,
--                        modifier = Modifier.testTag(SwapTag.SWAP_ASSET_CARD)
-+                    Box(
-+                        modifier = Modifier.width(assetWidth)
-+                    ) {
-+                        ZashiAssetCard(
-+                            state = state.token,
-+                            modifier = Modifier.testTag(SwapTag.SWAP_ASSET_CARD)
-+                        )
-+                    }
-+                    ZashiNumberTextField(
-+                        state = state.textField,
-+                        interactionSource = textFieldInteractionSource,
-+                        modifier =
-+                            Modifier
-+                                .width(fieldWidth)
-+                                .focusRequester(focusRequester)
-+                                .testTag(SwapTag.SWAP_AMOUNT_FIELD),
-+                        textStyle = amountStyle,
-+                        contentPadding =
-+                            if (state.textFieldPrefix == null) {
-+                                PaddingValues(horizontal = 12.dp, vertical = 4.6.dp)
-+                            } else {
-+                                PaddingValues(start = 8.dp, top = 4.dp, end = 12.dp, bottom = 4.dp)
-+                            },
-+                        placeholder =
-+                            if (!isTextFieldFocused) {
-+                                {
-+                                    ZashiNumberTextFieldDefaults.Placeholder(
-+                                        modifier = Modifier.fillMaxWidth(),
-+                                        style = ZashiTypography.header4,
-+                                        fontWeight = FontWeight.SemiBold,
-+                                        textAlign = TextAlign.End,
-+                                        contentAlignment = CenterEnd
-+                                    )
-+                                }
-+                            } else {
-+                                null
-+                            },
-+                        leadingIcon =
-+                            if (state.textFieldPrefix is ImageResource.ByDrawable) {
-+                                {
-+                                    Image(
-+                                        modifier = Modifier.size(24.dp),
-+                                        painter = painterResource(state.textFieldPrefix.resource),
-+                                        contentDescription = null,
-+                                        colorFilter =
-+                                            ColorFilter.tint(
-+                                                if (
-+                                                    state.textField.innerState.innerTextFieldState.value
-+                                                        .getValue()
-+                                                        .isNotEmpty()
-+                                                ) {
-+                                                    ZashiColors.Text.textPrimary
-+                                                } else {
-+                                                    ZashiColors.Text.textTertiary
-+                                                }
-+                                            )
-+                                    )
-+                                }
-+                            } else {
-+                                null
-+                            },
-@@ -126,59 +201,0 @@ private fun SwapTextFieldCard(
++            AmountRow(state, amountStyle) {
++                Box {
+@@ -126 +128,0 @@ private fun SwapTextFieldCard(
 -                Spacer(modifier = Modifier.weight(.025f))
--                ZashiNumberTextField(
--                    state = state.textField,
--                    interactionSource = textFieldInteractionSource,
--                    modifier =
--                        Modifier
+@@ -132 +133,0 @@ private fun SwapTextFieldCard(
 -                            .weight(.55f)
--                            .focusRequester(focusRequester)
--                            .testTag(SwapTag.SWAP_AMOUNT_FIELD),
+@@ -135,5 +136 @@ private fun SwapTextFieldCard(
 -                    textStyle =
 -                        ZashiTypography.header4.copy(
 -                            fontWeight = FontWeight.SemiBold,
 -                            textAlign = TextAlign.End
 -                        ),
--                    contentPadding =
--                        if (state.textFieldPrefix == null) {
--                            PaddingValues(horizontal = 12.dp, vertical = 4.6.dp)
--                        } else {
--                            PaddingValues(start = 8.dp, top = 4.dp, end = 12.dp, bottom = 4.dp)
--                        },
--                    placeholder =
--                        if (!isTextFieldFocused) {
--                            {
--                                ZashiNumberTextFieldDefaults.Placeholder(
--                                    modifier = Modifier.fillMaxWidth(),
--                                    style = ZashiTypography.header4,
--                                    fontWeight = FontWeight.SemiBold,
--                                    textAlign = TextAlign.End,
--                                    contentAlignment = CenterEnd
--                                )
--                            }
--                        } else {
--                            null
--                        },
--                    leadingIcon =
--                        if (state.textFieldPrefix is ImageResource.ByDrawable) {
--                            {
--                                Image(
--                                    modifier = Modifier.size(24.dp),
--                                    painter = painterResource(state.textFieldPrefix.resource),
--                                    contentDescription = null,
--                                    colorFilter =
--                                        ColorFilter.tint(
--                                            if (
--                                                state.textField.innerState.innerTextFieldState.value
--                                                    .getValue()
--                                                    .isNotEmpty()
--                                            ) {
--                                                ZashiColors.Text.textPrimary
--                                            } else {
--                                                ZashiColors.Text.textTertiary
--                                            }
--                                        )
--                                )
--                            }
--                        } else {
--                            null
--                        },
--                )
-@@ -206,11 +223,7 @@ private fun SwapTextFieldCard(
++                    textStyle = amountStyle,
+@@ -206,11 +203,7 @@ private fun SwapTextFieldCard(
 -                    modifier =
 -                        if (state.isSwapChangeEnabled) {
 -                            Modifier
@@ -92852,16 +92723,39 @@ index 9ab88c494..87afa23c5 100644
 +                        indication = null,
 +                        interactionSource = remember { MutableInteractionSource() }
 +                    ),
-@@ -218 +231,4 @@ private fun SwapTextFieldCard(
+@@ -218 +211,4 @@ private fun SwapTextFieldCard(
 -                    contentDescription = null
 +                    contentDescription = stringResource(
 +                        if (state.enterFiat) R.string.swap_enter_usd else R.string.swap_enter_token
 +                    ),
 +                    alpha = if (state.isSwapChangeEnabled) 1f else 0.38f
-@@ -231,0 +248,2 @@ private fun SpendableBalanceButton(state: SwapAmountTextFieldState) {
+@@ -224,0 +221,22 @@ private fun SwapTextFieldCard(
++// Compose the field before the parent requests focus. Only its measurement changes as the draft grows.
++@Composable
++@Suppress("MagicNumber")
++private fun AmountRow(state: SwapAmountTextFieldState, style: TextStyle, content: @Composable () -> Unit) {
++    val measurer = rememberTextMeasurer()
++    val value = state.textField.innerState.innerTextFieldState.value.getValue()
++    val padding = if (state.textFieldPrefix == null) 28.dp else 56.dp
++    Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, constraints ->
++        val width = constraints.maxWidth
++        val inline = (width * .55f).roundToInt()
++        val stacked = measurer.measure(value, style, maxLines = 1).size.width + padding.roundToPx() > inline
++        val asset = children[0].measure(Constraints.fixedWidth((width * .425f).roundToInt()))
++        val amount = children[1].measure(Constraints.fixedWidth(if (stacked) width else inline))
++        val offset = if (stacked) asset.height + 8.dp.roundToPx() else 0
++        val height = maxOf(asset.height, offset + amount.height)
++        layout(width, height) {
++            asset.placeRelative(0, if (stacked) 0 else (height - asset.height) / 2)
++            amount.placeRelative(width - amount.width, if (stacked) offset else (height - amount.height) / 2)
++        }
++    }
++}
++
+@@ -231,0 +250,2 @@ private fun SpendableBalanceButton(state: SwapAmountTextFieldState) {
 +                enabled = !state.max.isLoading && state.max.isEnabled,
 +                role = androidx.compose.ui.semantics.Role.Button,
-@@ -258,0 +277 @@ data class SwapAmountTextFieldState(
+@@ -258,0 +279 @@ data class SwapAmountTextFieldState(
 +    val enterFiat: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/AndroidTaxExport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/AndroidTaxExport.kt
 index 545477128..35e8eeb74 100644
@@ -138122,21 +138016,22 @@ index 000000000..5ea41a2da
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt
 new file mode 100644
-index 000000000..d3fd1e577
+index 000000000..d9d89fcba
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,80 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.foundation.layout.width
++import androidx.compose.runtime.SideEffect
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.ui.Modifier
++import androidx.compose.ui.focus.FocusRequester
 +import androidx.compose.ui.test.assertIsFocused
 +import androidx.compose.ui.test.assertTextEquals
 +import androidx.compose.ui.test.hasSetTextAction
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
-+import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performTextInput
 +import androidx.compose.ui.test.performTextReplacement
 +import androidx.compose.ui.unit.dp
@@ -138147,6 +138042,7 @@ index 000000000..d3fd1e577
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.imageRes
 +import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.design.util.tryRequestFocus
 +import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
 +import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextFieldState
 +import kotlin.test.assertTrue
@@ -138166,10 +138062,13 @@ index 000000000..d3fd1e577
 +
 +    @Test
 +    fun editingAcrossTheWrapPointKeepsFocusAndTheWholeDraft() {
++        var firstAttempt: Boolean? = null
 +        compose.setContent {
 +            ZcashTheme {
 +                val field = remember { mutableStateOf(NumberTextFieldInnerState()) }
++                val focus = remember { FocusRequester() }
 +                SwapAmountTextField(
++                    focusRequester = focus,
 +                    modifier = Modifier.width(280.dp),
 +                    state = SwapAmountTextFieldState(
 +                        title = stringRes("From"),
@@ -138184,10 +138083,13 @@ index 000000000..d3fd1e577
 +                        onSwapChange = {},
 +                    ),
 +                )
++                // SwapView requests focus from the parent after initial composition, before measurement.
++                SideEffect { if (firstAttempt == null) firstAttempt = focus.tryRequestFocus() == true }
 +            }
 +        }
++        compose.runOnIdle { assertTrue(firstAttempt == true, "Field missing at first focus request") }
 +        val field = compose.onNode(hasSetTextAction())
-+        field.performClick().performTextInput("0")
++        field.assertIsFocused().performTextInput("0")
 +        val compact = field.fetchSemanticsNode().boundsInRoot.width
 +        field.performTextInput(".010000009")
 +        field.assertIsFocused().assertTextEquals("0.010000009")
