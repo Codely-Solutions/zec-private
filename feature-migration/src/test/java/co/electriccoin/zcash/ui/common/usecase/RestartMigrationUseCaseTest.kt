@@ -22,19 +22,40 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 class RestartMigrationUseCaseTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun revisionAloneExpiresSigningWithoutAnotherFrame() = runTest {
+        val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a3"))
+        val revision = MutableStateFlow(0L)
+        val source = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(selected))
+            every { selectionRevision } answers { revision.value }
+            every { selectionChecks } returns revision.map { Unit }
+        }
+        val writes = writes(source, selected.sdkAccount.accountUuid.toStorageKeyId(), mockk())
+        val owner = checkNotNull(writes.captureSelected())
+        val changes = async { writes.observeCurrent(owner).take(2).toList() }
+        runCurrent()
+        revision.value++
+        kotlin.test.assertEquals(listOf(true, false), changes.await())
+    }
+
     private fun idleDrive() = mockk<MigrationDriveOnce>(relaxed = true) {
         coEvery { withIdleDrive<Boolean?>(any()) } coAnswers { firstArg<suspend () -> Boolean?>()() }
     }

@@ -295,7 +295,13 @@ class MigrationScheduledVMTest {
     }
 
     @Test
-    fun noteSplitWaitsForTheEngineAfterReadingTorAndRemainsRetryable() =
+    fun noteSplitRetriesStopAtTerminalFailures() {
+        checkSplitRetry(TransferResult.Expired)
+        checkSplitRetry(TransferResult.InvalidNote)
+        checkSplitRetry(TransferResult.NetworkError(retryable = false))
+    }
+
+    private fun checkSplitRetry(terminal: TransferResult) =
         runTest {
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
@@ -355,6 +361,10 @@ class MigrationScheduledVMTest {
             // Still pending — a retry should be able to pick this back up.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
+            coEvery { sdk.storeSignedNoteSplitPczt(any(), any()) } returns terminal
+            assertNotNull(assertNotNull(vm.failureSheet.value).onRetry).invoke()
+            advanceUntilIdle()
+            assertNull(assertNotNull(vm.failureSheet.value).onRetry)
         }
 
     @Test

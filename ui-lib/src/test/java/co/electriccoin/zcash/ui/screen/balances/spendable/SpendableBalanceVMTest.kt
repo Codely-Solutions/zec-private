@@ -88,7 +88,7 @@ class SpendableBalanceVMTest {
                 pendingShieldedBalance = Zatoshi(200_000),
                 isShieldingAvailable = false,
                 totalTransparentBalance = Zatoshi(0),
-                transparentBalance = Zatoshi(0)
+                shieldableBalance = Zatoshi(0)
             )
             val state = stateFor(account(isSpendable = true, balances = balances))
             assertEquals(stringRes(R.string.private_balance_pending_confirmations), state.message)
@@ -105,7 +105,7 @@ class SpendableBalanceVMTest {
                 totalShieldedBalance = Zatoshi(1_200_000),
                 isShieldingAvailable = false,
                 totalTransparentBalance = Zatoshi(0),
-                transparentBalance = Zatoshi(0)
+                shieldableBalance = Zatoshi(0)
             )
             val state = stateFor(account(isSpendable = true, balances = balances))
             assertEquals(stringRes(R.string.private_balance_not_yet_spendable), state.message)
@@ -121,7 +121,7 @@ class SpendableBalanceVMTest {
                 isAllShielded = true,
                 totalBalance = Zatoshi(1_000_001),
                 totalTransparentBalance = Zatoshi(1),
-                transparentBalance = Zatoshi(1),
+                shieldableBalance = Zatoshi(1),
                 isShieldingAvailable = false
             )
             val state = stateFor(account(isSpendable = true, balances = balances))
@@ -150,7 +150,7 @@ class SpendableBalanceVMTest {
             totalShieldedBalance = zero,
             spendableShieldedBalance = zero,
             totalTransparentBalance = zero,
-            transparentBalance = zero,
+            shieldableBalance = zero,
             isShieldingAvailable = false,
             pqTotal = Zatoshi(100_000_000),
         )

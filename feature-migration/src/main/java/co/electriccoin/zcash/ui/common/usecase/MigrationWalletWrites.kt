@@ -42,8 +42,9 @@ class MigrationWalletWrites(
         }
 
     internal fun observeCurrent(owner: MigrationWriteOwner) =
-        combine(accountDataSource.allAccounts, walletWrites.version) { _, _ -> currentAccount(owner) != null }
-            .distinctUntilChanged()
+        combine(accountDataSource.allAccounts, accountDataSource.selectionChecks, walletWrites.version) { _, _, _ ->
+            currentAccount(owner) != null
+        }.distinctUntilChanged()
 
     internal suspend fun capturePermit(owner: MigrationWriteOwner): (() -> Boolean)? {
         val account = currentAccount(owner) ?: return null

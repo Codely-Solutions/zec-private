@@ -127,7 +127,9 @@ class MigrationScheduledVM(
             val failure = checkNotNull(migrationWrites.mutate(owner) { sdk ->
                 commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
             }) { "Migration wallet changed" }
-            failure.result?.let { showFinalizationError(migrationFailureMessage(it)) }
+            failure.result?.let {
+                showFinalizationError(migrationFailureMessage(it), it is TransferResult.NetworkError && it.retryable)
+            }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             // An unguarded failure here (e.g. a transient "database is locked" from the migration
@@ -215,13 +217,15 @@ class MigrationScheduledVM(
         } else null
     }
 
-    private fun showFinalizationError(message: StringResource) {
+    private fun showFinalizationError(message: StringResource, retryable: Boolean = true) {
         lateinit var failure: MigrationTransferFailureState
         failure = MigrationTransferFailureState(
             message = message,
-            onRetry = {
-                if (failureSheet.compareAndSet(failure, null)) {
-                    viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
+            onRetry = if (!retryable) null else {
+                {
+                    if (failureSheet.compareAndSet(failure, null)) {
+                        viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
+                    }
                 }
             },
             onDismiss = {

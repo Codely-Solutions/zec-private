@@ -21,7 +21,9 @@ class PaymentSignerTest {
         val bytes = byteArrayOf(3, 2, 1)
         val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
         var admissions = 0
-        coEvery { broadcaster.createProposedTransactions(proposal, account, any(), deadline) } answers {
+        coEvery {
+            broadcaster.createProposedTransactions(proposal, account, any(), submitDeadline = deadline)
+        } answers {
             assertEquals(1, admissions)
             assertContentEquals(byteArrayOf(3, 2, 1), thirdArg<FirstClassByteArray>().byteArray)
             error("fixture")
