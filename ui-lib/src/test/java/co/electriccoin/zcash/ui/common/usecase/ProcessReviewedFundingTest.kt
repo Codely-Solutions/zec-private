@@ -21,7 +21,10 @@ import kotlin.test.assertSame
 class ProcessReviewedFundingTest {
     private val metadata = mockk<MetadataRepository>(relaxed = true)
     private val swaps = mockk<SwapRepository>(relaxed = true)
-    private val proposal = mockk<SwapTransactionProposal>()
+    private val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
+    private val proposal = mockk<SwapTransactionProposal> {
+        io.mockk.every { this@mockk.quote.deadline } returns this@ProcessReviewedFundingTest.deadline
+    }
     private val account = EditAccountFixtures.zodl()
 
     @Test
@@ -68,6 +71,7 @@ class ProcessReviewedFundingTest {
         )
 
         val result = funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            kotlin.test.assertEquals(deadline, admission.guardedBy {}.submitDeadline)
             admission.beforeCreation()
             unknown
         }
@@ -85,6 +89,7 @@ class ProcessReviewedFundingTest {
         val uncertain = SubmitResult.GrpcFailure(listOf("attempted", "created"))
 
         val result = funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            kotlin.test.assertEquals(deadline, admission.guardedBy {}.submitDeadline)
             admission.beforeCreation()
             admission.beforeFirstSubmission()
             admission.onBroadcastAttempt("attempted")
@@ -104,6 +109,7 @@ class ProcessReviewedFundingTest {
         val funding = ProcessSwapTransactionUseCase(metadata, swaps).apply { notifications = backgroundScope }
         val ids = listOf("first", "", "last")
         funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            kotlin.test.assertEquals(deadline, admission.guardedBy {}.submitDeadline)
             admission.beforeCreation()
             admission.beforeFirstSubmission()
             ids.forEach { admission.onBroadcastAttempt(it) }

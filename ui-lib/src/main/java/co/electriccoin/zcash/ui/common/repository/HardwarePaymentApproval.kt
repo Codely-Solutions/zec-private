@@ -186,17 +186,7 @@ class HardwarePaymentApprovals(
         }
         return proposals.submitApprovedTransaction(
             ApprovedSdkPayment.Hardware(proofs, signed),
-            PaymentSubmissionAdmission(
-                beforeCreation = {
-                    checkApproval()
-                    admission.beforeCreation()
-                },
-                beforeFirstSubmission = {
-                    checkApproval()
-                    admission.beforeFirstSubmission()
-                },
-                onBroadcastAttempt = admission.onBroadcastAttempt,
-            )
+            admission.guardedBy(checkApproval)
         )
     }
 

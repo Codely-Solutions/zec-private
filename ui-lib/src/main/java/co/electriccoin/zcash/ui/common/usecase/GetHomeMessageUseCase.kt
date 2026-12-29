@@ -125,7 +125,7 @@ class GetHomeMessageUseCase(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeShieldFundsMessage() =
         accountDataSource.selectedAccount.flatMapLatest { account ->
-            val transparentBalance = account?.transparentBalance
+            val transparentBalance = account?.shieldableBalance
             if (account == null || transparentBalance == null || !isShieldFundsMessageEligible(account)) {
                 return@flatMapLatest flowOf(null)
             }

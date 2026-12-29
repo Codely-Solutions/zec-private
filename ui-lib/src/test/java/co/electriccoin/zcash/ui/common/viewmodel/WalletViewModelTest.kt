@@ -46,6 +46,7 @@ class WalletViewModelTest {
         mapOf(
             accountUuid to
                 AccountBalance(
+                    unshieldedLocked = Zatoshi(0),
                     sapling = zeroBalance(),
                     orchard = zeroBalance().copy(available = Zatoshi(orchardZatoshi)),
                     ironwood = zeroBalance(),

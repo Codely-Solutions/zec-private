@@ -89,6 +89,8 @@ internal class MockSynchronizer(
     override val network: ZcashNetwork
         get() = error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} implementation.")
 
+    override val isChainTipFresh: StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     override val networkHeight: StateFlow<BlockHeight?>
         get() = error("Intentionally not implemented in ${MockSynchronizer::class.simpleName} implementation.")
 

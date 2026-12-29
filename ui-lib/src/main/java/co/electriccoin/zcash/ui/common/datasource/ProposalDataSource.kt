@@ -113,7 +113,21 @@ class PaymentSubmissionAdmission(
     val beforeCreation: () -> Unit,
     val beforeFirstSubmission: () -> Unit,
     val onBroadcastAttempt: (String) -> Unit = {},
-)
+    val submitDeadline: kotlin.time.Instant? = null,
+) {
+    internal fun guardedBy(guard: () -> Unit) = PaymentSubmissionAdmission(
+        beforeCreation = {
+            guard()
+            beforeCreation()
+        },
+        beforeFirstSubmission = {
+            guard()
+            beforeFirstSubmission()
+        },
+        onBroadcastAttempt = onBroadcastAttempt,
+        submitDeadline = submitDeadline,
+    )
+}
 
 class TransactionProposalNotCreatedException(
     cause: Exception
@@ -326,7 +340,7 @@ class ProposalDataSourceImpl(
     ): SubmitResult =
         when (payment) {
             is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) { sync, admit ->
-                payment.signer.create(sync.broadcaster, payment.proposal, admit)
+                payment.signer.create(sync.broadcaster, payment.proposal, admission.submitDeadline, admit)
             }
 
             is ApprovedSdkPayment.Hardware ->
@@ -335,6 +349,7 @@ class ProposalDataSourceImpl(
                     sync.broadcaster.createTransactionFromPczt(
                         pcztWithProofs = payment.proofs,
                         pcztWithSignatures = payment.signatures,
+                        submitDeadline = admission.submitDeadline,
                     )
                 }
         }

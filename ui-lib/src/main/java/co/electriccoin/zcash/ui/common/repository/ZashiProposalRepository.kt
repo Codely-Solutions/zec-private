@@ -194,17 +194,7 @@ class ZashiProposalRepositoryImpl(
         }
         return submitInternal(
             expected,
-            PaymentSubmissionAdmission(
-                beforeCreation = {
-                    validateOwner()
-                    admission.beforeCreation()
-                },
-                beforeFirstSubmission = {
-                    validateOwner()
-                    admission.beforeFirstSubmission()
-                },
-                onBroadcastAttempt = admission.onBroadcastAttempt,
-            )
+            admission.guardedBy(validateOwner)
         )
     }
 

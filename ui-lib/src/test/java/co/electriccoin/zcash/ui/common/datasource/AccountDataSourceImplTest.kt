@@ -64,6 +64,7 @@ class AccountDataSourceImplTest {
         mapOf(
             accountUuid to
                 AccountBalance(
+                    unshieldedLocked = Zatoshi(0),
                     sapling = zeroBalance(),
                     orchard = zeroBalance().copy(available = Zatoshi(available)),
                     ironwood = zeroBalance(),

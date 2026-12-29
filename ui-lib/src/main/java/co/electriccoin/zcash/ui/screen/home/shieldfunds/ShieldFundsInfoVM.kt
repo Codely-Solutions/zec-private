@@ -40,7 +40,7 @@ class ShieldFundsInfoVM(
             shieldFundsInfoProvider.observe(),
             shieldVisit,
         ) { account, infoEnabled, visit ->
-            val transparentAmount = account?.transparentBalance ?: Zatoshi(0)
+            val transparentAmount = account?.shieldableBalance ?: Zatoshi(0)
             ShieldFundsInfoState(
                 onBack = ::onBack,
                 primaryButton =

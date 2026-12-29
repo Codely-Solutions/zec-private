@@ -48,6 +48,14 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
      */
     val ironwoodBalance: WalletBalance?
     val transparentBalance: Zatoshi?
+    val transparentLocked: Zatoshi?
+
+    val shieldableBalance: Zatoshi?
+        get() {
+            val total = transparentBalance ?: return null
+            val locked = transparentLocked ?: return null
+            return if (locked <= total) total - locked else null
+        }
     val pqBalance: TPQBalance?
     val isSelected: Boolean
 
@@ -82,7 +90,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
     val totalShieldedBalance: Zatoshi?
 
     /**
-     * Total spendable transparent balance. Null while the transparent balance has not loaded yet.
+     * Total transparent balance including locked funds. Null while the transparent balance has not loaded yet.
      */
     val totalTransparentBalance: Zatoshi?
 
@@ -98,7 +106,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
     val pendingShieldedBalance: Zatoshi?
 
     val isShieldingAvailable: Boolean?
-        get() = totalTransparentBalance?.let { it > Zatoshi(SHIELDING_THRESHOLD_ZATOSHI) }
+        get() = totalTransparentBalance?.let { (shieldableBalance?.value ?: 0L) > SHIELDING_THRESHOLD_ZATOSHI }
 
     val isAllShielded: Boolean?
         get() {
@@ -113,7 +121,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                 totalBalance > spendableShieldedBalance &&
                     spendableShieldedBalance == totalShieldedBalance &&
                     totalTransparentBalance > Zatoshi(0) &&
-                    !isShieldingAvailable
+                    transparentLocked == Zatoshi(0) && !isShieldingAvailable
 
             val hasPq = (pqBalance?.total?.value ?: 0L) > 0L
             return !hasPq && lockedTotal().value == 0L && (isAllShielded || isAllShieldedWithTransparentDustLeft)
@@ -142,7 +150,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                 spendableShieldedBalance = spendableShieldedBalance ?: return null,
                 pendingShieldedBalance = pendingShieldedBalance ?: return null,
                 isShieldingAvailable = isShieldingAvailable ?: return null,
-                transparentBalance = transparentBalance ?: return null,
+                shieldableBalance = shieldableBalance ?: Zatoshi(0),
                 spendablePq = spendablePq,
                 locked = lockedTotal(),
                 pqTotal = pqBalance?.total ?: Zatoshi(0),
@@ -162,7 +170,7 @@ data class LoadedAccountBalances(
     val spendableShieldedBalance: Zatoshi,
     val pendingShieldedBalance: Zatoshi,
     val isShieldingAvailable: Boolean,
-    val transparentBalance: Zatoshi,
+    val shieldableBalance: Zatoshi,
     val spendablePq: Zatoshi = Zatoshi(0),
     val locked: Zatoshi = Zatoshi(0),
     val pqTotal: Zatoshi = Zatoshi(0),
@@ -222,6 +230,7 @@ data class ZodlAccount(
     override val isSelected: Boolean,
     override val pqBalance: TPQBalance? = null,
     val supportsPq: Boolean = false,
+    override val transparentLocked: Zatoshi? = Zatoshi(0),
 ) : SaplingBalanceAccount {
     override val name: StringResource
         get() = stringRes(co.electriccoin.zcash.ui.R.string.accounts_zashi)
@@ -257,6 +266,7 @@ data class KeystoneAccount(
     override val transparentBalance: Zatoshi?,
     override val isSelected: Boolean,
     override val pqBalance: TPQBalance? = null,
+    override val transparentLocked: Zatoshi? = Zatoshi(0),
 ) : HWWalletAccount {
     override val icon: Int
         get() = R.drawable.ic_item_keystone
@@ -326,6 +336,7 @@ data class LedgerAccount(
     val deviceIdentity: String?,
     val zip32AccountIndex: Zip32AccountIndex?,
     override val pqBalance: TPQBalance? = null,
+    override val transparentLocked: Zatoshi? = Zatoshi(0),
 ) : HWWalletAccount {
     /**
      * Whether the binding needed to sign with this account is stored. False means the account
@@ -417,6 +428,7 @@ data class ViewOnlyAccount(
     val customName: String?,
     @param:DrawableRes override val icon: Int,
     override val pqBalance: TPQBalance? = null,
+    override val transparentLocked: Zatoshi? = Zatoshi(0),
 ) : SaplingBalanceAccount {
     override val isSpendable: Boolean = false
 

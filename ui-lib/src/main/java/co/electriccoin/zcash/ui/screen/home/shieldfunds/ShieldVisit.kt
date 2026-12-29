@@ -26,7 +26,7 @@ internal class ShieldVisit(val syncing: Boolean = false, private val current: ()
 }
 
 internal fun WalletAccount.matchesShieldOffer(owner: AccountUuid, amount: Zatoshi): Boolean =
-    sdkAccount.accountUuid == owner && transparentBalance == amount && isShieldFundsMessageEligible(this)
+    sdkAccount.accountUuid == owner && shieldableBalance == amount && isShieldFundsMessageEligible(this)
 
 @Composable
 internal fun BindShieldVisit(target: MutableStateFlow<ShieldVisit?>) {

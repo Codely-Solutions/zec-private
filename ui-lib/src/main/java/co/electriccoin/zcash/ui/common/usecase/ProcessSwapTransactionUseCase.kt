@@ -58,6 +58,7 @@ class ProcessSwapTransactionUseCase(
                 },
                 beforeFirstSubmission = checkFunding,
                 onBroadcastAttempt = { attempted.add(it) },
+                submitDeadline = proposal.quote.deadline,
             ))
             val handedOff = attempted.toSet()
             if (handedOff.isNotEmpty()) {

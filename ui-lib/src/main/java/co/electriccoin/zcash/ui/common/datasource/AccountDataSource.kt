@@ -638,6 +638,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    transparentLocked = snapshot.balance?.unshieldedLocked,
                     pqBalance = snapshot.balance?.tpq,
                     isSelected = isSelected,
                     deviceIdentity = snapshot.ledgerBinding?.deviceIdentityEncoding,
@@ -653,6 +654,7 @@ class AccountDataSourceImpl(
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    transparentLocked = snapshot.balance?.unshieldedLocked,
                     pqBalance = snapshot.balance?.tpq,
                     isSelected = isSelected,
                 )
@@ -667,6 +669,7 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    transparentLocked = snapshot.balance?.unshieldedLocked,
                     pqBalance = snapshot.balance?.tpq,
                     isSelected = isSelected,
                     name = displayName(sdkAccount),
@@ -686,6 +689,7 @@ class AccountDataSourceImpl(
                     saplingBalance = snapshot.balance?.sapling,
                     ironwoodBalance = snapshot.balance?.ironwood,
                     transparentBalance = snapshot.balance?.unshielded,
+                    transparentLocked = snapshot.balance?.unshieldedLocked,
                     pqBalance = snapshot.balance?.tpq,
                     isSelected = isSelected,
                 )

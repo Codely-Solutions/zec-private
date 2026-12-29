@@ -82,6 +82,7 @@ class GetBalancePoolsUseCaseTest {
         mapOf(
             uuid to
                 AccountBalance(
+                    unshieldedLocked = Zatoshi(0),
                     sapling = zeroBalance(),
                     orchard = zeroBalance().copy(available = Zatoshi(available)),
                     ironwood = zeroBalance(),

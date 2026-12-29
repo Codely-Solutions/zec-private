@@ -19,15 +19,16 @@ class PaymentSignerTest {
         val proposal = mockk<Proposal>()
         val broadcaster = mockk<Broadcaster>()
         val bytes = byteArrayOf(3, 2, 1)
+        val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
         var admissions = 0
-        coEvery { broadcaster.createProposedTransactions(proposal, account, any()) } answers {
+        coEvery { broadcaster.createProposedTransactions(proposal, account, any(), deadline) } answers {
             assertEquals(1, admissions)
             assertContentEquals(byteArrayOf(3, 2, 1), thirdArg<FirstClassByteArray>().byteArray)
             error("fixture")
         }
         val signer = PaymentSigner(account, { true }) { bytes }
         val failure = assertFailsWith<IllegalStateException> {
-            signer.create(broadcaster, proposal) { admissions++ }
+            signer.create(broadcaster, proposal, deadline) { admissions++ }
         }
         assertEquals("fixture", failure.message)
         assertContentEquals(ByteArray(3), bytes)

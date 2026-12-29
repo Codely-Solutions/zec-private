@@ -33,7 +33,11 @@ class CoreInstrumentationPairingTest(unittest.TestCase):
             peers, selected = driver.bootstrap_inventories(baseline, manifest, set())
             self.assertEqual(selected, dict(baseline=versions[0], candidate=versions[1]))
             self.assertEqual(peers['baseline'], peers['candidate'])  # Same pinned tor-dircommon.
-            versions[1] = '9.1.0-SNAPSHOT'
+            versions[:] = [versions[1], '9.2.0-20261229.174900-1']
+            peers, selected = driver.bootstrap_inventories(baseline, manifest, set())
+            self.assertEqual(selected, dict(baseline=versions[0], candidate=versions[1]))
+            self.assertEqual(peers['baseline'], peers['candidate'])
+            versions[1] = '9.2.0-SNAPSHOT'
             with self.assertRaisesRegex(RuntimeError, 'compiled SDK'):
                 driver.bootstrap_inventories(baseline, manifest, set())
 

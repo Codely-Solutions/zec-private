@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import kotlin.time.Clock
 import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 interface SwapQuotePublication {
@@ -126,13 +127,16 @@ sealed interface SwapQuoteData {
         val publicationId: String = java.util.UUID.randomUUID().toString()
         private val fundingWindow = TimeSource.Monotonic.markNow()
         private val publishedAt = Clock.System.now()
-        private val duration by lazy { quote.deadline - publishedAt }
+        // The SDK stops submitting five minutes before the deadline. External deposits bypass the SDK.
+        private val cutoff
+            get() = if (quote.mode == FLEX_INPUT) quote.deadline else quote.deadline - 5.minutes
+        private val duration by lazy { cutoff - publishedAt }
 
         private var expired = false
 
         @Synchronized
         internal fun canFund(): Boolean {
-            expired = expired || Clock.System.now() >= quote.deadline || fundingWindow.elapsedNow() >= duration
+            expired = expired || Clock.System.now() >= cutoff || fundingWindow.elapsedNow() >= duration
             return !expired
         }
     }

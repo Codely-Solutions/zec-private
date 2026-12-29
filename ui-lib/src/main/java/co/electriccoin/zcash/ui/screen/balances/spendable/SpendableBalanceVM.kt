@@ -58,12 +58,12 @@ class SpendableBalanceVM(
             rows = createInfoRows(balances),
             shieldButton = if (canShield) {
                 SpendableBalanceShieldButtonState(
-                    amount = balances.transparentBalance,
+                    amount = balances.shieldableBalance,
                     isEnabled = visit?.syncing != true,
                     onShieldClick = {
                         if (visit?.permits() == true) {
                             shieldFunds(visit.review::confirm, closeCurrentScreen = true) {
-                                visit.matches(it, account.sdkAccount.accountUuid, balances.transparentBalance)
+                                visit.matches(it, account.sdkAccount.accountUuid, balances.shieldableBalance)
                             }
                         }
                     }

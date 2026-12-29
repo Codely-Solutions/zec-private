@@ -50,6 +50,13 @@ def unclassified_connections(connections, allowed, bulk_targets, inventories):
                    and not all((address, port) in inventories[role] for role in roles)})
 
 
+SDK_BOOTSTRAP = {
+    '6.0.0': 'core-network-policy.json',
+    '9.1.0-20261222.212006-1': 'core-network-policy-sdk9.json',
+    '9.2.0-20261229.174900-1': 'core-network-policy-sdk92.json',
+}
+
+
 def bootstrap_inventories(policy, manifest, targets):
     inventories = {}
     versions = {}
@@ -60,10 +67,10 @@ def bootstrap_inventories(policy, manifest, targets):
         revision = source_revision(revision)
         sdk = policy
         properties = git('show', f'{revision}:gradle.properties').decode().splitlines()
-        if 'ZCASH_SDK_VERSION=9.1.0-20261222.212006-1' in properties:
-            sdk = json.loads(Path(__file__).with_name('core-network-policy-sdk9.json').read_bytes())
-        elif 'ZCASH_SDK_VERSION=6.0.0' in properties:
-            sdk = json.loads(Path(__file__).with_name('core-network-policy.json').read_bytes())
+        for version, filename in SDK_BOOTSTRAP.items():
+            if 'ZCASH_SDK_VERSION=' + version in properties:
+                sdk = json.loads(Path(__file__).with_name(filename).read_bytes())
+                break
         if [line for line in properties if line.startswith('ZCASH_SDK_VERSION=')] != ['ZCASH_SDK_VERSION='+sdk['sdk_version']]:
             raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
         versions[role] = sdk['sdk_version']
@@ -599,8 +606,8 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             inventories, versions = bootstrap_inventories(bootstrap, manifest, targets | bulk_targets)
             bootstrap_peers = inventories['baseline']
             report['bootstrap_sdk_versions'] = versions
-            policies = {bootstrap['sdk_version']: bootstrap_path, '6.0.0': Path(__file__).with_name('core-network-policy.json')}
-            policies['9.1.0-20261222.212006-1'] = Path(__file__).with_name('core-network-policy-sdk9.json')
+            policies = {v: Path(__file__).with_name(name) for v, name in SDK_BOOTSTRAP.items()}
+            policies[bootstrap['sdk_version']] = bootstrap_path
             report['bootstrap_policy_hashes'] = {
                 role: hashlib.sha256(policies[version].read_bytes()).hexdigest() for role, version in versions.items()}
             report['bootstrap_policy_sha256'] = report['bootstrap_policy_hashes']['candidate']

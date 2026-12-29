@@ -58,6 +58,7 @@ class PaymentSigner internal constructor(
     internal suspend fun create(
         broadcaster: Broadcaster,
         proposal: Proposal,
+        submitDeadline: kotlin.time.Instant? = null,
         admit: () -> Unit,
     ): List<CreatedTransaction> {
         check(current())
@@ -65,7 +66,9 @@ class PaymentSigner internal constructor(
         try {
             check(current())
             admit()
-            return broadcaster.createProposedTransactions(proposal, account, FirstClassByteArray(bytes))
+            return broadcaster.createProposedTransactions(
+                proposal, account, FirstClassByteArray(bytes), submitDeadline = submitDeadline,
+            )
         } finally {
             bytes.fill(0)
         }

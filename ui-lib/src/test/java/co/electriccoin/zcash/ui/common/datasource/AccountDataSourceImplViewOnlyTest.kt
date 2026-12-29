@@ -655,6 +655,7 @@ class AccountDataSourceImplViewOnlyTest {
         mapOf(
             accountUuid to
                 AccountBalance(
+                    unshieldedLocked = Zatoshi(0),
                     sapling = sapling,
                     orchard = zeroBalance().copy(available = Zatoshi(available)),
                     ironwood = zeroBalance(),

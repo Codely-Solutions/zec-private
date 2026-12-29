@@ -222,7 +222,7 @@ class SpendableBalanceVMTest {
                 spendableShieldedBalance = SHIELDED,
                 pendingShieldedBalance = Zatoshi(0),
                 isShieldingAvailable = true,
-                transparentBalance = TRANSPARENT,
+                shieldableBalance = TRANSPARENT,
             )
     }
 }
