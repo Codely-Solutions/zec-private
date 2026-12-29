@@ -82332,7 +82332,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..8a6a2de5d 100644
+index b9cced4ff..dfc61c504 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -82441,15 +82441,21 @@ index b9cced4ff..8a6a2de5d 100644
 +                style = ButtonStyle.SECONDARY,
 +                onClick = ::onPasteClicked
 +            ),
+@@ -139 +135 @@ class RestoreSeedVM(
+-                onClick = ::onInfoButtonClick
++                onClick = { navigationRouter.forward(SeedInfo) }
 @@ -145 +141 @@ class RestoreSeedVM(
 -            ).takeIf { seedPhrase != null }
 +            ).takeIf { accepted }
-@@ -147,0 +144,15 @@ class RestoreSeedVM(
+@@ -148,2 +144,3 @@ class RestoreSeedVM(
+-    private fun onBack() {
+-        navigationRouter.back()
 +    internal fun coverDraft() {
 +        fieldPaste.onRead(null)
 +        covered.value = seedWords.value.any { it.innerState.value.isNotEmpty() }
-+    }
-+
+@@ -152,2 +149,13 @@ class RestoreSeedVM(
+-    private fun onInfoButtonClick() {
+-        navigationRouter.forward(SeedInfo)
 +    internal fun discardDraft() {
 +        covered.value = false
 +        fieldPaste.onRead(null)
@@ -82460,15 +82466,16 @@ index b9cced4ff..8a6a2de5d 100644
 +        }
 +    }
 +
-@@ -148,0 +160 @@ class RestoreSeedVM(
++    private fun onBack() {
 +        restoreSession.clear()
-@@ -158,2 +170,3 @@ class RestoreSeedVM(
++        navigationRouter.back()
+@@ -158,2 +166,3 @@ class RestoreSeedVM(
 -            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            if (covered.value || pasteError.value) return@launch
 +            val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
 +            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +180,4 @@ class RestoreSeedVM(
+@@ -167,7 +176,4 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -82480,7 +82487,7 @@ index b9cced4ff..8a6a2de5d 100644
 +        val pasted = fieldPaste.take(state.value)
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
-@@ -178,0 +189,15 @@ class RestoreSeedVM(
+@@ -178,0 +185,15 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        if (covered.value) return
 +        fieldPaste.onRead(null)
@@ -82496,23 +82503,23 @@ index b9cced4ff..8a6a2de5d 100644
 +        return seed != null
 +    }
 +
-@@ -182,0 +208,3 @@ class RestoreSeedVM(
+@@ -182,0 +204,3 @@ class RestoreSeedVM(
 +        val value = newState.value.trim().lowercase(Locale.ROOT)
 +        val changed = seedWords.value[index].innerState.value != value
 +        if (changed) restoreSession.clear()
-@@ -185 +213 @@ class RestoreSeedVM(
+@@ -185 +209 @@ class RestoreSeedVM(
 -            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
 +            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
-@@ -187,0 +216 @@ class RestoreSeedVM(
+@@ -187,0 +212 @@ class RestoreSeedVM(
 +        if (changed) pasteError.value = false
-@@ -190,0 +220 @@ class RestoreSeedVM(
+@@ -190,0 +216 @@ class RestoreSeedVM(
 +        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
-@@ -199,0 +230,4 @@ class RestoreSeedVM(
+@@ -199,0 +226,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
 +    }
-@@ -200,0 +235,4 @@ class RestoreSeedVM(
+@@ -200,0 +231,4 @@ class RestoreSeedVM(
 +
 +// Keep edits on the input dispatcher. A prefix occupies a contiguous range in the sorted dictionary.
 +private fun List<String>.hasPrefix(prefix: String) =

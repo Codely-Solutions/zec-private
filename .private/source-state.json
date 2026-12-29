@@ -2133,7 +2133,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt": "1f750eb18ae00d51e39071f749eb50d4043787631bbd797a14525c28d4c93076",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt": "3106f6d3aa5fe4cb5e2d4f42888c7fba45b63448356007b24f270f225ef99c2b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedTag.kt": "dcd9dd5502570d3eb2d78ad04b25d5447a76037ef7257bdbdd4be19f3da9798c",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt": "9174f76ec8f2a490ad3f137024d605efc8ae5e7e651720b544a93c5015343e7d",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt": "c86412e53084a08877cfd0bf903626639be999e945b971949d6cf4f064fc11b7",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt": "f17fef1397ea992ed7f6d86ee6042c73f93dbad78fa19de438f6e86a5af2cec0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt": "a2d383244780e16bbef4cf6286249e875c6d2b5d341a31aa25a6df3414e7dccb",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt": "e68bf1e7222b7d3ec7fa860233f8935c73d5a2ad51e3bb100a9d920e7170e677",
