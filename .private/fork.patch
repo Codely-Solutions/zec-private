@@ -1080,7 +1080,7 @@ index f5d03c1b9..eec498017 100644
 +        commandLine("git", "rev-list", "--count", "HEAD")
 +    }.standardOutput.asText.map { it.trim().toInt() })
 diff --git a/build-info-lib/gradle.lockfile b/build-info-lib/gradle.lockfile
-index 665cb8c34..94dd6872b 100644
+index 665cb8c34..cb1fa9c1c 100644
 --- a/build-info-lib/gradle.lockfile
 +++ b/build-info-lib/gradle.lockfile
 @@ -3,0 +4 @@
@@ -1106,30 +1106,36 @@ index 665cb8c34..94dd6872b 100644
 +org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21=kotlinBuildToolsApiClasspath
 @@ -23 +27,2 @@ org.jetbrains.kotlin:kotlin-script-runtime:1.8.21=kotlinCompilerPluginClasspathM
 -org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -25 +30,2 @@ org.jetbrains.kotlin:kotlin-scripting-common:1.8.21=kotlinCompilerPluginClasspat
 -org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -29 +35,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:1.8.21=kotlinCompilerP
 -org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -31 +38,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:1.8.21=kotlinComp
 -org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -33 +41,2 @@ org.jetbrains.kotlin:kotlin-scripting-jvm:1.8.21=kotlinCompilerPluginClasspathMe
 -org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -43 +52,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.10=commonMainApiDependenciesMetadata,comm
 -org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
-@@ -50 +60 @@ org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMeta
++org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,metadataCompileClasspath
+@@ -45 +55 @@ org.jetbrains.kotlin:kotlin-test-junit:1.6.20=commonTestImplementationCopy,jvmTe
+-org.jetbrains.kotlin:kotlin-test-junit:2.3.10=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlin:kotlin-test-junit:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -49,2 +59,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
+-org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlin:kotlin-tooling-core:2.3.10=kotlinBuildToolsApiClasspath
++org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-test:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=kotlinBuildToolsApiClasspath
 diff --git a/build.gradle.kts b/build.gradle.kts
 index ebbd24d3c..52d716f8e 100644
@@ -1565,7 +1571,7 @@ index b1cd82313..f00799f9e 100644
 +org.ow2.asm:asm-util:9.9=classpath
 +org.ow2.asm:asm:9.9=classpath
 diff --git a/configuration-api-lib/gradle.lockfile b/configuration-api-lib/gradle.lockfile
-index 3beb3f19a..4c15b597f 100644
+index 3beb3f19a..38647e2d2 100644
 --- a/configuration-api-lib/gradle.lockfile
 +++ b/configuration-api-lib/gradle.lockfile
 @@ -3,0 +4 @@
@@ -1590,58 +1596,69 @@ index 3beb3f19a..4c15b597f 100644
 +org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21=kotlinBuildToolsApiClasspath
 @@ -21 +25,2 @@ org.jetbrains.kotlin:kotlin-script-runtime:1.8.21=kotlinCompilerPluginClasspathM
 -org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -23 +28,2 @@ org.jetbrains.kotlin:kotlin-scripting-common:1.8.21=kotlinCompilerPluginClasspat
 -org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -25 +31,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:1.8.21=kotlinCompilerP
 -org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -27 +34,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:1.8.21=kotlinComp
 -org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -29 +37,2 @@ org.jetbrains.kotlin:kotlin-scripting-jvm:1.8.21=kotlinCompilerPluginClasspathMe
 -org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain
-@@ -39 +48,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.10=commonMainApiDependenciesMetadata,comm
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
+@@ -33 +42,2 @@ org.jetbrains.kotlin:kotlin-stdlib-common:2.1.10=commonMainApiDependenciesMetada
+-org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
++org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=metadataCompileClasspath
+@@ -39,2 +49,3 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.10=commonMainApiDependenciesMetadata,comm
 -org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
-@@ -43 +53 @@ org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMeta
+-org.jetbrains.kotlin:kotlin-test-junit:2.3.10=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,metadataCompileClasspath
++org.jetbrains.kotlin:kotlin-test-junit:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -42,2 +53,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
+-org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlin:kotlin-tooling-core:2.3.10=kotlinBuildToolsApiClasspath
++org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-test:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=kotlinBuildToolsApiClasspath
-@@ -47 +57,2 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
+@@ -47 +59 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
 -org.jetbrains.kotlinx:kotlinx-collections-immutable-jvm:0.4.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-collections-immutable-jvm:0.4.0=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-collections-immutable-jvm:0.5.2=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -50,3 +61,6 @@ org.jetbrains.kotlinx:kotlinx-collections-immutable:0.3.8=commonMainApiDependenc
++org.jetbrains.kotlinx:kotlinx-collections-immutable-jvm:0.5.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -50,3 +62,4 @@ org.jetbrains.kotlinx:kotlinx-collections-immutable:0.3.8=commonMainApiDependenc
 -org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
 -org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
 -org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2=jvmCompileClasspath,jvmMainCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -55 +69,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1=commonMainApiDependenciesMe
++org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -55 +68,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1=commonMainApiDependenciesMe
 -org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -61 +76,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDep
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
+@@ -58 +72 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
+-org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -60,2 +74,3 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
+-org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -64 +80,2 @@ org.jetbrains.kotlinx:kotlinx-datetime:0.6.2=commonMainApiDependenciesMetadata,c
++org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -64 +79,2 @@ org.jetbrains.kotlinx:kotlinx-datetime:0.6.2=commonMainApiDependenciesMetadata,c
 -org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -67 +84 @@ org.jetbrains.kotlinx:kotlinx-serialization-core:1.6.2=allSourceSetsCompileDepen
++org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-datetime:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
+@@ -67 +83 @@ org.jetbrains.kotlinx:kotlinx-serialization-core:1.6.2=allSourceSetsCompileDepen
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/configuration-impl-android-lib/build.gradle.kts b/configuration-impl-android-lib/build.gradle.kts
@@ -1786,7 +1803,7 @@ index 9c3bb5aa5..841efbff3 100644
 -        // Noop, because there's no privacy implication for locally stored data
 +        // This setting applies to remote reporting.
 diff --git a/crash-lib/gradle.lockfile b/crash-lib/gradle.lockfile
-index 8c6f0b5b2..a21b0dc35 100644
+index 8c6f0b5b2..47f97bc3b 100644
 --- a/crash-lib/gradle.lockfile
 +++ b/crash-lib/gradle.lockfile
 @@ -3,0 +4 @@
@@ -1812,51 +1829,65 @@ index 8c6f0b5b2..a21b0dc35 100644
 +org.jetbrains.kotlin:kotlin-daemon-embeddable:2.4.21=kotlinBuildToolsApiClasspath
 @@ -38 +42,2 @@ org.jetbrains.kotlin:kotlin-script-runtime:1.8.21=kotlinCompilerPluginClasspathM
 -org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
-+org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-script-runtime:2.3.10=kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-script-runtime:2.4.21=kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -40 +45,2 @@ org.jetbrains.kotlin:kotlin-scripting-common:1.8.21=kotlinCompilerPluginClasspat
 -org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-common:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -44 +50,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:1.8.21=kotlinCompilerP
 -org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -46 +53,2 @@ org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:1.8.21=kotlinComp
 -org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-compiler-impl-embeddable:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
 @@ -48 +56,2 @@ org.jetbrains.kotlin:kotlin-scripting-jvm:1.8.21=kotlinCompilerPluginClasspathMe
 -org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
-+org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain
-@@ -64 +73,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.20=commonMainApiDependenciesMetadata,comm
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathMetadataMain
++org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
+@@ -53 +62,2 @@ org.jetbrains.kotlin:kotlin-stdlib-common:2.1.20=commonMainApiDependenciesMetada
+-org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
++org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=metadataCompileClasspath
+@@ -64 +74,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.20=commonMainApiDependenciesMetadata,comm
 -org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain
-@@ -71 +81 @@ org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMeta
++org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,metadataCompileClasspath
+@@ -66 +77 @@ org.jetbrains.kotlin:kotlin-test-junit:1.6.20=commonTestImplementationCopy
+-org.jetbrains.kotlin:kotlin-test-junit:2.3.10=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlin:kotlin-test-junit:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -70,2 +81,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
+-org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlin:kotlin-tooling-core:2.3.10=kotlinBuildToolsApiClasspath
++org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-test:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=kotlinBuildToolsApiClasspath
-@@ -75 +85,2 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
+@@ -75 +87 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
 -org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -77 +88,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.1=commonTestImplementationCopy
++org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -77 +89 @@ org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.1=commonTestImplementationCopy
 -org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
 @@ -81 +93,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0=kotlinBuildToolsApiClass
 -org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainApiDependenciesMetadata,jvmMainCompileClasspath,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestApiDependenciesMetadata,jvmTestCompileClasspath,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainApiDependenciesMetadata,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestApiDependenciesMetadata,jvmTestCompileClasspath,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath
-@@ -95 +108,2 @@ org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.3.3=commonMainApiCopy2,jvmTestCompi
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainApiDependenciesMetadata,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestApiDependenciesMetadata,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
+@@ -86 +99 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
+-org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2=jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -90 +103,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
+-org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -95 +109 @@ org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.3.3=commonMainApiCopy2,jvmTestCompi
 -org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.7.1=jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath
++org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
 @@ -100 +114,2 @@ org.jetbrains.kotlinx:kotlinx-datetime:0.6.2=commonMainApiDependenciesMetadata,c
 -org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-datetime:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath
++org.jetbrains.kotlinx:kotlinx-datetime:0.7.1=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-datetime:0.8.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
 @@ -108 +123 @@ org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1=commonMainApiDependencies
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
@@ -34870,7 +34901,7 @@ index 9b42019c7..03754c4c3 100644
 +@rem Use "%COMSPEC%" /c exit to allow operators to work properly in scripts
 +"%COMSPEC%" /c exit %ERRORLEVEL%
 diff --git a/preference-api-lib/gradle.lockfile b/preference-api-lib/gradle.lockfile
-index 1c946b382..ee44e0ab5 100644
+index 1c946b382..380406212 100644
 --- a/preference-api-lib/gradle.lockfile
 +++ b/preference-api-lib/gradle.lockfile
 @@ -3,0 +4 @@
@@ -34914,37 +34945,39 @@ index 1c946b382..ee44e0ab5 100644
 -org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
 +org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathMetadataMain
 +org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
-@@ -45,2 +54,3 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.10=commonMainApiDependenciesMetadata,comm
+@@ -37 +46,2 @@ org.jetbrains.kotlin:kotlin-stdlib-common:2.1.10=commonMainApiDependenciesMetada
+-org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
++org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=metadataCompileClasspath
+@@ -45,2 +55,3 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.10=commonMainApiDependenciesMetadata,comm
 -org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
 -org.jetbrains.kotlin:kotlin-test-junit:2.3.10=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
++org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,metadataCompileClasspath
 +org.jetbrains.kotlin:kotlin-test-junit:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -50,2 +60,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
+@@ -50,2 +61,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
 -org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlin:kotlin-tooling-core:2.3.10=kotlinBuildToolsApiClasspath
 +org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
 +org.jetbrains.kotlin:kotlin-test:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=kotlinBuildToolsApiClasspath
-@@ -55,2 +66,4 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
+@@ -55,2 +67,2 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
 -org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
 -org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -61 +74,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1=commonMainApiDependenciesMe
++org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
++org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -61 +73,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1=commonMainApiDependenciesMe
 -org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -66 +80 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
+@@ -66 +79 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
 -org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -70 +84,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
+@@ -70 +83,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
 -org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 +org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
 +org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -73 +88 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.6.2=commonTestImplementationCopy
+@@ -73 +87 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.6.2=commonTestImplementationCopy
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
@@ -36569,7 +36602,7 @@ index 3cba9ca4e..31645e4b6 100644
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
 diff --git a/spackle-lib/gradle.lockfile b/spackle-lib/gradle.lockfile
-index b53a4cdae..6b3a09140 100644
+index b53a4cdae..cf43bb365 100644
 --- a/spackle-lib/gradle.lockfile
 +++ b/spackle-lib/gradle.lockfile
 @@ -3,0 +4 @@
@@ -36613,39 +36646,41 @@ index b53a4cdae..6b3a09140 100644
 -org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain
 +org.jetbrains.kotlin:kotlin-scripting-jvm:2.3.10=kotlinCompilerPluginClasspathMetadataMain
 +org.jetbrains.kotlin:kotlin-scripting-jvm:2.4.21=kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
-@@ -63 +72,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.20=commonMainApiDependenciesMetadata,comm
+@@ -53 +62,2 @@ org.jetbrains.kotlin:kotlin-stdlib-common:2.1.20=commonMainApiDependenciesMetada
+-org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
++org.jetbrains.kotlin:kotlin-stdlib-common:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlin:kotlin-stdlib-common:2.4.21=metadataCompileClasspath
+@@ -63 +73,2 @@ org.jetbrains.kotlin:kotlin-stdlib:2.1.20=commonMainApiDependenciesMetadata,comm
 -org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainCompileClasspath,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath,metadataCompileClasspath
-+org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest
-@@ -65 +75 @@ org.jetbrains.kotlin:kotlin-test-junit:1.6.20=commonTestImplementationCopy,jvmTe
++org.jetbrains.kotlin:kotlin-stdlib:2.3.10=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata,kotlinCompilerClasspath,kotlinCompilerPluginClasspathMetadataMain,kotlinInternalAbiValidation,kotlinKlibCommonizerClasspath
++org.jetbrains.kotlin:kotlin-stdlib:2.4.21=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,kotlinBuildToolsApiClasspath,kotlinCompilerPluginClasspathJvmMain,kotlinCompilerPluginClasspathJvmTest,metadataCompileClasspath
+@@ -65 +76 @@ org.jetbrains.kotlin:kotlin-test-junit:1.6.20=commonTestImplementationCopy,jvmTe
 -org.jetbrains.kotlin:kotlin-test-junit:2.3.10=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-test-junit:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -69,2 +79,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
+@@ -69,2 +80,3 @@ org.jetbrains.kotlin:kotlin-test:2.1.10=commonTestApiDependenciesMetadata,common
 -org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 -org.jetbrains.kotlin:kotlin-tooling-core:2.3.10=kotlinBuildToolsApiClasspath
 +org.jetbrains.kotlin:kotlin-test:2.3.10=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
 +org.jetbrains.kotlin:kotlin-test:2.4.21=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlin:kotlin-tooling-core:2.4.21=kotlinBuildToolsApiClasspath
-@@ -74 +85,2 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
+@@ -74 +86 @@ org.jetbrains.kotlinx:atomicfu:0.23.1=allSourceSetsCompileDependenciesMetadata,a
 -org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -76 +88,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.1=commonTestImplementationCopy,
++org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -76 +88 @@ org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.6.1=commonTestImplementationCopy,
 -org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2=jvmMainRuntimeClasspath,jvmRuntimeClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -80 +93,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0=kotlinBuildToolsApiClass
++org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
+@@ -80 +92,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.0=kotlinBuildToolsApiClass
 -org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmCompileClasspath,jvmMainApiDependenciesMetadata,jvmMainCompileClasspath,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestApiDependenciesMetadata,jvmTestCompileClasspath,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainApiDependenciesMetadata,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestApiDependenciesMetadata,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata,metadataCompileClasspath
-+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -85 +99 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2=allSourceSetsCompileDependenciesMetadata,allTestSourceSetsCompileDependenciesMetadata,commonMainApiDependenciesMetadata,commonMainCompileOnlyDependenciesMetadata,commonMainResolvableDependenciesMetadata,commonTestApiDependenciesMetadata,commonTestCompileOnlyDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmMainApiDependenciesMetadata,jvmMainCompileOnlyDependenciesMetadata,jvmMainResolvableDependenciesMetadata,jvmTestApiDependenciesMetadata,jvmTestCompileOnlyDependenciesMetadata,jvmTestResolvableDependenciesMetadata
++org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0=jvmCompileClasspath,jvmMainCompileClasspath,jvmMainRuntimeClasspath,jvmRuntimeClasspath,jvmTestCompileClasspath,jvmTestRuntimeClasspath,metadataCompileClasspath
+@@ -85 +98 @@ org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1=metadataCommonMainCompileCla
 -org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2=jvmTestCompileClasspath,jvmTestRuntimeClasspath
 +org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -89 +103,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
+@@ -89 +102,2 @@ org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1=commonTestApiDependenciesMe
 -org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestCompileClasspath,jvmTestResolvableDependenciesMetadata,jvmTestRuntimeClasspath
 +org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2=allTestSourceSetsCompileDependenciesMetadata,commonTestResolvableDependenciesMetadata,jvmTestResolvableDependenciesMetadata
 +org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0=jvmTestCompileClasspath,jvmTestRuntimeClasspath
-@@ -97 +112 @@ org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1=commonMainApiDependencies
+@@ -97 +111 @@ org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1=commonMainApiDependencies
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/spackle-lib/src/jvmTest/kotlin/co/electriccoin/zcash/spackle/io/WriteAtomicallyTest.kt b/spackle-lib/src/jvmTest/kotlin/co/electriccoin/zcash/spackle/io/WriteAtomicallyTest.kt

@@ -49,7 +49,10 @@ def pin(source, commit):
     return commit
 
 
-JVM_SUITES = {':wallet-foundation-lib:test', ':receive-ui-lib:testAndroidHostTest', ':preference-api-lib:jvmTest'}
+JVM_SUITES = {
+    ':wallet-foundation-lib:test', ':receive-ui-lib:testAndroidHostTest', ':preference-api-lib:jvmTest',
+    ':configuration-api-lib:jvmTest', ':crash-lib:jvmTest', ':spackle-lib:jvmTest',
+}
 
 
 def is_jvm_test_task(task):

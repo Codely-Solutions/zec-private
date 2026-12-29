@@ -78,7 +78,10 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(any('-Xmx2560m' in arg for arg in command))
 
     def test_only_known_multiplatform_test_tasks_accept_filters_and_retain_evidence(self):
-        tasks = [':receive-ui-lib:testAndroidHostTest', ':preference-api-lib:jvmTest']
+        tasks = [
+            ':receive-ui-lib:testAndroidHostTest', ':preference-api-lib:jvmTest',
+            ':configuration-api-lib:jvmTest', ':crash-lib:jvmTest', ':spackle-lib:jvmTest',
+        ]
         command = session.gradle(self.root, dict(tasks=tasks, tests=['Fixture*']), session.JDK)
         for task in tasks:
             index = command.index(task)
