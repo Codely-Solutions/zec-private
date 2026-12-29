@@ -231,15 +231,35 @@ class SessionTest(unittest.TestCase):
     def run_session(self, operations, runner, **kw):
         return session.execute(dict(source=str(self.source), operations=operations, **kw), self.root, self.evidence, runner)
 
-    def test_export_preview_only_after_success_and_preserve_identity(self):
+    def preview_operation(self):
         script = self.source/session.PREVIEW_SCRIPT
         script.parent.mkdir(parents=True)
         script.write_text('// synthetic host')
         self.git('add', '.')
         self.git('commit', '-qm', 'host')
-        operation = dict(source=self.git('rev-parse', 'HEAD'), config=dict(
+        return dict(source=self.git('rev-parse', 'HEAD'), config=dict(
             tasks=[':ui-lib:testZcashmainnetFossReleaseUnitTest', session.PREVIEW_TASK],
             init_scripts=[session.PREVIEW_SCRIPT], tests=['*AmountTest'], export_preview=True))
+
+    def test_failed_preview_export_discards_test_reports(self):
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            report = root/'builds/ui-lib/test-results/testZcashmainnetFossReleaseUnitTest/TEST-amount.xml'
+            report.parent.mkdir(parents=True)
+            report.write_text('<testsuite/>')
+            folder = root/session.PREVIEW_OUTPUT
+            folder.mkdir(parents=True)
+            for apk in ('host.apk', 'unexpected.apk'):
+                (folder/apk).write_bytes(b'preview')
+            return dict(exitCode=0, ownedSurvivors=[])
+        with self.assertRaisesRegex(ValueError, 'one preview'):
+            self.run_session([self.preview_operation()], runner)
+        receipt = json.loads((self.evidence/'0001.json').read_text())
+        self.assertFalse(receipt['accepted'])
+        self.assertEqual(receipt['reports'], [])
+        self.assertFalse(list(self.evidence.rglob('*.xml')))
+
+    def test_export_preview_only_after_success_and_preserve_identity(self):
+        operation = self.preview_operation()
         def runner(command, cwd, seconds, root, name, **kwargs):
             self.assertEqual(command[-1], session.PREVIEW_TASK)
             folder = root/session.PREVIEW_OUTPUT

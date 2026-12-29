@@ -345,9 +345,9 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
                 raise RuntimeError('Operation failed; session stops')
             if writing_verification and receipt['verification_metadata'] is None:
                 raise ValueError('Gradle did not generate verification metadata')
-            report_tasks = config['tasks']
             if config.get('export_preview'):
                 receipt['preview_sha256'] = export_preview(root, evidence, name)
+            report_tasks = config['tasks']
             receipt['accepted'] = True
         except BaseException as error:
             receipt['error'] = f'{type(error).__name__}: {error}'
