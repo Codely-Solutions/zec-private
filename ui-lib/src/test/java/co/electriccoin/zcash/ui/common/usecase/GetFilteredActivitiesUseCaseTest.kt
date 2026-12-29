@@ -217,14 +217,15 @@ class GetFilteredActivitiesUseCaseTest {
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences()
         )
-        val results = useCase.observeRows().produceIn(backgroundScope)
-        assertEquals(listOf(activity), results.receive())
+        val results = useCase.observe().produceIn(backgroundScope)
+        assertEquals(ActivityResults(listOf(activity)), results.receive())
         filters.applyFulltext("memo")
-        assertEquals(null, results.receive())
+        assertEquals(ActivityResults(null), results.receive())
+        assertEquals(ActivityResults(emptyList(), searchPending = true), results.receive())
         memos.emit(listOf(row.transaction.id))
-        assertEquals(listOf(row), results.receive())
+        assertEquals(ActivityResults(listOf(row)), results.receive())
         memos.emit(emptyList())
-        assertEquals(emptyList<ActivityData>(), results.receive())
+        assertEquals(ActivityResults(emptyList()), results.receive())
     }
 
     @Test
