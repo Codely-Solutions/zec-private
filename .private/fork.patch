@@ -80991,25 +80991,22 @@ index 2e5db5acd..7b658ec24 100644
 +        )
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..915e3cba9 100644
+index 1fd4028dd..d6a07c4c7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.request.view
-+import androidx.compose.foundation.layout.Arrangement
-+import androidx.compose.foundation.layout.FlowRow
-@@ -10,0 +13,2 @@ import androidx.compose.foundation.verticalScroll
+@@ -10,0 +11,2 @@ import androidx.compose.foundation.verticalScroll
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
-@@ -29,0 +34 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+@@ -29,0 +32 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 +import co.electriccoin.zcash.ui.design.util.getValue
-@@ -30,0 +36 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -30,0 +34 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.qrcode.ViewOnlyReceiverNotice
-@@ -48,0 +55 @@ internal fun RequestQrCodeView(
+@@ -48,0 +53 @@ internal fun RequestQrCodeView(
 +        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
-@@ -65 +72 @@ internal fun RequestQrCodeView(
+@@ -65 +70 @@ internal fun RequestQrCodeView(
 -                    text = stringResource(id = R.string.component_maxPrivacy),
 +                    text = stringResource(id = R.string.request_shielded_payment),
-@@ -89,0 +97,8 @@ internal fun RequestQrCodeView(
+@@ -89,0 +95,8 @@ internal fun RequestQrCodeView(
 +        if (state.request.qrCodeState.memo.isNotBlank()) {
 +            Text(
 +                text = stringResource(R.string.request_qr_memo_disclosure),
@@ -81018,21 +81015,17 @@ index 1fd4028dd..915e3cba9 100644
 +            )
 +            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        }
-@@ -94,0 +110,12 @@ internal fun RequestQrCodeView(
-+        val withMemo = state.request.qrCodeState.memo.isNotBlank()
-+        FlowRow(horizontalArrangement = Arrangement.Center) {
-+            TextButton(onClick = state.onSharePaymentLink) {
-+                Text(stringResource(if (withMemo) R.string.request_share_link_memo else R.string.request_share_link))
+@@ -94,0 +108,8 @@ internal fun RequestQrCodeView(
++        TextButton(onClick = state.onCopyPaymentLink) {
++            val label = if (state.request.qrCodeState.memo.isNotBlank()) {
++                R.string.request_copy_payment_link_memo
++            } else {
++                R.string.request_copy_payment_link
 +            }
-+            TextButton(onClick = state.onCopyPaymentLink) {
-+                val label = if (withMemo) R.string.request_copy_payment_link_memo else {
-+                    R.string.request_copy_payment_link
-+                }
-+                Text(stringResource(label))
-+            }
++            Text(stringResource(label))
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
-index 6b8fdedf6..8d8f4f6ec 100644
+index 6b8fdedf6..b0e5d074d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
 @@ -14 +14,2 @@ import androidx.compose.material3.SnackbarHostState
@@ -81049,41 +81042,57 @@ index 6b8fdedf6..8d8f4f6ec 100644
 -import androidx.compose.ui.unit.sp
 @@ -33 +29,0 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 -import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
-@@ -52 +47,0 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -36,0 +33 @@ import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
++import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarCloseNavigation
+@@ -52 +48,0 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 -import kotlin.math.roundToInt
-@@ -95,0 +91 @@ internal fun RequestView(
+@@ -95,0 +92 @@ internal fun RequestView(
 +    onBack: () -> Unit = {},
-@@ -97,0 +94,2 @@ internal fun RequestView(
+@@ -97,0 +95,2 @@ internal fun RequestView(
 +        RequestState.Unavailable -> AddressUnavailable(onBack)
 +
-@@ -174 +172 @@ private fun RequestBottomBar(
+@@ -107,0 +107 @@ internal fun RequestView(
++                        close = (state as? RequestState.QrCode)?.onClose,
+@@ -143,0 +144 @@ private fun RequestTopAppBar(
++    close: (() -> Unit)?,
+@@ -155,0 +157 @@ private fun RequestTopAppBar(
++        regularActions = { if (close != null) ZashiTopAppBarCloseNavigation(close) },
+@@ -174 +176 @@ private fun RequestBottomBar(
 -                    enabled = state.request.amountState.isValid == true,
 +                    enabled = state.canContinue,
-@@ -195,2 +192,0 @@ private fun RequestBottomBar(
+@@ -195,2 +196,0 @@ private fun RequestBottomBar(
 -                val sizePixels = with(LocalDensity.current) { DEFAULT_QR_CODE_SIZE.toPx() }.roundToInt()
 -                val colors = QrCodeDefaults.colors()
-@@ -201 +197 @@ private fun RequestBottomBar(
+@@ -201 +201 @@ private fun RequestBottomBar(
 -                    onClick = { state.onQrCodeShare(colors, sizePixels, state.request.qrCodeState.requestUri) },
 +                    onClick = state.onQrCodeShare,
-@@ -224,2 +219,0 @@ private fun RequestBottomBar(
+@@ -212,2 +212,5 @@ private fun RequestBottomBar(
+-                    onClick = state.onClose,
+-                    text = stringResource(id = R.string.general_close),
++                    onClick = state.onSharePaymentLink,
++                    text = stringResource(
++                        if (state.request.qrCodeState.memo.isNotBlank()) R.string.request_share_link_memo
++                        else R.string.request_share_link
++                    ),
+@@ -224,2 +226,0 @@ private fun RequestBottomBar(
 -val DEFAULT_QR_CODE_SIZE = 320.dp
 -
-@@ -252,2 +245,0 @@ private fun RequestContents(
+@@ -252,2 +252,0 @@ private fun RequestContents(
 -// TODO [#1635]: Learn AutoSizingText scale up
 -// TODO [#1635]: https://github.com/Electric-Coin-Company/zashi-android/issues/1635
-@@ -260,3 +252 @@ internal fun AutoSizingText(
+@@ -260,3 +259 @@ internal fun AutoSizingText(
 -    var fontSize by remember { mutableStateOf(style.fontSize) }
 -
 -    Text(
 +    BasicText(
-@@ -264,5 +254 @@ internal fun AutoSizingText(
+@@ -264,5 +261 @@ internal fun AutoSizingText(
 -        fontSize = fontSize,
 -        fontFamily = style.fontFamily,
 -        lineHeight = style.lineHeight,
 -        fontWeight = style.fontWeight,
 -        maxLines = 1,
 +        style = style,
-@@ -270,7 +256,5 @@ internal fun AutoSizingText(
+@@ -270,7 +263,5 @@ internal fun AutoSizingText(
 -        onTextLayout = { textLayoutResult ->
 -            if (textLayoutResult.didOverflowHeight) {
 -                fontSize = (fontSize.value - 1).sp
@@ -100936,10 +100945,10 @@ index 000000000..21cc02bc8
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..2e23c245d
+index 000000000..e4da37ae0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,193 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -100972,7 +100981,8 @@ index 000000000..2e23c245d
 +import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 +import co.electriccoin.zcash.ui.screen.request.view.RequestAmountView
-+import co.electriccoin.zcash.ui.screen.request.view.RequestQrCodeView
++import co.electriccoin.zcash.ui.screen.request.view.RequestView
++import androidx.compose.material3.SnackbarHostState
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import org.junit.Rule
@@ -101059,7 +101069,7 @@ index 000000000..2e23c245d
 +        )
 +        compose.setContent {
 +            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
-+                ZcashTheme { RequestQrCodeView(state) }
++                ZcashTheme { RequestView(state, SnackbarHostState()) }
 +            }
 +        }
 +        val layouts = mutableListOf<TextLayoutResult>()
@@ -101071,7 +101081,7 @@ index 000000000..2e23c245d
 +        compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
 +        compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.request_share_link_memo))
-+            .performScrollTo().assertIsDisplayed().performClick()
++            .assertIsDisplayed().performClick()
 +        assertEquals(1, shares)
 +        assertEquals(0, copies)
 +        compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))

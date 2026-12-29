@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.design.component.ZashiBottomBar
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
+import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarCloseNavigation
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -103,6 +104,7 @@ internal fun RequestView(
                 topBar = {
                     RequestTopAppBar(
                         onBack = state.onBack,
+                        close = (state as? RequestState.QrCode)?.onClose,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -139,6 +141,7 @@ internal fun RequestView(
 @Composable
 private fun RequestTopAppBar(
     onBack: () -> Unit,
+    close: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     ZashiSmallTopAppBar(
@@ -151,6 +154,7 @@ private fun RequestTopAppBar(
         navigationAction = {
             ZashiTopAppBarBackNavigation(onBack = onBack)
         },
+        regularActions = { if (close != null) ZashiTopAppBarCloseNavigation(close) },
     )
 }
 
@@ -205,8 +209,11 @@ private fun RequestBottomBar(
 
                 ZashiButton(
                     colors = ZashiButtonDefaults.secondaryColors(),
-                    onClick = state.onClose,
-                    text = stringResource(id = R.string.general_close),
+                    onClick = state.onSharePaymentLink,
+                    text = stringResource(
+                        if (state.request.qrCodeState.memo.isNotBlank()) R.string.request_share_link_memo
+                        else R.string.request_share_link
+                    ),
                     modifier =
                         Modifier
                             .fillMaxWidth()

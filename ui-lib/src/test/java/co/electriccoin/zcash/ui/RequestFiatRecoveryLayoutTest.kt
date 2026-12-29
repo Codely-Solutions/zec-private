@@ -30,7 +30,8 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
 import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.screen.request.view.RequestAmountView
-import co.electriccoin.zcash.ui.screen.request.view.RequestQrCodeView
+import co.electriccoin.zcash.ui.screen.request.view.RequestView
+import androidx.compose.material3.SnackbarHostState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import org.junit.Rule
@@ -117,7 +118,7 @@ class RequestFiatRecoveryLayoutTest {
         )
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
-                ZcashTheme { RequestQrCodeView(state) }
+                ZcashTheme { RequestView(state, SnackbarHostState()) }
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
@@ -129,7 +130,7 @@ class RequestFiatRecoveryLayoutTest {
         compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.request_share_link_memo))
-            .performScrollTo().assertIsDisplayed().performClick()
+            .assertIsDisplayed().performClick()
         assertEquals(1, shares)
         assertEquals(0, copies)
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
