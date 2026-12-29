@@ -254,9 +254,10 @@ class GetFilteredActivitiesUseCaseTest {
     }
 
     private fun preferences(hidden: MutableStateFlow<Boolean> = MutableStateFlow(false)): StandardPreferenceProvider {
+        val key = co.electriccoin.zcash.ui.preference.StandardPreferenceKeys.IS_HIDE_BALANCES.key
         val provider = mockk<PreferenceProvider> {
-            every { observe(any()) } returns hidden.map { it.toString() }
-            coEvery { getString(any()) } answers { hidden.value.toString() }
+            every { observe(key) } returns hidden.map { it.toString() }
+            coEvery { getString(key) } answers { hidden.value.toString() }
         }
         return mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns provider }
     }

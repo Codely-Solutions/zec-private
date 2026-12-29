@@ -115666,10 +115666,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..1ba3ff4dd
+index 000000000..b187acfe6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,289 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -115926,9 +115926,10 @@ index 000000000..1ba3ff4dd
 +    }
 +
 +    private fun preferences(hidden: MutableStateFlow<Boolean> = MutableStateFlow(false)): StandardPreferenceProvider {
++        val key = co.electriccoin.zcash.ui.preference.StandardPreferenceKeys.IS_HIDE_BALANCES.key
 +        val provider = mockk<PreferenceProvider> {
-+            every { observe(any()) } returns hidden.map { it.toString() }
-+            coEvery { getString(any()) } answers { hidden.value.toString() }
++            every { observe(key) } returns hidden.map { it.toString() }
++            coEvery { getString(key) } answers { hidden.value.toString() }
 +        }
 +        return mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns provider }
 +    }
