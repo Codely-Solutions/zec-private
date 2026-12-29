@@ -126,8 +126,12 @@ class GetFilteredActivitiesUseCase(
                     row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
             }
         }
-        if (matches || hidden) return matches || row.activityTicker().contains(text, true)
-        val amount = row.activityAmount().getString(context)
+        return matches || row.matchesDisplayedAmount(text, hidden)
+    }
+
+    private fun ActivityData.matchesDisplayedAmount(text: String, hidden: Boolean): Boolean {
+        if (hidden) return activityTicker().contains(text, true)
+        val amount = activityAmount().getString(context)
         return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
     }
 }

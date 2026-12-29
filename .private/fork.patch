@@ -60632,7 +60632,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..cda1ca3ca 100644
+index 48c238fb1..0376e9a48 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -60882,7 +60882,7 @@ index 48c238fb1..cda1ca3ca 100644
 @@ -212,2 +105,0 @@ class GetFilteredActivitiesUseCase(
 -        } else {
 -            true
-@@ -216,19 +108,5 @@ class GetFilteredActivitiesUseCase(
+@@ -216,39 +108,5 @@ class GetFilteredActivitiesUseCase(
 -    private fun isUnread(activity: InternalState, restoreTimestamp: Instant): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -
@@ -60902,12 +60902,8 @@ index 48c238fb1..cda1ca3ca 100644
 -
 -            hasMemo && transactionMetadata.isRead.not()
 -        }
-+    private fun TransactionSwapMetadata.matchesSwap(query: String, funding: SendTransaction? = null): Boolean {
-+        if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
-+        val displayed = if (funding == null) status else outgoingStatus(funding)
-+        return origin.tokenTicker.equals(query, true) ||
-+            activityTitle(displayed).getString(context).contains(query, true)
-@@ -237,60 +115,12 @@ class GetFilteredActivitiesUseCase(
+-    }
+-
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
 -
@@ -60926,8 +60922,12 @@ index 48c238fb1..cda1ca3ca 100644
 -                ignoreCase = true
 -            )
 -            ?: false
--    }
--
++    private fun TransactionSwapMetadata.matchesSwap(query: String, funding: SendTransaction? = null): Boolean {
++        if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
++        val displayed = if (funding == null) status else outgoingStatus(funding)
++        return origin.tokenTicker.equals(query, true) ||
++            activityTitle(displayed).getString(context).contains(query, true)
+@@ -257,40 +115,12 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -60980,24 +60980,25 @@ index 48c238fb1..cda1ca3ca 100644
 +                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
 +                    row.metadata.note?.contains(text, true) == true ||
 +                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
-@@ -299,9 +129,3 @@ class GetFilteredActivitiesUseCase(
+@@ -299,4 +129 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
--    }
--
++        return matches || row.matchesDisplayedAmount(text, hidden)
+@@ -305,3 +132,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
-+        if (matches || hidden) return matches || row.activityTicker().contains(text, true)
-+        val amount = row.activityAmount().getString(context)
++    private fun ActivityData.matchesDisplayedAmount(text: String, hidden: Boolean): Boolean {
++        if (hidden) return activityTicker().contains(text, true)
++        val amount = activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +135 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +139 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
-@@ -314,8 +137,6 @@ private sealed interface InternalState {
+@@ -314,8 +141,6 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -61012,7 +61013,7 @@ index 48c238fb1..cda1ca3ca 100644
 +    val names: Map<String, String>?,
 +) {
 +    val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +145 @@ private sealed interface InternalState {
+@@ -323,0 +149 @@ private sealed interface InternalState {
 +private const val MIN_ID_PREFIX = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
 deleted file mode 100644
