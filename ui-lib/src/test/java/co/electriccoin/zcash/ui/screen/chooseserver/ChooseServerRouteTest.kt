@@ -102,10 +102,15 @@ class ChooseServerRouteTest {
         custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(relay))
         assertFalse(state().saveButton.isEnabled)
         assertNotNull(custom().newServerTextFieldState.explicitError)
+        state().connectionMode.manual.onClick()
+        assertTrue(custom().radioButtonState.isChecked)
+        assertFalse(state().saveButton.isEnabled)
         retained.onClick()
         coVerify(exactly = 0) { persist.persistManual(any()) }
         val customHost = LightWalletEndpoint("custom.example", 443, true)
         custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(customHost))
+        state().connectionMode.manual.onClick()
+        assertTrue(custom().radioButtonState.isChecked)
         assertTrue(state().saveButton.isEnabled)
         state().saveButton.onClick()
         coVerify(exactly = 1) { persist.persistManual(customHost) }

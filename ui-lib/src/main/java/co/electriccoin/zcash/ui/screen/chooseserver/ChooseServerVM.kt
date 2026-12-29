@@ -382,10 +382,12 @@ class ChooseServerVM(
         if (!canUpdateSelection()) return
         innerState.update { inner ->
             val persisted = inner.requirePersisted()
+            val local = inner.requireLocal()
+            if (!local.isAutomatic && local.selectedEndpoint?.let(WalletRelay::isRelay) != true) return@update inner
             val pickCustom = persisted.isCustomEndpoint
             inner.copy(
                 local =
-                    inner.requireLocal().copy(
+                    local.copy(
                         isAutomatic = false,
                         selectedEndpoint = persisted.endpoint.takeUnless { pickCustom || WalletRelay.isRelay(it) },
                         isCustomSelected = pickCustom

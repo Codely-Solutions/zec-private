@@ -69915,7 +69915,7 @@ index 68f4d521d..dfc1cc6a3 100644
 @@ -69 +70,0 @@ sealed interface ServerDialogState {
 -        val reason: StringResource?
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
-index 4b4eb7ebf..f9a44211c 100644
+index 4b4eb7ebf..d84d3c8ce 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 @@ -7,0 +8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -70053,13 +70053,19 @@ index 4b4eb7ebf..f9a44211c 100644
 @@ -316 +355 @@ class ChooseServerVM(
 -        if (!canUpdateSelection()) return
 +        if (!canUpdateSelection() || !innerState.value.requirePersisted().allowBenchmarks) return
-@@ -351 +390 @@ class ChooseServerVM(
+@@ -345,0 +385,2 @@ class ChooseServerVM(
++            val local = inner.requireLocal()
++            if (!local.isAutomatic && local.selectedEndpoint?.let(WalletRelay::isRelay) != true) return@update inner
+@@ -349 +390 @@ class ChooseServerVM(
+-                    inner.requireLocal().copy(
++                    local.copy(
+@@ -351 +392 @@ class ChooseServerVM(
 -                        selectedEndpoint = if (!pickCustom) persisted.endpoint else null,
 +                        selectedEndpoint = persisted.endpoint.takeUnless { pickCustom || WalletRelay.isRelay(it) },
-@@ -394 +433 @@ class ChooseServerVM(
+@@ -394 +435 @@ class ChooseServerVM(
 -            if (local.isSaveInProgress) return@launch
 +            if (local.isSaveInProgress || !hasUnsavedChanges(local, innerState.value.requirePersisted())) return@launch
-@@ -400,6 +439 @@ class ChooseServerVM(
+@@ -400,6 +441 @@ class ChooseServerVM(
 -                    val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
 -                    if (ep == null) {
 -                        showValidationErrorDialog()
@@ -70067,17 +70073,17 @@ index 4b4eb7ebf..f9a44211c 100644
 -                    }
 -                    persistServerSelection.persistManual(ep)
 +                    persistServerSelection.persistManual(checkNotNull(local.manualEndpoint))
-@@ -407,2 +441,2 @@ class ChooseServerVM(
+@@ -407,2 +443,2 @@ class ChooseServerVM(
 -            } catch (e: PersistEndpointException) {
 -                showValidationErrorDialog(e.message)
 +            } catch (_: PersistEndpointException) {
 +                showValidationErrorDialog()
-@@ -416 +450 @@ class ChooseServerVM(
+@@ -416 +452 @@ class ChooseServerVM(
 -    private fun showValidationErrorDialog(reason: String? = null) {
 +    private fun showValidationErrorDialog() {
-@@ -430 +463,0 @@ class ChooseServerVM(
+@@ -430 +465,0 @@ class ChooseServerVM(
 -                        reason = reason?.let { stringRes(it) }
-@@ -436,0 +470,7 @@ class ChooseServerVM(
+@@ -436,0 +472,7 @@ class ChooseServerVM(
 +internal fun activeServerBadge(endpoint: LightWalletEndpoint, selected: LightWalletEndpoint) =
 +    when {
 +        endpoint != selected -> null
@@ -70085,7 +70091,7 @@ index 4b4eb7ebf..f9a44211c 100644
 +        else -> stringRes(R.string.serverSetup_active)
 +    }
 +
-@@ -453 +493,8 @@ private data class InnerState(
+@@ -453 +495,8 @@ private data class InnerState(
 -    )
 +    ) {
 +        val manualEndpoint: LightWalletEndpoint?
@@ -70095,7 +70101,7 @@ index 4b4eb7ebf..f9a44211c 100644
 +                selectedEndpoint
 +            }
 +    }
-@@ -459 +506,3 @@ private data class InnerState(
+@@ -459 +508,3 @@ private data class InnerState(
 -    )
 +    ) {
 +        val allowBenchmarks get() = !isCustomEndpoint && !WalletRelay.isRelay(endpoint)
@@ -122491,10 +122497,10 @@ index 000000000..39bdf39b6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRouteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRouteTest.kt
 new file mode 100644
-index 000000000..7954592ae
+index 000000000..6b75935e3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRouteTest.kt
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,136 @@
 +package co.electriccoin.zcash.ui.screen.chooseserver
 +
 +import cash.z.ecc.sdk.model.WalletRelay
@@ -122599,10 +122605,15 @@ index 000000000..7954592ae
 +        custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(relay))
 +        assertFalse(state().saveButton.isEnabled)
 +        assertNotNull(custom().newServerTextFieldState.explicitError)
++        state().connectionMode.manual.onClick()
++        assertTrue(custom().radioButtonState.isChecked)
++        assertFalse(state().saveButton.isEnabled)
 +        retained.onClick()
 +        coVerify(exactly = 0) { persist.persistManual(any()) }
 +        val customHost = LightWalletEndpoint("custom.example", 443, true)
 +        custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(customHost))
++        state().connectionMode.manual.onClick()
++        assertTrue(custom().radioButtonState.isChecked)
 +        assertTrue(state().saveButton.isEnabled)
 +        state().saveButton.onClick()
 +        coVerify(exactly = 1) { persist.persistManual(customHost) }
