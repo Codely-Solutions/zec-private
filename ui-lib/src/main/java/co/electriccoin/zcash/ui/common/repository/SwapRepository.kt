@@ -284,9 +284,10 @@ class SwapRepositoryImpl(
                 // stripped by the cache provider, but a cached selection will still exist in the
                 // next live catalog instead of becoming a permanently disabled orphan.
                 swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
-            } catch (e: Exception) {
+            } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
-                if (e !is CancellationException) GlobalCrashReporter.reportCaughtException(e)
+            } catch (e: Exception) {
+                GlobalCrashReporter.reportCaughtException(e)
             }
             currentCoroutineContext().ensureActive()
             assets.value = if (live.hasUsableLivePrices) {
@@ -294,19 +295,19 @@ class SwapRepositoryImpl(
             } else {
                 live.copy(error = SwapAssetsUnavailableException())
             }
+        } catch (_: CancellationException) {
+            // Only a cancelled session should restart its waiters. Let the next poll retry a client failure.
+            finishFailedRefresh(SwapAssetsUnavailableException())
         } catch (e: Exception) {
-            // Only a cancelled session should restart its waiters. A client interruption
-            // finishes this attempt so the next normal poll or user retry can recover.
-            currentCoroutineContext().ensureActive()
-            val failure = if (e is CancellationException) SwapAssetsUnavailableException() else e
-            assets.update { assets ->
-                assets.copy(
-                    isLoading = false,
-                    // Cached metadata deliberately has no prices. Without an error here the CTA is
-                    // disabled, loading has stopped, and there is no way for the user to retry.
-                    error = failure.takeUnless { assets.hasUsableLivePrices }
-                )
-            }
+            finishFailedRefresh(e)
+        }
+    }
+
+    private suspend fun finishFailedRefresh(failure: Exception) {
+        currentCoroutineContext().ensureActive()
+        assets.update { assets ->
+            // Without prices the picker needs an error to offer Retry.
+            assets.copy(isLoading = false, error = failure.takeUnless { assets.hasUsableLivePrices })
         }
     }
 
@@ -315,8 +316,7 @@ class SwapRepositoryImpl(
         val cachedAssets = try {
             swapAssetCacheProvider.get()
         } catch (_: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            return
+            emptyList()
         }
         currentCoroutineContext().ensureActive()
         if (cachedAssets.isEmpty()) return

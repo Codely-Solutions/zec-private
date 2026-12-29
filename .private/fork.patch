@@ -58018,7 +58018,7 @@ index 000000000..15ea036e2
 +class UnsupportedSwapRecoveryException :
 +    IllegalArgumentException("This swap provider is not supported for recovery; the saved record has been preserved")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
-index 36d947b49..8013cf30b 100644
+index 36d947b49..5f741132f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.repository
@@ -58137,16 +58137,14 @@ index 36d947b49..8013cf30b 100644
 +            }
 +            val zecAsset = tokens.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits }
 +            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly)
-@@ -234,3 +286 @@ class SwapRepositoryImpl(
+@@ -234,3 +286,3 @@ class SwapRepositoryImpl(
 -                swapAssetCacheProvider.store(tokens.filter { it.isZCashAsset || it in filtered })
 -            } catch (e: CancellationException) {
 -                throw e
 +                swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
-@@ -238 +288,2 @@ class SwapRepositoryImpl(
--                GlobalCrashReporter.reportCaughtException(e)
++            } catch (_: CancellationException) {
 +                currentCoroutineContext().ensureActive()
-+                if (e !is CancellationException) GlobalCrashReporter.reportCaughtException(e)
-@@ -240,7 +291,5 @@ class SwapRepositoryImpl(
+@@ -240,7 +292,5 @@ class SwapRepositoryImpl(
 -            assets.update {
 -                it.copy(
 -                    data = filtered,
@@ -58159,24 +58157,36 @@ index 36d947b49..8013cf30b 100644
 +                live
 +            } else {
 +                live.copy(error = SwapAssetsUnavailableException())
-@@ -248,2 +296,0 @@ class SwapRepositoryImpl(
+@@ -248,2 +298,3 @@ class SwapRepositoryImpl(
 -        } catch (e: CancellationException) {
 -            throw e
-@@ -250,0 +298,4 @@ class SwapRepositoryImpl(
-+            // Only a cancelled session should restart its waiters. A client interruption
-+            // finishes this attempt so the next normal poll or user retry can recover.
-+            currentCoroutineContext().ensureActive()
-+            val failure = if (e is CancellationException) SwapAssetsUnavailableException() else e
-@@ -256 +307 @@ class SwapRepositoryImpl(
++        } catch (_: CancellationException) {
++            // Only a cancelled session should restart its waiters. Let the next poll retry a client failure.
++            finishFailedRefresh(SwapAssetsUnavailableException())
+@@ -251,8 +302,9 @@ class SwapRepositoryImpl(
+-            assets.update { assets ->
+-                assets.copy(
+-                    isLoading = false,
+-                    // Cached metadata deliberately has no prices. Without an error here the CTA is
+-                    // disabled, loading has stopped, and there is no way for the user to retry.
 -                    error = e.takeUnless { assets.hasUsableLivePrices }
-+                    error = failure.takeUnless { assets.hasUsableLivePrices }
-@@ -264 +315,7 @@ class SwapRepositoryImpl(
+-                )
+-            }
++            finishFailedRefresh(e)
++        }
++    }
++
++    private suspend fun finishFailedRefresh(failure: Exception) {
++        currentCoroutineContext().ensureActive()
++        assets.update { assets ->
++            // Without prices the picker needs an error to offer Retry.
++            assets.copy(isLoading = false, error = failure.takeUnless { assets.hasUsableLivePrices })
+@@ -264 +316,6 @@ class SwapRepositoryImpl(
 -        val cachedAssets = swapAssetCacheProvider.get()
 +        val cachedAssets = try {
 +            swapAssetCacheProvider.get()
 +        } catch (_: CancellationException) {
-+            currentCoroutineContext().ensureActive()
-+            return
++            emptyList()
 +        }
 +        currentCoroutineContext().ensureActive()
 @@ -269 +326 @@ class SwapRepositoryImpl(
