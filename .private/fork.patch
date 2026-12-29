@@ -6497,7 +6497,7 @@ index a842c2763..c4fdc3ed4 100644
 @@ -169 +163,0 @@ val featureMigrationModule =
 -        viewModelOf(::MigrationTorFailureVM)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/LiveMigrationSnapshot.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/LiveMigrationSnapshot.kt
-index 53fda8d0d..cecb85db2 100644
+index 53fda8d0d..3d05d07d5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/LiveMigrationSnapshot.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/LiveMigrationSnapshot.kt
 @@ -19,2 +19,2 @@ import kotlin.time.Instant
@@ -6505,9 +6505,14 @@ index 53fda8d0d..cecb85db2 100644
 - *   (broadcast) as done, matching the banner/notification copy users already know.
 + * - Counts ([completedCount]/[totalCount]/[isComplete]) are crossings-only and count broadcasts.
 + *   Check mined heights separately for confirmations.
-@@ -79,0 +80 @@ fun MigrationTransferStates.toSnapshot(
+@@ -27,0 +28,4 @@ data class LiveMigrationSnapshot(
++    val needsSignature: Boolean
++        get() = transfers.any { it.blocker == MigrationTransferBlocker.SIGNATURE } ||
++            preparations.any { it.blocker == MigrationTransferBlocker.SIGNATURE }
++
+@@ -79,0 +84 @@ fun MigrationTransferStates.toSnapshot(
 +    val tip = estimatedTip.takeIf { it >= 0 } ?: tipHeight
-@@ -83 +84 @@ fun MigrationTransferStates.toSnapshot(
+@@ -83 +88 @@ fun MigrationTransferStates.toSnapshot(
 -                estimatedSecondsBetweenHeights(estimatedTip, height, secondsPerBlock, nu7ActivationHeight)
 +                estimatedSecondsBetweenHeights(tip, height, secondsPerBlock, nu7ActivationHeight)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/MigrationAttentionKind.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/model/migration/MigrationAttentionKind.kt
@@ -7984,12 +7989,14 @@ index c2045aa9b..000000000
 -    }
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceImpl.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceImpl.kt
-index b76ce6c65..4bc203dd6 100644
+index b76ce6c65..5bbc9f4de 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceImpl.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceImpl.kt
 @@ -7 +6,0 @@ import cash.z.ecc.android.sdk.MigrationState
 -import cash.z.ecc.android.sdk.Synchronizer
-@@ -55,6 +54 @@ private data class BannerCopy(
+@@ -17 +15,0 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
+-import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
+@@ -55,6 +53 @@ private data class BannerCopy(
 -/**
 - * The home-banner source, fully LIVE off the engine — no plan cache anywhere (see
 - * `spec/2026-07-30-plan-cache-elimination-proposal.md`): counts come from the engine's transfer
@@ -7997,9 +8004,9 @@ index b76ce6c65..4bc203dd6 100644
 - * live Orchard balance. The only persisted inputs are genuine UX flags (hasSeenComplete).
 - */
 +/** Bind live Orchard funds, progress and both notice flags to the same account. */
-@@ -66 +59,0 @@ class MigrationHomeMessageSourceImpl(
+@@ -66 +58,0 @@ class MigrationHomeMessageSourceImpl(
 -    private val getOrchardBalance: GetOrchardBalanceUseCase,
-@@ -79,8 +72 @@ class MigrationHomeMessageSourceImpl(
+@@ -79,8 +71 @@ class MigrationHomeMessageSourceImpl(
 -                hasSeenMigrationCompleteStorageProvider.observe(),
 -                // Published by MigrationLiveDriverImpl's own loop (2026-08-07) instead of this
 -                // source independently calling getMigrationState()/getMigrationTransferStates()/
@@ -8009,7 +8016,7 @@ index b76ce6c65..4bc203dd6 100644
 -                // ~10-16s Home-banner load delay (2026-08-06/07 investigation). See the
 -                // repository's own kdoc.
 +                hasSeenMigrationCompleteStorageProvider.observe(accountKeyId),
-@@ -88,9 +73,0 @@ class MigrationHomeMessageSourceImpl(
+@@ -88,9 +72,0 @@ class MigrationHomeMessageSourceImpl(
 -                // Observed, not one-shot: after an IMMEDIATE migration (a plain send-max sweep that
 -                // never touches the engine) the balance is the only input that can hide the
 -                // "Migrate required" banner once the Orchard funds are spent.
@@ -8019,19 +8026,19 @@ index b76ce6c65..4bc203dd6 100644
 -                // disagree with each other mid-sync (two different queries against the same,
 -                // still-changing DB), so it must not fire until the wallet has caught up with
 -                // the chain tip. See MOB-1750 mid-sync race investigation.
-@@ -98,3 +75,3 @@ class MigrationHomeMessageSourceImpl(
+@@ -98,3 +74,3 @@ class MigrationHomeMessageSourceImpl(
 -                migrationUpgradeNoticeStorageProvider.observePendingForSelected(),
 -            ) { hasSeenComplete, readout, orchardBalance, walletSnapshot, isUpgradeNoticePending ->
 -                val isFullySynced = walletSnapshot?.status == Synchronizer.Status.SYNCED
 +                migrationUpgradeNoticeStorageProvider.observePending(accountKeyId),
 +            ) { hasSeenComplete, readout, walletSnapshot, isUpgradeNoticePending ->
 +                val isFullySynced = walletSnapshot?.isFullySynced == true
-@@ -112 +89 @@ class MigrationHomeMessageSourceImpl(
+@@ -112 +88 @@ class MigrationHomeMessageSourceImpl(
 -                // UNPROVABLE ANCHOR → immediate, deterministic "Update migration plan" attention
 +                // UNPROVABLE ANCHOR → immediate, deterministic null attention
-@@ -123,0 +101 @@ class MigrationHomeMessageSourceImpl(
+@@ -123,0 +100 @@ class MigrationHomeMessageSourceImpl(
 +                        accountKey = accountKeyId,
-@@ -132,15 +110,7 @@ class MigrationHomeMessageSourceImpl(
+@@ -132,15 +109,7 @@ class MigrationHomeMessageSourceImpl(
 -                // Effectively constant for a plan's lifetime — not worth coupling to the hot
 -                // readout above (MigrationTransferStateRepository's own kdoc) — but still a real
 -                // SDK call, guarded the same way as everything else here.
@@ -8054,10 +8061,10 @@ index b76ce6c65..4bc203dd6 100644
 +                    ?: MIGRATION_DUST_THRESHOLD_ZATOSHI
 +                val migratableOrchardTotal = bannerRead { sdk?.migratableOrchardTotal() }
 +                    ?: orchardBalanceZatoshi ?: 0L
-@@ -160 +130 @@ class MigrationHomeMessageSourceImpl(
+@@ -160 +129 @@ class MigrationHomeMessageSourceImpl(
 -                )
 +                )?.copy(accountKey = accountKeyId)
-@@ -163,0 +134,20 @@ class MigrationHomeMessageSourceImpl(
+@@ -163,0 +133,20 @@ class MigrationHomeMessageSourceImpl(
 +    @Suppress("TooGenericExceptionCaught")
 +    private inline fun <T> bannerRead(read: () -> T): T? =
 +        try {
@@ -8078,28 +8085,28 @@ index b76ce6c65..4bc203dd6 100644
 +        }
 +    }
 +
-@@ -168 +158 @@ class MigrationHomeMessageSourceImpl(
+@@ -168 +157 @@ class MigrationHomeMessageSourceImpl(
 -                (data.completedCount * PERCENT_MULTIPLIER) / data.totalCount
 +                (data.confirmedCount * PERCENT_MULTIPLIER) / data.totalCount
-@@ -173,0 +164 @@ class MigrationHomeMessageSourceImpl(
+@@ -173,0 +163 @@ class MigrationHomeMessageSourceImpl(
 +        val details = context.getString(DesignR.string.migrationHome_details)
-@@ -177 +168 @@ class MigrationHomeMessageSourceImpl(
+@@ -177 +167 @@ class MigrationHomeMessageSourceImpl(
 -                    BannerCopy(MigrationBannerPhase.ATTENTION, "Update migration plan", "Tap to review the details")
 +                    BannerCopy(MigrationBannerPhase.ATTENTION, null, details)
-@@ -184,2 +175,3 @@ class MigrationHomeMessageSourceImpl(
+@@ -184,2 +174,3 @@ class MigrationHomeMessageSourceImpl(
 -                        title = if (range != null) "Transfer $range expired" else "A transfer expired",
 -                        subtitle = "Tap to review the details",
 +                        title = range?.let { context.getString(DesignR.string.migrationHome_expiredRange, it) }
 +                            ?: context.getString(DesignR.string.migrationHome_expired),
 +                        subtitle = details,
-@@ -213 +205 @@ class MigrationHomeMessageSourceImpl(
+@@ -213 +204 @@ class MigrationHomeMessageSourceImpl(
 -                            BannerCopy(MigrationBannerPhase.COMPLETE, null, "Tap to review the details")
 +                            BannerCopy(MigrationBannerPhase.COMPLETE, null, details)
-@@ -222 +214,2 @@ class MigrationHomeMessageSourceImpl(
+@@ -222 +213,2 @@ class MigrationHomeMessageSourceImpl(
 -                                subtitle = "Transfer ${data.completedCount + 1} is ready to send",
 +                                subtitle =
 +                                    context.getString(DesignR.string.migrationHome_ready, data.completedCount + 1),
-@@ -230,13 +223 @@ class MigrationHomeMessageSourceImpl(
+@@ -230,13 +222 @@ class MigrationHomeMessageSourceImpl(
 -                        // MOB-1620: always the numeric count, including the 0-of-N case right
 -                        // after the first transfer starts sending — the earlier "First transfer
 -                        // sending…" copy read as vaguer/stuck to Harry, and 0-based counts render
@@ -8114,9 +8121,9 @@ index b76ce6c65..4bc203dd6 100644
 -                            )
 -                        }
 +                        else -> BannerCopy(MigrationBannerPhase.IN_PROGRESS, null, progressLabel(data))
-@@ -245,0 +227 @@ class MigrationHomeMessageSourceImpl(
+@@ -245,0 +226 @@ class MigrationHomeMessageSourceImpl(
 +        val open = { onMigrationMessageClick(data) }
-@@ -251,18 +233,2 @@ class MigrationHomeMessageSourceImpl(
+@@ -251,18 +232,2 @@ class MigrationHomeMessageSourceImpl(
 -            onClick = {
 -                onMigrationMessageClick(
 -                    isRunActive = data.isRunActive,
@@ -8137,7 +8144,7 @@ index b76ce6c65..4bc203dd6 100644
 -            },
 +            onClick = open,
 +            onButtonClick = open,
-@@ -272,7 +238,8 @@ class MigrationHomeMessageSourceImpl(
+@@ -272,7 +237,8 @@ class MigrationHomeMessageSourceImpl(
 -    private fun onMigrationMessageClick(
 -        isRunActive: Boolean,
 -        isComplete: Boolean,
@@ -8153,7 +8160,7 @@ index b76ce6c65..4bc203dd6 100644
 +        if (staleResidue || !approved) {
 +            return
 +        }
-@@ -280,16 +247,3 @@ class MigrationHomeMessageSourceImpl(
+@@ -280,16 +246,3 @@ class MigrationHomeMessageSourceImpl(
 -            // A plan needing re-confirmation (spec §6.2/§6.3) always routes to the Transfer Invalid
 -            // info screen, regardless of its last-known progress/completion state.
 -            hasAttention -> navigationRouter.forward(MigrationTransferInvalidArgs)
@@ -8173,10 +8180,17 @@ index b76ce6c65..4bc203dd6 100644
 +            data.attentionKind != null -> navigationRouter.forward(MigrationTransferInvalidArgs)
 +            data.isComplete -> navigationRouter.forward(MigrationCompleteArgs(data.isResidueOnly, key))
 +            data.isReadyToSend || data.isRunActive -> navigationRouter.forward(MigrationProgressArgs)
-@@ -356 +310 @@ class MigrationHomeMessageSourceImpl(
+@@ -356 +309 @@ class MigrationHomeMessageSourceImpl(
 - * behind "Update migration plan". A new run in progress still wins.
 + * behind null. A new run in progress still wins.
-@@ -433,0 +388 @@ internal fun migrationMessageFor(
+@@ -392,5 +345 @@ internal fun migrationMessageFor(
+-    val hasSignatureBlock =
+-        snapshot?.let { s ->
+-            s.transfers.any { it.blocker == MigrationTransferBlocker.SIGNATURE } ||
+-                s.preparations.any { it.blocker == MigrationTransferBlocker.SIGNATURE }
+-        } ?: false
++    val hasSignatureBlock = snapshot?.needsSignature == true
+@@ -433,0 +383 @@ internal fun migrationMessageFor(
 +                confirmedCount = snapshot?.transfers?.count { it.isSent && it.minedHeight != null } ?: 0,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationPlanUnavailable.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationPlanUnavailable.kt
 new file mode 100644
@@ -11941,7 +11955,7 @@ index 000000000..1416e7ccc
 +    return paid
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
-index c53b8b4a0..f79f9874d 100644
+index c53b8b4a0..4b35744fe 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 @@ -4,0 +5,3 @@ import androidx.lifecycle.viewModelScope
@@ -11986,7 +12000,7 @@ index c53b8b4a0..f79f9874d 100644
 @@ -69 +81 @@ class MigrationScheduledVM(
 -            loadLce.execute { getMigrationSnapshot() }
 +            loadLce.execute { readSummary() }
-@@ -72,0 +85,13 @@ class MigrationScheduledVM(
+@@ -72,0 +85,15 @@ class MigrationScheduledVM(
 +    private suspend fun readSummary(): LiveMigrationSnapshot {
 +        val owner = checkNotNull(origin)
 +        check(migrationWrites.currentAccount(owner) != null)
@@ -11997,24 +12011,28 @@ index c53b8b4a0..f79f9874d 100644
 +            throw IllegalStateException("Migration summary interrupted", cancelled)
 +        }
 +        check(migrationWrites.currentAccount(owner) != null)
-+        return checkNotNull(summary)
++        checkNotNull(summary)
++        if (summary.needsSignature) throw SignatureRequired()
++        return summary
 +    }
 +
-@@ -75,2 +100,6 @@ class MigrationScheduledVM(
+@@ -75,2 +102,8 @@ class MigrationScheduledVM(
 -            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -            val sched = pendingSchedule.get(accountKeyId)
-+            val accountKeyId = origin?.accountKey ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
++            val accountKeyId = origin?.accountKey ?: checkNotNull(withTimeoutOrNull(SUMMARY_WAIT) {
++                getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
++            })
 +            val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
 +                it.accountKey == accountKeyId
 +            }) { "Migration wallet changed" }
 +            origin = owner
 +            val schedule = pendingSchedule.peek(accountKeyId)
-@@ -78,3 +107 @@ class MigrationScheduledVM(
+@@ -78,3 +111 @@ class MigrationScheduledVM(
 -            if (sched == null || pending == null) {
 -                // Hot-wallet (Zashi) path — FinalizeMigrationScheduleUseCase already ran before
 -                // navigating here, so the schedule is already committed. Nothing left to do.
 +            if (schedule == null || pending == null) {
-@@ -84,51 +111,5 @@ class MigrationScheduledVM(
+@@ -84,51 +115,5 @@ class MigrationScheduledVM(
 -            val sdk = getOrchardMigrationSdk()
 -            val splitSignedPczt = pending.accumulatedSplitSigned
 -            if (splitSignedPczt != null) {
@@ -12071,7 +12089,7 @@ index c53b8b4a0..f79f9874d 100644
 +                commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
 +            }) { "Migration wallet changed" }
 +            failure.result?.let { showFinalizationError(migrationFailureMessage(it)) }
-@@ -144,11 +125,2 @@ class MigrationScheduledVM(
+@@ -144,11 +129,53 @@ class MigrationScheduledVM(
 -            migrationLog("MigrationScheduled: finalizeIfPendingKeystoneBatch failed: $e")
 -            failureSheet.update {
 -                MigrationTransferFailureState(
@@ -12085,7 +12103,9 @@ index c53b8b4a0..f79f9874d 100644
 -            }
 +            migrationLog("MigrationScheduled: finalization failed (${e.javaClass.simpleName})")
 +            showFinalizationError(stringRes(DesignR.string.migrationScheduled_finalizeErrorMessage))
-@@ -157,0 +130,76 @@ class MigrationScheduledVM(
++        }
++    }
++
 +    private suspend fun commitSignedBatch(
 +        sdk: OrchardMigrationSdk,
 +        schedule: MigrationSchedule,
@@ -12134,15 +12154,14 @@ index c53b8b4a0..f79f9874d 100644
 +        } ?: return null
 +        val split = checkNotNull(states.singleOrNull { !it.isTransfer && it.prepLayer == 0 && it.prepIndex == 0 }) {
 +            "Reviewed note split unavailable"
-+        }
+@@ -155,0 +183,6 @@ class MigrationScheduledVM(
 +        return if (split.needsSignature()) {
 +            val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
 +            check(sameBatch()) { "Migration signing round changed" }
 +            finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
 +            sdk.storeSignedNoteSplitPczt(Pczt(signed), NetworkPrivacyOptions(useTor = useTor))
 +        } else null
-+    }
-+
+@@ -157,0 +191,19 @@ class MigrationScheduledVM(
 +    private fun showFinalizationError(message: StringResource) {
 +        lateinit var failure: MigrationTransferFailureState
 +        failure = MigrationTransferFailureState(
@@ -12162,25 +12181,32 @@ index c53b8b4a0..f79f9874d 100644
 +
 +    private data class BatchResult(val result: TransferResult?)
 +
-@@ -162,2 +209,0 @@ class MigrationScheduledVM(
+@@ -162,2 +213,0 @@ class MigrationScheduledVM(
 -                // Transient null (still loading, or SDK not resolved yet) keeps the LCE loading
 -                // instead of rendering zeroed stats (review L3).
-@@ -187 +233,8 @@ class MigrationScheduledVM(
+@@ -187 +237,13 @@ class MigrationScheduledVM(
 -            }.withLce(loadLce, errorStateMapper::mapToState)
 +            }.withLce(loadLce) { error ->
++                val unsigned = error.cause is SignatureRequired
++                val title = if (unsigned) DesignR.string.migrationScheduled_signatureTitle
++                    else DesignR.string.migrationScheduled_summaryUnavailable
++                val message = if (unsigned) DesignR.string.migrationScheduled_signatureBody
++                    else DesignR.string.migrationScheduled_reload
 +                errorStateMapper.mapToState(
 +                    error.exitOnLoadFailure(loadLce, ::onDone),
-+                    title = stringRes(DesignR.string.migrationScheduled_summaryUnavailable),
-+                    message = stringRes(DesignR.string.migrationScheduled_reload),
++                    title = stringRes(title),
++                    message = stringRes(message),
 +                    recoveryAccess = { access.capture() != null },
 +                )
 +            }
-@@ -190,0 +244,4 @@ class MigrationScheduledVM(
+@@ -190,0 +253,6 @@ class MigrationScheduledVM(
++
++    private class SignatureRequired : IllegalStateException()
 +
 +    private companion object {
 +        val SUMMARY_WAIT = 10.seconds
 +    }
-@@ -191,0 +249,11 @@ class MigrationScheduledVM(
+@@ -191,0 +260,11 @@ class MigrationScheduledVM(
 +
 +private fun MigrationTransferState.needsSignature(): Boolean =
 +    when (blocker) {
@@ -19512,7 +19538,7 @@ index 000000000..65c31d0e3
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
-index a914d8998..0955b37aa 100644
+index a914d8998..708098fdd 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -19520,12 +19546,37 @@ index a914d8998..0955b37aa 100644
 @@ -4,0 +6,2 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 +import cash.z.ecc.android.sdk.MigrationTransferState
 +import cash.z.ecc.android.sdk.MigrationTransferStates
-@@ -16 +18,0 @@ import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProv
+@@ -12,0 +16 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
+@@ -16 +19,0 @@ import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProv
 -import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -23,0 +26,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+@@ -24,0 +28,4 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-@@ -86,0 +91,41 @@ class MigrationScheduledVMTest {
++import co.electriccoin.zcash.ui.design.R as DesignR
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -28,0 +36,10 @@ import io.mockk.mockk
++import java.util.UUID
++import kotlin.reflect.KClass
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
+@@ -40,9 +56,0 @@ import kotlinx.coroutines.test.setMain
+-import java.util.UUID
+-import kotlin.reflect.KClass
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
+-import kotlin.test.assertFalse
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertNull
+-import kotlin.test.assertTrue
+@@ -86,0 +95,73 @@ class MigrationScheduledVMTest {
 +    @Test
 +    fun openingAnotherAccountsCompletionKeepsAnInterruptedSigningSession() = runTest {
 +        val pending = PendingMigrationScheduleRepositoryImpl()
@@ -19548,6 +19599,38 @@ index a914d8998..0955b37aa 100644
 +    }
 +
 +    @Test
++    fun restoredUnsignedStepsCannotShowScheduledSuccess() = runTest {
++        for (transfer in listOf(true, false)) {
++            val snapshot = stepsAwaitingSignature(11, isTransfer = transfer).toSnapshot(100, 75, 0, null)
++            val reader = mockk<GetMigrationSnapshotUseCase> { coEvery { this@mockk(testAccountKeyId) } returns snapshot }
++            val router = mockk<NavigationRouter>(relaxed = true)
++            val screen = vm(
++                getMigrationSnapshot = reader,
++                navigationRouter = router,
++                errorStateMapper = ErrorMapperUseCase(mockk(), mockk()),
++            )
++            val state = screen.state.first { !it.isLoading && (it.content != null || it.error != null) }
++            assertNull(state.content)
++            val sheet = state.error as co.electriccoin.zcash.ui.common.model.LceError.BottomSheet
++            assertEquals(stringRes(DesignR.string.migrationScheduled_signatureTitle), sheet.state.title)
++            sheet.state.onBack()
++            coVerify(exactly = 1) { router.backToRoot() }
++        }
++    }
++
++    @Test
++    fun stalledSelectionCanExitWithoutScheduling() = runTest {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val selected = mockk<GetSelectedWalletAccountUseCase> {
++            coEvery { this@mockk() } coAnswers { kotlinx.coroutines.awaitCancellation() }
++        }
++        val vm = vm(getSelectedWalletAccount = selected, navigationRouter = router)
++        advanceUntilIdle()
++        assertNotNull(vm.failureSheet.value).onDismiss()
++        coVerify(exactly = 1) { router.backToRoot() }
++    }
++
++    @Test
 +    fun missingSummaryCanReloadWithoutSchedulingAgain() = runTest {
 +        val snapshots = mockk<GetMigrationSnapshotUseCase>()
 +        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
@@ -19567,29 +19650,29 @@ index a914d8998..0955b37aa 100644
 +        coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -141 +186,3 @@ class MigrationScheduledVMTest {
+@@ -141 +222,3 @@ class MigrationScheduledVMTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +                coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
 +            }
-@@ -157 +204,3 @@ class MigrationScheduledVMTest {
+@@ -157 +240,3 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 1) { finalize(any(), any(), startLiveDriverImmediately = false) }
 +            coVerify(exactly = 1) {
 +                finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), any())
 +            }
-@@ -163 +212 @@ class MigrationScheduledVMTest {
+@@ -163 +248 @@ class MigrationScheduledVMTest {
 -    fun failedNoteSplitStoreShowsRetryableFailureSheet() =
 +    fun noteSplitWaitsForTheEngineAfterReadingTorAndRemainsRetryable() =
-@@ -183,0 +233 @@ class MigrationScheduledVMTest {
+@@ -183,0 +269 @@ class MigrationScheduledVMTest {
 +                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(4, isTransfer = false)
-@@ -187 +237,5 @@ class MigrationScheduledVMTest {
+@@ -187 +273,5 @@ class MigrationScheduledVMTest {
 -            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
 +            var engineRunning = true
 +            var disconnectWhenReadingTor = true
 +            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true) {
 +                every { requireRunningAnchorEngine(any()) } answers { check(engineRunning) }
 +            }
-@@ -196,2 +250,6 @@ class MigrationScheduledVMTest {
+@@ -196,2 +286,6 @@ class MigrationScheduledVMTest {
 -                    isMigrationTorEnabledStorageProvider =
 -                        mockk { coEvery { get() } returns false },
 +                    isMigrationTorEnabledStorageProvider = mockk {
@@ -19598,24 +19681,24 @@ index a914d8998..0955b37aa 100644
 +                            false
 +                        }
 +                    },
-@@ -201,0 +260,6 @@ class MigrationScheduledVMTest {
+@@ -201,0 +296,6 @@ class MigrationScheduledVMTest {
 +            coVerify(exactly = 0) { sdk.storeSignedNoteSplitPczt(any(), any()) }
 +            engineRunning = true
 +            disconnectWhenReadingTor = false
 +            assertNotNull(vm.failureSheet.value).onRetry?.invoke()
 +            advanceUntilIdle()
 +
-@@ -203 +267,2 @@ class MigrationScheduledVMTest {
+@@ -203 +303,2 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 0) { finalize(any(), any()) }
 +            coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
 +            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
-@@ -236,0 +302 @@ class MigrationScheduledVMTest {
+@@ -236,0 +338 @@ class MigrationScheduledVMTest {
 +                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
-@@ -239,0 +306 @@ class MigrationScheduledVMTest {
+@@ -239,0 +342 @@ class MigrationScheduledVMTest {
 +            val router = mockk<NavigationRouter>(relaxed = true)
-@@ -241,0 +309 @@ class MigrationScheduledVMTest {
+@@ -241,0 +345 @@ class MigrationScheduledVMTest {
 +                    navigationRouter = router,
-@@ -250 +318,7 @@ class MigrationScheduledVMTest {
+@@ -250 +354,7 @@ class MigrationScheduledVMTest {
 -            assertNotNull(vm.failureSheet.value)
 +            val failure = assertNotNull(vm.failureSheet.value)
 +            failure.onDismiss()
@@ -19624,19 +19707,19 @@ index a914d8998..0955b37aa 100644
 +            assertNull(vm.failureSheet.value)
 +            coVerify(exactly = 1) { router.backToRoot() }
 +            coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
-@@ -252 +326 @@ class MigrationScheduledVMTest {
+@@ -252 +362 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 0) { finalize(any(), any()) }
 +            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
-@@ -262,3 +336 @@ class MigrationScheduledVMTest {
+@@ -262,3 +372 @@ class MigrationScheduledVMTest {
 -                // A REAL (empty) snapshot: a null return now means "SDK not ready yet" and keeps
 -                // the LCE loading (review L3) — these tests assert on the rendered state.
 -                coEvery { this@mockk(null) } returns
 +                coEvery { this@mockk(testAccountKeyId) } returns
-@@ -278 +349,0 @@ class MigrationScheduledVMTest {
+@@ -278 +385,0 @@ class MigrationScheduledVMTest {
 -        synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
-@@ -279,0 +351 @@ class MigrationScheduledVMTest {
+@@ -279,0 +387 @@ class MigrationScheduledVMTest {
 +        access = mockk { every { capture() } returns { true } },
-@@ -285 +357,8 @@ class MigrationScheduledVMTest {
+@@ -285 +393,8 @@ class MigrationScheduledVMTest {
 -        getOrchardMigrationSdk = getOrchardMigrationSdk,
 +        migrationWrites = mockk<MigrationWalletWrites> {
 +            val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
@@ -19646,9 +19729,9 @@ index a914d8998..0955b37aa 100644
 +                secondArg<suspend (OrchardMigrationSdk) -> Any>().invoke(getOrchardMigrationSdk())
 +            }
 +        },
-@@ -290 +368,0 @@ class MigrationScheduledVMTest {
+@@ -290 +404,0 @@ class MigrationScheduledVMTest {
 -        synchronizerProvider = synchronizerProvider,
-@@ -292,0 +371,16 @@ class MigrationScheduledVMTest {
+@@ -292,0 +407,16 @@ class MigrationScheduledVMTest {
 +    private fun stepsAwaitingSignature(id: Long, isTransfer: Boolean = true) =
 +        MigrationTransferStates(
 +            tipHeight = 100L,
@@ -43003,7 +43086,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..0d66cec9b 100644
+index 7b9af8bf7..c2868c31f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -43730,22 +43813,24 @@ index 7b9af8bf7..0d66cec9b 100644
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1285,0 +1339,2 @@
+@@ -1285,0 +1339,4 @@
 +    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
 +    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
-@@ -1298,0 +1354,4 @@
++    <string name="migrationScheduled_signatureTitle">Falta una firma para la migración</string>
++    <string name="migrationScheduled_signatureBody">Pulsa Cerrar. En Inicio, abre el plan de migración y fírmalo con Keystone. Reintentar solo consulta el estado.</string>
+@@ -1298,0 +1356,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Revisa el plan de migración</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1364,0 @@
+@@ -1306 +1366,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1370,2 @@
+@@ -1312,2 +1372,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1396,25 @@
+@@ -1337,0 +1398,25 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -43811,7 +43896,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..1cdc771b2 100644
+index f41234151..4d6439820 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -44747,15 +44832,17 @@ index f41234151..1cdc771b2 100644
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1584,0 +1462,2 @@ Your vote can no longer be submitted.</string>
+@@ -1584,0 +1462,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
 +    <string name="migrationScheduled_reload">Retry to reload the summary. This won’t schedule another transfer.</string>
-@@ -1597,0 +1477,4 @@ Your vote can no longer be submitted.</string>
++    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
++    <string name="migrationScheduled_signatureBody">Tap Close. On Home, open the migration plan and sign it with Keystone. Retry only checks the status.</string>
+@@ -1597,0 +1479,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1513,26 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1515,26 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>

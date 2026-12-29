@@ -1461,6 +1461,8 @@
 
     <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
     <string name="migrationScheduled_reload">Retry to reload the summary. This won’t schedule another transfer.</string>
+    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
+    <string name="migrationScheduled_signatureBody">Tap Close. On Home, open the migration plan and sign it with Keystone. Retry only checks the status.</string>
     <string name="migrationScheduled_schedulingTitle">Scheduling...</string>
     <string name="migrationScheduled_schedulingSubtitle">Your ZEC migration schedule is getting confirmed.</string>
     <string name="migrationScheduled_totalToTransferLabel">Total to transfer</string>

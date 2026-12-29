@@ -25,6 +25,10 @@ data class LiveMigrationSnapshot(
     /** The scanned tip the snapshot was computed at. */
     val tipHeight: Long,
 ) {
+    val needsSignature: Boolean
+        get() = transfers.any { it.blocker == MigrationTransferBlocker.SIGNATURE } ||
+            preparations.any { it.blocker == MigrationTransferBlocker.SIGNATURE }
+
     val nextPending: LiveMigrationTransfer? get() = transfers.firstOrNull { !it.isSent }
     val completedCount: Int get() = transfers.count { it.isSent }
     val totalCount: Int get() = transfers.size

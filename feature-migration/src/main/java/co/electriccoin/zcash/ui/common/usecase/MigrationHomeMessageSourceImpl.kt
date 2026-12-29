@@ -13,7 +13,6 @@ import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_DUST_THRESHOLD_ZATOSHI
 import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_RESIDUAL_MIN_ZATOSHI
 import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
-import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import co.electriccoin.zcash.ui.common.model.migration.affectedTransferIndices
 import co.electriccoin.zcash.ui.common.model.migration.toMigrationRangeText
 import co.electriccoin.zcash.ui.common.model.migration.toUiKind
@@ -343,11 +342,7 @@ internal fun migrationMessageFor(
     // account — it does not attempt a second, conflicting commit. Found live 2026-08-02: a JNI
     // linkage bug (since fixed) could crash the app between commit and the first QR display,
     // leaving a schedule permanently stuck exactly like this.
-    val hasSignatureBlock =
-        snapshot?.let { s ->
-            s.transfers.any { it.blocker == MigrationTransferBlocker.SIGNATURE } ||
-                s.preparations.any { it.blocker == MigrationTransferBlocker.SIGNATURE }
-        } ?: false
+    val hasSignatureBlock = snapshot?.needsSignature == true
     return when {
         isUpgradeNoticePending && sdkState !is MigrationState.InProgress -> {
             MigrationHomeMessageData(isRunActive = false, isInterruptedByNetworkUpgrade = true)

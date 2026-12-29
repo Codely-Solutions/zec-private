@@ -92,12 +92,16 @@ class MigrationScheduledVM(
             throw IllegalStateException("Migration summary interrupted", cancelled)
         }
         check(migrationWrites.currentAccount(owner) != null)
-        return checkNotNull(summary)
+        checkNotNull(summary)
+        if (summary.needsSignature) throw SignatureRequired()
+        return summary
     }
 
     private suspend fun finalizeIfPendingKeystoneBatch() {
         try {
-            val accountKeyId = origin?.accountKey ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+            val accountKeyId = origin?.accountKey ?: checkNotNull(withTimeoutOrNull(SUMMARY_WAIT) {
+                getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+            })
             val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
                 it.accountKey == accountKeyId
             }) { "Migration wallet changed" }
@@ -231,16 +235,23 @@ class MigrationScheduledVM(
                     onDone = ::onDone,
                 )
             }.withLce(loadLce) { error ->
+                val unsigned = error.cause is SignatureRequired
+                val title = if (unsigned) DesignR.string.migrationScheduled_signatureTitle
+                    else DesignR.string.migrationScheduled_summaryUnavailable
+                val message = if (unsigned) DesignR.string.migrationScheduled_signatureBody
+                    else DesignR.string.migrationScheduled_reload
                 errorStateMapper.mapToState(
                     error.exitOnLoadFailure(loadLce, ::onDone),
-                    title = stringRes(DesignR.string.migrationScheduled_summaryUnavailable),
-                    message = stringRes(DesignR.string.migrationScheduled_reload),
+                    title = stringRes(title),
+                    message = stringRes(message),
                     recoveryAccess = { access.capture() != null },
                 )
             }
             .stateIn(this)
 
     private fun onDone() = navigationRouter.backToRoot()
+
+    private class SignatureRequired : IllegalStateException()
 
     private companion object {
         val SUMMARY_WAIT = 10.seconds

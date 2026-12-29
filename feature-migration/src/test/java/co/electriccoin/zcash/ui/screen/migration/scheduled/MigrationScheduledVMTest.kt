@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.IsBackgroundExecutionAvailableProvider
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
@@ -23,13 +24,25 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.design.R as DesignR
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.UUID
+import kotlin.reflect.KClass
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -41,15 +54,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.util.UUID
-import kotlin.reflect.KClass
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationScheduledVMTest {
@@ -107,6 +111,38 @@ class MigrationScheduledVMTest {
         assertFalse(vm.isFinalizing.value)
         assertTrue(pending.peek("other") === original)
         assertTrue(signatures.get("other") === signed)
+    }
+
+    @Test
+    fun restoredUnsignedStepsCannotShowScheduledSuccess() = runTest {
+        for (transfer in listOf(true, false)) {
+            val snapshot = stepsAwaitingSignature(11, isTransfer = transfer).toSnapshot(100, 75, 0, null)
+            val reader = mockk<GetMigrationSnapshotUseCase> { coEvery { this@mockk(testAccountKeyId) } returns snapshot }
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val screen = vm(
+                getMigrationSnapshot = reader,
+                navigationRouter = router,
+                errorStateMapper = ErrorMapperUseCase(mockk(), mockk()),
+            )
+            val state = screen.state.first { !it.isLoading && (it.content != null || it.error != null) }
+            assertNull(state.content)
+            val sheet = state.error as co.electriccoin.zcash.ui.common.model.LceError.BottomSheet
+            assertEquals(stringRes(DesignR.string.migrationScheduled_signatureTitle), sheet.state.title)
+            sheet.state.onBack()
+            coVerify(exactly = 1) { router.backToRoot() }
+        }
+    }
+
+    @Test
+    fun stalledSelectionCanExitWithoutScheduling() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val selected = mockk<GetSelectedWalletAccountUseCase> {
+            coEvery { this@mockk() } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        }
+        val vm = vm(getSelectedWalletAccount = selected, navigationRouter = router)
+        advanceUntilIdle()
+        assertNotNull(vm.failureSheet.value).onDismiss()
+        coVerify(exactly = 1) { router.backToRoot() }
     }
 
     @Test
