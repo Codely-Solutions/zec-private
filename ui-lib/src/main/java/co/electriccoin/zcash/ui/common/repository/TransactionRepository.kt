@@ -127,7 +127,8 @@ class TransactionRepositoryImpl(
                                                         val batchedOutputs = outputsDeferred.await()
                                                         val batchedRecipients = recipientsDeferred.await()
                                                         transactions.associate { transaction ->
-                                                            val recipients = batchedRecipients[transaction.txId].orEmpty()
+                                                            val recipients =
+                                                                batchedRecipients[transaction.txId].orEmpty()
                                                             val target = receiptRecipient(recipients, uuid)
                                                             val details = TxDetails(
                                                                 recipients = recipients,

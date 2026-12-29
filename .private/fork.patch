@@ -57798,7 +57798,7 @@ index ae774447d..4cb777992 100644
 +    SWAP,
 +    PENDING,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..d9efb7676 100644
+index 26bf877f4..340371c08 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -57855,7 +57855,7 @@ index 26bf877f4..d9efb7676 100644
 @@ -119 +110 @@ class TransactionRepositoryImpl(
 -                                    .map { transactions ->
 +                                    .combine(synchronizer.rejectedTransactions) { transactions, rejections ->
-@@ -139,20 +130,10 @@ class TransactionRepositoryImpl(
+@@ -139,20 +130,11 @@ class TransactionRepositoryImpl(
 -                                                            val details =
 -                                                                TxDetails(
 -                                                                    outputs =
@@ -57876,7 +57876,8 @@ index 26bf877f4..d9efb7676 100644
 -                                                                                        }
 -                                                                            }
 -                                                                )
-+                                                            val recipients = batchedRecipients[transaction.txId].orEmpty()
++                                                            val recipients =
++                                                                batchedRecipients[transaction.txId].orEmpty()
 +                                                            val target = receiptRecipient(recipients, uuid)
 +                                                            val details = TxDetails(
 +                                                                recipients = recipients,
@@ -57886,7 +57887,7 @@ index 26bf877f4..d9efb7676 100644
 +                                                                },
 +                                                                recipientKind = target.kind,
 +                                                            )
-@@ -183 +164,22 @@ class TransactionRepositoryImpl(
+@@ -183 +165,22 @@ class TransactionRepositoryImpl(
 -                                                createTransaction(transaction, details)
 +                                                createTransaction(
 +                                                    transaction, details, uuid, rejections[transaction.txId]
@@ -57910,7 +57911,7 @@ index 26bf877f4..d9efb7676 100644
 +                                                        }
 +                                                    }
 +                                                }
-@@ -206,2 +208,8 @@ class TransactionRepositoryImpl(
+@@ -206,2 +209,8 @@ class TransactionRepositoryImpl(
 -    private fun createTransaction(transaction: TransactionOverview, details: TxDetails): Transaction =
 -        when (transaction.transactionState) {
 +    private fun createTransaction(
@@ -57921,43 +57922,43 @@ index 26bf877f4..d9efb7676 100644
 +    ): Transaction {
 +        val rejection = transaction.activeRejection(verdict)
 +        return when (if (rejection != null) Expired else transaction.transactionState) {
-@@ -211,0 +220 @@ class TransactionRepositoryImpl(
+@@ -211,0 +221 @@ class TransactionRepositoryImpl(
 +                            rejection = rejection,
-@@ -218,0 +228 @@ class TransactionRepositoryImpl(
+@@ -218,0 +229 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -224,0 +235 @@ class TransactionRepositoryImpl(
+@@ -224,0 +236 @@ class TransactionRepositoryImpl(
 +                            rejection = rejection,
-@@ -231,0 +243,2 @@ class TransactionRepositoryImpl(
+@@ -231,0 +244,2 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
 +                            recipientKind = details.recipientKind,
-@@ -243,0 +257 @@ class TransactionRepositoryImpl(
+@@ -243,0 +258 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -260,0 +275 @@ class TransactionRepositoryImpl(
+@@ -260,0 +276 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -266,0 +282 @@ class TransactionRepositoryImpl(
+@@ -266,0 +283 @@ class TransactionRepositoryImpl(
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -273,0 +290,2 @@ class TransactionRepositoryImpl(
+@@ -273,0 +291,2 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
 +                            recipientKind = details.recipientKind,
-@@ -285,0 +304 @@ class TransactionRepositoryImpl(
+@@ -285,0 +305 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -302,0 +322 @@ class TransactionRepositoryImpl(
+@@ -302,0 +323 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -315,0 +336,2 @@ class TransactionRepositoryImpl(
+@@ -315,0 +337,2 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
 +                            recipientKind = details.recipientKind,
-@@ -327,0 +350 @@ class TransactionRepositoryImpl(
+@@ -327,0 +351 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -333,0 +357 @@ class TransactionRepositoryImpl(
+@@ -333,0 +358 @@ class TransactionRepositoryImpl(
 +    }
-@@ -350,3 +373,0 @@ class TransactionRepositoryImpl(
+@@ -350,3 +374,0 @@ class TransactionRepositoryImpl(
 -    private fun createTimestamp(overview: TransactionOverview): Instant? =
 -        overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }
 -
-@@ -375,0 +397,2 @@ class TransactionRepositoryImpl(
+@@ -375,0 +398,2 @@ class TransactionRepositoryImpl(
 +    override fun stillContains(payment: Transaction): Boolean = transactions.value?.contains(payment) == true
 +
-@@ -377,0 +401,15 @@ class TransactionRepositoryImpl(
+@@ -377,0 +402,15 @@ class TransactionRepositoryImpl(
 +    // The selected history is replayed and can still belong to a previously selected account.
 +    // CSV rows need the overview and rejection state only, never recipient metadata or memos.
 +    override suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction> {
@@ -57973,49 +57974,49 @@ index 26bf877f4..d9efb7676 100644
 +        return rows
 +    }
 +
-@@ -397 +435,2 @@ class TransactionRepositoryImpl(
+@@ -397 +436,2 @@ class TransactionRepositoryImpl(
 -        uuid: AccountUuid
 +        uuid: AccountUuid,
 +        ownAddressCache: MutableMap<AccountUuid, String>,
-@@ -412,0 +452 @@ sealed interface Transaction {
+@@ -412,0 +453 @@ sealed interface Transaction {
 +    val rejection: SubmitRejection? get() = null
-@@ -413,0 +454 @@ sealed interface Transaction {
+@@ -413,0 +455 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -422,0 +464,2 @@ sealed interface Transaction {
+@@ -422,0 +465,2 @@ sealed interface Transaction {
 +enum class RecipientKind { PAYMENT, MULTIPLE, WALLET_ADDRESS }
 +
-@@ -423,0 +467,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +468,2 @@ sealed interface SendTransaction : Transaction {
 +    val recipientKind: RecipientKind
 +
-@@ -432,0 +478,3 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +479,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        val canRepeatPayment: Boolean = false,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -443,0 +492,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +493,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -454,0 +505,3 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +506,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -469,0 +523 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +524 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +534 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +535 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +545 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +546 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +559 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +560 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +571 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +572 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +583,2 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +584,2 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
-@@ -532,0 +593 @@ private data class TxDetails(
+@@ -532,0 +594 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -533,0 +595 @@ private data class TxDetails(
+@@ -533,0 +596 @@ private data class TxDetails(
 +    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -567,9 +629,19 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -567,9 +630,19 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -/**
 - * Chooses the address to display as a transaction's recipient from its [recipients]. An external
 - * row ([TransactionRecipient.accountUuid] `== null`) is preferred regardless of list order; if
@@ -58044,7 +58045,7 @@ index 26bf877f4..d9efb7676 100644
 +        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
 +    }
 +}
-@@ -577,0 +650,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+@@ -577,0 +651,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 +
 +internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
 +    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
@@ -92896,7 +92897,7 @@ index ce1446078..016bd2db3 100644
 -            )
 +            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
-index 13b042bd7..c24eeb113 100644
+index 13b042bd7..35caa5057 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
 @@ -27,0 +28 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendShieldStateFixture
@@ -92905,7 +92906,7 @@ index 13b042bd7..c24eeb113 100644
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 @@ -54,0 +57 @@ fun SendShielded(
 +        val hasRecipient = state.address != null || state.contact != null
-@@ -56,14 +59 @@ fun SendShielded(
+@@ -56,14 +59,3 @@ fun SendShielded(
 -            CompositionLocalProvider(
 -                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
 -            ) {
@@ -92920,8 +92921,10 @@ index 13b042bd7..c24eeb113 100644
 -                        ),
 -                )
 -            }
-+            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind)
-@@ -76,11 +66,2 @@ fun SendShielded(
++            SentRecipientRow(
++                state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind
++            )
+@@ -76,11 +68,2 @@ fun SendShielded(
 -                    ZashiHorizontalDivider(thickness = 2.dp)
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
@@ -92935,10 +92938,10 @@ index 13b042bd7..c24eeb113 100644
 -                    )
 +                    if (hasRecipient) ZashiHorizontalDivider(thickness = 2.dp)
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -93 +74 @@ fun SendShielded(
+@@ -93 +76 @@ fun SendShielded(
 -                                    stringRes(R.string.transactionDetail_feeSummary),
 +                                    stringRes(R.string.private_wallet_transaction_fee),
-@@ -118 +99 @@ fun SendShielded(
+@@ -118 +101 @@ fun SendShielded(
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
@@ -93075,14 +93078,14 @@ index ad8bc8549..0e46af685 100644
 @@ -191 +221,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
-index 4dc191b75..44f207ede 100644
+index 4dc191b75..1da889a3d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 @@ -27,0 +28 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendTransparentStateFix
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.SentRecipientRow
 @@ -33,0 +35 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -53,15 +55 @@ fun SendTransparent(
+@@ -53,15 +55,3 @@ fun SendTransparent(
 -            CompositionLocalProvider(
 -                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
 -            ) {
@@ -93098,8 +93101,10 @@ index 4dc191b75..44f207ede 100644
 -                )
 -            }
 -
-+            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind)
-@@ -75,10 +63 @@ fun SendTransparent(
++            SentRecipientRow(
++                state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind
++            )
+@@ -75,10 +65 @@ fun SendTransparent(
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
 -                        state =
@@ -93111,7 +93116,7 @@ index 4dc191b75..44f207ede 100644
 -                            )
 -                    )
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -90 +69 @@ fun SendTransparent(
+@@ -90 +71 @@ fun SendTransparent(
 -                                title = stringRes(R.string.transactionDetail_feeSummary),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
