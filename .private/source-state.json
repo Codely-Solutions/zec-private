@@ -3116,7 +3116,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt": "4a09f4ed4439b8b464b03243a623f352545b48f98efc458b1b113c1beceb7012",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFramesTest.kt": "996fd88e9cba04576a2d8c95701f65fc59a96c1bc0c9a69eb6807dc385dd9850",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/KeystoneScanOwnershipTest.kt": "47dcccf5b5048ce488a9a9a1b701eec81fff749df9ede186331bde0d50016e03",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt": "ba8ba85fc3a4f0c47b2b63a7d8319f5ff3771de9bbefb2ee2eb715e1d869a1a2",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt": "65d39d350d4c37b1df415746f833edb3c612ce52eafa939d625e388edc4bee9e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt": "d036598558c95a30436deeb7f3bee5c6ce909deda1a24aacf6a2302b2a588c5d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatAmountTest.kt": "f81a8079022a277c2040b108e04c552ef7477c8f7071fead8575f53282fe174f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt": "e408a85879f3092b0ecb7fbd8a4de03008c9fd7b4e546bc028742e5b47c27d32",

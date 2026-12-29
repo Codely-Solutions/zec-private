@@ -115,10 +115,12 @@ class SendAddressBookAvailabilityTest {
         compose.setContent {
             ZcashTheme {
                 SendFormAddressTextField(
-                    sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
+                    sendAddressBookState =
+                        SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
                     hasCameraFeature = false,
                     onQrScannerOpen = {},
-                    recipientAddressState = RecipientAddressState("recipient", AddressType.Invalid(), checkUnavailable = true),
+                    recipientAddressState =
+                        RecipientAddressState("recipient", AddressType.Invalid(), checkUnavailable = true),
                     setRecipientAddress = { retries.add(it) }
                 )
             }

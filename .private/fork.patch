@@ -137279,10 +137279,10 @@ index 000000000..355c7187c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
 new file mode 100644
-index 000000000..08a407eb8
+index 000000000..647e4903b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendAddressBookAvailabilityTest.kt
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,247 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import android.content.pm.PackageManager
@@ -137400,10 +137400,12 @@ index 000000000..08a407eb8
 +        compose.setContent {
 +            ZcashTheme {
 +                SendFormAddressTextField(
-+                    sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
++                    sendAddressBookState =
++                        SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
 +                    hasCameraFeature = false,
 +                    onQrScannerOpen = {},
-+                    recipientAddressState = RecipientAddressState("recipient", AddressType.Invalid(), checkUnavailable = true),
++                    recipientAddressState =
++                        RecipientAddressState("recipient", AddressType.Invalid(), checkUnavailable = true),
 +                    setRecipientAddress = { retries.add(it) }
 +                )
 +            }
