@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement.spacedBy
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowOverflow
@@ -82,9 +83,22 @@ fun ZashiSeedTextField(
             }
     }
 
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        SeedInputs(state, wordModifier, handle, seedColumns(maxWidth, 144.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeedInputs(
+    state: SeedTextFieldState,
+    wordModifier: (Int) -> Modifier,
+    handle: SeedTextFieldHandle,
+    columns: Int,
+) {
     FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        maxItemsInEachRow = 3,
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = columns,
         horizontalArrangement = spacedBy(4.dp),
         verticalArrangement = spacedBy(4.dp),
         overflow = FlowRowOverflow.Visible,

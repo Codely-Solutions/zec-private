@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.spackle.AndroidApiVersion
 import co.electriccoin.zcash.ui.design.R
@@ -25,6 +26,11 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+
+// Keep the grid stable while typing or revealing words. Never size it from the phrase.
+@Composable
+internal fun seedColumns(width: Dp, minimum: Dp): Int =
+    (width / (minimum * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
 
 @Suppress("MagicNumber")
 @Composable
@@ -51,7 +57,7 @@ fun ZashiSeedText(
         // accessibility services and view-tree inspection). We therefore render masked placeholders
         // and only substitute the real words once the state is revealed. See security ticket MOB-1376.
         // Size cells without measuring or caching any recovery words. Keep positions stable on reveal.
-        val columns = (maxWidth / (132.dp * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
+        val columns = seedColumns(maxWidth, 132.dp)
         val rowItems =
             remember(state, maskedSeedWord, columns) {
                 state.seed
