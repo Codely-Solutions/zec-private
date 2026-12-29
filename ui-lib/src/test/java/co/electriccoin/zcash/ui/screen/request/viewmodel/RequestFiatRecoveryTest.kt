@@ -108,14 +108,27 @@ class RequestFiatRecoveryTest {
             val old = assertIs<RequestState.QrCode>(vm.state.value)
             old.onBack()
             assertIs<RequestState.Memo>(vm.state.value).onDone()
+            val app = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+            old.onSharePaymentLink()
+            kotlin.test.assertNull(app.nextStartedActivity)
             old.onQrCodeShare()
             old.onCopyPaymentLink()
             verify(exactly = 0) { copy(any()) }
             coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
             val current = assertIs<RequestState.QrCode>(vm.state.value)
+            current.onSharePaymentLink()
+            val chooser = app.nextStartedActivity
+            assertEquals(android.content.Intent.ACTION_CHOOSER, chooser.action)
+            val send = requireNotNull(chooser.getParcelableExtra(
+                android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java
+            ))
+            assertEquals(current.toQrState().qrData, send.getStringExtra(android.content.Intent.EXTRA_TEXT))
+            verify(exactly = 0) { copy(any()) }
             current.onQrCodeShare()
             current.onCopyPaymentLink()
             vm.visit.value = null
+            current.onSharePaymentLink()
+            kotlin.test.assertNull(app.nextStartedActivity)
             current.onCopyPaymentLink()
             verify(exactly = 1) { copy(current.toQrState().qrData) }
             coVerify(exactly = 1) { share(current.toQrState().qrData, any(), any(), any(), any(), any()) }
@@ -446,7 +459,7 @@ class RequestFiatRecoveryTest {
         )
         val rates = MutableStateFlow<ExchangeRateState>(rate)
         val builder = mockk<Zip321BuildUriUseCase> {
-            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "synthetic-request-uri"
+            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "zcash:synthetic?amount=1&memo=YWJj"
         }
         val vm = RequestVM(
             viewOnlyContent = mockk<ViewOnlyContent> { every { receiveNotice } returns stringRes("View only") },

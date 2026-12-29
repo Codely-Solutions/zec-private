@@ -44,6 +44,7 @@ internal sealed class RequestState {
         val request: Request,
         val walletAddress: WalletAddress,
         val onQrCodeShare: () -> Unit,
+        val onSharePaymentLink: () -> Unit,
         val onCopyPaymentLink: () -> Unit,
         override val onBack: () -> Unit,
         val onClose: () -> Unit,

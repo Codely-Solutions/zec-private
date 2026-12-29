@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.request.viewmodel
 
 import android.app.Application
+import co.electriccoin.zcash.ui.common.usecase.asPaymentLink
+import co.electriccoin.zcash.ui.common.usecase.shareWalletText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -213,6 +215,14 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = request,
+                        onSharePaymentLink = {
+                            viewModelScope.launch {
+                                val uri = request.qrCodeState.requestUri.asPaymentLink() ?: return@launch
+                                application.shareWalletText(
+                                    writes, uri, R.string.request_share_link, R.string.request_link_failed, allowed
+                                )
+                            }
+                        },
                         onCopyPaymentLink = {
                             val uri = request.qrCodeState.requestUri
                             if (allowed() && uri.isNotBlank()) copyToClipboard(uri)

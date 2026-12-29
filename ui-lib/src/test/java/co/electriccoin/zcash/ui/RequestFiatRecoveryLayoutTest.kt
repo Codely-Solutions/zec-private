@@ -98,6 +98,7 @@ class RequestFiatRecoveryLayoutTest {
         val amount = "20999999.99999999"
         val address = io.mockk.mockk<WalletAddress.Unified>()
         var copies = 0
+        var shares = 0
         val state = RequestState.QrCode(
             receiverNotice = stringRes("View only"),
             icon = R.drawable.ic_zec_qr_shielded,
@@ -108,6 +109,7 @@ class RequestFiatRecoveryLayoutTest {
             ),
             walletAddress = address,
             onQrCodeShare = {},
+            onSharePaymentLink = { shares++ },
             onCopyPaymentLink = { copies++ },
             onBack = {},
             onClose = {},
@@ -126,6 +128,10 @@ class RequestFiatRecoveryLayoutTest {
         compose.onNodeWithText("View only").assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.request_share_link_memo))
+            .performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, shares)
+        assertEquals(0, copies)
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
             .performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, copies)

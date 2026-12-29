@@ -25,6 +25,27 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "request-share", "request-share-memo" -> {
+            val destination = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
+                value = cash.z.ecc.android.sdk.model.WalletAddress.Unified.new("synthetic")
+            }.value ?: return true
+            val memo = if (screen == "request-share-memo") "Lunch" else ""
+            val link = "zcash:synthetic?amount=1" + if (memo.isEmpty()) "" else "&memo=THVuY2g"
+            RequestView(
+                state = RequestState.QrCode(
+                    icon = R.drawable.ic_zec_qr_shielded,
+                    request = Request(
+                        AmountState("1", RequestCurrency.ZEC, true),
+                        MemoState.new(memo, "1"),
+                        QrCodeState(link, "1", memo),
+                    ),
+                    walletAddress = destination,
+                    onQrCodeShare = {}, onSharePaymentLink = {}, onCopyPaymentLink = {},
+                    onBack = onBack, onClose = onBack, zcashCurrency = ZcashCurrency.ZEC,
+                ),
+                snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+            )
+        }
         "fiat-request-rounded", "fiat-request-exact" -> {
             val price = if (screen == "fiat-request-rounded") 300.0 else 100.0
             val rate = FiatCurrencyConversion(kotlin.time.Clock.System.now(), price, FiatCurrency.USD)

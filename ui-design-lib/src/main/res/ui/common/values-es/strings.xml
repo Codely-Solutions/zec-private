@@ -607,6 +607,9 @@
     <string name="request_shielded_payment">Pago protegido</string>
     <string name="request_memo_disclosure">Cualquier persona con el código QR puede leer tu nota.</string>
     <string name="request_copy_payment_link">Copiar enlace de pago</string>
+    <string name="request_share_link">Compartir enlace de pago</string>
+    <string name="request_share_link_memo">Compartir enlace con nota</string>
+    <string name="request_link_failed">No se pudo compartir el enlace. Prueba a copiarlo.</string>
     <string name="request_copy_payment_link_memo">Copiar enlace con nota</string>
     <string name="request_qr_memo_disclosure">El código QR y el enlace de pago incluyen tu nota. Compártelos solo con quien vaya a pagarte.</string>
 

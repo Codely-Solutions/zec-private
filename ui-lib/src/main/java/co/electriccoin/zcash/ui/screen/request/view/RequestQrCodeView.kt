@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.request.view
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -105,13 +107,15 @@ internal fun RequestQrCodeView(
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 
-        TextButton(onClick = state.onCopyPaymentLink) {
-            val label = if (state.request.qrCodeState.memo.isNotBlank()) {
-                R.string.request_copy_payment_link_memo
-            } else {
-                R.string.request_copy_payment_link
+        val withMemo = state.request.qrCodeState.memo.isNotBlank()
+        FlowRow(horizontalArrangement = Arrangement.Center) {
+            TextButton(onClick = state.onSharePaymentLink) {
+                Text(stringResource(if (withMemo) R.string.request_share_link_memo else R.string.request_share_link))
             }
-            Text(stringResource(label))
+            TextButton(onClick = state.onCopyPaymentLink) {
+                val label = if (withMemo) R.string.request_copy_payment_link_memo else R.string.request_copy_payment_link
+                Text(stringResource(label))
+            }
         }
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
     }
