@@ -11941,7 +11941,7 @@ index 000000000..1416e7ccc
 +    return paid
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
-index c53b8b4a0..2a28deedf 100644
+index c53b8b4a0..f79f9874d 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 @@ -4,0 +5,3 @@ import androidx.lifecycle.viewModelScope
@@ -11994,7 +11994,7 @@ index c53b8b4a0..2a28deedf 100644
 +            withTimeoutOrNull(SUMMARY_WAIT) { getMigrationSnapshot(owner.accountKey) }
 +        } catch (cancelled: CancellationException) {
 +            currentCoroutineContext().ensureActive()
-+            null
++            throw IllegalStateException("Migration summary interrupted", cancelled)
 +        }
 +        check(migrationWrites.currentAccount(owner) != null)
 +        return checkNotNull(summary)

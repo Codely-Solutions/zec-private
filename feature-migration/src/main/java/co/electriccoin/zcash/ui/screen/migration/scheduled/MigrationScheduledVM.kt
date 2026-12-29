@@ -89,7 +89,7 @@ class MigrationScheduledVM(
             withTimeoutOrNull(SUMMARY_WAIT) { getMigrationSnapshot(owner.accountKey) }
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
-            null
+            throw IllegalStateException("Migration summary interrupted", cancelled)
         }
         check(migrationWrites.currentAccount(owner) != null)
         return checkNotNull(summary)
