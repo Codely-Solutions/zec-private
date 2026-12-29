@@ -163,6 +163,22 @@ class AppUpdateRepositoryTest {
     }
 
     @Test
+    fun clientInterruptionFailsTheCheckWithoutStoppingTheForegroundObserver(): Unit = runBlocking {
+        var now = 100L
+        val provider = UpdateTestClientProvider { throw kotlinx.coroutines.CancellationException("client closed") }
+        val repository = AppUpdateRepository(context, provider) { now }
+        repository.check()
+        assertIs<AppUpdateState.Failed>(repository.state.value)
+        assertEquals(UPDATE_INTERVAL_MILLIS, repository.nextCheckDelayMillis())
+        repository.check()
+        assertEquals(1, provider.requests)
+        now += UPDATE_INTERVAL_MILLIS
+        provider.reply = { releaseMetadata(200) }
+        repository.check()
+        assertEquals(200, repository.cachedNotice()?.versionCode)
+    }
+
+    @Test
     fun interruptedLegacyAttemptDoesNotSuppressAutomaticCheck(): Unit = runBlocking {
         val now = UPDATE_INTERVAL_MILLIS * 2
         preferences.edit()

@@ -143858,10 +143858,10 @@ index 73d5078f8..3b6a4f924 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
 new file mode 100644
-index 000000000..c3ff17e16
+index 000000000..837c4da58
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,371 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -144024,6 +144024,22 @@ index 000000000..c3ff17e16
 +            assertEquals(2, provider.requests)
 +            assertEquals(200, assertIs<AppUpdateState.Available>(repository.state.value).release.versionCode)
 +        }
++    }
++
++    @Test
++    fun clientInterruptionFailsTheCheckWithoutStoppingTheForegroundObserver(): Unit = runBlocking {
++        var now = 100L
++        val provider = UpdateTestClientProvider { throw kotlinx.coroutines.CancellationException("client closed") }
++        val repository = AppUpdateRepository(context, provider) { now }
++        repository.check()
++        assertIs<AppUpdateState.Failed>(repository.state.value)
++        assertEquals(UPDATE_INTERVAL_MILLIS, repository.nextCheckDelayMillis())
++        repository.check()
++        assertEquals(1, provider.requests)
++        now += UPDATE_INTERVAL_MILLIS
++        provider.reply = { releaseMetadata(200) }
++        repository.check()
++        assertEquals(200, repository.cachedNotice()?.versionCode)
 +    }
 +
 +    @Test
