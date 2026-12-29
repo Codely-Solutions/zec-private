@@ -29,8 +29,10 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.component.SettingsListItemLeadingIcon
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
+import co.electriccoin.zcash.ui.design.component.ZashiCheckbox
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
@@ -54,6 +56,8 @@ import kotlinx.collections.immutable.persistentListOf
 @Composable
 fun AdvancedSettings(
     state: AdvancedSettingsState,
+    shortLock: Boolean? = null,
+    onShortLock: (Boolean) -> Unit = {},
 ) {
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(
@@ -101,6 +105,18 @@ fun AdvancedSettings(
                     }
                 }
                 Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
+                if (shortLock != null) {
+                    ZashiCheckbox(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        state = CheckboxState(
+                            title = stringRes(R.string.short_lock_title),
+                            subtitle = stringRes(R.string.short_lock_detail),
+                            isChecked = shortLock,
+                            onClick = { onShortLock(!shortLock) },
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
+                }
                 Spacer(modifier = Modifier.weight(1f))
                 Info()
                 Spacer(modifier = Modifier.height(24.dp))

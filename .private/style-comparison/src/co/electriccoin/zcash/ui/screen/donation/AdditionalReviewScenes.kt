@@ -33,6 +33,7 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
             else -> AppearanceMode.SYSTEM
         })
     }
+    var shortLock by remember(screen) { mutableStateOf(false) }
     var selectedOled by remember(screen) { mutableStateOf(screen == "dark-look-oled") }
     when (screen) {
         "reset-keep", "reset-delete", "reset-confirm" -> {
@@ -187,7 +188,9 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                     ListItemState(title = stringRes(R.string.currencyConversion_title), bigIcon = imageRes(R.drawable.ic_advanced_settings_currency_conversion), onClick = {}),
                 ),
                 deleteButton = ButtonState(stringRes(R.string.settings_deleteZashi), onClick = {}),
-            )
+            ),
+            shortLock = shortLock,
+            onShortLock = { shortLock = it },
         )
         "recovery" -> WalletBackupView(
             WalletBackupState(

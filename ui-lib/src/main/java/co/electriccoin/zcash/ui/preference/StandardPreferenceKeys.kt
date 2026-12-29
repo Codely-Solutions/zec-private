@@ -28,6 +28,8 @@ object StandardPreferenceKeys {
             true
         )
 
+    val SHORT_APP_LOCK = BooleanPreferenceDefault(PreferenceKey("short_app_lock"), false)
+
     val IS_HIDE_BALANCES =
         BooleanPreferenceDefault(
             PreferenceKey("IS_HIDE_BALANCES"),

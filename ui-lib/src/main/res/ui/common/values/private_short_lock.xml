@@ -1,0 +1,4 @@
+<resources>
+    <string name="short_lock_title">Lock after 1 minute away</string>
+    <string name="short_lock_detail">Ask me to unlock the wallet when I return after 1 minute instead of 15. Requires a phone screen lock.</string>
+</resources>

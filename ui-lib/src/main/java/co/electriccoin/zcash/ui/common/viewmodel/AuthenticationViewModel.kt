@@ -40,6 +40,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
 private const val DEFAULT_INITIAL_DELAY = 0
+private val SHORT_TIMEOUT = 1.minutes.inWholeMilliseconds
 private val AUTHENTICATE_TIMEOUT = 15.minutes.inWholeMilliseconds
 
 class AuthenticationViewModel(
@@ -176,13 +177,25 @@ class AuthenticationViewModel(
         appAccessSession.lock()
     }
 
+    internal val shortLock = flow<Boolean?> {
+        emitAll(StandardPreferenceKeys.SHORT_APP_LOCK.observe(standardPreferenceProvider()))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    internal fun setShortLock(enabled: Boolean) {
+        viewModelScope.launch {
+            StandardPreferenceKeys.SHORT_APP_LOCK.putValue(standardPreferenceProvider(), enabled)
+        }
+    }
+
     private var latestAppBackgroundedElapsedRealtimeMillis: Long? = null
 
     fun runAuthenticationRequiredCheck() {
         val latestAppBackgroundedElapsedRealtimeMillis = latestAppBackgroundedElapsedRealtimeMillis ?: return
         this.latestAppBackgroundedElapsedRealtimeMillis = null
 
-        if ((getMonotonicTime() - latestAppBackgroundedElapsedRealtimeMillis) > AUTHENTICATE_TIMEOUT &&
+        val elapsed = getMonotonicTime() - latestAppBackgroundedElapsedRealtimeMillis
+        val expired = if (shortLock.value == false) elapsed > AUTHENTICATE_TIMEOUT else elapsed >= SHORT_TIMEOUT
+        if (expired &&
             isAppAccessAuthenticationRequired.value != false &&
             !versionInfo.isRunningUnderTestService
         ) {

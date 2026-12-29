@@ -7,6 +7,7 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.spackle.AndroidApiVersion
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.common.provider.GetMonotonicTimeProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
@@ -154,6 +155,7 @@ class AuthenticationViewModelTest {
             val (viewModel, _, setMonotonicTimeMillis) = newViewModel(secretState = SecretState.READY)
             viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
             viewModel.setWelcomeAnimationDisplayed()
+            advanceUntilIdle()
 
             setMonotonicTimeMillis(0L)
             viewModel.onEnteredBackground()
@@ -164,6 +166,42 @@ class AuthenticationViewModelTest {
             assertEquals(AuthenticationUIState.Successful, viewModel.appAccessAuthentication.value)
             assertFalse(viewModel.showWelcomeAnimation.value)
         }
+
+    @Test
+    fun shortLockSurvivesRecreationAndRevokesAccessOnReturnAtOneMinute() = runTest {
+        val preferences = FakePreferenceProvider(null)
+        val first = newViewModel(SecretState.READY, preferences = preferences).first
+        advanceUntilIdle()
+        assertEquals(false, first.shortLock.value)
+        first.setShortLock(true)
+        advanceUntilIdle()
+        assertEquals(true, first.shortLock.value)
+        val (auth, _, now) = newViewModel(SecretState.READY, preferences = preferences)
+        auth.appAccessAuthentication.value = AuthenticationUIState.Successful
+        auth.setWelcomeAnimationDisplayed()
+        advanceUntilIdle()
+        val session = auth.appAccessSession
+        val grant = assertNotNull(session.grant.value)
+        val minute = 1.minutes.inWholeMilliseconds
+        auth.onEnteredBackground()
+        now(minute - 1)
+        auth.runAuthenticationRequiredCheck()
+        assertTrue(session.permits(grant))
+        auth.onEnteredBackground()
+        now(minute + minute - 1)
+        auth.runAuthenticationRequiredCheck()
+        assertNull(session.grant.value)
+        advanceUntilIdle()
+        assertEquals(AuthenticationUIState.Required, auth.appAccessAuthenticationResultState.value)
+        auth.appAccessAuthentication.value = AuthenticationUIState.Successful
+        auth.setShortLock(false)
+        advanceUntilIdle()
+        assertFalse(session.permits(grant))
+        auth.onEnteredBackground()
+        now(5.minutes.inWholeMilliseconds)
+        auth.runAuthenticationRequiredCheck()
+        assertNotNull(session.grant.value)
+    }
 
     @Test
     fun backgroundTimeoutResetsAuthenticationState() =
@@ -291,13 +329,14 @@ class AuthenticationViewModelTest {
         isAppAccessAuthenticationPreference: String? = null,
         isRunningUnderTestService: Boolean = false,
         pendingReset: Boolean = false,
+        preferences: PreferenceProvider = FakePreferenceProvider(isAppAccessAuthenticationPreference),
     ): Triple<AuthenticationViewModel, MutableStateFlow<SecretState>, (Long) -> Unit> {
         val secretStateFlow = MutableStateFlow(secretState)
         val walletViewModel = mockk<WalletViewModel>()
         every { walletViewModel.secretState } returns secretStateFlow
 
         val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
-        coEvery { standardPreferenceProvider() } returns FakePreferenceProvider(isAppAccessAuthenticationPreference)
+        coEvery { standardPreferenceProvider() } returns preferences
 
         val getVersionInfo = mockk<GetVersionInfoProvider>()
         every { getVersionInfo() } returns
@@ -328,18 +367,21 @@ class AuthenticationViewModelTest {
 /**
  * A hand-written [PreferenceProvider] stand-in, not a MockK proxy: [PreferenceProvider]'s methods
  * take the [PreferenceKey] value class, and MockK's reflection-based call recorder throws on that
- * combination for suspend members (`getString`). [getString] returns [stringValue] for every key;
- * [observe] never emits more than the one initial `null` needed to trigger the first read.
+ * combination for suspend members. Only the short timeout changes during these tests.
  */
 private class FakePreferenceProvider(
     private val stringValue: String?
 ) : PreferenceProvider {
+    private val timeout = MutableStateFlow<String?>(null)
+
     override suspend fun hasKey(key: PreferenceKey) = false
 
     override suspend fun putString(
         key: PreferenceKey,
         value: String?
-    ) = Unit
+    ) {
+        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout.value = value
+    }
 
     override suspend fun putStringSet(
         key: PreferenceKey,
@@ -353,11 +395,13 @@ private class FakePreferenceProvider(
 
     override suspend fun getLong(key: PreferenceKey): Long? = null
 
-    override suspend fun getString(key: PreferenceKey): String? = stringValue
+    override suspend fun getString(key: PreferenceKey): String? =
+        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout.value else stringValue
 
     override suspend fun getStringSet(key: PreferenceKey): Set<String>? = null
 
-    override fun observe(key: PreferenceKey): Flow<String?> = flowOf(null)
+    override fun observe(key: PreferenceKey): Flow<String?> =
+        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout else flowOf(null)
 
     override suspend fun remove(key: PreferenceKey) = Unit
 
