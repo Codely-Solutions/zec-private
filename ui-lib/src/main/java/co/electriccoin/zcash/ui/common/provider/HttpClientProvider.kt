@@ -18,6 +18,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 interface HttpClientProvider {
@@ -53,7 +54,18 @@ class HttpClientProviderImpl(
 
     override suspend fun createTor(): HttpClient {
         transportGate.requireAccess()
-        val synchronizer: cash.z.ecc.android.sdk.Synchronizer = coroutineScope {
+        // Waiting for the SDK happens before HTTP timeouts start. Never switch routes on timeout.
+        val synchronizer = withTimeoutOrNull(DEFAULT_REQUEST_TIMEOUT_MILLIS) {
+            awaitTorSynchronizer()
+        } ?: throw IOException("Wallet unavailable for Tor")
+        transportGate.requireAccess()
+        return synchronizer.getTorHttpClient {
+            configureHttpClient(installTimeouts = false)
+        }
+    }
+
+    private suspend fun awaitTorSynchronizer(): cash.z.ecc.android.sdk.Synchronizer =
+        coroutineScope {
             val pending = async { synchronizerProvider.getSynchronizer() }
             val stopped = async { transportGate.restartRequired.first { it } }
             try {
@@ -66,11 +78,6 @@ class HttpClientProviderImpl(
                 stopped.cancel()
             }
         }
-        transportGate.requireAccess()
-        return synchronizer.getTorHttpClient {
-            configureHttpClient(installTimeouts = false)
-        }
-    }
 
     @Suppress("MagicNumber")
     private fun createDirect(admission: QuoteAdmission?) =

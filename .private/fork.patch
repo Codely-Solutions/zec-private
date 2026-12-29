@@ -53736,49 +53736,61 @@ index 000000000..186f84a66
 +    ).longValueExact()
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
-index feef536f5..0911ef0e3 100644
+index feef536f5..0f31c355a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
 @@ -4 +4 @@ import android.util.Log
 -import co.electriccoin.zcash.ui.BuildConfig
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
-@@ -16,0 +17,5 @@ import io.ktor.serialization.kotlinx.json.json
+@@ -16,0 +17,6 @@ import io.ktor.serialization.kotlinx.json.json
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.selects.select
++import kotlinx.coroutines.withTimeoutOrNull
 +import java.io.IOException
-@@ -23 +28 @@ interface HttpClientProvider {
+@@ -23 +29 @@ interface HttpClientProvider {
 -     * requests that must never touch clearnet (e.g. exchange-rate fetching, MOB-1378).
 +     * documented feature-specific exceptions, such as the CMC conversion feed (MOB-1378).
-@@ -32 +37,2 @@ class HttpClientProviderImpl(
+@@ -32 +38,2 @@ class HttpClientProviderImpl(
 -    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
 +    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
 +    private val transportGate: WalletSdkTransportGate = WalletSdkTransportGate(),
-@@ -35 +41,5 @@ class HttpClientProviderImpl(
+@@ -35 +42,12 @@ class HttpClientProviderImpl(
 -        if (isTorEnabledStorageProvider.get() == true) createTor() else createDirect()
 +        if (supportsKtorTimeouts()) {
 +            createDirect(kotlinx.coroutines.currentCoroutineContext()[QuoteAdmission])
 +        } else {
 +            createTor()
 +        }
-@@ -37 +47,6 @@ class HttpClientProviderImpl(
--    override suspend fun supportsKtorTimeouts(): Boolean = isTorEnabledStorageProvider.get() != true
++
 +    override suspend fun supportsKtorTimeouts(): Boolean {
 +        transportGate.requireAccess()
 +        val usesTor = isTorEnabledStorageProvider.get()
 +        transportGate.requireAccess()
 +        return usesTor != true
 +    }
-@@ -39,5 +54,13 @@ class HttpClientProviderImpl(
+@@ -37 +55,11 @@ class HttpClientProviderImpl(
+-    override suspend fun supportsKtorTimeouts(): Boolean = isTorEnabledStorageProvider.get() != true
++    override suspend fun createTor(): HttpClient {
++        transportGate.requireAccess()
++        // Waiting for the SDK happens before HTTP timeouts start. Never switch routes on timeout.
++        val synchronizer = withTimeoutOrNull(DEFAULT_REQUEST_TIMEOUT_MILLIS) {
++            awaitTorSynchronizer()
++        } ?: throw IOException("Wallet unavailable for Tor")
++        transportGate.requireAccess()
++        return synchronizer.getTorHttpClient {
++            configureHttpClient(installTimeouts = false)
++        }
++    }
+@@ -39,5 +67,12 @@ class HttpClientProviderImpl(
 -    override suspend fun createTor() =
 -        synchronizerProvider
 -            .getSynchronizer()
 -            .getTorHttpClient {
 -                configureHttpClient(installTimeouts = false)
-+    override suspend fun createTor(): HttpClient {
-+        transportGate.requireAccess()
-+        val synchronizer: cash.z.ecc.android.sdk.Synchronizer = coroutineScope {
++    private suspend fun awaitTorSynchronizer(): cash.z.ecc.android.sdk.Synchronizer =
++        coroutineScope {
 +            val pending = async { synchronizerProvider.getSynchronizer() }
 +            val stopped = async { transportGate.restartRequired.first { it } }
 +            try {
@@ -53789,32 +53801,27 @@ index feef536f5..0911ef0e3 100644
 +            } finally {
 +                pending.cancel()
 +                stopped.cancel()
-@@ -44,0 +68,6 @@ class HttpClientProviderImpl(
+@@ -44,0 +80 @@ class HttpClientProviderImpl(
 +        }
-+        transportGate.requireAccess()
-+        return synchronizer.getTorHttpClient {
-+            configureHttpClient(installTimeouts = false)
-+        }
-+    }
-@@ -47 +76 @@ class HttpClientProviderImpl(
+@@ -47 +83 @@ class HttpClientProviderImpl(
 -    private fun createDirect() =
 +    private fun createDirect(admission: QuoteAdmission?) =
-@@ -55,0 +85 @@ class HttpClientProviderImpl(
+@@ -55,0 +92 @@ class HttpClientProviderImpl(
 +                addNetworkInterceptor(walletNetworkAdmission(transportGate, admission))
-@@ -56,0 +87 @@ class HttpClientProviderImpl(
+@@ -56,0 +94 @@ class HttpClientProviderImpl(
 +                    if (!transportGate.available) throw IOException("Wallet transport unavailable")
-@@ -70 +101,2 @@ class HttpClientProviderImpl(
+@@ -70 +108,2 @@ class HttpClientProviderImpl(
 -                    !request.url.toString().isVotingHelperPath() &&
 +                    transportGate.available && request.attributes.quoteAllowed() &&
 +                        !request.url.toString().isVotingHelperPath() &&
-@@ -75 +107,2 @@ class HttpClientProviderImpl(
+@@ -75 +114,2 @@ class HttpClientProviderImpl(
 -                    !request.url.toString().isVotingHelperPath() &&
 +                    transportGate.available && request.attributes.quoteAllowed() &&
 +                        !request.url.toString().isVotingHelperPath() &&
-@@ -84,0 +118,2 @@ class HttpClientProviderImpl(
+@@ -84,0 +125,2 @@ class HttpClientProviderImpl(
 +        transportGate.requireAccess()
 +        install(walletAdmission(transportGate::requireAccess))
-@@ -95,3 +130,3 @@ class HttpClientProviderImpl(
+@@ -95,3 +137,3 @@ class HttpClientProviderImpl(
 -            // MOB-1346: full request/response bodies (swap recipient + refund addresses + amounts,
 -            // voting payloads) must not reach logcat/bugreports in release. Bodies only in debug.
 -            level = if (BuildConfig.DEBUG) LogLevel.ALL else LogLevel.NONE
@@ -110615,10 +110622,10 @@ index 000000000..98d1274e7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
 new file mode 100644
-index 000000000..57b7111dd
+index 000000000..af23e1101
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,168 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -110640,6 +110647,7 @@ index 000000000..57b7111dd
 +import io.mockk.unmockkObject
 +import io.mockk.verify
 +import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.withTimeout
 +import java.io.IOException
 +import kotlin.test.Test
 +import kotlin.test.assertFailsWith
@@ -110648,6 +110656,31 @@ index 000000000..57b7111dd
 +
 +/** A selected Tor failure must reach the caller without constructing a direct HTTP engine. */
 +class HttpClientProviderTorFailureTest {
++    @Test
++    fun unavailableWalletEndsTheTorWaitAndLetsTheNextRequestRecover() = runTest {
++        val provider = mockk<SynchronizerProvider>()
++        val preference = mockk<IsTorEnabledStorageProvider>()
++        val synchronizer = mockk<Synchronizer>()
++        val tor = mockk<io.ktor.client.HttpClient>()
++        coEvery { preference.get() } returns true
++        coEvery { provider.getSynchronizer() } coAnswers { awaitCancellation() }
++        val client = HttpClientProviderImpl(provider, preference)
++        mockkObject(OkHttp)
++        try {
++            every { OkHttp.create(any()) } throws AssertionError("Unexpected direct connection")
++            withTimeout(121_000L) {
++                assertFailsWith<IOException> { client.create() }
++            }
++            coEvery { provider.getSynchronizer() } returns synchronizer
++            coEvery { synchronizer.getTorHttpClient(any()) } returns tor
++            assertEquals(tor, client.create())
++            coVerify(exactly = 2) { provider.getSynchronizer() }
++            verify(exactly = 0) { OkHttp.create(any()) }
++        } finally {
++            unmockkObject(OkHttp)
++        }
++    }
++
 +    @Test
 +    fun modeChangeStopsPendingAndNewTorLookups() = runTest {
 +        val gate = WalletSdkTransportGate()

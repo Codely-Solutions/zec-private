@@ -19,6 +19,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
@@ -27,6 +28,31 @@ import kotlin.test.assertTrue
 
 /** A selected Tor failure must reach the caller without constructing a direct HTTP engine. */
 class HttpClientProviderTorFailureTest {
+    @Test
+    fun unavailableWalletEndsTheTorWaitAndLetsTheNextRequestRecover() = runTest {
+        val provider = mockk<SynchronizerProvider>()
+        val preference = mockk<IsTorEnabledStorageProvider>()
+        val synchronizer = mockk<Synchronizer>()
+        val tor = mockk<io.ktor.client.HttpClient>()
+        coEvery { preference.get() } returns true
+        coEvery { provider.getSynchronizer() } coAnswers { awaitCancellation() }
+        val client = HttpClientProviderImpl(provider, preference)
+        mockkObject(OkHttp)
+        try {
+            every { OkHttp.create(any()) } throws AssertionError("Unexpected direct connection")
+            withTimeout(121_000L) {
+                assertFailsWith<IOException> { client.create() }
+            }
+            coEvery { provider.getSynchronizer() } returns synchronizer
+            coEvery { synchronizer.getTorHttpClient(any()) } returns tor
+            assertEquals(tor, client.create())
+            coVerify(exactly = 2) { provider.getSynchronizer() }
+            verify(exactly = 0) { OkHttp.create(any()) }
+        } finally {
+            unmockkObject(OkHttp)
+        }
+    }
+
     @Test
     fun modeChangeStopsPendingAndNewTorLookups() = runTest {
         val gate = WalletSdkTransportGate()
