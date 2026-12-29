@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +33,8 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.screen.exchangerate.settings.Option
 
 @Composable
-internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
+internal fun TorRestartRequiredView(onOpenSettings: () -> Boolean) {
+    var failed by remember { mutableStateOf(false) }
     BlankSurface(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -47,7 +47,9 @@ internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = stringResource(R.string.tor_protection_restart_message),
+                text = stringResource(
+                    if (failed) R.string.tor_protection_manual_restart else R.string.tor_protection_restart_message
+                ),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textPrimary,
             )
@@ -55,7 +57,7 @@ internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
             ZashiButton(
                 text = stringResource(R.string.tor_protection_open_android_settings),
                 modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenSettings,
+                onClick = { failed = !onOpenSettings() },
                 colors = ZashiButtonDefaults.primaryColors(),
             )
         }
@@ -65,12 +67,6 @@ internal fun TorRestartRequiredView(onOpenSettings: () -> Unit) {
 @Composable
 fun TorSettingsView(state: TorSettingsState) {
     var isOptInSelected by remember(state.isOptedIn) { mutableStateOf(state.isOptedIn) }
-
-    val isButtonDisabled by remember {
-        derivedStateOf {
-            (state.isOptedIn && isOptInSelected) || (!state.isOptedIn && !isOptInSelected)
-        }
-    }
 
     ZashiBaseSettingsOptIn(
         header = stringResource(R.string.torSetup_title),
@@ -108,7 +104,7 @@ fun TorSettingsView(state: TorSettingsState) {
                 text = stringResource(R.string.currencyConversion_saveBtn),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { state.onSaveClick(isOptInSelected) },
-                enabled = !isButtonDisabled,
+                enabled = isOptInSelected != state.isOptedIn,
                 colors = ZashiButtonDefaults.primaryColors(),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )

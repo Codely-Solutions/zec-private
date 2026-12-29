@@ -53,11 +53,7 @@ internal fun WrapScanKeystoneSignInRequest(entry: NavBackStackEntry) {
                 if (visit != null) viewModel.onScanned(it, entry.id, session, visit)
             },
             onOpenSettings = {
-                runCatching {
-                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
-                }.onFailure {
-                    // This case should not really happen, as the Settings app should be available on every
-                    // Android device, but rather handle it.
+                if (!SettingsUtil.openAppSettings(context)) {
                     scope.launch {
                         snackbarHostState.showSnackbar(
                             message = context.getString(R.string.scan_settings_open_failed)

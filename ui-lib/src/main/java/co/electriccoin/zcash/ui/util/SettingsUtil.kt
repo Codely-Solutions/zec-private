@@ -1,10 +1,22 @@
 package co.electriccoin.zcash.ui.util
 
+import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CancellationException
 import android.net.Uri
 import android.provider.Settings
 
 object SettingsUtil {
+    internal fun openAppSettings(context: Context): Boolean =
+        try {
+            context.startActivity(newSettingsIntent(context.packageName))
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            false
+        }
+
     internal const val SETTINGS_URI_PREFIX = "package:"
 
     internal const val FLAGS =

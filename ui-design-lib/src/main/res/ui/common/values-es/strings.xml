@@ -444,7 +444,7 @@
     <string name="sheet_insufficientBalance_msg">Tu saldo no cubre el monto y la comisión de red de Zcash. Reduce el monto e inténtalo de nuevo.</string>
 
     <!-- ===== integrations ===== -->
-    <string name="torSetup_option3_title">Integraciones</string>
+    <string name="torSetup_option3_title">Intercambios</string>
     <string name="integrations_info">Las integraciones de ZEC Private brindan acceso a servicios de terceros. Las funciones e información compartida con ellos están fuera de nuestro control y sujetas a sus políticas de privacidad.</string>
     <string name="integrations_dialog_info">La información que compartas con los socios de integración de ZEC Private está sujeta a sus políticas de privacidad.</string>
     <string name="integrations_disabled_info">Durante el proceso de restauración no es posible usar integraciones de pago.</string>
@@ -626,8 +626,8 @@
     <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="root_existingWallet_restore">Restaurar</string>
     <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
-    <string name="torSettingsSheet_msg">Si Tor está disponible en tu región, recomendamos habilitarlo para una mayor privacidad durante la restauración de la billetera. Este paso es completamente opcional.</string>
-    <string name="torSettingsSheet_desc">Redirige tu conexión a través de la red Tor para mayor anonimato y protección de privacidad.</string>
+    <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
+    <string name="torSettingsSheet_desc">Seguir usando Tor después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
     <string name="resyncWallet_confirmTitle">Confirmar Resincronización</string>
@@ -916,15 +916,13 @@
 
     <!-- ===== tor ===== -->
     <string name="torSetup_title">Protección con Tor</string>
-    <string name="tor_settings_subtitle">Brinda protección adicional para tu dirección IP. Utiliza
-        Tor para obtener tasas de cambio, enviar transacciones, recuperar datos de transacciones y conectarse a APIs
-        de terceros.\n\nSi el uso de Tor está permitido en tu región, te recomendamos habilitarlo.</string>
+    <string name="tor_settings_subtitle">Tor oculta tu dirección IP a los servidores de la billetera y a los proveedores de intercambios. La sincronización puede tardar más. Usa Tor solo donde esté permitido.\n\nPara aplicar el cambio, tendrás que forzar la detención de ZEC Private en los ajustes de Android y volver a abrirla.</string>
     <string name="torSetup_enableDesc">Conectarse a través de Tor</string>
     <string name="torSetup_disableDesc">No conectarse a través de Tor</string>
-    <string name="torSetup_option1_desc">Obtener tasas de cambio desde servidores de terceros sin revelar tu dirección IP. (Solo disponible con Tor activado).</string>
+    <string name="torSetup_option1_desc">Consulta el precio de ZEC a través de Tor.</string>
     <string name="torSetup_option2_title">Transacciones</string>
     <string name="torSetup_option2_desc">Enviar y recuperar datos de transacciones a través de Tor para mayor privacidad.</string>
-    <string name="torSetup_option3_desc">Acceder a APIs de terceros (por ejemplo, NEAR) mediante Tor para mayor privacidad.</string>
+    <string name="torSetup_option3_desc">Consulta cotizaciones y el estado de tus intercambios a través de Tor.</string>
     <string name="tor_settings_share_feedback">Compartir comentarios</string>
 
     <!-- ===== transaction_detail ===== -->

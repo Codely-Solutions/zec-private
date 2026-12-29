@@ -43,9 +43,7 @@ internal fun ScanGiftCardScreen(args: ScanGiftCardArgs, entry: NavBackStackEntry
         cameraVisitKey = origin.takeIf { it.permits() && !gallery.isPending },
         onPickImage = { gallery.begin(origin) },
         onOpenSettings = {
-            runCatching {
-                context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
-            }.onFailure {
+            if (!SettingsUtil.openAppSettings(context)) {
                 scope.launch {
                     snackbarHostState.showSnackbar(
                         message = context.getString(R.string.scan_settings_open_failed)

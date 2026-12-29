@@ -228,6 +228,24 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 ), mainAppBarState = appBar,
             )
         }
+        "tor-choice" -> co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsView(
+            co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsState(false, {}, onBack)
+        )
+        "tor-intro" -> co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView(
+            co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState({}, onBack, {})
+        )
+        "tor-restore" -> co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorView(
+            co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorState(
+                checkbox = CheckboxState(
+                    title = stringRes(R.string.torSettingsSheet_title),
+                    subtitle = stringRes(R.string.torSettingsSheet_desc),
+                    isChecked = false, onClick = {},
+                ),
+                primary = ButtonState(stringRes(R.string.root_existingWallet_restore)),
+                secondary = ButtonState(stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel)),
+                onBack = onBack,
+            )
+        )
         "search-retry" -> co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryView(
             state = co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryState.Empty(
                 onBack, IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {}),

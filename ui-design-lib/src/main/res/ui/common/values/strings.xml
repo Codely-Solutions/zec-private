@@ -468,7 +468,7 @@
     <string name="sheet_insufficientBalance_msg">Your balance cannot cover both the amount and the Zcash network fee. Lower the amount and try again.</string>
 
     <!-- ===== integrations ===== -->
-    <string name="torSetup_option3_title">Integrations</string>
+    <string name="torSetup_option3_title">Swaps</string>
     <string name="integrations_info">ZEC Private integrations provide access to third party services. Features and information shared with them are outside of our control and subject to their privacy policies.</string>
     <string name="integrations_dialog_info">Information shared with ZEC Private integrations is subject to their privacy policies.</string>
     <string name="integrations_disabled_info">During the Restore process, it is not possible to use payment integrations.</string>
@@ -654,8 +654,8 @@
     <string name="restoreWallet_birthday_estimate">Estimate my block height</string>
     <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
     <string name="restore_seed_check_word">Check word %1$d. Enter the full word from your backup.</string>
-    <string name="torSettingsSheet_msg">If Tor is available in your region, we recommend enabling it for enhanced privacy during wallet restoration. This step is completely optional.</string>
-    <string name="torSettingsSheet_desc">Routes your connection through the Tor network for enhanced anonymity and privacy protection.</string>
+    <string name="torSettingsSheet_msg">Tor hides your IP address from wallet servers while you recover your wallet. Sync can take longer. Use Tor only where permitted.</string>
+    <string name="torSettingsSheet_desc">Keep using Tor after recovery. You can change this in Advanced Settings.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
     <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
     <string name="resyncWallet_confirmTitle">Confirm Resync</string>
@@ -961,16 +961,14 @@
 
     <!-- ===== tor ===== -->
     <string name="torSetup_title">Tor Protection</string>
-    <string name="tor_settings_subtitle">Tor provides additional protections for your IP address. This feature uses
-        Tor network to fetch exchange rates, send transactions, retrieve transaction data, and connect to third party
-        APIs.\n\nIf Tor is permitted in your region, we recommend enabling it.</string>
+    <string name="tor_settings_subtitle">Tor hides your IP address from wallet servers and swap providers. Sync can take longer. Use Tor only where permitted.\n\nTo apply a change, you’ll need to force stop ZEC Private in Android Settings and reopen it.</string>
     <string name="torSetup_enableDesc">Connect over Tor</string>
     <string name="torSetup_disableDesc">Don’t connect over Tor.</string>
     <string name="torSetup_option1_title">Currency Conversion</string>
-    <string name="torSetup_option1_desc">Fetch exchange rates from third-party servers without revealing your IP address. (Only available with Tor enabled.)</string>
+    <string name="torSetup_option1_desc">Check the ZEC price through Tor.</string>
     <string name="torSetup_option2_title">Transactions</string>
     <string name="torSetup_option2_desc">Send and retrieve transaction data over Tor for added privacy.</string>
-    <string name="torSetup_option3_desc">Access third-party APIs (e.g. NEAR) over Tor for added privacy.</string>
+    <string name="torSetup_option3_desc">Request quotes and check swap status through Tor.</string>
     <string name="tor_settings_share_feedback">Share feedback</string>
 
     <!-- ===== transaction_detail ===== -->

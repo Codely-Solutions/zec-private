@@ -67,7 +67,7 @@ fun RootNavGraph(
         isResetPending -> ResumeWalletReset { hasAppAccess() && reset.isPending.value }
         restartForTor -> {
             val activity = LocalActivity.current
-            TorRestartRequiredView { activity.startActivity(SettingsUtil.newSettingsIntent(activity.packageName)) }
+            TorRestartRequiredView { SettingsUtil.openAppSettings(activity) }
         }
         secretState == SecretState.UNAVAILABLE -> UnavailableWalletRecovery(walletViewModel, reset, hasAppAccess)
         secretState != SecretState.LOADING -> WalletNavHost(
