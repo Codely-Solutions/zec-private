@@ -92,33 +92,7 @@ class MigrationKeystoneScanVM(
         viewModelScope.launch {
             var handedOff = false
             try {
-                val owner = origin ?: captureOwner().also { origin = it }
-                if (!current()) return@launch
-                val accountKeyId = owner.accountKey
-                val sched = pendingSchedule.peek(accountKeyId)
-                val pending = pendingKeystonePczts.get(accountKeyId)
-                if (sched == null || pending == null) {
-                    // Edge case only (e.g. process death mid-flow) — bounce back to Confirm Transfer
-                    // Plan, which will propose a fresh schedule.
-                    onBack()
-                    return@launch
-                }
-                val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
-                val permitted = { current() && migrationWrites.currentAccount(owner) != null }
-                if (!permitted()) return@launch
-                val data = decode(sdk, pending, result, permitted) ?: return@launch
-                val (signedRound, next) = signRound(sdk, pending, data)
-                // Keep the old round until the scanner actually hands off the signed response.
-                handedOff = migrationWrites.updateForOwner(owner) {
-                    navigationRouter.deliverFromVisit(started.entryId, permitted) {
-                        if (pendingSchedule.peek(accountKeyId) === sched &&
-                            pendingKeystonePczts.get(accountKeyId) === pending
-                        ) {
-                            pendingKeystonePczts.set(accountKeyId, signedRound)
-                            next
-                        } else null
-                    }
-                }
+                handedOff = processFrame(started, current, result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -127,6 +101,40 @@ class MigrationKeystoneScanVM(
             } finally {
                 isProcessing = handedOff
                 if (!handedOff && !current()) hasResetDecoder = false
+            }
+        }
+    }
+
+    private suspend fun processFrame(
+        started: Visit,
+        current: () -> Boolean,
+        result: String,
+    ): Boolean = run handoff@{
+        val owner = origin ?: captureOwner().also { origin = it }
+        if (!current()) return@handoff false
+        val accountKeyId = owner.accountKey
+        val sched = pendingSchedule.peek(accountKeyId)
+        val pending = pendingKeystonePczts.get(accountKeyId)
+        if (sched == null || pending == null) {
+            // Edge case only (e.g. process death mid-flow) — bounce back to Confirm Transfer
+            // Plan, which will propose a fresh schedule.
+            onBack()
+            return@handoff false
+        }
+        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
+        val permitted = { current() && migrationWrites.currentAccount(owner) != null }
+        if (!permitted()) return@handoff false
+        val data = decode(sdk, pending, result, permitted) ?: return@handoff false
+        val (signedRound, next) = signRound(sdk, pending, data)
+        // Keep the old round until the scanner actually hands off the signed response.
+        migrationWrites.updateForOwner(owner) {
+            navigationRouter.deliverFromVisit(started.entryId, permitted) {
+                if (pendingSchedule.peek(accountKeyId) === sched &&
+                    pendingKeystonePczts.get(accountKeyId) === pending
+                ) {
+                    pendingKeystonePczts.set(accountKeyId, signedRound)
+                    next
+                } else null
             }
         }
     }
