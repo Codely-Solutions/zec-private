@@ -107,16 +107,16 @@ class PrefillSendUseCase(
 internal fun PaymentRequest.editableDraft(): PrefillSendData.All {
     val request = payments.single()
     return PrefillSendData.All(
-        amount = request.nonNegativeAmount?.toZecValueString()?.toBigDecimal()?.convertZecToZatoshi() ?: Zatoshi(0),
+        amount = request.nonNegativeAmount?.toZecValueString()?.toBigDecimal()?.convertZecToZatoshi(),
         address = request.recipientAddress.value,
         fee = null,
-        memos = request.memo?.data?.decodeToString()?.let { listOf(it) }
+        memos = request.memo?.data?.decodeToString(throwOnInvalidSequence = true)?.let { listOf(it) }
     )
 }
 
 sealed interface PrefillSendData {
     data class All(
-        val amount: Zatoshi,
+        val amount: Zatoshi?,
         val address: String?,
         val fee: Zatoshi?,
         val memos: List<String>?,

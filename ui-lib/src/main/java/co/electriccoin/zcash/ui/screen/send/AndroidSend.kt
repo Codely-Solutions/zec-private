@@ -228,7 +228,9 @@ internal fun WrapSend(
             onReviewLink = if (sendArguments.isScanZip321Enabled && selectedAccount !is ViewOnlyAccount) {
                 {
                     capturePaymentOrigin(selectedAccount)?.let { origin ->
-                        viewModel.reviewLink(recipientAddressState, origin, renderedForm, setSendStage, parse) {
+                        viewModel.reviewLink(
+                            recipientAddressState, origin, renderedForm, setSendStage, parse, setMemoState
+                        ) {
                             Toast.makeText(context, R.string.scan_payment_link_invalid, Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -289,9 +291,9 @@ internal fun ApplySendPrefill(
             val type = viewModel.acceptPrefill(draft) ?: return@collectLatest
             val amount = (draft.data as? PrefillSendData.All)?.let { data ->
                 val fee = data.fee
-                val value = if (fee == null || fee > data.amount) data.amount else data.amount - fee
+                val value = data.amount?.let { if (fee == null || fee > it) it else it - fee }
                 AmountState.newFromZec(
-                    value = stringRes(value, TickerLocation.HIDDEN).getString(context),
+                    value = value?.let { stringRes(it, TickerLocation.HIDDEN).getString(context) }.orEmpty(),
                     fiatValue = "",
                     isTransparentOrTextRecipient = type.isPublicRecipient,
                     exchangeRateState = latestRate,

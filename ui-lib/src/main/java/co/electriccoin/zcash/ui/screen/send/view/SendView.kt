@@ -288,7 +288,10 @@ private fun SendForm(
 
         if (recipientAddressState.isLink) {
             val empty = amountState.value.isEmpty() && amountState.fiatValue.isEmpty() && memoState.text.isEmpty()
-            PaymentLinkAction(empty, onReviewLink)
+            PaymentLinkAction(empty, onReviewLink) {
+                setAmountState(AmountState.newFromZec("", "", false, exchangeRateState))
+                setMemoState(MemoState.new(""))
+            }
             if (empty) return@Column
         }
 
@@ -351,7 +354,7 @@ private fun SendForm(
 }
 
 @Composable
-private fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?) {
+internal fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?, clear: () -> Unit) {
     val hint = when {
         review == null -> R.string.send_address_only
         !empty -> R.string.send_link_conflict
@@ -359,11 +362,11 @@ private fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?) {
     }
     Spacer(Modifier.height(12.dp))
     Text(text = stringResource(hint), style = ZashiTypography.textSm, color = ZashiColors.Text.textPrimary)
-    if (review != null && empty) {
+    if (review != null) {
         Spacer(Modifier.height(16.dp))
         ZashiButton(
-            text = stringResource(R.string.send_review_link),
-            onClick = review,
+            text = stringResource(if (empty) R.string.send_review_link else R.string.send_link_clear),
+            onClick = if (empty) review else clear,
             modifier = Modifier.fillMaxWidth(),
         )
     }

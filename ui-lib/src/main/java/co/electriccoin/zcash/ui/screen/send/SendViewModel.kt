@@ -263,6 +263,7 @@ internal fun SendViewModel.reviewLink(
     renderedForm: Any,
     setSendStage: (SendStage) -> Unit,
     parse: Zip321ParseUriValidationUseCase,
+    setMemo: (MemoState) -> Unit,
     onInvalid: () -> Unit,
 ) {
     if (!renderedRecipient.isLink) return
@@ -272,8 +273,15 @@ internal fun SendViewModel.reviewLink(
         currentCoroutineContext().ensureActive()
         if (!request.isCurrent()) return@launchReview
         when {
-            payment is Zip321ParseUriValidation.Valid && payment.isSingle ->
-                open(PaymentDraft.Zip321(payment.zip321Uri), request)
+            payment is Zip321ParseUriValidation.Valid && payment.isSingle -> {
+                if (payment.amount == null) {
+                    val draft = payment.editableDraft()
+                    editRecipient(checkNotNull(draft.address))
+                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty()))
+                } else {
+                    open(PaymentDraft.Zip321(payment.zip321Uri), request)
+                }
+            }
             payment is Zip321ParseUriValidation.SingleAddress && uri == "zcash:" + payment.address ->
                 editRecipient(payment.address)
             else -> onInvalid()

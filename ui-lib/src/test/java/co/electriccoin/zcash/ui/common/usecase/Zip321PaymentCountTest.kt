@@ -66,6 +66,11 @@ class Zip321PaymentCountTest {
         coEvery { sdk.validateAddress(recipient) } returns AddressType.Unified
         val parse = Zip321ParseUriValidationUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
         try {
+            val open = assertIs<Zip321ParseUriValidation.Valid>(parse("zcash:$recipient?memo=YWJj"))
+            kotlin.test.assertNull(open.editableDraft().amount)
+            kotlin.test.assertEquals(listOf("abc"), open.editableDraft().memos)
+            val zero = assertIs<Zip321ParseUriValidation.Valid>(parse("zcash:$recipient?amount=0&memo=YWJj"))
+            kotlin.test.assertEquals(0L, zero.editableDraft().amount?.value)
             CopyToClipboardUseCase(context)(link)
             val extras = clipboard.primaryClipDescription?.extras
             kotlin.test.assertTrue(extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
@@ -73,7 +78,7 @@ class Zip321PaymentCountTest {
             kotlin.test.assertEquals(link, pasted)
             val draft = assertIs<Zip321ParseUriValidation.Valid>(parse(pasted)).editableDraft()
             kotlin.test.assertEquals(recipient, draft.address)
-            kotlin.test.assertEquals(57L, draft.amount.value)
+            kotlin.test.assertEquals(57L, draft.amount?.value)
             kotlin.test.assertEquals(listOf(memo), draft.memos)
         } finally {
             clipboard.clearPrimaryClip()
@@ -115,7 +120,7 @@ class Zip321PaymentCountTest {
         val result = assertIs<Zip321ParseUriValidation.Valid>(parse(uri))
         kotlin.test.assertEquals(address, result.recipient)
         kotlin.test.assertEquals(address, result.editableDraft().address)
-        kotlin.test.assertEquals(57L, result.editableDraft().amount.value)
+        kotlin.test.assertEquals(57L, result.editableDraft().amount?.value)
         kotlin.test.assertEquals("0.00000057", result.amount?.toPlainString())
         assertIs<Zip321ParseUriValidation.Invalid>(parse("$uri&req-extra=1"))
         coEvery { sdk.isTPQAddress(address) } returns false

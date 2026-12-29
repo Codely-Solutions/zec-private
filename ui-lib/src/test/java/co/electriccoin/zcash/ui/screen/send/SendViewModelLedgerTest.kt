@@ -144,7 +144,9 @@ class SendViewModelLedgerTest {
         val parser = mockk<Zip321ParseUriValidationUseCase> {
             coEvery { this@mockk.invoke(uri) } returns Zip321ParseUriValidation.Valid(
                 uri,
-                mockk { every { payments } returns listOf(mockk()) },
+                mockk { every { payments } returns listOf(
+                    mockk { every { nonNegativeAmount?.toZecValueString() } returns "1" }
+                ) },
             )
         }
         val saved = SavedStateHandle()
@@ -153,7 +155,9 @@ class SendViewModelLedgerTest {
         val origin = PaymentReviewOrigin("send", mockk()) { true }
         val recipient = vm.recipientAddressState.value
         val revision = vm.formRevision
-        fun tap() = vm.reviewLink(recipient, origin, revision, { error("Failed") }, parser) { error("Invalid") }
+        fun tap() = vm.reviewLink(
+            recipient, origin, revision, { error("Failed") }, parser, { error("Unexpected memo") }
+        ) { error("Invalid") }
         assertEquals("", saved.get<String>("send_recipient"))
         coVerify(exactly = 0) { proposal.open(any(), any()) }
         tap()
@@ -174,7 +178,9 @@ class SendViewModelLedgerTest {
         var failures = 0
         fun enter(value: String) {
             vm.editRecipient(value)
-            vm.reviewLink(vm.recipientAddressState.value, origin, vm.formRevision, {}, parser) { failures++ }
+            vm.reviewLink(
+                vm.recipientAddressState.value, origin, vm.formRevision, {}, parser, { error("Unexpected memo") }
+            ) { failures++ }
         }
         enter("zcash:example?memo=YWJj")
         enter("zcash:example invalid")
@@ -183,6 +189,33 @@ class SendViewModelLedgerTest {
         current = false
         enter("zcash:example")
         coVerify(exactly = 1) { parser(any()) }
+        coVerify(exactly = 0) { proposal.open(any(), any()) }
+    }
+
+    @Test
+    fun amountlessLinkOpensAnEditableDraftWithoutProposingZero() = runTest {
+        val proposal = mockk<CreateProposalUseCase>(relaxed = true)
+        val vm = vm(proposal)
+        val uri = "zcash:example?memo=YWJj"
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(uri) } returns Zip321ParseUriValidation.Valid(
+                uri,
+                mockk {
+                    every { payments } returns listOf(mockk {
+                        every { nonNegativeAmount } returns null
+                        every { recipientAddress.value } returns "example"
+                        every { memo?.data } returns "abc".encodeToByteArray()
+                    })
+                },
+            )
+        }
+        val origin = PaymentReviewOrigin("send", mockk()) { true }
+        vm.editRecipient(uri)
+        var memo = ""
+        vm.reviewLink(
+            vm.recipientAddressState.value, origin, vm.formRevision, { error("Failure") }, parser, { memo = it.text }
+        ) { error("Invalid") }
+        assertEquals("abc", memo)
         coVerify(exactly = 0) { proposal.open(any(), any()) }
     }
 

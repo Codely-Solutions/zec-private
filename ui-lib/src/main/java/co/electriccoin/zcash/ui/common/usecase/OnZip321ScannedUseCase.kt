@@ -117,8 +117,13 @@ class OnZip321ScannedUseCase(
                 NavigationCommand.Replace(listOf(InsufficientFundsArgs))
             }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
+            val draft = try {
+                request.editableDraft()
+            } catch (_: java.nio.charset.CharacterCodingException) {
+                return Delivery.REFUSED
+            }
             navigationRouter.deliverFromVisit(entry, permits) {
-                prefillSend.request(scanArgs.sendEntryId, token, request.editableDraft())
+                prefillSend.request(scanArgs.sendEntryId, token, draft)
                 if (fromHome) NavigationCommand.Replace(listOf(Send(prefillToken = token))) else NavigationCommand.Back
             }.delivery()
         } catch (error: CancellationException) {

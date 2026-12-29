@@ -1,7 +1,8 @@
 <resources>
     <string name="send_address_or_link">Dirección o enlace de pago</string>
     <string name="send_review_link">Revisar enlace de pago</string>
-    <string name="send_link_check">Comprueba la dirección, el importe y la nota antes de pagar.</string>
-    <string name="send_link_conflict">Borra el importe y la nota para usar este enlace o introduce una dirección.</string>
+    <string name="send_link_check">Comprueba la dirección, el importe y el mensaje antes de pagar.</string>
+    <string name="send_link_conflict">Borra el importe y el mensaje para usar este enlace o introduce una dirección.</string>
     <string name="send_address_only">Usa una dirección de Zcash aquí. Para usar un enlace, inicia otro pago.</string>
+    <string name="send_link_clear">Borrar importe y mensaje</string>
 </resources>

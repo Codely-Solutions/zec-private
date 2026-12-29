@@ -2,51 +2,52 @@ package co.electriccoin.zcash.ui.screen.send
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
-import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.test.performClick
-import kotlinx.coroutines.awaitCancellation
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsProperties
-import kotlin.test.assertEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
-import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.screen.send.model.AmountState
-import co.electriccoin.zcash.ui.screen.send.model.AmountField
-import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
-import co.electriccoin.zcash.ui.screen.send.model.refreshSend
-import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.fromZecString
-import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import co.electriccoin.zcash.ui.design.util.getString
+import co.electriccoin.zcash.ui.screen.send.model.AmountField
+import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
+import co.electriccoin.zcash.ui.screen.send.model.refreshSend
+import co.electriccoin.zcash.ui.screen.send.view.PaymentLinkAction
+import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.time.Clock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flowOf
-import org.robolectric.RuntimeEnvironment
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import kotlin.test.assertIs
-import kotlin.time.Clock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS")
@@ -225,6 +226,31 @@ class SendFiatFieldTest {
             coVerify(exactly = 1) { vm.acceptPrefill(draft) }
             draft.job.cancel()
         }
+    }
+
+    @Test
+    fun staleFiatOnlyDraftRequiresSeparateClearAndReviewTaps() {
+        val rate = ExchangeRateState.Data(
+            isLoading = false,
+            currencyConversion = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD),
+            onRefresh = {},
+        )
+        val stale = rate.copy(isStale = true)
+        val typed = AmountState.newFromFiat("999999999999", false, rate)
+        val amount = mutableStateOf(typed.refreshSend(RuntimeEnvironment.getApplication(), false, stale))
+        var reviews = 0
+        compose.setContent {
+            ZcashTheme {
+                val empty = amount.value.value.isEmpty() && amount.value.fiatValue.isEmpty()
+                PaymentLinkAction(empty, { reviews++ }) {
+                    amount.value = AmountState.newFromZec("", "", false, stale)
+                }
+            }
+        }
+        compose.onNodeWithText("Clear amount and message").performClick()
+        compose.runOnIdle { assertEquals(0, reviews) }
+        compose.onNodeWithText("Review payment link").performClick()
+        compose.runOnIdle { assertEquals(1, reviews) }
     }
 
     @Test
