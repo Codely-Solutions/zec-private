@@ -96,12 +96,14 @@ class ActivitySearchRecoveryTest {
             )
             ZcashTheme {
                 ActivityHistoryView(
-                    state = ActivityHistoryState.Empty({}, button, reset::invoke),
+                    state = ActivityHistoryState.Empty({}, button, reset::invoke, searchPending = query == "BTC"),
                     search = TextFieldState(stringRes(query.orEmpty()), onValueChange = repository::applyFulltext),
                     mainAppBarState = null,
                 )
             }
         }
+        compose.onNodeWithText("Search incomplete").assertExists()
+        compose.onNodeWithText("Try searching memos again").assertDoesNotExist()
         compose.onNodeWithText("Clear search and filters").performScrollTo().performClick()
         compose.onNodeWithText("No activity yet").assertIsDisplayed()
         compose.onNodeWithText("BTC").assertDoesNotExist()

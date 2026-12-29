@@ -19,6 +19,7 @@ sealed interface ActivityHistoryState {
         override val onBack: () -> Unit,
         override val filterButton: IconButtonState,
         val onClear: () -> Unit,
+        val searchPending: Boolean = false,
         override val retryMemoSearch: (() -> Unit)? = null,
     ) : ActivityHistoryState
 

@@ -258,15 +258,18 @@ class GetFilteredActivitiesUseCaseTest {
         verify(exactly = 0) { contacts.contacts }
         filters.apply(listOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.UNREAD))
         filters.applyFulltext(" ali ")
-        val results = useCase.observeRows().produceIn(backgroundScope)
-        assertEquals(null, results.receive())
+        val results = useCase.observe().produceIn(backgroundScope)
+        assertEquals(null, results.receive().rows)
+        val pending = results.receive()
+        assertEquals(true, pending.searchPending)
+        assertEquals(emptyList<ActivityData>(), pending.rows)
         book.value = listOf(
             mockk {
                 every { name } returns "Alice"
                 every { address } returns "recipient"
             }
         )
-        assertEquals(rows, results.receive())
+        assertEquals(ActivityResults(rows), results.receive())
         coVerify(exactly = 1) { restored.getOrCreate() }
         verify(exactly = 1) { contacts.contacts }
     }

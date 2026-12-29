@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.transformLatest
 
 class GetFilteredActivitiesUseCase(
     getActivities: GetActivitiesUseCase,
@@ -83,6 +85,7 @@ class GetFilteredActivitiesUseCase(
         emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val result = combine(filtered, search, hiddenBalances) { rows, criteria, hidden ->
         if (rows.isNullOrEmpty() || criteria == null) return@combine ActivityResults(rows)
         val matches = rows.filter { matchesSearch(it, criteria, hidden) }
@@ -96,8 +99,14 @@ class GetFilteredActivitiesUseCase(
                 ((criteria.names == null && row.transaction.recipient != null) ||
                     (criteria.memos == null && row.transaction.memoCount > 0))
         }
-        ActivityResults(if (pending) null else matches)
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+        ActivityResults(matches, searchPending = pending)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
+        if (result.searchPending) {
+            emit(ActivityResults(null))
+            delay(SEARCH_PROGRESS_DELAY_MS)
+        }
+        emit(result)
+    }
 
     fun observe(): Flow<ActivityResults> = result
 
@@ -173,7 +182,11 @@ class GetFilteredActivitiesUseCase(
 
 private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
 
-data class ActivityResults(val rows: List<ActivityData>?, val retryMemoSearch: (() -> Unit)? = null)
+data class ActivityResults(
+    val rows: List<ActivityData>?,
+    val retryMemoSearch: (() -> Unit)? = null,
+    val searchPending: Boolean = false,
+)
 
 private data class MemoMatches(val ids: Set<TransactionId>? = null, val retry: (() -> Unit)? = null)
 
@@ -186,5 +199,6 @@ private data class ActivitySearch(
     val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }
 
+private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 private const val MIN_ID_PREFIX = 8
 const val MIN_TEXT_FILTER_LENGTH = 3

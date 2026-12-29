@@ -198,13 +198,14 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
         modifier = modifier,
         title = stringResource(
             when {
-                state.retryMemoSearch != null -> R.string.activity_incomplete_search
+                state.retryMemoSearch != null || state.searchPending -> R.string.activity_incomplete_search
                 filtered -> DesignR.string.common_empty_screen_title
                 else -> R.string.activity_empty
             }
         ),
         subtitle = stringResource(
             when {
+                state.searchPending -> R.string.activity_search_pending
                 state.retryMemoSearch != null -> R.string.activity_memos_unavailable
                 filtered -> R.string.activity_no_matches
                 else -> R.string.activity_empty_hint

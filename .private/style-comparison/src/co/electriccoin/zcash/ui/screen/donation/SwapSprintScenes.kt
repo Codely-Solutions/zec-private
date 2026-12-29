@@ -246,10 +246,11 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 onBack = onBack,
             )
         )
-        "search-retry" -> co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryView(
+        "search-pending", "search-retry" -> co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryView(
             state = co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryState.Empty(
                 onBack, IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {}),
-                onClear = {}, retryMemoSearch = {},
+                onClear = {}, searchPending = screen == "search-pending",
+                retryMemoSearch = if (screen == "search-retry") ({}) else null,
             ),
             search = TextFieldState(stringRes("invoice")) {},
             mainAppBarState = appBar,
