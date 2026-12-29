@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -507,6 +506,15 @@ class GiftCardRepositoryImpl(
             else -> this
         }
 
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun resolveDestination(resolve: suspend () -> GiftDestination): GiftDestination =
+        try {
+            withTimeout(TO_ADDRESS_TIMEOUT) { resolve() }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw GiftCardException.DestinationUnavailable()
+        }
+
     /**
      * Redeems the session's card. Only a [GiftCardPhase.Ready] card is redeemed, so the card was checked to hold more
      * than the fee: a redemption refused as [GiftCardException.NothingToRedeem] means that the fee its notes require
@@ -520,12 +528,8 @@ class GiftCardRepositoryImpl(
         val handle = session.handle ?: return
         val phase =
             try {
-                withTimeout(TO_ADDRESS_TIMEOUT) { toAddress() }.let { address ->
-                    GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, address))
-                }
-            } catch (_: TimeoutCancellationException) {
-                Twig.error { "The destination address of a gift card redemption did not arrive in time" }
-                GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED)
+                val destination = resolveDestination(toAddress)
+                GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, destination))
             } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 Twig.error { "Redeeming a gift card was cancelled from within" }
@@ -683,6 +687,7 @@ class GiftCardRepositoryImpl(
             is GiftCardException.NotAvailable -> GiftCardPhase.Failed(GiftCardFailure.NOT_AVAILABLE)
             is GiftCardException.UnknownHandle -> GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
             is GiftCardException.InvalidLink -> GiftCardPhase.Failed(GiftCardFailure.INVALID_LINK)
+            is GiftCardException.DestinationUnavailable -> GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE)
             is GiftCardException.SubmitFailed -> GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED)
             is GiftCardException.NothingToRedeem -> GiftCardPhase.Empty()
             else -> GiftCardPhase.Failed(GiftCardFailure.CHECK_FAILED)

@@ -742,6 +742,25 @@ class RedeemGiftVMTest {
         }
 
     @Test
+    fun expiredDestinationOffersACheckWithoutSubmittingAgain() = runTest(dispatcher) {
+        val env = Env(this)
+        env.dataSource.redeemError = GiftCardException.DestinationUnavailable()
+        val vm = env.startedVm()
+        assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
+        runCurrent()
+        val status = statusOf(vm)
+        assertEquals(stringRes(R.string.redeemGift_destination_title), status.title)
+        val check = assertNotNull(status.primaryButton)
+        assertEquals(stringRes(R.string.redeemGift_checkAgain), check.text)
+        env.dataSource.redeemError = null
+        check.onClick()
+        runCurrent()
+        assertIs<RedeemGiftState.Ready>(vm.state.value)
+        assertEquals(2, env.dataSource.checkCount)
+        assertEquals(1, env.dataSource.redeemedTo.size)
+    }
+
+    @Test
     fun cardInUseDuringRedeemShowsARetryableFailure() =
         runTest(dispatcher) {
             val env = Env(this)

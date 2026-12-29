@@ -310,6 +310,24 @@ class GiftCardRepositoryImplTest {
         }
 
     @Test
+    fun addressTimeoutNeverStartsRedemptionAndRecheckWaitsForNewApproval() = runTest {
+        val repository = repository()
+        val linkId = store.stash(LINK)
+        val observer = observe(repository.observeSession(linkId))
+        runCurrent()
+        repository.redeem(linkId) { kotlinx.coroutines.awaitCancellation() }
+        advanceTimeBy(31.seconds)
+        runCurrent()
+        assertEquals(GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE), observer.latest().phase)
+        repository.checkAgain(linkId)
+        runCurrent()
+        assertIs<GiftCardPhase.Ready>(observer.latest().phase)
+        assertEquals(2, dataSource.checkCount)
+        assertEquals(0, dataSource.redeemedTo.size)
+        observer.job.cancel()
+    }
+
+    @Test
     fun aFailedRedemptionIsRetriedThroughAFreshCheck() =
         runTest {
             dataSource.redeemError = GiftCardException.SubmitFailed()

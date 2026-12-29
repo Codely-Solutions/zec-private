@@ -464,7 +464,9 @@ internal class GiftCardDataSourceImplTest : GiftCardFixture() {
     fun revokedDestinationStopsBeforeSdkEntryAndKeepsTheRedeemer() = runTest {
         val dataSource = dataSource(this)
         val handle = dataSource.parse(LINK).summary.handle
-        assertFailsWith<IllegalStateException> { dataSource.redeem(handle, GiftDestination(ADDRESS) { false }) }
+        assertFailsWith<GiftCardException.DestinationUnavailable> {
+            dataSource.redeem(handle, GiftDestination(ADDRESS) { false })
+        }
         coVerify(exactly = 0) { redeemer.redeem(any(), any(), any()) }
         assertEquals(1, newRedeemerCalls)
     }

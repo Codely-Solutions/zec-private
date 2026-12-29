@@ -255,7 +255,7 @@ class GiftCardDataSourceImpl(
         requireRoute(held.endpoint)
         val engine = synchronizerProvider.synchronizer.value
         // A refusal before SDK entry must not replace the redeemer or cancel an admitted transaction.
-        check(toAddress.permits())
+        if (!toAddress.permits()) throw GiftCardException.DestinationUnavailable()
         val redemption =
             try {
                 held.redeemer.redeem(recipient, memo, engine)

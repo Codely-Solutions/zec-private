@@ -125,12 +125,15 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 manualButton = ButtonState(text = stringRes(R.string.addressBook_manualEntry)),
             )
         )
-        "gift-viewing" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+        "gift-destination" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+            co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.destinationUnavailable({}, {})
+        )
+        "gift-waiting", "gift-viewing" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
             co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.ready(
                 redeemable = Zatoshi(1000000),
                 ticker = stringRes("ZEC"),
                 message = "Happy birthday!",
-                walletName = stringRes("Savings"),
+                walletName = if (screen == "gift-waiting") null else stringRes("Savings"),
                 viewOnlyDisclaimer =
                     org.koin.compose.koinInject<co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent>()
                         .giftDestination(stringRes("Savings")),

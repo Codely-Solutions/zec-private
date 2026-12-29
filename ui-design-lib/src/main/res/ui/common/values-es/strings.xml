@@ -553,7 +553,9 @@
     <string name="redeemGift_ready_title">¡Recibiste un regalo!</string>
     <string name="redeemGift_ready_messageLabel">Mensaje de quien la envía</string>
     <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
-    <string name="redeemGift_ready_disclaimer_noWallet">La comisión de red ya está descontada del monto mostrado.</string>
+    <string name="redeemGift_ready_disclaimer_noWallet">Espera a que aparezca la cuenta de destino. La comisión de red ya se descontó del monto mostrado.</string>
+    <string name="redeemGift_destination_title">Dirección de recepción no disponible</string>
+    <string name="redeemGift_destination_subtitle">El canje no se inició. Verifica la tarjeta de nuevo y confirma la cuenta de destino antes de canjearla.</string>
     <string name="redeemGift_memo">Tarjeta de regalo</string>
     <string name="redeemGift_redeem">Canjear</string>
     <string name="redeemGift_pending_title">Preparando tu regalo…</string>

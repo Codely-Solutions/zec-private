@@ -78,6 +78,8 @@ sealed class GiftCardException(
     message: String,
     cause: Throwable? = null
 ) : Exception(message, cause) {
+    class DestinationUnavailable : GiftCardException("Gift destination unavailable")
+
     /** The text is not a gift card link, or the link is malformed or of an unsupported version. */
     class InvalidLink(
         cause: Throwable? = null
@@ -225,6 +227,9 @@ enum class GiftCardFailure(
 
     /** The card could not be checked; checking it again may succeed. */
     CHECK_FAILED(isRetryable = true),
+
+    /** The destination was lost before the SDK could start the redemption. */
+    DESTINATION_UNAVAILABLE(isRetryable = true),
 
     /** The redemption failed; it is retried through a fresh check. */
     REDEEM_FAILED(isRetryable = true)

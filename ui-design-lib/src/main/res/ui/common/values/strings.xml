@@ -576,7 +576,9 @@
     <string name="redeemGift_ready_title">You received a gift!</string>
     <string name="redeemGift_ready_messageLabel">Message from the sender</string>
     <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
-    <string name="redeemGift_ready_disclaimer_noWallet">The network fee is already deducted from the amount shown.</string>
+    <string name="redeemGift_ready_disclaimer_noWallet">Wait for your receiving account to appear. The network fee has already been deducted.</string>
+    <string name="redeemGift_destination_title">Receiving address unavailable</string>
+    <string name="redeemGift_destination_subtitle">Redemption did not start. Check the card again, then confirm the receiving account before you redeem.</string>
     <!-- The memo on the redeem transaction; followed by " · " and the card's message when it has one -->
     <string name="redeemGift_memo">Gift Card</string>
     <string name="redeemGift_redeem">Redeem</string>

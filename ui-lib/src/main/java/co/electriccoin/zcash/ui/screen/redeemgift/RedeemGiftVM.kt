@@ -189,6 +189,9 @@ class RedeemGiftVM(
                 )
             }
 
+            GiftCardFailure.DESTINATION_UNAVAILABLE ->
+                RedeemGiftState.destinationUnavailable(actions::retry, actions::back)
+
             GiftCardFailure.REDEEM_FAILED -> {
                 retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle, actions)
             }

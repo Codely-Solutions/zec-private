@@ -241,6 +241,24 @@ sealed interface RedeemGiftState {
             onBack = onDone,
         )
 
+        fun destinationUnavailable(onCheck: () -> Unit, onClose: () -> Unit) = status(
+            background = TransactionProgressState.Background.ERROR,
+            image = imageRes(R.drawable.ic_cloud_eyes),
+            title = stringRes(R.string.redeemGift_destination_title),
+            subtitle = stringRes(R.string.redeemGift_destination_subtitle),
+            primaryButton = ButtonState(
+                text = stringRes(R.string.redeemGift_checkAgain),
+                style = ButtonStyle.PRIMARY,
+                onClick = onCheck
+            ),
+            secondaryButton = ButtonState(
+                text = stringRes(R.string.general_close),
+                style = ButtonStyle.SECONDARY,
+                onClick = onClose
+            ),
+            onBack = onClose
+        )
+
         @Suppress("LongParameterList")
         fun status(
             background: TransactionProgressState.Background?,
