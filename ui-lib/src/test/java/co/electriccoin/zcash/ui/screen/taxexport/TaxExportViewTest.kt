@@ -119,5 +119,7 @@ class TaxExportViewTest {
         compose.onNodeWithText(app.getString(R.string.taxExport_missingFee)).assertIsDisplayed()
         compose.runOnIdle { current.value = state.copy(error = stringRes(R.string.taxExport_missingDate)) }
         compose.onNodeWithText(app.getString(R.string.taxExport_missingDate)).assertIsDisplayed()
+        compose.runOnIdle { current.value = state.copy(error = stringRes(R.string.taxExport_emptyYear)) }
+        compose.onNodeWithText(app.getString(R.string.taxExport_emptyYear)).performScrollTo().assertIsDisplayed()
     }
 }

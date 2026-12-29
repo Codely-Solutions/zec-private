@@ -123,6 +123,10 @@ class ExportTaxUseCaseTest {
             coVerify(exactly = 0) { history.getTransactions() }
             current = true
             coEvery { history.getTaxTransactions(uuid) } returns emptyList()
+            assertFailsWith<EmptyExportYear> { export(selected) { true } }
+            coEvery { history.getTaxTransactions(uuid) } returns transactions(year)
+            assertFailsWith<EmptyExportYear> { export(selected, year = year - 2) { true } }
+            assertEquals(3, paths.size)
             lateinit var revoked: File
             every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } answers {
                 revoked = secondArg()
@@ -134,7 +138,7 @@ class ExportTaxUseCaseTest {
             current = true
             coEvery { accounts.confirmSelection(selected) } returns null
             assertFalse(export(selected) { true })
-            coVerify(exactly = 7) { history.getTaxTransactions(uuid) }
+            coVerify(exactly = 9) { history.getTaxTransactions(uuid) }
         } finally {
             unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)

@@ -975,6 +975,7 @@
 
     <!-- ===== transaction_detail ===== -->
     <string name="taxExport_missingFee">A transaction fee is missing. No file was shared.</string>
+    <string name="taxExport_emptyYear">This account has no transactions to export for that year. Choose another year.</string>
     <string name="taxExport_missingDate">A mined transaction has no date. Wait for its details to load and try again. No file was shared.</string>
     <string name="transaction_detail_fee_unavailable">Unavailable</string>
     <string name="transaction_detail_fee_minimal">&lt; 0.001 %s</string>

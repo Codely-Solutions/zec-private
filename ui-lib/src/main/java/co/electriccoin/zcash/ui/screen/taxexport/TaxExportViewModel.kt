@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
 import co.electriccoin.zcash.ui.common.usecase.exportYears
+import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
 import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
 import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -33,7 +34,7 @@ class TaxExportViewModel(
     private val exportTax: ExportTaxUseCase,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    internal enum class Progress { READY, BUSY, FAILED, MISSING_FEE, MISSING_DATE, SHARED }
+    internal enum class Progress { READY, BUSY, FAILED, EMPTY_YEAR, MISSING_FEE, MISSING_DATE, SHARED }
 
     val accounts = getSelectedWalletAccount.observe()
     private val status = MutableStateFlow(
@@ -102,11 +103,14 @@ class TaxExportViewModel(
     private fun errorMessage(progress: Progress, account: WalletAccount?) =
         when (progress) {
             Progress.FAILED -> stringRes(R.string.taxExport_failed)
-            Progress.MISSING_DATE, Progress.MISSING_FEE ->
+            Progress.EMPTY_YEAR, Progress.MISSING_DATE, Progress.MISSING_FEE ->
                 if (account != null && account.sdkAccount.accountUuid == errorOwner) {
                     stringRes(
-                        if (progress == Progress.MISSING_DATE) R.string.taxExport_missingDate
-                        else R.string.taxExport_missingFee
+                        when (progress) {
+                            Progress.EMPTY_YEAR -> R.string.taxExport_emptyYear
+                            Progress.MISSING_DATE -> R.string.taxExport_missingDate
+                            else -> R.string.taxExport_missingFee
+                        }
                     )
                 } else {
                     null
@@ -141,6 +145,7 @@ class TaxExportViewModel(
 
     private fun failure(error: Exception, account: WalletAccount): Progress {
         val result = when (error) {
+            is EmptyExportYear -> Progress.EMPTY_YEAR
             is MissingExportFee -> Progress.MISSING_FEE
             is MissingExportDate -> Progress.MISSING_DATE
             else -> return Progress.FAILED

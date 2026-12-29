@@ -30,6 +30,8 @@ import java.time.Year
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+internal class EmptyExportYear : IllegalStateException("No mined transactions for this year")
+
 internal class MissingExportFee : IllegalStateException("A transaction fee is unavailable")
 
 internal class MissingExportDate : IllegalStateException("A mined transaction has no date")
@@ -71,7 +73,9 @@ class ExportTaxUseCase(
         return allowed() && withContext(Dispatchers.IO) {
             val rows = getCsvEntries(account.sdkAccount.accountUuid, year)
             ensureActive()
-            allowed() && share(year, rows, token, allowed, onShared)
+            if (!allowed()) return@withContext false
+            if (rows.isEmpty()) throw EmptyExportYear()
+            share(year, rows, token, allowed, onShared)
         }
     }
 

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
 import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
 import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
 import co.electriccoin.zcash.ui.R
@@ -110,7 +111,7 @@ class TaxExportViewModelTest {
     }
 
     @Test
-    fun missingFeeExplanationStaysWithTheExportedAccount() = runTest {
+    fun exportExplanationStaysWithTheSelectedAccountAndYear() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         fun account(id: Byte) = mockk<ZodlAccount> {
             every { sdkAccount.accountUuid } returns AccountUuid.new(ByteArray(16) { id })
@@ -132,6 +133,13 @@ class TaxExportViewModelTest {
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_missingDate), state(selected).error)
             assertEquals(null, state(account(2)).error)
+            coEvery { export(selected, any(), any(), any()) } throws EmptyExportYear()
+            state(selected).exportButton.onClick()
+            runCurrent()
+            assertEquals(stringRes(R.string.taxExport_emptyYear), state(selected).error)
+            assertEquals(null, state(account(2)).error)
+            state(selected).onYear(state(selected).year - 1)
+            assertEquals(null, state(selected).error)
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()

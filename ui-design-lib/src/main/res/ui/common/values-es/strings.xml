@@ -929,6 +929,7 @@
 
     <!-- ===== transaction_detail ===== -->
     <string name="taxExport_missingFee">Falta la comisión de una transacción. No se compartió ningún archivo.</string>
+    <string name="taxExport_emptyYear">Esta cuenta no tiene transacciones para exportar ese año. Elige otro año.</string>
     <string name="taxExport_missingDate">Falta la fecha de una transacción minada. Espera a que se carguen los detalles y vuelve a intentarlo. No se compartió ningún archivo.</string>
     <string name="transaction_detail_fee_unavailable">No disponible</string>
     <string name="transaction_detail_fee_minimal">&lt; 0.001 %s</string>
