@@ -8,6 +8,7 @@ import java.util.UUID
 sealed interface ActivityHistoryState {
     val onBack: () -> Unit
     val filterButton: IconButtonState
+    val retryMemoSearch: (() -> Unit)? get() = null
 
     data class Loading(
         override val onBack: () -> Unit,
@@ -18,13 +19,15 @@ sealed interface ActivityHistoryState {
         override val onBack: () -> Unit,
         override val filterButton: IconButtonState,
         val onClear: () -> Unit,
+        override val retryMemoSearch: (() -> Unit)? = null,
     ) : ActivityHistoryState
 
     data class Data(
         override val onBack: () -> Unit,
         override val filterButton: IconButtonState,
         val items: List<ActivityHistoryItem>,
-        val filtersId: String = UUID.randomUUID().toString()
+        val filtersId: String = UUID.randomUUID().toString(),
+        override val retryMemoSearch: (() -> Unit)? = null,
     ) : ActivityHistoryState
 }
 

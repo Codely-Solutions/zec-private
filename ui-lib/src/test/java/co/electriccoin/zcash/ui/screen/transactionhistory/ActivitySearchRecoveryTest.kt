@@ -62,6 +62,24 @@ class ActivitySearchRecoveryTest {
     }
 
     @Test
+    fun failedMemoSearchOffersRetryInsteadOfClaimingNoResults() {
+        var retries = 0
+        compose.setContent {
+            val button = IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {})
+            ZcashTheme {
+                ActivityHistoryView(
+                    state = ActivityHistoryState.Empty({}, button, {}, retryMemoSearch = { retries++ }),
+                    search = TextFieldState(stringRes("invoice")) {},
+                    mainAppBarState = null,
+                )
+            }
+        }
+        compose.onNodeWithText("Search incomplete").assertExists()
+        compose.onNodeWithText("Try searching memos again").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
     fun resetClearsSearchAndFiltersAndShowsTheUnfilteredEmptyState() {
         val repository = TransactionFilterRepositoryImpl()
         repository.apply(listOf(TransactionFilter.SWAP))

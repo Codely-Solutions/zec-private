@@ -86,7 +86,8 @@ class ActivityHistoryVM(
             getTransactionFilters.observe(),
         ) { (activities, searchHash), filters ->
             Triple(activities, filters, searchHash)
-        }.mapLatest { (activities, filters, searchHash) ->
+        }.mapLatest { (result, filters, searchHash) ->
+            val activities = result.rows
             when {
                 activities == null -> {
                     ActivityHistoryState.Loading(::onBack, filterButton(filters.size))
@@ -97,6 +98,7 @@ class ActivityHistoryVM(
                         onBack = ::onBack,
                         filterButton = filterButton(filters.size),
                         onClear = resetTransactionFilters::invoke,
+                        retryMemoSearch = result.retryMemoSearch,
                     )
                 }
 
@@ -105,7 +107,8 @@ class ActivityHistoryVM(
                         transactions = activities,
                         restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
                         filters = filters,
-                        searchHash = searchHash
+                        searchHash = searchHash,
+                        retryMemoSearch = result.retryMemoSearch,
                     )
                 }
             }
@@ -125,7 +128,8 @@ class ActivityHistoryVM(
         transactions: List<ActivityData>,
         restoreTimestamp: Instant,
         filters: List<TransactionFilter>,
-        searchHash: String
+        searchHash: String,
+        retryMemoSearch: (() -> Unit)?,
     ): ActivityHistoryState.Data {
         val now = ZonedDateTime.now().toLocalDate()
         val items =
@@ -183,7 +187,8 @@ class ActivityHistoryVM(
             onBack = ::onBack,
             items = items,
             filterButton = filterButton(filters.size),
-            filtersId = searchHash
+            filtersId = searchHash,
+            retryMemoSearch = retryMemoSearch,
         )
     }
 

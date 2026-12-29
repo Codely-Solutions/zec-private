@@ -19,6 +19,8 @@ import co.electriccoin.zcash.ui.common.repository.isPending
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 
 class GetFilteredActivitiesUseCase(
     getActivities: GetActivitiesUseCase,
@@ -50,14 +53,25 @@ class GetFilteredActivitiesUseCase(
                 flowOf<ActivitySearch?>(null)
             } else {
                 combine(
-                    transactionRepository.observeTransactionsByMemo(query).onStart { emit(null) },
+                    memoMatches(query),
                     addressBookRepository.contacts.onStart { emit(null) }
-                ) { ids, contacts ->
+                ) { memo, contacts ->
                     val names = contacts?.asReversed()?.associate { it.address to it.name }
-                    ActivitySearch(query, ids?.toSet(), names)
+                    ActivitySearch(query, memo.ids, names, memo.retry)
                 }
             }
         }
+
+    private fun memoMatches(query: String) = flow {
+        emit(MemoMatches())
+        transactionRepository.observeTransactionsByMemo(query).collect { emit(MemoMatches(it?.toSet())) }
+    }.retryWhen { cause, _ ->
+        if (cause is CancellationException || cause is Error) throw cause
+        val retry = CompletableDeferred<Unit>()
+        emit(MemoMatches(emptySet()) { retry.complete(Unit) })
+        retry.await()
+        true
+    }
 
     private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { rows, filters ->
         if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine rows
@@ -70,19 +84,22 @@ class GetFilteredActivitiesUseCase(
     }
 
     private val result = combine(filtered, search, hiddenBalances) { rows, criteria, hidden ->
-        if (rows.isNullOrEmpty() || criteria == null) return@combine rows
+        if (rows.isNullOrEmpty() || criteria == null) return@combine ActivityResults(rows)
         val matches = rows.filter { matchesSearch(it, criteria, hidden) }
-        if (matches.isNotEmpty()) return@combine matches
+        val retry = criteria.retry?.takeIf {
+            rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
+        }
+        if (matches.isNotEmpty() || retry != null) return@combine ActivityResults(matches, retry)
         // Delay an empty result only when a pending lookup could still add a match.
         val pending = rows.any { row ->
             row is ActivityData.ByTransaction &&
                 ((criteria.names == null && row.transaction.recipient != null) ||
                     (criteria.memos == null && row.transaction.memoCount > 0))
         }
-        if (pending) null else matches
+        ActivityResults(if (pending) null else matches)
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    fun observe(): Flow<List<ActivityData>?> = result
+    fun observe(): Flow<ActivityResults> = result
 
     private fun matchesFilters(row: ActivityData, filters: List<TransactionFilter>, restored: Instant?): Boolean {
         val tx = row as? ActivityData.ByTransaction
@@ -156,10 +173,15 @@ class GetFilteredActivitiesUseCase(
 
 private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
 
+data class ActivityResults(val rows: List<ActivityData>?, val retryMemoSearch: (() -> Unit)? = null)
+
+private data class MemoMatches(val ids: Set<TransactionId>? = null, val retry: (() -> Unit)? = null)
+
 private data class ActivitySearch(
     val query: String,
     val memos: Set<TransactionId>?,
     val names: Map<String, String>?,
+    val retry: (() -> Unit)?,
 ) {
     val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,19 +50,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.design.R as DesignR
-import co.electriccoin.zcash.ui.design.component.ZashiButton
-import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
-import co.electriccoin.zcash.ui.common.usecase.MIN_TEXT_FILTER_LENGTH
-import androidx.compose.ui.platform.LocalFocusManager
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
+import co.electriccoin.zcash.ui.common.usecase.MIN_TEXT_FILTER_LENGTH
+import co.electriccoin.zcash.ui.design.R as DesignR
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.HeaderBlurIntensityStops
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
+import co.electriccoin.zcash.ui.design.component.ZashiButton
+import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
+import co.electriccoin.zcash.ui.design.component.ZashiTextButton
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -139,6 +140,12 @@ fun ActivityHistoryView(
                     )
                 }
 
+                state.retryMemoSearch?.let { retry ->
+                    ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.activity_retry_memos))
+                    }
+                }
+
                 if (state is ActivityHistoryState.Data) {
                     DockedHeaderItem(
                         state = state,
@@ -189,7 +196,13 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
     val focus = LocalFocusManager.current
     CommonEmptyScreen(
         modifier = modifier,
-        title = stringResource(if (filtered) DesignR.string.common_empty_screen_title else R.string.activity_empty),
+        title = stringResource(
+            when {
+                state.retryMemoSearch != null -> R.string.activity_incomplete_search
+                filtered -> DesignR.string.common_empty_screen_title
+                else -> R.string.activity_empty
+            }
+        ),
         subtitle = stringResource(if (filtered) R.string.activity_no_matches else R.string.activity_empty_hint),
     ) {
         if (filtered) {

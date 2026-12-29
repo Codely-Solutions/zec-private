@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImp
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.ActivityData
+import co.electriccoin.zcash.ui.common.usecase.ActivityResults
 import co.electriccoin.zcash.ui.common.usecase.GetFilteredActivitiesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionFiltersUseCase
 import co.electriccoin.zcash.ui.common.usecase.UpdateSwapActivityMetadataUseCase
@@ -260,7 +261,7 @@ class ActivityHistoryVMTest {
     private fun history(activity: ActivityData): ActivityHistoryVM {
         val filters = TransactionFilterRepositoryImpl()
         val activities = mockk<GetFilteredActivitiesUseCase> {
-            every { observe() } returns flowOf(listOf(activity))
+            every { observe() } returns flowOf(ActivityResults(listOf(activity)))
         }
         val restoreTimestamp = mockk<RestoreTimestampDataSource> {
             coEvery { getOrCreate() } returns Instant.EPOCH

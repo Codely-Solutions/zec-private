@@ -29,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -43,6 +44,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GetFilteredActivitiesUseCaseTest {
+    private fun GetFilteredActivitiesUseCase.observeRows() = observe().map { it.rows }.distinctUntilChanged()
+
     private val activity =
         ActivityData.BySwap(
             mockk<TransactionSwapMetadata> {
@@ -69,18 +72,18 @@ class GetFilteredActivitiesUseCaseTest {
             filters, mockk(), mockk(), mockk(), RuntimeEnvironment.getApplication(), preferences(),
         )
         filters.apply(listOf(TransactionFilter.PENDING))
-        assertEquals(listOf(plain), result.observe().first())
+        assertEquals(listOf(plain), result.observeRows().first())
         filters.apply(listOf(TransactionFilter.PENDING, TransactionFilter.SWAP))
         every { activity.swap.status } returns SwapStatus.INCOMPLETE_DEPOSIT
-        assertEquals(listOf(activity), result.observe().first())
+        assertEquals(listOf(activity), result.observeRows().first())
         every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PROCESSING
-        assertEquals(listOf(linked, activity), result.observe().first())
+        assertEquals(listOf(linked, activity), result.observeRows().first())
         every { activity.swap.status } returns SwapStatus.REFUNDED
         every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PENDING
         every { activity.swap.fundingNotSubmitted } returns true
-        assertEquals(emptyList<ActivityData>(), result.observe().first())
+        assertEquals(emptyList<ActivityData>(), result.observeRows().first())
         every { activity.swap.fundingNotSubmitted } returns false
-        assertEquals(listOf(linked), result.observe().first())
+        assertEquals(listOf(linked), result.observeRows().first())
     }
 
     @Test
@@ -151,10 +154,46 @@ class GetFilteredActivitiesUseCaseTest {
         )
         for (text in listOf("recipient", "memo", "note", id.txIdString().uppercase(), id.txIdString().take(8))) {
             filters.applyFulltext(text)
-            assertEquals(listOf(row), useCase.observe().filterNotNull().first())
+            assertEquals(listOf(row), useCase.observeRows().filterNotNull().first())
         }
         filters.apply(listOf(TransactionFilter.RECEIVED))
-        assertEquals(emptyList<ActivityData>(), useCase.observe().first())
+        assertEquals(emptyList<ActivityData>(), useCase.observeRows().first())
+    }
+
+    @Test
+    fun failedMemoQueryKeepsNonMemoResultsAndRetriesOnlyOnRequest() = runTest {
+        val row = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { recipient } returns null
+                every { memoCount } returns 1
+                every { amount } returns Zatoshi(1000)
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
+            },
+            TransactionMetadata(true, false, null, null)
+        )
+        val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
+        var attempts = 0
+        val repo = mockk<TransactionRepository> {
+            every { observeTransactionsByMemo("BTC") } answers {
+                if (++attempts == 1) throw java.io.IOException()
+                flowOf(listOf(row.transaction.id))
+            }
+        }
+        val results = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
+            filters, repo, mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
+            RuntimeEnvironment.getApplication(), preferences()
+        ).observe().produceIn(backgroundScope)
+        var result = results.receive()
+        while (result.retryMemoSearch == null) result = results.receive()
+        assertEquals(listOf(activity), result.rows)
+        val retry = requireNotNull(result.retryMemoSearch)
+        repeat(2) { retry() }
+        while (result.rows?.size != 2) result = results.receive()
+        assertEquals(null, result.retryMemoSearch)
+        assertEquals(2, attempts)
     }
 
     @Test
@@ -178,7 +217,7 @@ class GetFilteredActivitiesUseCaseTest {
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences()
         )
-        val results = useCase.observe().produceIn(backgroundScope)
+        val results = useCase.observeRows().produceIn(backgroundScope)
         assertEquals(listOf(activity), results.receive())
         filters.applyFulltext("memo")
         assertEquals(null, results.receive())
@@ -214,12 +253,12 @@ class GetFilteredActivitiesUseCaseTest {
             filters, transactions, restored, contacts, RuntimeEnvironment.getApplication(), preferences()
         )
         filters.applyFulltext("al")
-        assertEquals(rows + activity, useCase.observe().filterNotNull().first())
+        assertEquals(rows + activity, useCase.observeRows().filterNotNull().first())
         coVerify(exactly = 0) { restored.getOrCreate() }
         verify(exactly = 0) { contacts.contacts }
         filters.apply(listOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.UNREAD))
         filters.applyFulltext(" ali ")
-        val results = useCase.observe().produceIn(backgroundScope)
+        val results = useCase.observeRows().produceIn(backgroundScope)
         assertEquals(null, results.receive())
         book.value = listOf(
             mockk {
@@ -264,7 +303,7 @@ class GetFilteredActivitiesUseCaseTest {
             filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(emptyList()) },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences(hidden),
-        ).observe().produceIn(backgroundScope)
+        ).observeRows().produceIn(backgroundScope)
         assertEquals(emptyList<ActivityData>(), results.receive())
         hidden.value = false
         assertEquals(listOf(activity), results.receive())
@@ -334,6 +373,6 @@ class GetFilteredActivitiesUseCaseTest {
             addressBookRepository = mockk { every { contacts } returns flowOf(emptyList()) },
             context = RuntimeEnvironment.getApplication(),
             preferences = preferences(MutableStateFlow(hidden)),
-        ).observe().filterNotNull().first()
+        ).observeRows().filterNotNull().first()
     }
 }

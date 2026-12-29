@@ -1401,6 +1401,8 @@
     <string name="activity_empty">Aún no hay actividad</string>
     <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
     <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
+    <string name="activity_retry_memos">Volver a buscar en mensajes</string>
+    <string name="activity_incomplete_search">Búsqueda incompleta</string>
     <string name="activity_clear_filters">Borrar búsqueda y filtros</string>
     <string name="taxExport_failed">No se pudo exportar el historial. Comprueba la cuenta seleccionada y espera a que termine la sincronización antes de volver a intentarlo.</string>
     <string name="private_swap_saved_status">Estado guardado</string>
