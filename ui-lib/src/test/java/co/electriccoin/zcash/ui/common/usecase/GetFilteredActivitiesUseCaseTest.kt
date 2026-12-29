@@ -258,7 +258,7 @@ class GetFilteredActivitiesUseCaseTest {
             every { observe(any()) } returns hidden.map { it.toString() }
             coEvery { getString(any()) } answers { hidden.value.toString() }
         }
-        return mockk { coEvery { invoke() } returns provider }
+        return mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns provider }
     }
 
     private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {

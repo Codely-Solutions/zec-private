@@ -115666,7 +115666,7 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..d8e7d7c31
+index 000000000..1ba3ff4dd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 @@ -0,0 +1,288 @@
@@ -115930,7 +115930,7 @@ index 000000000..d8e7d7c31
 +            every { observe(any()) } returns hidden.map { it.toString() }
 +            coEvery { getString(any()) } answers { hidden.value.toString() }
 +        }
-+        return mockk { coEvery { invoke() } returns provider }
++        return mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns provider }
 +    }
 +
 +    private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {
