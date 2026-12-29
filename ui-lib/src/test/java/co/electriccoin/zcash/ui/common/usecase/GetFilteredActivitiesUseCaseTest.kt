@@ -262,7 +262,31 @@ class GetFilteredActivitiesUseCaseTest {
         return mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns provider }
     }
 
-    private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {
+    @Test
+    fun hiddenAmountsStillMatchDisplayedCurrencyAndPartialTickers() = runTest {
+        val ordinary = ActivityData.ByTransaction(
+            mockk<SendTransaction.Success> {
+                every { timestamp } returns Instant.EPOCH
+                every { id } returns TransactionId.new(ByteArray(32))
+                every { recipient } returns null
+                every { memoCount } returns 0
+            },
+            TransactionMetadata(false, true, null, null),
+        )
+        assertEquals(listOf(ordinary), filteredActivities("zec", ordinary, hidden = true))
+        assertTrue(filteredActivities("0.01", ordinary, hidden = true).isEmpty())
+        every { activity.swap.destination.tokenTicker } returns "USDC"
+        assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
+        every { activity.swap.status } returns SwapStatus.REFUNDED
+        every { activity.swap.origin.tokenTicker } returns "USDT"
+        assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
+    }
+
+    private suspend fun filteredActivities(
+        query: String,
+        row: ActivityData = activity,
+        hidden: Boolean = false,
+    ): List<ActivityData> {
         val getActivities =
             mockk<GetActivitiesUseCase> {
                 every { observe() } returns flowOf(listOf(row))
@@ -283,7 +307,7 @@ class GetFilteredActivitiesUseCaseTest {
             restoreTimestampDataSource = restoreTimestamp,
             addressBookRepository = mockk { every { contacts } returns flowOf(emptyList()) },
             context = RuntimeEnvironment.getApplication(),
-            preferences = preferences(),
+            preferences = preferences(MutableStateFlow(hidden)),
         ).observe().filterNotNull().first()
     }
 }

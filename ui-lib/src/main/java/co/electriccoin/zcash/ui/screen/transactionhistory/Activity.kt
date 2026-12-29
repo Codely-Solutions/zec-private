@@ -28,6 +28,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,8 +60,12 @@ fun Activity(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(vertical = 12.dp)
 ) {
-    LaunchedEffect(state.key) {
-        state.onDisplayed()
+    if (state.refreshDeposit != null) {
+        val owner = LocalLifecycleOwner.current
+        val current = rememberUpdatedState(state.onDisplayed)
+        LaunchedEffect(owner, state.key, state.refreshDeposit) {
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { current.value() }
+        }
     }
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -167,7 +175,8 @@ data class ActivityState(
     val value: StyledStringResource?,
     val isUnread: Boolean,
     val onClick: () -> Unit,
-    val onDisplayed: () -> Unit
+    val refreshDeposit: String? = null,
+    val onDisplayed: suspend () -> Unit
 ) : Itemizable {
     override val contentType: Any = "activity"
 }

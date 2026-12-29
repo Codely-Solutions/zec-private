@@ -224,7 +224,7 @@ class ActivityHistoryVMTest {
         verify(exactly = 1) { router.forward(SwapDetailArgs(swap.depositAddress)) }
         confirmVerified(router)
         row.onDisplayed()
-        verify(exactly = 1) { updateMetadata(activity) }
+        io.mockk.coVerify(exactly = 1) { updateMetadata(activity) }
     }
 
     @Test

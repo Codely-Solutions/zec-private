@@ -40,7 +40,7 @@ class UpdateSwapActivityMetadataUseCase(
 
     private fun selectedId() = accounts.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
 
-    operator fun invoke(activity: ActivityData) {
+    suspend operator fun invoke(activity: ActivityData) {
         val swap = when (activity) {
             is ActivityData.BySwap -> activity.swap
             is ActivityData.ByTransaction -> activity.metadata.swapMetadata
@@ -65,19 +65,20 @@ class UpdateSwapActivityMetadataUseCase(
 
 internal class SwapActivityPolling(private val scope: CoroutineScope) {
     private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)
-    private val jobs = mutableMapOf<Key, Job>()
+    private class Watch(val job: Job, var observers: Int = 0)
+    private val jobs = mutableMapOf<Key, Watch>()
     private val requests = Mutex()
 
     fun retireOthers(selected: () -> AccountUuid?) {
         // An earlier account emission can arrive after the new screen has already started polling.
         val stale = synchronized(jobs) {
             val current = selected()
-            jobs.filterKeys { it.account != current }.values.toList()
+            jobs.filterKeys { it.account != current }.values.map { it.job }
         }
         stale.forEach { it.cancel() }
     }
 
-    fun start(
+    suspend fun start(
         account: AccountUuid,
         revision: Long,
         deposit: String,
@@ -85,14 +86,25 @@ internal class SwapActivityPolling(private val scope: CoroutineScope) {
         poll: suspend () -> Boolean,
     ) {
         val key = Key(account, revision, deposit)
-        val job = synchronized(jobs) {
-            if (jobs[key]?.isCompleted == false) return
-            scope.launch(start = CoroutineStart.LAZY) {
-                repeatUntilSettled { current() && poll() }
-            }.also { jobs[key] = it }
+        val watch = synchronized(jobs) {
+            val running = jobs[key]?.takeUnless { it.job.isCompleted || it.job.isCancelled }
+            val shared = running ?: Watch(
+                scope.launch(start = CoroutineStart.LAZY) {
+                    repeatUntilSettled { current() && poll() }
+                }
+            ).also { jobs[key] = it }
+            shared.observers++
+            shared
         }
-        job.invokeOnCompletion { synchronized(jobs) { jobs.remove(key, job) } }
-        job.start()
+        try {
+            watch.job.join()
+        } finally {
+            val last = synchronized(jobs) {
+                watch.observers--
+                watch.observers == 0 && jobs.remove(key, watch)
+            }
+            if (last) watch.job.cancel()
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")

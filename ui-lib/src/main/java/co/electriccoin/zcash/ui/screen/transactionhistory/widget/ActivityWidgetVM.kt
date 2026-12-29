@@ -93,7 +93,7 @@ class ActivityWidgetVM(
             initialValue = ActivityWidgetState.Loading
         )
 
-    private fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
+    private suspend fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
 
     private fun onSwapClick(depositAddress: String) = navigationRouter.forward(SwapDetailArgs(depositAddress))
 

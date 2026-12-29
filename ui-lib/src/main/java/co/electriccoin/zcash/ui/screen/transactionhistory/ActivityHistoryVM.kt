@@ -187,7 +187,7 @@ class ActivityHistoryVM(
         )
     }
 
-    private fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
+    private suspend fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
 
     private fun onFulltextFilterChanged(value: String) {
         applyTransactionFulltextFilters(value)

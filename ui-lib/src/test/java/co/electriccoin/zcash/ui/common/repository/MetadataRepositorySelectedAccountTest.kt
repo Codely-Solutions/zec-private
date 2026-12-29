@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
 import co.electriccoin.zcash.ui.common.usecase.ActivityData
 import co.electriccoin.zcash.ui.common.usecase.GetActivitiesUseCase
+import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.common.usecase.SwapActivityPolling
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -223,11 +224,13 @@ class MetadataRepositorySelectedAccountTest {
         val polling = SwapActivityPolling(backgroundScope)
         var attempts = 0
         var resolved = 0
-        fun show() = polling.start(FIRST_UUID, 0, FIRST_SWAP, { selection.value === first }) {
-            attempts++
-            val tracked = repository.trackedSwap(FIRST_SWAP) ?: return@start false
-            if (tracked.current()) resolved++
-            false
+        fun show() = backgroundScope.launch {
+            polling.start(FIRST_UUID, 0, FIRST_SWAP, { selection.value === first }) {
+                attempts++
+                val tracked = repository.trackedSwap(FIRST_SWAP) ?: return@start false
+                if (tracked.current()) resolved++
+                false
+            }
         }
         failConfirmation = true
         show()

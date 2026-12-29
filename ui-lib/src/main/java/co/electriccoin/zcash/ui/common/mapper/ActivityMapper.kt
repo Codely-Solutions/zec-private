@@ -42,12 +42,13 @@ class ActivityMapper {
         restoreTimestamp: Instant,
         onTransactionClick: (Transaction) -> Unit,
         onSwapClick: (depositAddress: String) -> Unit,
-        onDisplayed: (ActivityData) -> Unit
+        onDisplayed: suspend (ActivityData) -> Unit
     ): ActivityState =
         when (data) {
             is ActivityData.BySwap -> {
                 ActivityState(
                     key = data.swap.depositAddress,
+                    refreshDeposit = data.swap.takeIf { it.needsBackgroundRefresh }?.depositAddress,
                     bigIcon = getSwapBigIcon(data),
                     smallIcon = null,
                     title = data.swap.activityTitle(data.swap.status),
@@ -63,6 +64,7 @@ class ActivityMapper {
             is ActivityData.ByTransaction -> {
                 ActivityState(
                     key = data.transaction.id.txIdString(),
+                    refreshDeposit = data.metadata.swapMetadata?.takeIf { it.needsBackgroundRefresh }?.depositAddress,
                     bigIcon = getTransactionBigIcon(data),
                     smallIcon = null,
                     title = getTransactionTitle(data),
@@ -324,13 +326,19 @@ class ActivityMapper {
 
 private const val MONTH_THRESHOLD = 30
 
+internal fun ActivityData.activityTicker(): String = when (this) {
+    is ActivityData.ByTransaction -> "ZEC" // ByZatoshi labels the displayed amount in ZEC.
+    is ActivityData.BySwap -> {
+        val asset = if (swap.status == REFUNDED) swap.origin else swap.destination
+        if (asset is ZecSimpleSwapAsset) CURRENCY_TICKER else asset.tokenTicker
+    }
+}
+
 internal fun ActivityData.activityAmount(): StringResource = when (this) {
     is ActivityData.BySwap -> {
         val refunded = swap.status == REFUNDED
-        val asset = if (refunded) swap.origin else swap.destination
-        val ticker = if (asset is ZecSimpleSwapAsset) CURRENCY_TICKER else asset.tokenTicker
         val amount = if (refunded) swap.refund?.takeIf { it.signum() > 0 } else swap.amountOutFormatted
-        amount?.let { stringResByCurrencyNumber(it, ticker) } ?: stringRes(R.string.private_swap_status_unavailable)
+        amount?.let { stringResByCurrencyNumber(it, activityTicker()) } ?: stringRes(R.string.private_swap_status_unavailable)
     }
     is ActivityData.ByTransaction -> {
         val amount = stringRes(transaction.amount)

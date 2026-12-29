@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.mapper.activityAmount
+import co.electriccoin.zcash.ui.common.mapper.activityTicker
 import co.electriccoin.zcash.ui.common.mapper.activityTitle
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
@@ -125,7 +126,8 @@ class GetFilteredActivitiesUseCase(
                     row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
             }
         }
-        if (matches || hidden) return matches
+        if (matches) return true
+        if (hidden) return row.activityTicker().contains(text, true)
         val amount = row.activityAmount().getString(context)
         return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
     }
