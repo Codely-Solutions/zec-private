@@ -3,10 +3,8 @@ package co.electriccoin.zcash.ui.common.repository
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import cash.z.ecc.android.sdk.model.AccountUuid
-import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
-import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -111,14 +109,9 @@ class MetadataRepositoryUpdateTest {
             coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns false
             coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns false
             coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns false
-            coEvery {
-                metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
-            } returns false
-
             assertFalse(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
             assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
             assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
-            assertFalse(markSwap())
         }
 
     @Test
@@ -258,17 +251,4 @@ class MetadataRepositoryUpdateTest {
             metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
         }
     }
-
-    private suspend fun markSwap() =
-        repository.markTxAsSwap(
-            depositAddress = "deposit",
-            provider = "near",
-            origin = mockk<SwapAsset>(relaxed = true),
-            destination = mockk<SwapAsset>(relaxed = true),
-            totalFees = Zatoshi(0),
-            totalFeesUsd = BigDecimal.ZERO,
-            amountOutFormatted = BigDecimal.ONE,
-            mode = SwapMode.EXACT_INPUT,
-            status = SwapStatus.PENDING
-        )
 }

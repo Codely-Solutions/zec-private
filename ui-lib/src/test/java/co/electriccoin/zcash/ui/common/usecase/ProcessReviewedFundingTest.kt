@@ -16,6 +16,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class ProcessReviewedFundingTest {
     private val metadata = mockk<MetadataRepository>(relaxed = true)
     private val swaps = mockk<SwapRepository>(relaxed = true)
@@ -93,5 +95,23 @@ class ProcessReviewedFundingTest {
         assertSame(uncertain, result)
         coVerify(exactly = 1) { swaps.submitDepositTransaction("attempted", proposal) }
         coVerify(exactly = 0) { swaps.submitDepositTransaction("created", any()) }
+    }
+
+    @Test
+    fun aFailedNotificationDoesNotDropLaterAttemptsAndEmptyIdsStayLocal() = runTest {
+        coEvery { metadata.reserveSwapFunding(any()) } returns true
+        coEvery { swaps.submitDepositTransaction("first", proposal) } throws IllegalStateException()
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps).apply { notifications = backgroundScope }
+        val ids = listOf("first", "", "last")
+        funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+            admission.beforeCreation()
+            admission.beforeFirstSubmission()
+            ids.forEach { admission.onBroadcastAttempt(it) }
+            SubmitResult.Success(ids)
+        }
+        runCurrent()
+        coVerify(exactly = 1) { swaps.submitDepositTransaction("first", proposal) }
+        coVerify(exactly = 1) { swaps.submitDepositTransaction("last", proposal) }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction("", any()) }
     }
 }

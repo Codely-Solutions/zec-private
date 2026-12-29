@@ -672,20 +672,6 @@ class SwapRepositoryImplTest {
             assertEquals(status, repository.checkSwapStatus(swapMetadata()))
         }
 
-    private fun swapMetadata(
-        address: String = "deposit-address",
-        from: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(tokenTicker = "btc", chainTicker = "btc"),
-        to: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset()
-    ): TransactionSwapMetadata =
-        mockk {
-            every { depositAddress } returns address
-            every { provider } returns "near"
-            every { approvedOutput } returns null
-            every { mode } returns SwapMode.FLEX_INPUT
-            every { origin } returns from
-            every { destination } returns to
-        }
-
     @Suppress("LongParameterList")
     private fun fakeQuote(
         originAsset: SwapAsset = zec,
@@ -777,3 +763,17 @@ class SwapRepositoryImplTest {
     private suspend fun loadedRepository(dataSource: SwapDataSource): SwapRepositoryImpl =
         repository(dataSource).also { it.requestRefreshAssetsOnce() }
 }
+
+private fun swapMetadata(
+    address: String = "deposit-address",
+    from: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(tokenTicker = "btc", chainTicker = "btc"),
+    to: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset()
+): TransactionSwapMetadata =
+    mockk {
+        every { depositAddress } returns address
+        every { provider } returns "near"
+        every { approvedOutput } returns null
+        every { mode } returns SwapMode.FLEX_INPUT
+        every { origin } returns from
+        every { destination } returns to
+    }

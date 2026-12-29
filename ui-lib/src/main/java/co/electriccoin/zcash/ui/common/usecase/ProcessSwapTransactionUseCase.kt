@@ -21,7 +21,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import co.electriccoin.zcash.ui.common.model.SubmitResult
-import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import kotlinx.coroutines.yield
@@ -30,7 +29,6 @@ class ProcessSwapTransactionUseCase(
     private val metadataRepository: MetadataRepository,
     private val swapRepository: SwapRepository,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-    // private val ephemeralAddressRepository: EphemeralAddressRepository,
 ) {
     internal var notifications = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -80,44 +78,11 @@ class ProcessSwapTransactionUseCase(
         }
     }
 
-    suspend operator fun invoke(transactionProposal: SwapTransactionProposal, result: SubmitResult) {
-        persistBeforeFunding(transactionProposal)
-        // invalidateEphemeralAddress(result)
-        submitDepositTransactions(transactionProposal, result)
-    }
-
-    // private suspend fun invalidateEphemeralAddress(result: SubmitResult) {
-    //     when (result) {
-    //         is SubmitResult.Failure,
-    //         is SubmitResult.GrpcFailure,
-    //         is SubmitResult.Success -> ephemeralAddressRepository.invalidate()
-    //
-    //         is SubmitResult.Partial -> {
-    //             // do nothing
-    //         }
-    //     }
-    // }
-
-    suspend fun persistBeforeFunding(transactionProposal: SwapTransactionProposal) {
-        if (metadataRepository.getSwapMetadata(transactionProposal.destination.address) != null) return
-        check(metadataRepository.markTxAsSwap(
-            depositAddress = transactionProposal.destination.address,
-            provider = transactionProposal.quote.provider,
-            totalFees = transactionProposal.totalFees,
-            totalFeesUsd = transactionProposal.totalFeesUsd,
-            amountOutFormatted = transactionProposal.quote.amountOutFormatted,
-            origin = transactionProposal.quote.originAsset,
-            destination = transactionProposal.quote.destinationAsset,
-            mode = transactionProposal.quote.mode,
-            status = SwapStatus.PENDING
-        )) { "Unable to save swap tracking before funding" }
-    }
-
     @Suppress("TooGenericExceptionCaught")
     private suspend fun submitDepositTransactions(
         transactionProposal: SwapTransactionProposal,
         result: SubmitResult,
-        broadcastAttempts: Set<String>? = null,
+        broadcastAttempts: Set<String>,
     ) {
         suspend fun submit(txId: String, transactionProposal: SwapTransactionProposal) {
             try {
@@ -133,7 +98,7 @@ class ProcessSwapTransactionUseCase(
         }
 
         result.txIds
-            .filter { it.isNotEmpty() && (broadcastAttempts == null || it in broadcastAttempts) }
+            .filter { it.isNotEmpty() && it in broadcastAttempts }
             .forEach {
                 submit(it, transactionProposal)
                 yield()

@@ -11,7 +11,6 @@ import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
-import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -93,21 +92,6 @@ interface MetadataRepository {
      */
     suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner): Boolean
 
-    /**
-     * Returns whether the swap was saved; see [flipTxBookmark].
-     */
-    suspend fun markTxAsSwap(
-        depositAddress: String,
-        provider: String,
-        origin: SwapAsset,
-        destination: SwapAsset,
-        totalFees: Zatoshi,
-        totalFeesUsd: BigDecimal,
-        amountOutFormatted: BigDecimal,
-        mode: SwapMode,
-        status: SwapStatus,
-    ): Boolean
-
     suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean
 
     suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean
@@ -121,8 +105,6 @@ interface MetadataRepository {
     fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 
     fun observeActivityMetadata(): Flow<ActivityMetadata?>
-
-    suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 
     fun observeLastUsedAssetHistory(): Flow<Set<SimpleSwapAsset>?>
 
@@ -234,35 +216,6 @@ class MetadataRepositoryImpl(
         writeTransactionMetadata(owner.accountUuid, owner.token) {
             metadataDataSource.markTxMemoAsRead(txId = txId, key = it)
         }
-
-    override suspend fun markTxAsSwap(
-        depositAddress: String,
-        provider: String,
-        origin: SwapAsset,
-        destination: SwapAsset,
-        totalFees: Zatoshi,
-        totalFeesUsd: BigDecimal,
-        amountOutFormatted: BigDecimal,
-        mode: SwapMode,
-        status: SwapStatus,
-    ) = updateMetadataAndAwait {
-        metadataDataSource.markTxAsSwap(
-            depositAddress = depositAddress,
-            provider = provider,
-            totalFees = totalFees,
-            totalFeesUsd = totalFeesUsd,
-            amountOutFormatted = amountOutFormatted,
-            key = it,
-            origin =
-                simpleSwapAssetProvider
-                    .get(tokenTicker = origin.tokenTicker, chainTicker = origin.chainTicker),
-            destination =
-                simpleSwapAssetProvider
-                    .get(tokenTicker = destination.tokenTicker, chainTicker = destination.chainTicker),
-            mode = mode,
-            status = status,
-        )
-    }
 
     override suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean {
         val owner = result.incoming ?: return false
@@ -409,16 +362,6 @@ class MetadataRepositoryImpl(
             }
         }
 
-    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
-        selectedMetadata
-            .filterNotNull()
-            .first()
-            .accountMetadata
-            .swaps
-            .swapIds
-            .firstOrNull { it.depositAddress == depositAddress }
-            ?.toBusinessObject(simpleSwapAssetProvider)
-
     override fun observeLastUsedAssetHistory(): Flow<Set<SimpleSwapAsset>?> =
         selectedMetadata
             .map {
@@ -463,25 +406,23 @@ class MetadataRepositoryImpl(
     override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
 
     private suspend fun updateMetadataAndAwait(
-        account: WalletAccount? = null,
-        version: Long = walletWriteAccess.token(),
+        account: WalletAccount,
+        version: Long,
         block: suspend (MetadataKey) -> Boolean
     ): Boolean {
         return scope.async { updateMetadataLocked(version, account, block) }.await()
     }
 
     /**
-     * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
-     * change was saved, logging a failure at error.
+     * All writes use the original account, even when selection changes while waiting for its key.
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun updateMetadataLocked(
         version: Long,
-        account: WalletAccount? = null,
+        account: WalletAccount,
         block: suspend (MetadataKey) -> Boolean
     ): Boolean = try {
-        val owner = account ?: accountDataSource.getSelectedAccount()
-        val key = getMetadataKey(owner, version)
+        val key = getMetadataKey(account, version)
         key != null && walletWriteAccess.write(version) {
             mutex.withLock {
                 if (!walletWriteAccess.permits(version)) return@withLock false

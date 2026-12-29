@@ -3,160 +3,61 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
-import co.electriccoin.zcash.ui.common.model.SubmitResult
-import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapStatus
-import co.electriccoin.zcash.ui.common.repository.MetadataRepository
-import co.electriccoin.zcash.ui.common.repository.SwapRepository
-import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.SwapFundingReservation
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
+import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.math.BigDecimal
 import kotlin.test.Test
-import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
-/**
- * [ProcessSwapTransactionUseCase] records a freshly-submitted swap: it writes the swap metadata
- * (deposit address + quote details, status PENDING) and then forwards each broadcast transaction id
- * to the swap provider as a deposit. Empty tx ids are skipped, and a per-deposit submission failure
- * is logged and swallowed so the remaining deposits still go out.
- *
- * Runs under Robolectric because the swallowed-failure path logs via `Twig` (android.util.Log).
- */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class ProcessSwapTransactionUseCaseTest {
-    private val origin = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
-    private val destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth")
+    private val origin = SwapAssetTestFixture.zecAsset()
+    private val destinationAsset = SwapAssetTestFixture.asset()
 
     @Test
-    fun existingTrackingIsPreservedWhenProcessingSubmission() = runTest {
-        val fx = Fixtures()
-        coEvery { fx.metadataRepository.getSwapMetadata(any()) } returns mockk<TransactionSwapMetadata>()
-        val proposal = swapProposal()
-        fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
-        coVerify(exactly = 0) {
-            fx.metadataRepository.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any())
-        }
-        coVerify(exactly = 1) { fx.swapRepository.submitDepositTransaction("tx1", proposal) }
-    }
-
-    @Test
-    fun pendingTrackingMustBeSavedBeforeFunding() = runTest {
-        val fx = Fixtures()
+    fun reservationStoresTheReviewedMinimumAndRecipientBeforeSending() = runTest {
+        val owner = EditAccountFixtures.zodl()
+        val key = mockk<MetadataKey>()
+        val access = WalletWriteAccess()
+        val source = mockk<MetadataDataSource>()
+        val metadata = MetadataRepositoryImpl(
+            accountDataSource = mockk(relaxed = true),
+            metadataDataSource = source,
+            metadataKeyStorageProvider = mockk { coEvery { get(owner.sdkAccount.accountUuid) } returns key },
+            persistableWalletProvider = mockk(),
+            simpleSwapAssetProvider = mockk(relaxed = true),
+            walletWriteAccess = access,
+        )
         coEvery {
-            fx.metadataRepository.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any())
-        } returns false
-        assertFailsWith<IllegalStateException> { fx.useCase.persistBeforeFunding(swapProposal()) }
+            source.markTxAsSwap(
+                "deposit-address", "near", any(), any(), Zatoshi(1000), BigDecimal("0.5"),
+                SwapMode.EXACT_INPUT, BigDecimal("1.23"), SwapStatus.PENDING, key, "approval",
+                paymentRecipientHash("destination"), BigDecimal("1.20"),
+            )
+        } returns true
+        val reservation = SwapFundingReservation(swapProposal(), owner, access.token(), "approval")
+        assertTrue(metadata.reserveSwapFunding(reservation))
     }
-
-    @Test
-    fun savesSwapMetadataFromProposalAndQuote() =
-        runTest {
-            val fx = Fixtures()
-            val proposal = swapProposal()
-
-            fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
-
-            coVerify(exactly = 1) {
-                fx.metadataRepository.markTxAsSwap(
-                    depositAddress = "deposit-address",
-                    provider = "near",
-                    origin = origin,
-                    destination = destinationAsset,
-                    totalFees = Zatoshi(1000),
-                    totalFeesUsd = BigDecimal("0.5"),
-                    amountOutFormatted = BigDecimal("1.23"),
-                    mode = SwapMode.EXACT_INPUT,
-                    status = SwapStatus.PENDING
-                )
-            }
-        }
-
-    @Test
-    fun submitsEachTxIdAsADepositTransaction() =
-        runTest {
-            val fx = Fixtures()
-            val proposal = swapProposal()
-
-            fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
-
-            coVerify(exactly = 1) {
-                fx.swapRepository.submitDepositTransaction(txId = "tx1", transactionProposal = proposal)
-            }
-            coVerify(exactly = 1) {
-                fx.swapRepository.submitDepositTransaction(txId = "tx2", transactionProposal = proposal)
-            }
-            coVerify(exactly = 2) { fx.swapRepository.submitDepositTransaction(any(), any()) }
-        }
-
-    @Test
-    fun skipsEmptyTxIds() =
-        runTest {
-            val fx = Fixtures()
-
-            fx.useCase(swapProposal(), SubmitResult.Success(listOf("tx1", "", "tx2")))
-
-            coVerify(exactly = 2) { fx.swapRepository.submitDepositTransaction(any(), any()) }
-            coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(txId = "", transactionProposal = any()) }
-        }
-
-    @Test
-    fun savesMetadataButSubmitsNothingWhenThereAreNoTxIds() =
-        runTest {
-            val fx = Fixtures()
-
-            fx.useCase(swapProposal(), SubmitResult.Success(emptyList()))
-
-            coVerify(exactly = 1) {
-                fx.metadataRepository.markTxAsSwap(
-                    any(),
-                    any(),
-                    any(),
-                    any(),
-                    any(),
-                    any(),
-                    any(),
-                    any(),
-                    any()
-                )
-            }
-            coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(any(), any()) }
-        }
-
-    @Test
-    fun continuesSubmittingRemainingDepositsWhenOneFails() =
-        runTest {
-            val fx = Fixtures()
-            val proposal = swapProposal()
-            coEvery {
-                fx.swapRepository.submitDepositTransaction(txId = "tx1", transactionProposal = any())
-            } throws RuntimeException("boom")
-
-            // Must not throw — the failure is logged and the next deposit is still attempted.
-            fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
-
-            coVerify(exactly = 1) {
-                fx.swapRepository.submitDepositTransaction(txId = "tx1", transactionProposal = proposal)
-            }
-            coVerify(exactly = 1) {
-                fx.swapRepository.submitDepositTransaction(txId = "tx2", transactionProposal = proposal)
-            }
-        }
 
     private suspend fun swapProposal(): SwapTransactionProposal {
         val walletAddress = WalletAddress.Unified.new("deposit-address")
         val quote =
-            mockk<SwapQuote> {
+            mockk<SwapQuote>(relaxed = true) {
+                every { minimumAmountOut } returns BigDecimal("1.20")
+                every { destinationAddress.address } returns "destination"
                 every { provider } returns "near"
                 every { originAsset } returns origin
                 every { destinationAsset } returns this@ProcessSwapTransactionUseCaseTest.destinationAsset
@@ -168,19 +69,6 @@ class ProcessSwapTransactionUseCaseTest {
             every { destination } returns walletAddress
             every { totalFees } returns Zatoshi(1000)
             every { totalFeesUsd } returns BigDecimal("0.5")
-        }
-    }
-
-    private class Fixtures {
-        val metadataRepository = mockk<MetadataRepository>(relaxed = true)
-        val swapRepository = mockk<SwapRepository>(relaxed = true)
-        val useCase = ProcessSwapTransactionUseCase(metadataRepository, swapRepository)
-
-        init {
-            coEvery { metadataRepository.getSwapMetadata(any()) } returns null
-            coEvery {
-                metadataRepository.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any())
-            } returns true
         }
     }
 }
