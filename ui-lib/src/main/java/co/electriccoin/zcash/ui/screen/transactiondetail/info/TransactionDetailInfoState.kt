@@ -85,6 +85,7 @@ data class ShieldingState(
 
 data class TransactionDetailMemosState(
     val memos: List<TransactionDetailMemoState>?,
+    val onRetry: (() -> Unit)? = null,
 )
 
 data class TransactionDetailMemoState(

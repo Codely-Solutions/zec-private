@@ -1,28 +1,30 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
-import co.electriccoin.zcash.ui.common.repository.SendTransaction
-import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-import cash.z.ecc.android.sdk.model.WalletAddress
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.design.util.combine
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -66,10 +68,7 @@ class GetTransactionDetailByIdUseCase(
                 }
 
             val address = current.recipient
-            val memosFlow: Flow<List<String>?> = flow<List<String>?> {
-                emit(null)
-                emit(transactionRepository.getMemos(current))
-            }
+            val memosFlow = loadMemos(current)
             val metadataFlow = metadataRepository.observeTransactionMetadata(current).distinctUntilChanged()
             val contactFlow = if (address == null) {
                 flowOf(ContactLookup(null))
@@ -104,7 +103,8 @@ class GetTransactionDetailByIdUseCase(
                 val receipt = swap?.withCurrentSettlement(metadata.swapMetadata)
                 DetailedTransactionData(
                     transaction = transaction,
-                    memos = memos,
+                    memos = memos.values,
+                    memoRetry = memos.retry,
                     contact = contact?.match,
                     contactLoaded = contact != null,
                     metadata = metadata,
@@ -120,6 +120,27 @@ class GetTransactionDetailByIdUseCase(
                 // do nothing
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    private data class MemoRead(val values: List<String>? = null, val retry: ReloadHandle? = null)
+
+    private fun loadMemos(current: Transaction) = flow {
+        while (true) {
+            emit(MemoRead())
+            val messages = runCatchingRecoverable { transactionRepository.getMemos(current) }.getOrNull()
+            if (messages != null) {
+                emit(MemoRead(messages))
+                return@flow
+            }
+            // A failed read never means the original payment had no memo.
+            val retry = CompletableDeferred<Unit>()
+            emit(MemoRead(retry = object : ReloadHandle {
+                override fun requestReload() {
+                    retry.complete(Unit)
+                }
+            }))
+            retry.await()
+        }
+    }
 }
 
 data class DetailedTransactionData(
@@ -131,6 +152,7 @@ data class DetailedTransactionData(
     val reloadHandle: ReloadHandle,
     val recipient: WalletAddress?,
     val contactLoaded: Boolean = true,
+    val memoRetry: ReloadHandle? = null,
 ) {
     val canSendAgain: Boolean
         get() {

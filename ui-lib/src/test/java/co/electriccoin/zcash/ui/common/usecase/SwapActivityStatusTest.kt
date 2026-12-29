@@ -1,10 +1,5 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
-import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
-import co.electriccoin.zcash.ui.common.repository.toBusinessObject
-import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
@@ -17,40 +12,45 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
+import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
+import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.repository.toBusinessObject
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.StringResourceColor
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityState
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.coVerify
-import kotlinx.coroutines.flow.MutableStateFlow
-import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.produceIn
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.runTest
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.test.runTest
 
 class SwapActivityStatusTest {
     private val id = TransactionId.new(ByteArray(32))
@@ -64,6 +64,33 @@ class SwapActivityStatusTest {
     private val confirmed = SendTransaction.Success(
         id, failed.amount, Instant.EPOCH, 0, failed.fee, emptyList(), overview, deposit
     )
+
+    @Test
+    fun memoFailureKeepsTheReceiptAndRetriesOnlyTheFailedRead() = runTest {
+        val book = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val transactions = mockk<TransactionRepository> {
+            every { observeTransaction(id.txIdString()) } returns flowOf(confirmed)
+            coEvery { getMemos(confirmed) } throws java.io.IOException() andThen listOf("synthetic")
+            coEvery { resolveWalletAddress(deposit) } returns null
+        }
+        val metadata = mockk<MetadataRepository> {
+            every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
+        }
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns book }
+        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk())
+            .observe(id.txIdString()).filterNotNull().filter { it.memoRetry != null || it.memos != null }
+            .produceIn(backgroundScope)
+        val unavailable = details.receive()
+        assertEquals(confirmed, unavailable.transaction)
+        assertEquals(null, unavailable.memos)
+        val retry = requireNotNull(unavailable.memoRetry)
+        repeat(2) { retry.requestReload() }
+        val loaded = details.receive()
+        assertEquals(listOf("synthetic"), loaded.memos)
+        assertEquals(null, loaded.memoRetry)
+        coVerify(exactly = 2) { transactions.getMemos(confirmed) }
+        coVerify(exactly = 1) { transactions.resolveWalletAddress(deposit) }
+    }
 
     @Test
     fun receiptIsAvailableWhileContactsLoadAndFollowsLateChanges() = runTest {

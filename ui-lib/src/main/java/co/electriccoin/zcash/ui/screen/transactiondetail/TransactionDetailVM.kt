@@ -178,6 +178,22 @@ class TransactionDetailVM(
             secondaryButton = null,
         )
 
+    private fun memoState(detail: DetailedTransactionData) =
+        TransactionDetailMemosState(
+            memos = detail.memos?.map { memo ->
+                TransactionDetailMemoState(content = stringRes(memo), onClick = { copyCurrent(detail, memo) })
+            },
+            onRetry = detail.memoRetry?.let { retry ->
+                {
+                    if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
+                        transaction.value?.memoRetry === retry
+                    ) {
+                        retry.requestReload()
+                    }
+                }
+            },
+        )
+
     private fun copyCurrent(transaction: DetailedTransactionData, text: String) {
         if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
         if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
@@ -314,15 +330,7 @@ class TransactionDetailVM(
                             onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
-                            memo =
-                                TransactionDetailMemosState(
-                                    transaction.memos.orEmpty().map { memo ->
-                                        TransactionDetailMemoState(
-                                            content = stringRes(memo),
-                                            onClick = { onCopyToClipboard(memo) }
-                                        )
-                                    }
-                                ),
+                            memo = memoState(transaction),
                             note = transaction.metadata.note?.let { stringRes(it) },
                             isPending = isPending(transaction)
                         )
@@ -356,15 +364,7 @@ class TransactionDetailVM(
                             onCopyToClipboard(transaction.transaction.id.txIdString())
                         },
                         completedTimestamp = createTimestampStringRes(transaction),
-                        memo =
-                            TransactionDetailMemosState(
-                                transaction.memos?.map { memo ->
-                                    TransactionDetailMemoState(
-                                        content = stringRes(memo),
-                                        onClick = { onCopyToClipboard(memo) }
-                                    )
-                                }
-                            ),
+                        memo = memoState(transaction),
                         note = transaction.metadata.note?.let { stringRes(it) },
                         isPending = isPending(transaction)
                     )

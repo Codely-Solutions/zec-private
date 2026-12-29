@@ -150,6 +150,25 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun retryNeedsAnOpenReceiptAndTheSameFailure() = runTest(dispatcher) {
+        val initial = data(sent).copy(memos = null, memoRetry = reload)
+        val source = MutableStateFlow<DetailedTransactionData?>(initial)
+        val vm = viewModel(initial, source)
+        backgroundScope.launch { vm.state.collect {} }
+        val info = assertIs<SendShieldedState>(vm.state.first { it.info != null }.info)
+        val retry = requireNotNull(info.memo.onRetry)
+        vm.captureDetailVisit = { "details" to { false } }
+        retry()
+        verify(exactly = 0) { reload.requestReload() }
+        vm.captureDetailVisit = { "details" to { true } }
+        retry()
+        source.value = data(sent)
+        vm.state.first { (it.info as? SendShieldedState)?.memo?.onRetry == null }
+        retry()
+        verify(exactly = 1) { reload.requestReload() }
+    }
+
+    @Test
     fun onlyUnreadMemosForTheDisplayedAccountTriggerAWrite() = runTest(dispatcher) {
         val account = AccountUuid.new(ByteArray(16) { 3 })
         val received = ReceiveTransaction.Success(
