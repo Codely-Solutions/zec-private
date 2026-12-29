@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.migration.keystonescan
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.model.Pczt
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -104,104 +106,10 @@ class MigrationKeystoneScanVM(
                 val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
                 val permitted = { current() && migrationWrites.currentAccount(owner) != null }
                 if (!permitted()) return@launch
-                if (!hasResetDecoder) {
-                    sdk.resetKeystoneSignBatchDecoder()
-                    hasResetDecoder = true
-                }
-                val decoded = try {
-                    sdk.decodeKeystoneSignBatchPart(result, pending.requestId)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    return@launch
-                }
-                if (!permitted()) return@launch
-                state.update { it.copy(progress = decoded.progress) }
-                val data = decoded.data
-                if (!decoded.complete || data == null) {
-                    return@launch
-                }
-
-                // Firmware can't change mid-batch (same physical device every round), so checking on
-                // round 0 only is sufficient and avoids making the user scan through every remaining
-                // round only to be blocked at the very end.
-                if (pending.roundIndex == 0) {
-                    val detected = decoded.firmwareVersion?.toKeystoneFwVersion()
-                    val outcome = KeystoneFirmwarePolicy.evaluate(detected, requiredFirmware)
-                    if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
-                        failureSheet.update {
-                            MigrationTransferFailureState(
-                                message = stringRes(DesignR.string.migrationKeystoneScan_firmwareUnsupported),
-                                // Nothing to retry without a physical firmware update — both actions
-                                // just dismiss and back out, unlike the network-failure sheet below.
-                                onRetry = {
-                                    failureSheet.value = null
-                                    onBack()
-                                },
-                                onDismiss = {
-                                    failureSheet.value = null
-                                    onBack()
-                                },
-                            )
-                        }
-                        return@launch
-                    }
-                }
-
-                // This round's slice only — the scanned response covers exactly what buildBatch()
-                // built for pending.roundIndex, not the whole (possibly multi-round) batch.
-                val roundBudget = sdk.keystoneSigningRoundBudget()
-                val slice =
-                    keystoneBatchRoundSlice(
-                        roundIndex = pending.roundIndex,
-                        hasSplit = pending.splitUnsignedPczt != null,
-                        prepCount = pending.prepUnsignedPczts.size,
-                        transferCount = pending.transferUnsignedPczts.size,
-                        budget = roundBudget,
-                    )
-                val prepsForRound = pending.prepUnsignedPczts.slice(slice.prepRange)
-                val transfersForRound = pending.transferUnsignedPczts.slice(slice.transferRange)
-                val splitForRound = if (slice.includeSplit) pending.splitUnsignedPczt else null
-
-                val signed =
-                    sdk.applyKeystoneBatchSignatures(
-                        splitUnsignedPczt = splitForRound?.let(::Pczt),
-                        // Same [preps..., transfers...] order the sign screen built the QR with — the
-                        // response list aligns positionally, split back by the same counts below.
-                        transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
-                        batchSignResponse = data,
-                    )
-
-                val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
-                val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
-                val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
-                val accumulatedPrepSigned =
-                    pending.accumulatedPrepSigned +
-                        prepsForRound.map { it.first }.zip(signedPreps)
-                val accumulatedTransferSigned =
-                    pending.accumulatedTransferSigned +
-                        transfersForRound.map { it.first }.zip(signedTransfers)
-
-                val totalRounds =
-                    keystoneBatchTotalRounds(
-                        hasSplit = pending.splitUnsignedPczt != null,
-                        prepCount = pending.prepUnsignedPczts.size,
-                        transferCount = pending.transferUnsignedPczts.size,
-                        budget = roundBudget,
-                    )
-                val signedRound = pending.copy(
-                    roundIndex = pending.roundIndex + 1,
-                    accumulatedSplitSigned = accumulatedSplitSigned,
-                    accumulatedPrepSigned = accumulatedPrepSigned,
-                    accumulatedTransferSigned = accumulatedTransferSigned,
-                )
-                // Keep the old round available until the scanner actually hands off the signed response.
-                val next = if (signedRound.roundIndex < totalRounds) {
-                    NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
-                } else {
-                    NavigationCommand.Forward(listOf(MigrationScheduledArgs))
-                }
-                val accepted = migrationWrites.updateForOwner(owner) {
+                val data = decode(sdk, pending, result, permitted) ?: return@launch
+                val (signedRound, next) = signRound(sdk, pending, data)
+                // Keep the old round until the scanner actually hands off the signed response.
+                handedOff = migrationWrites.updateForOwner(owner) {
                     navigationRouter.deliverFromVisit(started.entryId, permitted) {
                         if (pendingSchedule.peek(accountKeyId) === sched &&
                             pendingKeystonePczts.get(accountKeyId) === pending
@@ -211,44 +119,142 @@ class MigrationKeystoneScanVM(
                         } else null
                     }
                 }
-                if (accepted) handedOff = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!current()) return@launch
-                // Any unguarded failure here (e.g. a transient "database is locked" from the
-                // migration-engine mutex) must not crash the app mid-Keystone-ceremony — the user
-                // is holding a hardware device expecting the app to still be there. Leave
-                // isProcessing false so the still-visible QR can be rescanned instead of forcing a
-                // full restart of the batch.
-                migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
-                failureSheet.update {
-                    MigrationTransferFailureState(
-                        message =
-                            when {
-                                e.isMigrationPausedUntilNetworkUpgrade() -> {
-                                    stringRes(DesignR.string.migrationUpgradePaused_message)
-                                }
-
-                                e.isMigrationWalletTipUnavailable() -> {
-                                    stringRes(DesignR.string.migrationTipUnavailable_message)
-                                }
-
-                                else -> {
-                                    stringRes(DesignR.string.migrationKeystoneScan_errorMessage)
-                                }
-                            },
-                        onRetry = { failureSheet.value = null },
-                        onDismiss = {
-                            failureSheet.value = null
-                            onBack()
-                        },
-                    )
-                }
+                showFailure(e)
             } finally {
                 isProcessing = handedOff
                 if (!handedOff && !current()) hasResetDecoder = false
             }
+        }
+    }
+
+    // Unrelated QR frames and incomplete responses are normal while scanning.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun decode(
+        sdk: OrchardMigrationSdk,
+        pending: PendingKeystoneMigrationPczts,
+        result: String,
+        permitted: () -> Boolean,
+    ): ByteArray? {
+        if (!hasResetDecoder) {
+            sdk.resetKeystoneSignBatchDecoder()
+            hasResetDecoder = true
+        }
+        val decoded = try {
+            sdk.decodeKeystoneSignBatchPart(result, pending.requestId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (decoded == null || !permitted()) return null
+        state.update { it.copy(progress = decoded.progress) }
+        return decoded.data?.takeIf {
+            decoded.complete && (pending.roundIndex > 0 || supported(decoded.firmwareVersion))
+        }
+    }
+
+    private fun supported(version: ByteArray?): Boolean {
+        val outcome = KeystoneFirmwarePolicy.evaluate(version?.toKeystoneFwVersion(), requiredFirmware)
+        if (outcome == KeystoneFirmwarePolicy.Outcome.OK) return true
+        failureSheet.value = MigrationTransferFailureState(
+            message = stringRes(DesignR.string.migrationKeystoneScan_firmwareUnsupported),
+            onRetry = null,
+            onDismiss = {
+                failureSheet.value = null
+                onBack()
+            },
+        )
+        return false
+    }
+
+    private suspend fun signRound(
+        sdk: OrchardMigrationSdk,
+        pending: PendingKeystoneMigrationPczts,
+        data: ByteArray,
+    ): Pair<PendingKeystoneMigrationPczts, NavigationCommand> {
+        // This round's slice only — the scanned response covers exactly what buildBatch()
+        // built for pending.roundIndex, not the whole (possibly multi-round) batch.
+        val roundBudget = sdk.keystoneSigningRoundBudget()
+        val slice =
+            keystoneBatchRoundSlice(
+                roundIndex = pending.roundIndex,
+                hasSplit = pending.splitUnsignedPczt != null,
+                prepCount = pending.prepUnsignedPczts.size,
+                transferCount = pending.transferUnsignedPczts.size,
+                budget = roundBudget,
+            )
+        val prepsForRound = pending.prepUnsignedPczts.slice(slice.prepRange)
+        val transfersForRound = pending.transferUnsignedPczts.slice(slice.transferRange)
+        val splitForRound = if (slice.includeSplit) pending.splitUnsignedPczt else null
+
+        val signed =
+            sdk.applyKeystoneBatchSignatures(
+                splitUnsignedPczt = splitForRound?.let(::Pczt),
+                // Same [preps..., transfers...] order the sign screen built the QR with — the
+                // response list aligns positionally, split back by the same counts below.
+                transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
+                batchSignResponse = data,
+            )
+
+        val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
+        val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
+        val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
+        val accumulatedPrepSigned =
+            pending.accumulatedPrepSigned +
+                prepsForRound.map { it.first }.zip(signedPreps)
+        val accumulatedTransferSigned =
+            pending.accumulatedTransferSigned +
+                transfersForRound.map { it.first }.zip(signedTransfers)
+
+        val totalRounds =
+            keystoneBatchTotalRounds(
+                hasSplit = pending.splitUnsignedPczt != null,
+                prepCount = pending.prepUnsignedPczts.size,
+                transferCount = pending.transferUnsignedPczts.size,
+                budget = roundBudget,
+            )
+        val signedRound = pending.copy(
+            roundIndex = pending.roundIndex + 1,
+            accumulatedSplitSigned = accumulatedSplitSigned,
+            accumulatedPrepSigned = accumulatedPrepSigned,
+            accumulatedTransferSigned = accumulatedTransferSigned,
+        )
+        val next = if (signedRound.roundIndex < totalRounds) {
+            NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
+        } else {
+            NavigationCommand.Forward(listOf(MigrationScheduledArgs))
+        }
+        return signedRound to next
+    }
+
+    private fun showFailure(e: Exception) {
+        migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
+        failureSheet.update {
+            MigrationTransferFailureState(
+                message =
+                    when {
+                        e.isMigrationPausedUntilNetworkUpgrade() -> {
+                            stringRes(DesignR.string.migrationUpgradePaused_message)
+                        }
+
+                        e.isMigrationWalletTipUnavailable() -> {
+                            stringRes(DesignR.string.migrationTipUnavailable_message)
+                        }
+
+                        else -> {
+                            stringRes(DesignR.string.migrationKeystoneScan_errorMessage)
+                        }
+                    },
+                onRetry = { failureSheet.value = null },
+                onDismiss = {
+                    failureSheet.value = null
+                    onBack()
+                },
+            )
         }
     }
 
