@@ -19,7 +19,8 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
-        "incoming-underpaid", "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown",
+        "incoming-underpaid", "incoming-underpaid-hidden",
+        "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown",
         "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
     )
@@ -30,7 +31,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val providerFailure = screen == "incoming-provider-failure" || withIds
     val outgoing = screen.startsWith("outgoing-")
     val short = screen == "incoming-short" || screen == "incoming-hidden"
-    val underpaid = screen == "incoming-underpaid"
+    val underpaid = screen.startsWith("incoming-underpaid")
     val canRefresh = short || providerFailure || underpaid
     val failedRefresh = screen == "incoming-failed-refresh"
     val completed = screen == "incoming-saved-completed"
@@ -107,7 +108,9 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     stringRes("20 November 2026, 12:00").withStyle()
                 ),
                 message = if (underpaid) {
-                    co.electriccoin.zcash.ui.common.mapper.unconfirmedPayout()
+                    co.electriccoin.zcash.ui.common.mapper.payoutComparison(
+                        java.math.BigDecimal("0.07799797"), java.math.BigDecimal("0.07799798"), "ZEC"
+                    )
                 } else if (providerFailure) {
                     co.electriccoin.zcash.ui.design.component.ZashiMessageState(
                         title = stringRes(R.string.swapAndPay_failedTitle),

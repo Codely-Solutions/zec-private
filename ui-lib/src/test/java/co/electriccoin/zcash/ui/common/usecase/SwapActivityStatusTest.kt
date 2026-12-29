@@ -284,7 +284,7 @@ class SwapActivityStatusTest {
             every { statusUpdatedAt } returns Instant.EPOCH
             every { refundedFormatted } returns null
         }
-        val short = UnconfirmedPayout(corrected)
+        val short = UnconfirmedPayout(corrected, BigDecimal.TEN)
         for (linked in listOf(true, false)) {
             val swaps = mockk<SwapRepository> {
                 coEvery { checkSwapStatus(stored) } returns short andThenThrows

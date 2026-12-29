@@ -36,7 +36,10 @@ interface SwapQuoteStatus {
 }
 
 /** A provider success that did not confirm the approved payout. Continue polling. */
-internal class UnconfirmedPayout(report: SwapQuoteStatus) : SwapQuoteStatus by report {
+internal class UnconfirmedPayout(
+    report: SwapQuoteStatus,
+    val requiredAmount: BigDecimal,
+) : SwapQuoteStatus by report {
     override val status = SwapStatus.PROCESSING
 }
 

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -25,6 +26,7 @@ class ExactPaymentSettlementTest {
             }
             val report = mockk<SwapQuoteStatus> {
                 every { mode } returns direction
+                every { destinationAsset } returns SwapAssetTestFixture.zecAsset()
                 every { destinationAddress } returns DynamicSwapAddress("receiver")
                 every { status } returns SwapStatus.SUCCESS
                 every { executedAmountOut } returns null
@@ -63,6 +65,7 @@ class ExactPaymentSettlementTest {
             every { destinationAddress } returns DynamicSwapAddress("destination")
             every { mode } returns SwapMode.EXACT_OUTPUT
             every { status } returns SwapStatus.SUCCESS
+            every { destinationAsset } returns SwapAssetTestFixture.zecAsset()
             every { quotedAmountOut } returns BigDecimal("2.00")
             every { refundedFormatted } returns null
             every { executedAmountOut } returns BigDecimal("1.5")

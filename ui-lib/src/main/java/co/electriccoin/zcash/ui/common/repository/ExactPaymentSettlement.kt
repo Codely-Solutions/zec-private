@@ -43,5 +43,5 @@ private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): S
     val received = executedAmountOut
     if (received != null && received >= target) return this
     // Keep polling for the missing payment or a refund without announcing success.
-    return UnconfirmedPayout(this)
+    return UnconfirmedPayout(this, target)
 }

@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsUnavailableException
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -266,7 +267,7 @@ class GetSwapStatusUseCaseTest {
                 advanceTimeBy(30_001)
                 coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
             }
-            val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult())
+            val warning = UnconfirmedPayout(swapStatusResult(), BigDecimal.TEN)
             tracked.settlements.publish(tracked, warning, null)
             runCurrent()
             checkNotNull(states.last().payoutRetry).requestReload()
@@ -367,7 +368,7 @@ class GetSwapStatusUseCaseTest {
     @Test
     fun completedSwapClearsOnAccountChangeWithoutAnotherPoll() = runTest {
         assertAccountChangeClears(swapStatusResult())
-        assertAccountChangeClears(co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult()))
+        assertAccountChangeClears(UnconfirmedPayout(swapStatusResult(), BigDecimal.TEN))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

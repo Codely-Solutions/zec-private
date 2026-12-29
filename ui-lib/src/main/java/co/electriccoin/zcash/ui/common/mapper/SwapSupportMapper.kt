@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.mapper
 
+import java.math.BigDecimal
 import androidx.compose.ui.text.font.FontWeight
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -64,7 +65,7 @@ class SwapSupportMapper {
         }
 
     private fun processingMessage(report: SwapQuoteStatus, refreshFailed: Boolean) = when {
-        report is UnconfirmedPayout -> unconfirmedPayout()
+        report is UnconfirmedPayout -> if (refreshFailed) unconfirmedPayout() else payoutWarning(report)
         refreshFailed || report.processingNotice() != ProcessingNotice.NO_UPDATE -> null
         else -> ZashiMessageState(
             title = stringRes(R.string.swapToZec_swapProcessing),
@@ -145,6 +146,27 @@ class SwapSupportMapper {
             hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
         )
     }
+}
+
+private fun payoutWarning(report: UnconfirmedPayout): ZashiMessageState {
+    val paid = report.executedAmountOut ?: return unconfirmedPayout()
+    val asset = report.destinationAsset
+    return payoutComparison(paid, report.requiredAmount, asset.tokenTicker)
+}
+
+internal fun payoutComparison(paid: BigDecimal, required: BigDecimal, ticker: String): ZashiMessageState {
+    val emphasis = StyledStringStyle(color = StringResourceColor.WARNING, fontWeight = FontWeight.Bold)
+    return ZashiMessageState(
+        title = stringRes(R.string.private_payout_unconfirmed),
+        text = styledStringResource(
+            R.string.private_payout_short,
+            StyledStringStyle(StringResourceColor.WARNING),
+            stringResByCurrencyNumber(paid, ticker, minDecimals = 0).withStyle(emphasis),
+            stringResByCurrencyNumber(required, ticker, minDecimals = 0).withStyle(emphasis),
+        ),
+        type = ZashiMessageState.Type.WARNING,
+        hiddenText = styledStringResource(R.string.private_payout_unconfirmed_detail),
+    )
 }
 
 internal fun unconfirmedPayout() =

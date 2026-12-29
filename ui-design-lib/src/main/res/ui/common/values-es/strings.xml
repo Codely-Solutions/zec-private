@@ -1014,6 +1014,7 @@
     <string name="swapStatus_swapIncomplete">Swap incompleto</string>
     <string name="swapStatus_paymentIncomplete">Pago incompleto</string>
     <string name="private_payout_unconfirmed">Pago sin confirmar</string>
+    <string name="private_payout_short">El proveedor marcó el intercambio como completado e indicó un pago de %1$s. El mínimo era %2$s. Pulsa Actualizar estado. Evita pagar dos veces.</string>
     <string name="private_payout_unconfirmed_detail">El proveedor marcó el intercambio como completado, pero falta el importe recibido o es insuficiente. Pulsa Actualizar estado. Evita duplicar el pago.</string>
     <string name="incomplete_deposit_check_status">Pulsa Actualizar estado para comprobar el depósito. El reembolso no está garantizado.</string>
     <string name="private_deposit_unverified">No se pudo actualizar el estado. Vuelve a comprobarlo antes de enviar más fondos. El reembolso no está garantizado.</string>
