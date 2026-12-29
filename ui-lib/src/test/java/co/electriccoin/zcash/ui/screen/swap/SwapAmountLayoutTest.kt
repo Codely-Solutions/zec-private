@@ -21,13 +21,15 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
 import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextFieldState
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import kotlin.test.assertTrue
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-w320dp-h640dp")
 class SwapAmountLayoutTest {
     @get:Rule
     val compose = createComposeRule()
@@ -55,9 +57,9 @@ class SwapAmountLayoutTest {
             }
         }
         val field = compose.onNode(hasSetTextAction())
-        field.performClick().performTextInput("0.01")
+        field.performClick().performTextInput("0")
         val compact = field.fetchSemanticsNode().boundsInRoot.width
-        field.performTextInput("0000009")
+        field.performTextInput(".010000009")
         field.assertIsFocused().assertTextEquals("0.010000009")
         assertTrue(field.fetchSemanticsNode().boundsInRoot.width > compact)
         field.performTextReplacement("1")
