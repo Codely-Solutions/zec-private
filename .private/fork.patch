@@ -67331,7 +67331,7 @@ index 903bc8ea8..e77b39ba4 100644
 +            ZIP321.FormattingOptions.UseEmptyParamIndex(omitAddressLabel = true)
 +        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
-index 3e12c9c99..ae0e402db 100644
+index 3e12c9c99..e0eeab55f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt
 @@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.common.model.NetworkDimension
@@ -67391,12 +67391,11 @@ index 3e12c9c99..ae0e402db 100644
 +                fun publicPayment(uri: String, payment: PublicPayment) = Valid(uri, null, payment)
 +            }
 +        }
-@@ -96,0 +129,11 @@ class Zip321ParseUriValidationUseCase(
+@@ -96,0 +129,10 @@ class Zip321ParseUriValidationUseCase(
 +
 +private suspend fun PaymentRequest.supportsDraft(sdk: Synchronizer): Boolean {
 +    val item = payments.singleOrNull() ?: return false
-+    if (item.nonNegativeAmount != null || item.memo == null) return true
-+    return runCatchingRecoverable {
++    return item.nonNegativeAmount != null || item.memo == null || runCatchingRecoverable {
 +        item.memo?.data?.decodeToString(throwOnInvalidSequence = true)
 +        sdk.canReceiveMemo(item.recipientAddress.value)
 +    }.getOrDefault(false)

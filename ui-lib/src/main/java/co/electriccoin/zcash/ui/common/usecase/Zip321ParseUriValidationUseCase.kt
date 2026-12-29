@@ -129,8 +129,7 @@ class Zip321ParseUriValidationUseCase(
 
 private suspend fun PaymentRequest.supportsDraft(sdk: Synchronizer): Boolean {
     val item = payments.singleOrNull() ?: return false
-    if (item.nonNegativeAmount != null || item.memo == null) return true
-    return runCatchingRecoverable {
+    return item.nonNegativeAmount != null || item.memo == null || runCatchingRecoverable {
         item.memo?.data?.decodeToString(throwOnInvalidSequence = true)
         sdk.canReceiveMemo(item.recipientAddress.value)
     }.getOrDefault(false)
