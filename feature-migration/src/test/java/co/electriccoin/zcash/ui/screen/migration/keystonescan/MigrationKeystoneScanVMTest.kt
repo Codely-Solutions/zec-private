@@ -18,14 +18,24 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.util.UUID
+import kotlin.reflect.KClass
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -36,15 +46,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.util.UUID
-import kotlin.reflect.KClass
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationKeystoneScanVMTest {
@@ -128,36 +129,60 @@ class MigrationKeystoneScanVMTest {
         }
 
     @Test
-    fun outdatedFirmwareOnLaterRoundSkipsCheckAndProceeds() =
-        runTest {
-            val sdk = fakeSdk(firmwareVersion = byteArrayOf(2, 9, 9))
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
-            val pendingPczts =
-                PendingKeystoneMigrationPcztsRepositoryImpl()
-                    .apply {
-                        set(
-                            testAccountKeyId,
-                            PendingKeystoneMigrationPczts(
-                                requestId = byteArrayOf(1, 2, 3),
-                                splitUnsignedPczt = null,
-                                transferUnsignedPczts = (0 until 36).map { it.toLong() to byteArrayOf(it.toByte()) },
-                                roundIndex = 1,
-                                accumulatedTransferSigned =
-                                    (0 until 35).map { it.toLong() to byteArrayOf(it.toByte()) },
-                            )
-                        )
-                    }
-            val router = FakeNavigationRouter()
-            val vm = vm(sdk, pendingSchedule, pendingPczts, router)
+    fun twoRoundsKeepTheExactTransferOrderAndCheckFirmwareOnlyOnTheFirst() = runTest {
+        val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val transfers = (0L..32L).map { it to byteArrayOf(it.toByte()) }
+        batch.set(testAccountKeyId, pending(0).copy(transferUnsignedPczts = transfers))
+        val router = FakeNavigationRouter()
+        val scan = vm(sdk, plans, batch, router)
+        scan.onScanned("incomplete")
+        advanceUntilIdle()
+        assertNotNull(scan.failureSheet.value)
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        scan.failureSheet.value?.onRetry?.invoke()
+        coEvery { sdk.applyKeystoneBatchSignatures(any(), any(), any()) } returns
+            KeystoneBatchSignedPczts(null, List(32) { Pczt(byteArrayOf(it.toByte())) })
+        scan.onScanned("first")
+        advanceUntilIdle()
+        assertEquals(1, batch.get(testAccountKeyId)?.roundIndex)
+        assertEquals(listOf<Any>(MigrationKeystoneSignArgs(MigrationMode.IMMEDIATE)), router.replacedRoutes)
+        val last = vm(fakeSdk(byteArrayOf(2, 9, 9)), plans, batch, router)
+        last.onScanned("last")
+        advanceUntilIdle()
+        assertNull(last.failureSheet.value)
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+        val signed = batch.get(testAccountKeyId)?.accumulatedTransferSigned
+        assertEquals(transfers.map { it.first }, signed?.map { it.first })
+    }
 
-            vm.onScanned("frame")
-            advanceUntilIdle()
-
-            assertNull(vm.failureSheet.value)
-            assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+    @Test
+    fun backDuringHandoffWaitsForNavigationAndRemainsRetryableAfterTimeout() = runTest {
+        val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        val vm = vm(sdk, plans, batch, router)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        router.gate = gate
+        vm.onBack()
+        advanceUntilIdle()
+        assertEquals(0, router.backCount)
+        router.beforeDelivery = {
+            router.beforeDelivery = {}
+            vm.onBack()
+            vm.onBack()
         }
+        vm.onScanned("frame")
+        testScheduler.runCurrent()
+        assertEquals(0, router.backCount)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        assertTrue(router.forwardedRoutes.isEmpty())
+    }
 
     @Test
     fun leavingOrRelockingBeforeDeliveryPreservesTheUnsignedRound() = runTest {
@@ -313,6 +338,7 @@ class MigrationKeystoneScanVMTest {
     private class FakeNavigationRouter : NavigationRouter {
         var backCount = 0
             private set
+        val replacedRoutes = mutableListOf<Any>()
         val forwardedRoutes = mutableListOf<Any>()
 
         override fun forward(vararg routes: Any) {
@@ -331,6 +357,12 @@ class MigrationKeystoneScanVMTest {
 
         override fun backTo(route: KClass<*>) = Unit
 
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            gate?.await()
+            custom(block)
+        }
+
         var beforeDelivery: () -> Unit = {}
 
         override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
@@ -338,6 +370,7 @@ class MigrationKeystoneScanVMTest {
             val command = block(entry) as? NavigationCommand.FromEntry ?: return
             beforeDelivery()
             when (val result = command.resolve(entry)) {
+                is NavigationCommand.Replace -> replacedRoutes.addAll(result.routes)
                 is NavigationCommand.Forward -> forwardedRoutes.addAll(result.routes)
                 NavigationCommand.Back -> back()
                 else -> Unit

@@ -10,7 +10,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.deliverFromVisit
-import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwarePolicy
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
@@ -208,6 +208,8 @@ class MigrationKeystoneScanVM(
                 batchSignResponse = data,
             )
 
+        check(signed.transferSignedPczts.size == prepsForRound.size + transfersForRound.size)
+        check((signed.splitSignedPczt != null) == (splitForRound != null))
         val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
         val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
         val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
@@ -277,6 +279,14 @@ class MigrationKeystoneScanVM(
         val started = visit ?: return
         closing = started
         visit = null
-        navigationRouter.navigateFromVisit(started.entryId, { closing === started }) { NavigationCommand.Back }
+        val exit = navigationRouter.queueFromVisit(viewModelScope, started.entryId, { closing === started }) {
+            closing = null
+            NavigationCommand.Back
+        }
+        viewModelScope.launch {
+            exit.join()
+            // A timed-out exit permits a fresh attempt without reviving the old scan.
+            if (closing === started) beginVisit(started.entryId)
+        }
     }
 }
