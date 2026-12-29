@@ -100,7 +100,7 @@ class MigrationKeystoneScanVM(
                 showFailure(e)
             } finally {
                 isProcessing = handedOff
-                if (!handedOff && current() && lostOwner()) {
+                if (!handedOff && current() && lostOwner) {
                     failureSheet.value = MigrationTransferFailureState(
                         message = stringRes(DesignR.string.restartMigration_expired),
                         onRetry = null,
@@ -285,7 +285,7 @@ class MigrationKeystoneScanVM(
         }
     }
 
-    private fun lostOwner() = origin?.let { migrationWrites.currentAccount(it) == null } == true
+    private val lostOwner get() = origin?.let { migrationWrites.currentAccount(it) == null } == true
 
     fun onBack() {
         val started = visit ?: return
@@ -293,7 +293,7 @@ class MigrationKeystoneScanVM(
         visit = null
         val exit = navigationRouter.queueFromVisit(viewModelScope, started.entryId, { closing === started }) {
             closing = null
-            if (lostOwner()) NavigationCommand.BackToRoot else NavigationCommand.Back
+            if (lostOwner) NavigationCommand.BackToRoot else NavigationCommand.Back
         }
         viewModelScope.launch {
             exit.join()

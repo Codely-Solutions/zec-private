@@ -9559,7 +9559,7 @@ index 50c737dbd..04d482275 100644
 +        onPauseOrDispose { vm.endVisit() }
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
-index 2bf341dca..0475fe2d6 100644
+index 2bf341dca..e62b1fb3a 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -9629,7 +9629,7 @@ index 2bf341dca..0475fe2d6 100644
 +                showFailure(e)
 +            } finally {
 +                isProcessing = handedOff
-+                if (!handedOff && current() && lostOwner()) {
++                if (!handedOff && current() && lostOwner) {
 +                    failureSheet.value = MigrationTransferFailureState(
 +                        message = stringRes(DesignR.string.restartMigration_expired),
 +                        onRetry = null,
@@ -9981,7 +9981,7 @@ index 2bf341dca..0475fe2d6 100644
 +        }
 +    }
 +
-+    private fun lostOwner() = origin?.let { migrationWrites.currentAccount(it) == null } == true
++    private val lostOwner get() = origin?.let { migrationWrites.currentAccount(it) == null } == true
 +
 +    fun onBack() {
 +        val started = visit ?: return
@@ -9989,7 +9989,7 @@ index 2bf341dca..0475fe2d6 100644
 +        visit = null
 +        val exit = navigationRouter.queueFromVisit(viewModelScope, started.entryId, { closing === started }) {
 +            closing = null
-+            if (lostOwner()) NavigationCommand.BackToRoot else NavigationCommand.Back
++            if (lostOwner) NavigationCommand.BackToRoot else NavigationCommand.Back
 +        }
 +        viewModelScope.launch {
 +            exit.join()
