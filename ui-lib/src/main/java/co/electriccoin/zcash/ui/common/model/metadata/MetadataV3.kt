@@ -148,11 +148,14 @@ data class SwapMetadataV3(
     // Fresh exact-output reports can correct older clients' unverified Paid label.
     internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {
         // A parallel poll cannot resolve a disputed payout without a payment or refund.
-        if (payoutUnconfirmed && status == SwapStatus.PROCESSING) return !unconfirmed && !next.isSettlement
-        if (next.isSettlement || status?.isSettlement != true) return false
+        if (next.isSettlement) return false
         val uncheckedPayment = status == SwapStatus.SUCCESS && exactInput == false && !outputVerified
         val correction = next == SwapStatus.PROCESSING || next.isTerminal
-        return !uncheckedPayment || !correction || mode != SwapMode.EXACT_OUTPUT
+        return when {
+            payoutUnconfirmed && status == SwapStatus.PROCESSING -> !unconfirmed
+            status?.isSettlement == true -> !uncheckedPayment || !correction || mode != SwapMode.EXACT_OUTPUT
+            else -> false
+        }
     }
 }
 

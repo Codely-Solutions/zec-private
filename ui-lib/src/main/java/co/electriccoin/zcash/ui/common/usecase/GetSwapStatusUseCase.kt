@@ -99,7 +99,8 @@ class GetSwapStatusUseCase(
             if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
             // A concurrent commit may already have superseded this response.
             data.update {
-                val stale = it.status is UnconfirmedPayout && result !is UnconfirmedPayout && !result.status.isSettlement
+                val stale = it.status is UnconfirmedPayout &&
+                    result !is UnconfirmedPayout && !result.status.isSettlement
                 if (it.settled || stale) it else it.withReport(result)
             }
         }

@@ -51735,7 +51735,7 @@ index 000000000..3f33ebd02
 +    private fun SwapAsset.foundationId() = AssetId("mainnet:${blockchain.chainTicker}", assetId)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
-index 6e2aa5e3f..e08b39545 100644
+index 6e2aa5e3f..368fba688 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -51751,16 +51751,19 @@ index 6e2aa5e3f..e08b39545 100644
 +    val outputVerified: Boolean = false,
 +    val payoutUnconfirmed: Boolean = false,
 +    val fundingNotSubmitted: Boolean = false,
-@@ -135,0 +147,10 @@ data class SwapMetadataV3(
+@@ -135,0 +147,13 @@ data class SwapMetadataV3(
 +
 +    // Fresh exact-output reports can correct older clients' unverified Paid label.
 +    internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {
 +        // A parallel poll cannot resolve a disputed payout without a payment or refund.
-+        if (payoutUnconfirmed && status == SwapStatus.PROCESSING) return !unconfirmed && !next.isSettlement
-+        if (next.isSettlement || status?.isSettlement != true) return false
++        if (next.isSettlement) return false
 +        val uncheckedPayment = status == SwapStatus.SUCCESS && exactInput == false && !outputVerified
 +        val correction = next == SwapStatus.PROCESSING || next.isTerminal
-+        return !uncheckedPayment || !correction || mode != SwapMode.EXACT_OUTPUT
++        return when {
++            payoutUnconfirmed && status == SwapStatus.PROCESSING -> !unconfirmed
++            status?.isSettlement == true -> !uncheckedPayment || !correction || mode != SwapMode.EXACT_OUTPUT
++            else -> false
++        }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearAssetIdentity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearAssetIdentity.kt
 new file mode 100644
@@ -61109,7 +61112,7 @@ index 9174c2293..1b15f43d8 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..134b66c91 100644
+index a33c847ad..fc22fa86b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -61215,7 +61218,7 @@ index a33c847ad..134b66c91 100644
 +                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
 @@ -69 +73,0 @@ class GetSwapStatusUseCase(
 -                    delay(30.seconds)
-@@ -70,0 +75,29 @@ class GetSwapStatusUseCase(
+@@ -70,0 +75,30 @@ class GetSwapStatusUseCase(
 +                poll(tracked, data, wake)
 +            }
 +            observation.invokeOnCompletion {
@@ -61243,12 +61246,13 @@ index a33c847ad..134b66c91 100644
 +            if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
 +            // A concurrent commit may already have superseded this response.
 +            data.update {
-+                val stale = it.status is UnconfirmedPayout && result !is UnconfirmedPayout && !result.status.isSettlement
++                val stale = it.status is UnconfirmedPayout &&
++                    result !is UnconfirmedPayout && !result.status.isSettlement
 +                if (it.settled || stale) it else it.withReport(result)
-@@ -71,0 +105,2 @@ class GetSwapStatusUseCase(
+@@ -71,0 +106,2 @@ class GetSwapStatusUseCase(
 +        }
 +    }
-@@ -73 +108,20 @@ class GetSwapStatusUseCase(
+@@ -73 +109,20 @@ class GetSwapStatusUseCase(
 -            awaitClose()
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(
@@ -61270,15 +61274,15 @@ index a33c847ad..134b66c91 100644
 +        }
 +        if (!tracked.current()) {
 +            data.value = unavailable()
-@@ -74,0 +129 @@ class GetSwapStatusUseCase(
+@@ -74,0 +130 @@ class GetSwapStatusUseCase(
 +    }
-@@ -80,0 +136,5 @@ data class SwapQuoteStatusData(
+@@ -80,0 +137,5 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
 +    // Equal provider replies should emit once when the one-hour notice changes.
 +    private val noticeAtPoll: ProcessingNotice? = null,
 +    internal val payoutRetry: ReloadHandle? = null,
-@@ -81,0 +142,25 @@ data class SwapQuoteStatusData(
+@@ -81,0 +143,25 @@ data class SwapQuoteStatusData(
 +    val recipientAddress: String?
 +        get() {
 +            val address = status?.destinationAddress?.address ?: return null
