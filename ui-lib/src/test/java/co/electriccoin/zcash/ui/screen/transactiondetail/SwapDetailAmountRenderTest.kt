@@ -129,13 +129,26 @@ class SwapDetailAmountRenderTest {
         compose.runOnIdle { check(clicked) }
     }
 
+    @Test
+    fun refundIsVisibleBeforeExpandingLinkedPaymentDetails() {
+        swap(null, refund = "0.01234 ZEC")
+        compose.onNodeWithText("0.01234 ZEC").assertIsDisplayed()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("0.01234 ZEC").assertIsDisplayed()
+    }
+
     private fun swap(
         deposit: String?,
         label: String? = null,
+        refund: String? = null,
         diagnostics: co.electriccoin.zcash.ui.design.component.ButtonState? = null,
     ) {
         val state = SendSwapState(
-            status = co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING,
+            status = if (refund != null) {
+                co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
+            } else {
+                co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
+            },
             diagnostics = diagnostics,
             pendingLabel = label?.let { stringRes(it) },
             message = null,
@@ -144,7 +157,7 @@ class SwapDetailAmountRenderTest {
             totalFees = null,
             recipientAddress = null,
             transactionId = stringRes("synthetic ID"),
-            refundedAmount = null,
+            refundedAmount = refund?.let { stringRes(it) },
             onTransactionIdClick = {},
             onRecipientAddressClick = null,
             maxSlippage = null,

@@ -38,8 +38,8 @@ class ObserveKeepScreenOnSyncSessionUseCase(
                         syncingSeenOn = synchronizer
                     }
 
-                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer && isSessionActive == true -> {
-                        clearCurrentSession(synchronizer)
+                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer -> {
+                        if (isSessionActive == true) clearCurrentSession(synchronizer)
                     }
                 }
             }

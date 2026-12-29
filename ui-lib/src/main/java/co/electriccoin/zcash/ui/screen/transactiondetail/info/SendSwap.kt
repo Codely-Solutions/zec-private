@@ -51,10 +51,11 @@ fun SendSwap(
         modifier = modifier
     ) {
         var isExpanded by rememberSaveable { mutableStateOf(false) }
-        ZashiSwapQuoteHeader(
-            state = state.quoteHeader
-        )
-        Spacer(20.dp)
+        val refunded = state.status == SwapStatus.REFUNDED
+        if (!refunded) {
+            ZashiSwapQuoteHeader(state = state.quoteHeader)
+            Spacer(20.dp)
+        }
         TransactionDetailRowHeader(
             title = stringRes(R.string.transactionHistory_details),
             isExpanded = isExpanded,
@@ -73,6 +74,19 @@ fun SendSwap(
                         pendingLabel = state.pendingLabel,
                     )
             )
+            if (state.refundedAmount != null || refunded) {
+                ZashiHorizontalDivider(thickness = 2.dp)
+                TransactionDetailInfoRow(
+                    selectableValue = state.refundedAmount != null,
+                    stacked = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    state = TransactionDetailInfoRowState(
+                        title = stringRes(R.string.swapAndPay_refundedAmount),
+                        message = (state.refundedAmount
+                            ?: stringRes(R.string.private_swap_status_unavailable)).withStyle(),
+                    )
+                )
+            }
             if (state.depositAddress != null) {
                 ZashiHorizontalDivider(thickness = 2.dp)
                 TransactionDetailInfoRow(
@@ -91,20 +105,10 @@ fun SendSwap(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
-                    SwapTransactionIds(links)
-                    if (state.refundedAmount != null) {
-                        ZashiHorizontalDivider(thickness = 2.dp)
-                        TransactionDetailInfoRow(
-                            selectableValue = true,
-                            stacked = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            state =
-                                TransactionDetailInfoRowState(
-                                    title = stringRes(R.string.swapAndPay_refundedAmount),
-                                    message = state.refundedAmount.withStyle(),
-                                )
-                        )
+                    if (refunded && state.quoteHeader.from != null) {
+                        ZashiSwapQuoteHeader(state = state.quoteHeader)
                     }
+                    SwapTransactionIds(links)
                     if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
                         TransactionDetailInfoRow(
