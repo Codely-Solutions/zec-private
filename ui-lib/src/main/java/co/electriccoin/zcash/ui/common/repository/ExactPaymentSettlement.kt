@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import java.security.MessageDigest
 
 internal fun paymentRecipientHash(address: String): String =
@@ -43,7 +44,5 @@ private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): S
     if (received != null && received >= target) return this
     require(received != null || refundedFormatted?.signum() == 1) { "Payment amount unconfirmed" }
     // Keep polling for the missing payment or a refund without announcing success.
-    return object : SwapQuoteStatus by this {
-        override val status = SwapStatus.PROCESSING
-    }
+    return UnconfirmedPayout(this)
 }

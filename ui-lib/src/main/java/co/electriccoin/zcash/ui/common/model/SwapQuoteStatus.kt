@@ -35,6 +35,11 @@ interface SwapQuoteStatus {
     val refundedFormatted: BigDecimal?
 }
 
+/** A provider success that did not confirm the approved payout. Continue polling. */
+internal class UnconfirmedPayout(report: SwapQuoteStatus) : SwapQuoteStatus by report {
+    override val status = SwapStatus.PROCESSING
+}
+
 enum class ProcessingNotice(val diagnostics: Boolean) {
     RECENT(false), UNKNOWN(false), DIAGNOSTICS_ONLY(true), NO_UPDATE(true)
 }

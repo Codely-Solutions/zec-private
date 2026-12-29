@@ -19,7 +19,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
-        "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown",
+        "incoming-underpaid", "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown",
         "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
     )
@@ -30,7 +30,8 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val providerFailure = screen == "incoming-provider-failure" || withIds
     val outgoing = screen.startsWith("outgoing-")
     val short = screen == "incoming-short" || screen == "incoming-hidden"
-    val canRefresh = short || providerFailure
+    val underpaid = screen == "incoming-underpaid"
+    val canRefresh = short || providerFailure || underpaid
     val failedRefresh = screen == "incoming-failed-refresh"
     val completed = screen == "incoming-saved-completed"
     val empty = TransactionDetailInfoRowState(stringRes(""), message = null)
@@ -42,6 +43,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 transactionHeader = TransactionDetailHeaderState(
                     title = stringRes(
                         when {
+                            underpaid -> R.string.swapToZec_swapProcessing
                             refund -> R.string.swapStatus_swapRefunded
                             outgoing || providerFailure -> R.string.swapAndPay_failedTitle
                             completed -> R.string.private_swap_saved_output
@@ -74,6 +76,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 status = TransactionDetailSwapStatusRowState(
                     title = stringRes(if (providerFailure) R.string.swapAndPay_status else R.string.private_swap_saved_status),
                     status = when {
+                        underpaid -> SwapStatus.PROCESSING
                         refund -> SwapStatus.REFUNDED
                         outgoing || providerFailure -> SwapStatus.FAILED
                         short || failedRefresh -> SwapStatus.INCOMPLETE_DEPOSIT
@@ -103,7 +106,9 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     stringRes(if (withIds) R.string.private_swap_provider_update else R.string.private_swap_saved_update),
                     stringRes("20 November 2026, 12:00").withStyle()
                 ),
-                message = if (providerFailure) {
+                message = if (underpaid) {
+                    co.electriccoin.zcash.ui.common.mapper.unconfirmedPayout()
+                } else if (providerFailure) {
                     co.electriccoin.zcash.ui.design.component.ZashiMessageState(
                         title = stringRes(R.string.swapAndPay_failedTitle),
                         text = co.electriccoin.zcash.ui.design.util.styledStringResource(R.string.swapAndPay_failedMsg),

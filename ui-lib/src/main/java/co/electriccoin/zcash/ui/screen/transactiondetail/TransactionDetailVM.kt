@@ -397,7 +397,7 @@ class TransactionDetailVM(
             it.depositAddress == data.transaction.recipient &&
                 (live == null || live.depositAddress.address == it.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(live?.status ?: saved.status) {
+        return getSwapMessage.savedButton(saved.status, live) {
             onContactSupport(data, saved.depositAddress)
         }
     }
@@ -406,7 +406,7 @@ class TransactionDetailVM(
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (getSwapMessage.canRefresh(data.swap?.status?.status) ||
+        if (getSwapMessage.canRefreshReport(data.swap?.status) ||
             data.swap?.hasIdleRefund(data.transaction.recipient) == true
         ) {
             return ButtonState(

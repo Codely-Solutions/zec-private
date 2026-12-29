@@ -9,6 +9,8 @@ import io.mockk.every
 import io.mockk.mockk
 import java.math.BigDecimal
 import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -30,7 +32,13 @@ class ExactPaymentSettlementTest {
             }
             assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
             every { report.executedAmountOut } returns BigDecimal("0.96999999")
-            assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
+            val short = saved.verifySettlement(report)
+            assertEquals(SwapStatus.PROCESSING, short.status)
+            val mapper = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper()
+            assertTrue(mapper.canRefreshReport(short))
+            assertNotNull(mapper.getMessage(short))
+            assertNotNull(mapper.getButton(short) {})
+            assertNotNull(mapper.savedButton(SwapStatus.PENDING, short) {})
             every { report.executedAmountOut } returns BigDecimal("0.9700")
             assertEquals(SwapStatus.SUCCESS, saved.verifySettlement(report).status)
             every { report.mode } returns SwapMode.EXACT_OUTPUT
@@ -63,7 +71,7 @@ class ExactPaymentSettlementTest {
         every { report.statusUpdatedAt } returns recent
         val partial = saved.verifySettlement(report)
         assertEquals(recent, partial.statusUpdatedAt)
-        assertEquals(null, co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(partial))
+        assertNotNull(co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(partial))
         assertEquals(SwapStatus.PROCESSING, partial.status)
         assertEquals(BigDecimal("0.1"), partial.refundedFormatted)
         every { report.quotedAmountOut } returns BigDecimal("1.5")

@@ -105,7 +105,7 @@ class SwapDetailVM(
                         } else null
                     },
                     refresh = if (swapData.error == null &&
-                        (getSwapMessage.canRefresh(swapData.status?.status) ||
+                        (getSwapMessage.canRefreshReport(swapData.status) ||
                             swapData.data.hasIdleRefund(args.depositAddress))
                     ) {
                         ButtonState(
@@ -225,7 +225,7 @@ class SwapDetailVM(
                 it.depositAddress == args.depositAddress &&
                 (live == null || live.depositAddress.address == args.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(live?.status ?: saved.status, supportAction())
+        return getSwapMessage.savedButton(saved.status, live, supportAction())
     }
 
     private fun createPrimaryButtonState(
@@ -235,7 +235,7 @@ class SwapDetailVM(
         if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
             return ButtonState(
                 text = stringRes(
-                    if (getSwapMessage.canRefresh(swapData.status?.status)) {
+                    if (getSwapMessage.canRefreshReport(swapData.status)) {
                         R.string.private_refresh_swap
                     } else {
                         co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain

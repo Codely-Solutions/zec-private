@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 import co.electriccoin.zcash.ui.common.model.processingNotice
 
@@ -52,7 +53,9 @@ class SwapSupportMapper {
             }
 
             SwapStatus.PROCESSING -> {
-                if (!refreshFailed && quoteStatus.processingNotice() == ProcessingNotice.NO_UPDATE) {
+                if (quoteStatus is UnconfirmedPayout) {
+                    unconfirmedPayout()
+                } else if (!refreshFailed && quoteStatus.processingNotice() == ProcessingNotice.NO_UPDATE) {
                     ZashiMessageState(
                         title = stringRes(R.string.swapToZec_swapProcessing),
                         text = styledStringResource(R.string.swapAndPay_processingMsg),
@@ -71,14 +74,17 @@ class SwapSupportMapper {
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
         quoteStatus?.let {
             // Missing update times must not remove access to diagnostics for older swaps.
-            val eligible = canRefresh(it.status) || it.processingNotice()?.diagnostics == true
+            val eligible = canRefreshReport(it) || it.processingNotice()?.diagnostics == true
             if (eligible) supportButton(onSupportClicked) else null
         }
 
-    fun savedButton(status: SwapStatus, onSupportClicked: () -> Unit): ButtonState? =
-        if (canRefresh(status)) supportButton(onSupportClicked) else null
+    fun savedButton(saved: SwapStatus, live: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
+        if (live is UnconfirmedPayout || canRefresh(live?.status ?: saved)) supportButton(onSupportClicked) else null
 
-    internal fun canRefresh(status: SwapStatus?) =
+    internal fun canRefreshReport(report: SwapQuoteStatus?) =
+        report is UnconfirmedPayout || canRefresh(report?.status)
+
+    private fun canRefresh(status: SwapStatus?) =
         when (status) {
             SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
             SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
@@ -130,3 +136,10 @@ class SwapSupportMapper {
         )
     }
 }
+
+internal fun unconfirmedPayout() =
+    ZashiMessageState(
+        title = stringRes(R.string.private_payout_unconfirmed),
+        text = styledStringResource(R.string.private_payout_unconfirmed_detail),
+        type = ZashiMessageState.Type.WARNING,
+    )
