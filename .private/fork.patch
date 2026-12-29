@@ -127631,10 +127631,10 @@ index 000000000..2f1230207
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
 new file mode 100644
-index 000000000..edbabefdf
+index 000000000..8309f5b86
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,208 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import androidx.compose.material3.Text
@@ -127700,7 +127700,8 @@ index 000000000..edbabefdf
 +
 +    @Test
 +    fun uncertainShieldingAsksForAnActivityCheckWithoutDeclaringFailure() {
-+        val result = SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
++        val result =
++            SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
 +        val dialog = state(ErrorArgs.ShieldingError(result) { true })
 +        compose.setContent { ZcashTheme { DialogView(dialog) } }
 +        compose.onNodeWithText("Shielding status").assertIsDisplayed()

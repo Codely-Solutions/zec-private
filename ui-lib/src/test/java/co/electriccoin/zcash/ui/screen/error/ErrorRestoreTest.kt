@@ -63,7 +63,8 @@ class ErrorRestoreTest {
 
     @Test
     fun uncertainShieldingAsksForAnActivityCheckWithoutDeclaringFailure() {
-        val result = SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
+        val result =
+            SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
         val dialog = state(ErrorArgs.ShieldingError(result) { true })
         compose.setContent { ZcashTheme { DialogView(dialog) } }
         compose.onNodeWithText("Shielding status").assertIsDisplayed()

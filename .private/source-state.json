@@ -3054,7 +3054,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt": "6727ea0fcf8368e2c4fe73915fae4668600f0636a2b14a56325ac28b15696af4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountViewTest.kt": "42b6a2e1472b53f99c3d4a93ddd79e508ef81d887fc53929bf0d847cfb67fac5",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorEntryTest.kt": "1cb6abcd475594ffda306b34472cd347383f01ed7235c5d23d5508af0a228522",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt": "d20f05d027b83307444933dfd98a4c4b49f438079a998831be82cd7b97a74948",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt": "4525e5326b29603854d1f75599e37eec5537c996726c204d973d6eb1bc608dbe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt": "c8da775f7b2bc57f0921acced9a5d8212e765d5e5413e4076065b1c10fa3bfe6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ViewOnlyErrorCopyTest.kt": "24054fbea5caaf5258720a552d3d3f88fb90279f37e9be8f4e8d149f9615feb2",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyChoiceTest.kt": "6d956835fc4dc2870a232e3673329408de8ab30b01dd725af808f1a05a3c1ed5",
