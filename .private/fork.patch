@@ -61112,7 +61112,7 @@ index 9174c2293..1b15f43d8 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..fc22fa86b 100644
+index a33c847ad..1a4adf999 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -61218,13 +61218,13 @@ index a33c847ad..fc22fa86b 100644
 +                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
 @@ -69 +73,0 @@ class GetSwapStatusUseCase(
 -                    delay(30.seconds)
-@@ -70,0 +75,30 @@ class GetSwapStatusUseCase(
+@@ -70,0 +75,5 @@ class GetSwapStatusUseCase(
 +                poll(tracked, data, wake)
 +            }
 +            observation.invokeOnCompletion {
 +                wake.close()
 +                detach()
-+            }
+@@ -71,0 +81,9 @@ class GetSwapStatusUseCase(
 +            // A terminal report stops polling, but its addresses are still on screen.
 +            tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
 +                observation.cancel()
@@ -61234,7 +61234,8 @@ index a33c847ad..fc22fa86b 100644
 +
 +    private fun unavailable() =
 +        SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
-+
+@@ -73 +91,42 @@ class GetSwapStatusUseCase(
+-            awaitClose()
 +    private suspend fun pollOnce(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
 +        if (data.value.settled) return
 +        val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
@@ -61249,11 +61250,10 @@ index a33c847ad..fc22fa86b 100644
 +                val stale = it.status is UnconfirmedPayout &&
 +                    result !is UnconfirmedPayout && !result.status.isSettlement
 +                if (it.settled || stale) it else it.withReport(result)
-@@ -71,0 +106,2 @@ class GetSwapStatusUseCase(
++            }
 +        }
 +    }
-@@ -73 +109,20 @@ class GetSwapStatusUseCase(
--            awaitClose()
++
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(
 +        tracked: TrackedSwap,
@@ -61269,20 +61269,24 @@ index a33c847ad..fc22fa86b 100644
 +                if (!tracked.current()) break
 +                data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
 +            }
-+            if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
++            if (!tracked.current()) break
++            // An overlapping observer can replace a failure or expiry with a payout warning.
++            if (data.value.status?.status?.isTerminal == true) {
++                data.first { it.status is UnconfirmedPayout }
++            }
 +            withTimeoutOrNull(30.seconds) { wake.receive() }
 +        }
 +        if (!tracked.current()) {
 +            data.value = unavailable()
-@@ -74,0 +130 @@ class GetSwapStatusUseCase(
+@@ -74,0 +134 @@ class GetSwapStatusUseCase(
 +    }
-@@ -80,0 +137,5 @@ data class SwapQuoteStatusData(
+@@ -80,0 +141,5 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
 +    // Equal provider replies should emit once when the one-hour notice changes.
 +    private val noticeAtPoll: ProcessingNotice? = null,
 +    internal val payoutRetry: ReloadHandle? = null,
-@@ -81,0 +143,25 @@ data class SwapQuoteStatusData(
+@@ -81,0 +147,25 @@ data class SwapQuoteStatusData(
 +    val recipientAddress: String?
 +        get() {
 +            val address = status?.destinationAddress?.address ?: return null
@@ -67322,17 +67326,32 @@ index 3e12c9c99..75f555334 100644
 +
 +private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
-index 5c0129d9c..e59d2e0e8 100644
+index 5c0129d9c..98a91430d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 @@ -4,0 +5 @@ import android.app.Application
 +import android.app.KeyguardManager
-@@ -17,0 +19 @@ import co.electriccoin.zcash.ui.R
+@@ -12 +12,0 @@ import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -19,0 +22 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -19,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.permitsUnsecuredDeviceAccess
-@@ -21,0 +25 @@ import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
+@@ -21,0 +24,7 @@ import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
++import java.io.IOException
++import java.util.concurrent.Executor
++import kotlin.time.Duration
++import kotlin.time.Duration.Companion.milliseconds
++import kotlin.time.Duration.Companion.minutes
++import kotlinx.coroutines.CoroutineScope
+@@ -26 +34,0 @@ import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
+@@ -33,4 +40,0 @@ import kotlinx.coroutines.launch
+-import java.util.concurrent.Executor
+-import kotlin.time.Duration
+-import kotlin.time.Duration.Companion.milliseconds
+-import kotlin.time.Duration.Companion.minutes
 @@ -38,0 +43 @@ private const val DEFAULT_INITIAL_DELAY = 0
 +private val SHORT_TIMEOUT = 1.minutes.inWholeMilliseconds
 @@ -47 +52,3 @@ class AuthenticationViewModel(
@@ -67350,6 +67369,9 @@ index 5c0129d9c..e59d2e0e8 100644
 +    init {
 +        appAccessSession.lock()
 +    }
+@@ -100 +111 @@ class AuthenticationViewModel(
+-        booleanStateFlow(StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
++        standardPreferenceProvider.observeFlag(viewModelScope, StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
 @@ -110 +121,6 @@ class AuthenticationViewModel(
 -        ) { required: Boolean, state: AuthenticationUIState, secretState: SecretState ->
 +            showWelcomeAnimation,
@@ -67402,19 +67424,27 @@ index 5c0129d9c..e59d2e0e8 100644
 +        resetAuthenticationResult()
 +        resetAppAccessResult()
 +        authFailed.value = false
-@@ -145,0 +177,11 @@ class AuthenticationViewModel(
+@@ -145,0 +177,19 @@ class AuthenticationViewModel(
 +        appAccessSession.lock()
 +    }
 +
-+    internal val shortLock = flow<Boolean?> {
-+        emitAll(StandardPreferenceKeys.SHORT_APP_LOCK.observe(standardPreferenceProvider()))
-+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
++    internal val shortLock =
++        standardPreferenceProvider.observeFlag(viewModelScope, StandardPreferenceKeys.SHORT_APP_LOCK)
++    internal val lockSaveFailed = MutableStateFlow(false)
 +
 +    internal fun setShortLock(enabled: Boolean) {
 +        viewModelScope.launch {
-+            StandardPreferenceKeys.SHORT_APP_LOCK.putValue(standardPreferenceProvider(), enabled)
++            lockSaveFailed.value = try {
++                standardPreferenceProvider().putStringWithRollback(
++                    StandardPreferenceKeys.SHORT_APP_LOCK.key,
++                    enabled.toString(),
++                )
++                false
++            } catch (_: IOException) {
++                true
++            }
 +        }
-@@ -152,2 +194,8 @@ class AuthenticationViewModel(
+@@ -152,2 +202,8 @@ class AuthenticationViewModel(
 -
 -        if ((getMonotonicTime() - latestAppBackgroundedElapsedRealtimeMillis) > AUTHENTICATE_TIMEOUT) {
 +        this.latestAppBackgroundedElapsedRealtimeMillis = null
@@ -67425,40 +67455,40 @@ index 5c0129d9c..e59d2e0e8 100644
 +            isAppAccessAuthenticationRequired.value != false &&
 +            !versionInfo.isRunningUnderTestService
 +        ) {
-@@ -167,0 +216,2 @@ class AuthenticationViewModel(
+@@ -167,0 +224,2 @@ class AuthenticationViewModel(
 +    internal val appAccessResult = MutableStateFlow<AuthenticationResult>(AuthenticationResult.None)
 +
-@@ -171,0 +222,4 @@ class AuthenticationViewModel(
+@@ -171,0 +230,4 @@ class AuthenticationViewModel(
 +    internal fun resetAppAccessResult() {
 +        appAccessResult.value = AuthenticationResult.None
 +    }
 +
-@@ -176,0 +231,6 @@ class AuthenticationViewModel(
+@@ -176,0 +239,6 @@ class AuthenticationViewModel(
 +        val attempt = ++authenticationAttempt
 +        val resultFlow =
 +            when (useCase) {
 +                AuthenticationUseCase.AppAccess -> appAccessResult
 +                AuthenticationUseCase.SendFunds -> authenticationResult
 +            }
-@@ -191 +251 @@ class AuthenticationViewModel(
+@@ -191 +259 @@ class AuthenticationViewModel(
 -        biometricPrompt =
 +        val prompt =
-@@ -209,0 +270 @@ class AuthenticationViewModel(
+@@ -209,0 +278 @@ class AuthenticationViewModel(
 +                        if (attempt != authenticationAttempt) return
-@@ -249 +310 @@ class AuthenticationViewModel(
+@@ -249 +318 @@ class AuthenticationViewModel(
 -                                authenticationResult.value =
 +                                resultFlow.value =
-@@ -258,5 +319 @@ class AuthenticationViewModel(
+@@ -258,5 +327 @@ class AuthenticationViewModel(
 -                                authenticationResult.value = AuthenticationResult.Canceled
 -                                // The following values are just for testing purposes, so we can easier reproduce other
 -                                // non-success results obtained from [BiometricPrompt]
 -                                // = AuthenticationResult.Failed
 -                                // = AuthenticationResult.Error(errorCode, errorString.toString())
 +                                resultFlow.value = AuthenticationResult.Canceled
-@@ -269 +326 @@ class AuthenticationViewModel(
+@@ -269 +334 @@ class AuthenticationViewModel(
 -                                authenticationResult.value = AuthenticationResult.Canceled
 +                                resultFlow.value = AuthenticationResult.Canceled
-@@ -276,3 +333,14 @@ class AuthenticationViewModel(
+@@ -276,3 +341,14 @@ class AuthenticationViewModel(
 -                                // Allow unauthenticated access if no authentication method is available on the device
 -                                // These 2 errors can come for a different Android SDK versions, but they mean the same
 -                                authenticationResult.value = AuthenticationResult.Success
@@ -67476,23 +67506,41 @@ index 5c0129d9c..e59d2e0e8 100644
 +
 +                            else -> {
 +                                resultFlow.value = AuthenticationResult.Error(errorCode, errorString.toString())
-@@ -293,0 +362 @@ class AuthenticationViewModel(
+@@ -293,0 +370 @@ class AuthenticationViewModel(
 +                        if (attempt != authenticationAttempt) return
-@@ -295 +364 @@ class AuthenticationViewModel(
+@@ -295 +372 @@ class AuthenticationViewModel(
 -                        authenticationResult.value = AuthenticationResult.Success
 +                        resultFlow.value = AuthenticationResult.Success
-@@ -303,0 +373 @@ class AuthenticationViewModel(
+@@ -303,0 +381 @@ class AuthenticationViewModel(
 +                        if (attempt != authenticationAttempt) return
-@@ -305 +375 @@ class AuthenticationViewModel(
+@@ -305 +383 @@ class AuthenticationViewModel(
 -                        authenticationResult.value = AuthenticationResult.Failed
 +                        resultFlow.value = AuthenticationResult.Failed
-@@ -310 +380,2 @@ class AuthenticationViewModel(
+@@ -310 +388,2 @@ class AuthenticationViewModel(
 -        promptInfo =
 +        biometricPrompt = prompt
 +        val promptInfo =
-@@ -343 +414 @@ class AuthenticationViewModel(
+@@ -343 +422 @@ class AuthenticationViewModel(
 -            biometricPrompt.authenticate(promptInfo)
 +            if (attempt == authenticationAttempt) prompt.authenticate(promptInfo)
+@@ -411,9 +489,0 @@ class AuthenticationViewModel(
+-
+-    private fun booleanStateFlow(default: BooleanPreferenceDefault): StateFlow<Boolean?> =
+-        flow<Boolean?> {
+-            emitAll(default.observe(standardPreferenceProvider()))
+-        }.stateIn(
+-            viewModelScope,
+-            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-            null
+-        )
+@@ -421,0 +492,7 @@ class AuthenticationViewModel(
++private fun StandardPreferenceProvider.observeFlag(
++    scope: CoroutineScope,
++    default: BooleanPreferenceDefault,
++): StateFlow<Boolean?> = flow<Boolean?> {
++    emitAll(default.observe(invoke()))
++}.stateIn(scope, SharingStarted.Eagerly, null)
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/WalletViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/WalletViewModel.kt
 index 7e103c534..d26918058 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/WalletViewModel.kt
@@ -69144,6 +69192,28 @@ index 62bb9482a..076c1113d 100644
 +        it.sdkAccount.accountUuid == displayed.sdkAccount.accountUuid &&
 +            it.unifiedAddress == displayed.unifiedAddress
 +    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsArgs.kt
+similarity index 56%
+rename from ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
+rename to ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsArgs.kt
+index 49ebde691..103255ff1 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsArgs.kt
+@@ -1,2 +0,0 @@
+-@file:Suppress("ktlint:standard:filename")
+-
+@@ -7,0 +6,2 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.di.koinActivityViewModel
++import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationViewModel
+@@ -16 +16,7 @@ internal fun AdvancedSettingsScreen() {
+-    AdvancedSettings(state = state)
++    val auth = koinActivityViewModel<AuthenticationViewModel>()
++    AdvancedSettings(
++        state = state,
++        shortLock = auth.shortLock.collectAsStateWithLifecycle().value,
++        onShortLock = auth::setShortLock,
++        saveFailed = auth.lockSaveFailed.collectAsStateWithLifecycle().value,
++    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 index 0da7f0d5e..e899113f5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
@@ -69167,7 +69237,7 @@ index 0da7f0d5e..e899113f5 100644
 -    private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
 +    private fun onExportPrivateDataClick() = navigationRouter.forward(NavigationTargets.EXPORT_PRIVATE_DATA)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt
-index 5debe7da6..cab83e112 100644
+index 5debe7da6..f8e23b448 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt
 @@ -31,0 +32 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -69176,12 +69246,13 @@ index 5debe7da6..cab83e112 100644
 +import co.electriccoin.zcash.ui.design.component.ZashiCheckbox
 @@ -47 +48,0 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 -import co.electriccoin.zcash.ui.design.util.getValue
-@@ -57,0 +59,2 @@ fun AdvancedSettings(
+@@ -57,0 +59,3 @@ fun AdvancedSettings(
 +    shortLock: Boolean? = null,
 +    onShortLock: (Boolean) -> Unit = {},
-@@ -94 +96,0 @@ fun AdvancedSettings(
++    saveFailed: Boolean = false,
+@@ -94 +97,0 @@ fun AdvancedSettings(
 -                                        contentDescription = item.title.getValue()
-@@ -105,0 +108,12 @@ fun AdvancedSettings(
+@@ -105,0 +109,19 @@ fun AdvancedSettings(
 +                if (shortLock != null) {
 +                    ZashiCheckbox(
 +                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -69192,23 +69263,15 @@ index 5debe7da6..cab83e112 100644
 +                            onClick = { onShortLock(!shortLock) },
 +                        )
 +                    )
++                    if (saveFailed) {
++                        Text(
++                            text = stringResource(R.string.short_lock_error),
++                            modifier = Modifier.padding(horizontal = 24.dp),
++                            color = ZashiColors.Text.textPrimary,
++                        )
++                    }
 +                    Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
 +                }
-diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
-index 49ebde691..77c031093 100644
---- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
-@@ -7,0 +8,2 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
-+import co.electriccoin.zcash.di.koinActivityViewModel
-+import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationViewModel
-@@ -16 +18,6 @@ internal fun AdvancedSettingsScreen() {
--    AdvancedSettings(state = state)
-+    val auth = koinActivityViewModel<AuthenticationViewModel>()
-+    AdvancedSettings(
-+        state = state,
-+        shortLock = auth.shortLock.collectAsStateWithLifecycle().value,
-+        onShortLock = auth::setShortLock,
-+    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/debug/DebugVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/debug/DebugVM.kt
 index bb58ef2f9..59f8a36d9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/debug/DebugVM.kt
@@ -97192,13 +97255,14 @@ index 000000000..ba82deed2
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml
 new file mode 100644
-index 000000000..ecaaef760
+index 000000000..3f788506a
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +<resources>
 +    <string name="short_lock_title">Bloquear tras 1 minuto fuera de la app</string>
 +    <string name="short_lock_detail">Al volver, tendrás que desbloquear la cartera después de 1 minuto en vez de 15. Requiere bloqueo de pantalla en el teléfono.</string>
++    <string name="short_lock_error">No se pudo guardar el ajuste de bloqueo. Inténtalo de nuevo.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_swap_review.xml b/ui-lib/src/main/res/ui/common/values-es/private_swap_review.xml
 new file mode 100644
@@ -97410,13 +97474,14 @@ index 000000000..4c1712d05
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values/private_short_lock.xml
 new file mode 100644
-index 000000000..61ebb98ff
+index 000000000..d12978e14
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/private_short_lock.xml
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,5 @@
 +<resources>
 +    <string name="short_lock_title">Lock after 1 minute away</string>
 +    <string name="short_lock_detail">Ask me to unlock the wallet when I return after 1 minute instead of 15. Requires a phone screen lock.</string>
++    <string name="short_lock_error">Couldn’t save the lock setting. Try again.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
 new file mode 100644
@@ -115371,7 +115436,7 @@ index 37c42dc16..63c7ecede 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
-index 40bfe60a6..84391c26d 100644
+index 40bfe60a6..3fd72d3bf 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -115468,7 +115533,7 @@ index 40bfe60a6..84391c26d 100644
 @@ -93 +148 @@ class GetSwapStatusUseCaseTest {
 -                    coEvery { getSwapMetadata("deposit") } returns null
 +                    coEvery { trackedSwap("deposit") } returns null
-@@ -103 +158,139 @@ class GetSwapStatusUseCaseTest {
+@@ -103 +158,258 @@ class GetSwapStatusUseCaseTest {
 -            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
 +        }
@@ -115558,35 +115623,41 @@ index 40bfe60a6..84391c26d 100644
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
-+    fun activityWarningWakesAnOpenPendingReceiptOnManualRefresh() = runTest {
-+        val saved = mockk<TransactionSwapMetadata>()
-+        val tracked = tracked(saved)
-+        val metadata = mockk<MetadataRepository>(relaxed = true) {
-+            coEvery { trackedSwap("deposit") } returns tracked
++    fun activityWarningRestoresRefreshAcrossPendingFailedAndExpiredReceipts() = runTest {
++        for (outcome in listOf(SwapStatus.PENDING, SwapStatus.FAILED, SwapStatus.EXPIRED)) {
++            val saved = mockk<TransactionSwapMetadata>()
++            val tracked = tracked(saved)
++            val metadata = mockk<MetadataRepository>(relaxed = true) {
++                coEvery { trackedSwap("deposit") } returns tracked
++            }
++            val initial = swapStatusResult(swapStatus = outcome)
++            val refund = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
++            val remote = mockk<SwapRepository> {
++                coEvery { checkSwapStatus(saved) } returns initial andThenThrows
++                    IllegalStateException("offline") andThen refund
++            }
++            val states = mutableListOf<SwapQuoteStatusData>()
++            backgroundScope.launch {
++                GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
++            }
++            runCurrent()
++            assertEquals(initial, states.last().status)
++            if (outcome.isTerminal) {
++                advanceTimeBy(30_001)
++                coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
++            }
++            val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult())
++            tracked.settlements.publish(tracked, warning, null)
++            runCurrent()
++            checkNotNull(states.last().payoutRetry).requestReload()
++            runCurrent()
++            assertEquals(warning, states.last().status)
++            checkNotNull(states.last().error)
++            checkNotNull(states.last().payoutRetry).requestReload()
++            runCurrent()
++            assertEquals(refund, states.last().status)
++            assertNull(states.last().payoutRetry)
 +        }
-+        val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
-+        val refund = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
-+        val remote = mockk<SwapRepository> {
-+            coEvery { checkSwapStatus(saved) } returns pending andThenThrows
-+                IllegalStateException("offline") andThen refund
-+        }
-+        val states = mutableListOf<SwapQuoteStatusData>()
-+        backgroundScope.launch {
-+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
-+        }
-+        runCurrent()
-+        assertEquals(pending, states.last().status)
-+        val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult())
-+        tracked.settlements.publish(tracked, warning, null)
-+        runCurrent()
-+        checkNotNull(states.last().payoutRetry).requestReload()
-+        runCurrent()
-+        assertEquals(warning, states.last().status)
-+        checkNotNull(states.last().error)
-+        checkNotNull(states.last().payoutRetry).requestReload()
-+        runCurrent()
-+        assertEquals(refund, states.last().status)
-+        assertNull(states.last().payoutRetry)
 +    }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
@@ -115609,7 +115680,7 @@ index 40bfe60a6..84391c26d 100644
 +        val states = mutableListOf<SwapQuoteStatusData>()
 +        backgroundScope.launch {
 +            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
-@@ -104,0 +298,162 @@ class GetSwapStatusUseCaseTest {
++        }
 +        runCurrent()
 +        updates.emit(saved)
 +        runCurrent()
@@ -115722,7 +115793,7 @@ index 40bfe60a6..84391c26d 100644
 +                assertFalse(admission.permits())
 +                remote
 +            }
-+        }
+@@ -104,0 +417,49 @@ class GetSwapStatusUseCaseTest {
 +        // A lost account must clear immediately, without waiting for the next 30-second poll.
 +        val result = kotlinx.coroutines.withTimeout(1_000) { GetSwapStatusUseCase(metadata, swaps)("deposit") }
 +        assertNull(result.status)
@@ -115772,9 +115843,9 @@ index 40bfe60a6..84391c26d 100644
 +        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
 +        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
 +    }
-@@ -113,0 +469 @@ class GetSwapStatusUseCaseTest {
+@@ -113,0 +475 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
-@@ -114,0 +471 @@ class GetSwapStatusUseCaseTest {
+@@ -114,0 +477 @@ class GetSwapStatusUseCaseTest {
 +            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 index f03b598db..7e250f958 100644
@@ -121795,7 +121866,7 @@ index 000000000..93d569c16
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModelTest.kt
-index a5aa383dd..6a52b4545 100644
+index a5aa383dd..8d3b1e580 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModelTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModelTest.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.spackle.AndroidApiVersion
@@ -121813,15 +121884,22 @@ index a5aa383dd..6a52b4545 100644
 + * wallet, onboarding preference and configuration finish loading.
 @@ -152,0 +158 @@ class AuthenticationViewModelTest {
 +            advanceUntilIdle()
-@@ -163,0 +170,36 @@ class AuthenticationViewModelTest {
+@@ -163,0 +170,43 @@ class AuthenticationViewModelTest {
 +    @Test
 +    fun shortLockSurvivesRecreationAndRevokesAccessOnReturnAtOneMinute() = runTest {
 +        val preferences = FakePreferenceProvider(null)
 +        val first = newViewModel(SecretState.READY, preferences = preferences).first
 +        advanceUntilIdle()
 +        assertEquals(false, first.shortLock.value)
++        preferences.failWrite = true
 +        first.setShortLock(true)
 +        advanceUntilIdle()
++        assertTrue(first.lockSaveFailed.value)
++        assertEquals(false, first.shortLock.value)
++        preferences.failWrite = false
++        first.setShortLock(true)
++        advanceUntilIdle()
++        assertFalse(first.lockSaveFailed.value)
 +        assertEquals(true, first.shortLock.value)
 +        val (auth, _, now) = newViewModel(SecretState.READY, preferences = preferences)
 +        auth.appAccessAuthentication.value = AuthenticationUIState.Successful
@@ -121850,14 +121928,14 @@ index a5aa383dd..6a52b4545 100644
 +        assertNotNull(session.grant.value)
 +    }
 +
-@@ -169,0 +212,3 @@ class AuthenticationViewModelTest {
+@@ -169,0 +219,3 @@ class AuthenticationViewModelTest {
 +            advanceUntilIdle()
 +            val session = viewModel.appAccessSession
 +            val initialGrant = assertNotNull(session.grant.value)
-@@ -176,0 +222,2 @@ class AuthenticationViewModelTest {
+@@ -176,0 +229,2 @@ class AuthenticationViewModelTest {
 +            assertNull(session.grant.value)
 +            assertFalse(session.permits(initialGrant))
-@@ -178,0 +226,55 @@ class AuthenticationViewModelTest {
+@@ -178,0 +233,55 @@ class AuthenticationViewModelTest {
 +
 +            advanceUntilIdle()
 +            assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
@@ -121913,7 +121991,7 @@ index a5aa383dd..6a52b4545 100644
 +            viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
 +            advanceUntilIdle()
 +            assertNotNull(viewModel.appAccessSession.grant.value)
-@@ -191,0 +294,33 @@ class AuthenticationViewModelTest {
+@@ -191,0 +301,33 @@ class AuthenticationViewModelTest {
 +    @Test
 +    fun unavailableWalletRevokesFirstRunGrantAndRequiresConfiguredAppAccess() = runTest {
 +        val (viewModel, secretState, _) = newViewModel(
@@ -121947,38 +122025,40 @@ index a5aa383dd..6a52b4545 100644
 +        assertNotNull(viewModel.appAccessSession.grant.value)
 +    }
 +
-@@ -195 +330,3 @@ class AuthenticationViewModelTest {
+@@ -195 +337,3 @@ class AuthenticationViewModelTest {
 -        isRunningUnderTestService: Boolean = false
 +        isRunningUnderTestService: Boolean = false,
 +        pendingReset: Boolean = false,
 +        preferences: PreferenceProvider = FakePreferenceProvider(isAppAccessAuthenticationPreference),
-@@ -202 +339 @@ class AuthenticationViewModelTest {
+@@ -202 +346 @@ class AuthenticationViewModelTest {
 -        coEvery { standardPreferenceProvider() } returns FakePreferenceProvider(isAppAccessAuthenticationPreference)
 +        coEvery { standardPreferenceProvider() } returns preferences
-@@ -219 +356,5 @@ class AuthenticationViewModelTest {
+@@ -219 +363,5 @@ class AuthenticationViewModelTest {
 -                walletViewModel = walletViewModel
 +                walletViewModel = walletViewModel,
 +                appAccessSession = AppAccessSession(),
 +                resetProgressStore = mockk<ResetProgressStore> {
 +                    every { isPending } returns MutableStateFlow(pendingReset)
 +                },
-@@ -229,2 +370 @@ class AuthenticationViewModelTest {
+@@ -229,2 +377 @@ class AuthenticationViewModelTest {
 - * combination for suspend members (`getString`). [getString] returns [stringValue] for every key;
 - * [observe] never emits more than the one initial `null` needed to trigger the first read.
 + * combination for suspend members. Only the short timeout changes during these tests.
-@@ -234,0 +375,2 @@ private class FakePreferenceProvider(
+@@ -234,0 +382,3 @@ private class FakePreferenceProvider(
++    var failWrite = false
 +    private val timeout = MutableStateFlow<String?>(null)
 +
-@@ -240 +382,3 @@ private class FakePreferenceProvider(
+@@ -240 +390,4 @@ private class FakePreferenceProvider(
 -    ) = Unit
 +    ) {
++        if (failWrite) throw java.io.IOException("full")
 +        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout.value = value
 +    }
-@@ -254 +398,2 @@ private class FakePreferenceProvider(
+@@ -254 +407,2 @@ private class FakePreferenceProvider(
 -    override suspend fun getString(key: PreferenceKey): String? = stringValue
 +    override suspend fun getString(key: PreferenceKey): String? =
 +        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout.value else stringValue
-@@ -258 +403,2 @@ private class FakePreferenceProvider(
+@@ -258 +412,2 @@ private class FakePreferenceProvider(
 -    override fun observe(key: PreferenceKey): Flow<String?> = flowOf(null)
 +    override fun observe(key: PreferenceKey): Flow<String?> =
 +        if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout else flowOf(null)

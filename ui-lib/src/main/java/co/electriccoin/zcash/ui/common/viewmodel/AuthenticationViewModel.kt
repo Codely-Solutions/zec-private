@@ -10,7 +10,6 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
 import co.electriccoin.zcash.spackle.AndroidApiVersion
@@ -23,21 +22,22 @@ import co.electriccoin.zcash.ui.common.repository.permitsUnsecuredDeviceAccess
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import java.io.IOException
+import java.util.concurrent.Executor
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.Executor
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 
 private const val DEFAULT_INITIAL_DELAY = 0
 private val SHORT_TIMEOUT = 1.minutes.inWholeMilliseconds
@@ -108,7 +108,7 @@ class AuthenticationViewModel(
      * App access authentication logic values
      */
     private val isAppAccessAuthenticationRequired: StateFlow<Boolean?> =
-        booleanStateFlow(StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
+        standardPreferenceProvider.observeFlag(viewModelScope, StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
 
     internal val appAccessAuthentication: MutableStateFlow<AuthenticationUIState> =
         MutableStateFlow(AuthenticationUIState.Initial)
@@ -177,13 +177,21 @@ class AuthenticationViewModel(
         appAccessSession.lock()
     }
 
-    internal val shortLock = flow<Boolean?> {
-        emitAll(StandardPreferenceKeys.SHORT_APP_LOCK.observe(standardPreferenceProvider()))
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    internal val shortLock =
+        standardPreferenceProvider.observeFlag(viewModelScope, StandardPreferenceKeys.SHORT_APP_LOCK)
+    internal val lockSaveFailed = MutableStateFlow(false)
 
     internal fun setShortLock(enabled: Boolean) {
         viewModelScope.launch {
-            StandardPreferenceKeys.SHORT_APP_LOCK.putValue(standardPreferenceProvider(), enabled)
+            lockSaveFailed.value = try {
+                standardPreferenceProvider().putStringWithRollback(
+                    StandardPreferenceKeys.SHORT_APP_LOCK.key,
+                    enabled.toString(),
+                )
+                false
+            } catch (_: IOException) {
+                true
+            }
         }
     }
 
@@ -479,16 +487,14 @@ class AuthenticationViewModel(
                 BiometricSupportResult.StatusUnexpected
             }
         }
-
-    private fun booleanStateFlow(default: BooleanPreferenceDefault): StateFlow<Boolean?> =
-        flow<Boolean?> {
-            emitAll(default.observe(standardPreferenceProvider()))
-        }.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            null
-        )
 }
+
+private fun StandardPreferenceProvider.observeFlag(
+    scope: CoroutineScope,
+    default: BooleanPreferenceDefault,
+): StateFlow<Boolean?> = flow<Boolean?> {
+    emitAll(default.observe(invoke()))
+}.stateIn(scope, SharingStarted.Eagerly, null)
 
 sealed class AuthenticationUIState {
     data object Initial : AuthenticationUIState()

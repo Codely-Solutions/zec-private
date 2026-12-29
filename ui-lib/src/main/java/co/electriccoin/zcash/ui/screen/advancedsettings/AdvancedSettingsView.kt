@@ -58,6 +58,7 @@ fun AdvancedSettings(
     state: AdvancedSettingsState,
     shortLock: Boolean? = null,
     onShortLock: (Boolean) -> Unit = {},
+    saveFailed: Boolean = false,
 ) {
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(
@@ -115,6 +116,13 @@ fun AdvancedSettings(
                             onClick = { onShortLock(!shortLock) },
                         )
                     )
+                    if (saveFailed) {
+                        Text(
+                            text = stringResource(R.string.short_lock_error),
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            color = ZashiColors.Text.textPrimary,
+                        )
+                    }
                     Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
                 }
                 Spacer(modifier = Modifier.weight(1f))

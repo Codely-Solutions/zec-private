@@ -1,5 +1,3 @@
-@file:Suppress("ktlint:standard:filename")
-
 package co.electriccoin.zcash.ui.screen.advancedsettings
 
 import androidx.activity.compose.BackHandler
@@ -20,6 +18,7 @@ internal fun AdvancedSettingsScreen() {
         state = state,
         shortLock = auth.shortLock.collectAsStateWithLifecycle().value,
         onShortLock = auth::setShortLock,
+        saveFailed = auth.lockSaveFailed.collectAsStateWithLifecycle().value,
     )
 }
 

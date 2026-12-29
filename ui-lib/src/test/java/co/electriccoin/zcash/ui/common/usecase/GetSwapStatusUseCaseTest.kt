@@ -243,35 +243,41 @@ class GetSwapStatusUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun activityWarningWakesAnOpenPendingReceiptOnManualRefresh() = runTest {
-        val saved = mockk<TransactionSwapMetadata>()
-        val tracked = tracked(saved)
-        val metadata = mockk<MetadataRepository>(relaxed = true) {
-            coEvery { trackedSwap("deposit") } returns tracked
+    fun activityWarningRestoresRefreshAcrossPendingFailedAndExpiredReceipts() = runTest {
+        for (outcome in listOf(SwapStatus.PENDING, SwapStatus.FAILED, SwapStatus.EXPIRED)) {
+            val saved = mockk<TransactionSwapMetadata>()
+            val tracked = tracked(saved)
+            val metadata = mockk<MetadataRepository>(relaxed = true) {
+                coEvery { trackedSwap("deposit") } returns tracked
+            }
+            val initial = swapStatusResult(swapStatus = outcome)
+            val refund = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
+            val remote = mockk<SwapRepository> {
+                coEvery { checkSwapStatus(saved) } returns initial andThenThrows
+                    IllegalStateException("offline") andThen refund
+            }
+            val states = mutableListOf<SwapQuoteStatusData>()
+            backgroundScope.launch {
+                GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+            }
+            runCurrent()
+            assertEquals(initial, states.last().status)
+            if (outcome.isTerminal) {
+                advanceTimeBy(30_001)
+                coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
+            }
+            val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult())
+            tracked.settlements.publish(tracked, warning, null)
+            runCurrent()
+            checkNotNull(states.last().payoutRetry).requestReload()
+            runCurrent()
+            assertEquals(warning, states.last().status)
+            checkNotNull(states.last().error)
+            checkNotNull(states.last().payoutRetry).requestReload()
+            runCurrent()
+            assertEquals(refund, states.last().status)
+            assertNull(states.last().payoutRetry)
         }
-        val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
-        val refund = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
-        val remote = mockk<SwapRepository> {
-            coEvery { checkSwapStatus(saved) } returns pending andThenThrows
-                IllegalStateException("offline") andThen refund
-        }
-        val states = mutableListOf<SwapQuoteStatusData>()
-        backgroundScope.launch {
-            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
-        }
-        runCurrent()
-        assertEquals(pending, states.last().status)
-        val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult())
-        tracked.settlements.publish(tracked, warning, null)
-        runCurrent()
-        checkNotNull(states.last().payoutRetry).requestReload()
-        runCurrent()
-        assertEquals(warning, states.last().status)
-        checkNotNull(states.last().error)
-        checkNotNull(states.last().payoutRetry).requestReload()
-        runCurrent()
-        assertEquals(refund, states.last().status)
-        assertNull(states.last().payoutRetry)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

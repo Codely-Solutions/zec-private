@@ -1,4 +1,5 @@
 <resources>
     <string name="short_lock_title">Bloquear tras 1 minuto fuera de la app</string>
     <string name="short_lock_detail">Al volver, tendrás que desbloquear la cartera después de 1 minuto en vez de 15. Requiere bloqueo de pantalla en el teléfono.</string>
+    <string name="short_lock_error">No se pudo guardar el ajuste de bloqueo. Inténtalo de nuevo.</string>
 </resources>

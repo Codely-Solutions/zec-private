@@ -173,8 +173,15 @@ class AuthenticationViewModelTest {
         val first = newViewModel(SecretState.READY, preferences = preferences).first
         advanceUntilIdle()
         assertEquals(false, first.shortLock.value)
+        preferences.failWrite = true
         first.setShortLock(true)
         advanceUntilIdle()
+        assertTrue(first.lockSaveFailed.value)
+        assertEquals(false, first.shortLock.value)
+        preferences.failWrite = false
+        first.setShortLock(true)
+        advanceUntilIdle()
+        assertFalse(first.lockSaveFailed.value)
         assertEquals(true, first.shortLock.value)
         val (auth, _, now) = newViewModel(SecretState.READY, preferences = preferences)
         auth.appAccessAuthentication.value = AuthenticationUIState.Successful
@@ -372,6 +379,7 @@ class AuthenticationViewModelTest {
 private class FakePreferenceProvider(
     private val stringValue: String?
 ) : PreferenceProvider {
+    var failWrite = false
     private val timeout = MutableStateFlow<String?>(null)
 
     override suspend fun hasKey(key: PreferenceKey) = false
@@ -380,6 +388,7 @@ private class FakePreferenceProvider(
         key: PreferenceKey,
         value: String?
     ) {
+        if (failWrite) throw java.io.IOException("full")
         if (key == StandardPreferenceKeys.SHORT_APP_LOCK.key) timeout.value = value
     }
 

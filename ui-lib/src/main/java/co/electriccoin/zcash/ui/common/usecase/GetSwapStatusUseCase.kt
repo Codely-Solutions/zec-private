@@ -121,7 +121,11 @@ class GetSwapStatusUseCase(
                 if (!tracked.current()) break
                 data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
-            if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
+            if (!tracked.current()) break
+            // An overlapping observer can replace a failure or expiry with a payout warning.
+            if (data.value.status?.status?.isTerminal == true) {
+                data.first { it.status is UnconfirmedPayout }
+            }
             withTimeoutOrNull(30.seconds) { wake.receive() }
         }
         if (!tracked.current()) {
