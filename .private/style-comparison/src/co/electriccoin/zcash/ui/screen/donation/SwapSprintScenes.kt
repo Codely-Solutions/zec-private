@@ -26,11 +26,17 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.*
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 
 /** Inert synthetic scenes for review; no wallet/network dependencies or approval actions. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMainTopAppBarState): Boolean {
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "activity-filters" -> {
+            co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFiltersView(
+                co.electriccoin.zcash.ui.screen.transactionfilters.fixture.TransactionFiltersStateFixture.new()
+            )
+        }
         "activity-warnings" -> {
             BlankSurface(Modifier.fillMaxSize()) {
                 androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(24.dp)) {

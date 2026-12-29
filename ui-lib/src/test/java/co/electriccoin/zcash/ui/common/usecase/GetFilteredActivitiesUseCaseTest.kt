@@ -59,6 +59,31 @@ class GetFilteredActivitiesUseCaseTest {
         )
 
     @Test
+    fun pendingFilterIncludesShortDepositsAndUsesTheLinkedPaymentOutcome() = runTest {
+        val payment = mockk<SendTransaction.Pending> { every { timestamp } returns null }
+        val plain = ActivityData.ByTransaction(payment, TransactionMetadata(false, true, null, null))
+        val linked = ActivityData.ByTransaction(payment, TransactionMetadata(false, true, null, activity.swap))
+        val filters = TransactionFilterRepositoryImpl()
+        val result = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(plain, linked, activity)) },
+            filters, mockk(), mockk(), mockk(), RuntimeEnvironment.getApplication(), preferences(),
+        )
+        filters.apply(listOf(TransactionFilter.PENDING))
+        assertEquals(listOf(plain), result.observe().first())
+        filters.apply(listOf(TransactionFilter.PENDING, TransactionFilter.SWAP))
+        every { activity.swap.status } returns SwapStatus.INCOMPLETE_DEPOSIT
+        assertEquals(listOf(activity), result.observe().first())
+        every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PROCESSING
+        assertEquals(listOf(linked, activity), result.observe().first())
+        every { activity.swap.status } returns SwapStatus.REFUNDED
+        every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PENDING
+        every { activity.swap.fundingNotSubmitted } returns true
+        assertEquals(emptyList<ActivityData>(), result.observe().first())
+        every { activity.swap.fundingNotSubmitted } returns false
+        assertEquals(listOf(linked), result.observe().first())
+    }
+
+    @Test
     fun searchUsesTheDisplayedAsset() = runTest {
         assertEquals(listOf(activity), filteredActivities("1.23456789 btc"))
         assertTrue(filteredActivities("ZEC").isEmpty())

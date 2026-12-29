@@ -47,5 +47,6 @@ enum class TransactionFilter {
     UNREAD,
     BOOKMARKED,
     NOTES,
-    SWAP
+    SWAP,
+    PENDING,
 }

@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.BOOKMARKED
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.MEMOS
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.NOTES
+import co.electriccoin.zcash.ui.common.repository.TransactionFilter.PENDING
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.RECEIVED
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.SENT
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter.SWAP
@@ -19,12 +20,11 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFilterState
 import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFiltersState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -35,71 +35,11 @@ internal class TransactionFiltersVM(
 ) : ViewModel() {
     private val selectedFilters = MutableStateFlow(getTransactionFilters())
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<TransactionFiltersState?> =
         selectedFilters
-            .mapLatest { current ->
+            .map { current ->
                 TransactionFiltersState(
-                    filters =
-                        TransactionFilter.entries.map {
-                            when (it) {
-                                SENT -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.filter_sent),
-                                        isSelected = current.contains(SENT),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                RECEIVED -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.filter_received),
-                                        isSelected = current.contains(RECEIVED),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                MEMOS -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.filter_memos),
-                                        isSelected = current.contains(MEMOS),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                UNREAD -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.transaction_filters_unread),
-                                        isSelected = current.contains(UNREAD),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                BOOKMARKED -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.filter_bookmarked),
-                                        isSelected = current.contains(BOOKMARKED),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                NOTES -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.filter_notes),
-                                        isSelected = current.contains(NOTES),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-
-                                SWAP -> {
-                                    TransactionFilterState(
-                                        text = stringRes(R.string.swapAndPay_swap),
-                                        isSelected = current.contains(SWAP),
-                                        onClick = { onTransactionFilterClicked(it) }
-                                    )
-                                }
-                            }
-                        },
+                    filters = filterChoices(current, ::onTransactionFilterClicked),
                     onBack = ::onBack,
                     primaryButton =
                         ButtonState(
@@ -126,4 +66,25 @@ internal class TransactionFiltersVM(
     private fun onApplyTransactionFiltersClick() = applyTransactionFilters(selectedFilters.value)
 
     private fun onResetTransactionFiltersClick() = selectedFilters.update { emptyList() }
+}
+
+internal fun filterChoices(
+    selected: List<TransactionFilter>,
+    onToggle: (TransactionFilter) -> Unit,
+) = TransactionFilter.entries.map { filter ->
+    val label = when (filter) {
+        SENT -> R.string.filter_sent
+        RECEIVED -> R.string.filter_received
+        MEMOS -> R.string.filter_memos
+        UNREAD -> R.string.transaction_filters_unread
+        BOOKMARKED -> R.string.filter_bookmarked
+        NOTES -> R.string.filter_notes
+        SWAP -> R.string.swapAndPay_swap
+        PENDING -> R.string.transactionHistory_pending
+    }
+    TransactionFilterState(
+        text = stringRes(label),
+        isSelected = filter in selected,
+        onClick = { onToggle(filter) },
+    )
 }

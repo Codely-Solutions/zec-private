@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.mapper.activityAmount
 import co.electriccoin.zcash.ui.common.mapper.activityTicker
 import co.electriccoin.zcash.ui.common.mapper.activityTitle
+import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -14,6 +15,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.repository.isPending
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
@@ -86,6 +88,7 @@ class GetFilteredActivitiesUseCase(
         val tx = row as? ActivityData.ByTransaction
         return matchesType(tx, filters) && filters.all {
             when (it) {
+                TransactionFilter.PENDING -> row.isPendingActivity()
                 TransactionFilter.MEMOS -> (tx?.transaction?.memoCount ?: 0) > 0
                 TransactionFilter.UNREAD -> tx != null && restored != null && tx.isUnread(restored)
                 TransactionFilter.BOOKMARKED -> tx?.metadata?.isBookmarked == true
@@ -94,6 +97,21 @@ class GetFilteredActivitiesUseCase(
             }
         }
     }
+
+    private fun ActivityData.isPendingActivity(): Boolean = when (this) {
+        is ActivityData.BySwap -> swap.isOpen(swap.status)
+        is ActivityData.ByTransaction -> {
+            val swap = metadata.swapMetadata
+            if (swap != null && transaction is SendTransaction) {
+                swap.isOpen(swap.outgoingStatus(transaction))
+            } else {
+                transaction.isPending
+            }
+        }
+    }
+
+    private fun TransactionSwapMetadata.isOpen(displayed: SwapStatus) =
+        !displayed.isTerminal && !(displayed == SwapStatus.PENDING && fundingNotSubmitted)
 
     private fun matchesType(tx: ActivityData.ByTransaction?, filters: List<TransactionFilter>): Boolean =
         filters.none { it in TRANSACTION_TYPES } || filters.any {

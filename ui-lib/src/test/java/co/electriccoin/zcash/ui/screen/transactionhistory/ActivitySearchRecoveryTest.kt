@@ -15,18 +15,32 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.transactionfilters.viewmodel.filterChoices
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 class ActivitySearchRecoveryTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun everyFilterHasOneChoiceAndTogglesItsOwnValue() {
+        val selected = listOf(TransactionFilter.PENDING, TransactionFilter.SWAP)
+        val toggled = mutableListOf<TransactionFilter>()
+        val choices = filterChoices(selected) { toggled += it }
+        assertEquals(TransactionFilter.entries.size, choices.map { it.text }.distinct().size)
+        choices.forEach { it.onClick() }
+        assertEquals(TransactionFilter.entries.toList(), toggled)
+        assertEquals(selected.toSet(), toggled.filterIndexed { i, _ -> choices[i].isSelected }.toSet())
+        assertEquals(stringRes(R.string.transactionHistory_pending), choices[TransactionFilter.PENDING.ordinal].text)
+    }
 
     @Test
     fun resetClearsSearchAndFiltersAndShowsTheUnfilteredEmptyState() {
