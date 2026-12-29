@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
 import cash.z.ecc.android.sdk.model.TransactionId
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.mapper.activityAmount
 import co.electriccoin.zcash.ui.common.mapper.activityTitle
@@ -13,17 +14,20 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.design.util.getString
+import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import java.time.Instant
 
 class GetFilteredActivitiesUseCase(
     getActivities: GetActivitiesUseCase,
@@ -32,6 +36,7 @@ class GetFilteredActivitiesUseCase(
     private val restoreTimestampDataSource: RestoreTimestampDataSource,
     private val addressBookRepository: AddressBookRepository,
     private val context: Context,
+    preferences: StandardPreferenceProvider,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val search: Flow<ActivitySearch?> = transactionFilterRepository.fulltextFilter
@@ -57,9 +62,13 @@ class GetFilteredActivitiesUseCase(
         rows.filter { matchesFilters(it, filters, restored) }
     }
 
-    private val result = combine(filtered, search) { rows, criteria ->
+    private val hiddenBalances = flow {
+        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
+    }
+
+    private val result = combine(filtered, search, hiddenBalances) { rows, criteria, hidden ->
         if (rows.isNullOrEmpty() || criteria == null) return@combine rows
-        val matches = rows.filter { matchesSearch(it, criteria) }
+        val matches = rows.filter { matchesSearch(it, criteria, hidden) }
         if (matches.isNotEmpty()) return@combine matches
         // Delay an empty result only when a pending lookup could still add a match.
         val pending = rows.any { row ->
@@ -102,7 +111,7 @@ class GetFilteredActivitiesUseCase(
             activityTitle(displayed).getString(context).contains(query, true)
     }
 
-    private fun matchesSearch(row: ActivityData, search: ActivitySearch): Boolean {
+    private fun matchesSearch(row: ActivityData, search: ActivitySearch, hidden: Boolean): Boolean {
         val text = search.query
         val matches = when (row) {
             is ActivityData.BySwap -> row.swap.matchesSwap(text)
@@ -116,7 +125,7 @@ class GetFilteredActivitiesUseCase(
                     row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
             }
         }
-        if (matches) return true
+        if (matches || hidden) return matches
         val amount = row.activityAmount().getString(context)
         return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
     }

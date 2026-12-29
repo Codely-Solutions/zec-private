@@ -1,41 +1,44 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
-import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
-import co.electriccoin.zcash.ui.common.repository.TransactionRepository
-import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import cash.z.ecc.android.sdk.model.TransactionId
-import cash.z.ecc.android.sdk.model.Zip318Kind
-import co.electriccoin.zcash.ui.common.model.SwapStatus
-import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
-import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
-import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
+import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
+import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter
+import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
+import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.verify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.produceIn
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.runTest
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
+import io.mockk.verify
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.test.runTest
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -119,7 +122,7 @@ class GetFilteredActivitiesUseCaseTest {
         val useCase = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(listOf(row)) },
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
-            RuntimeEnvironment.getApplication()
+            RuntimeEnvironment.getApplication(), preferences()
         )
         for (text in listOf("recipient", "memo", "note", id.txIdString().uppercase(), id.txIdString().take(8))) {
             filters.applyFulltext(text)
@@ -148,7 +151,7 @@ class GetFilteredActivitiesUseCaseTest {
             mockk { every { observe() } returns flowOf(listOf(row, activity)) },
             filters, mockk { every { observeTransactionsByMemo(any()) } returns memos },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
-            RuntimeEnvironment.getApplication()
+            RuntimeEnvironment.getApplication(), preferences()
         )
         val results = useCase.observe().produceIn(backgroundScope)
         assertEquals(listOf(activity), results.receive())
@@ -183,7 +186,7 @@ class GetFilteredActivitiesUseCaseTest {
         }
         val useCase = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(rows + activity) },
-            filters, transactions, restored, contacts, RuntimeEnvironment.getApplication()
+            filters, transactions, restored, contacts, RuntimeEnvironment.getApplication(), preferences()
         )
         filters.applyFulltext("al")
         assertEquals(rows + activity, useCase.observe().filterNotNull().first())
@@ -227,6 +230,37 @@ class GetFilteredActivitiesUseCaseTest {
         assertTrue(filteredActivities("swapped", linked).isEmpty())
     }
 
+    @Test
+    fun hidingBalancesRemovesAmountMatchesFromAnOpenSearchButKeepsStatusAndAssetSearch() = runTest {
+        val hidden = MutableStateFlow(true)
+        val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("1.23456789") }
+        val results = GetFilteredActivitiesUseCase(
+            mockk { every { observe() } returns flowOf(listOf(activity)) },
+            filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(emptyList()) },
+            mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
+            RuntimeEnvironment.getApplication(), preferences(hidden),
+        ).observe().produceIn(backgroundScope)
+        assertEquals(emptyList<ActivityData>(), results.receive())
+        hidden.value = false
+        assertEquals(listOf(activity), results.receive())
+        hidden.value = true
+        assertEquals(emptyList<ActivityData>(), results.receive())
+        filters.applyFulltext("BTC")
+        assertEquals(listOf(activity), results.receive())
+        filters.applyFulltext("1.23456789")
+        assertEquals(emptyList<ActivityData>(), results.receive())
+        filters.applyFulltext("swapped")
+        assertEquals(listOf(activity), results.receive())
+    }
+
+    private fun preferences(hidden: MutableStateFlow<Boolean> = MutableStateFlow(false)): StandardPreferenceProvider {
+        val provider = mockk<PreferenceProvider> {
+            every { observe(any()) } returns hidden.map { it.toString() }
+            coEvery { getString(any()) } answers { hidden.value.toString() }
+        }
+        return mockk { coEvery { invoke() } returns provider }
+    }
+
     private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {
         val getActivities =
             mockk<GetActivitiesUseCase> {
@@ -248,6 +282,7 @@ class GetFilteredActivitiesUseCaseTest {
             restoreTimestampDataSource = restoreTimestamp,
             addressBookRepository = mockk { every { contacts } returns flowOf(emptyList()) },
             context = RuntimeEnvironment.getApplication(),
+            preferences = preferences(),
         ).observe().filterNotNull().first()
     }
 }

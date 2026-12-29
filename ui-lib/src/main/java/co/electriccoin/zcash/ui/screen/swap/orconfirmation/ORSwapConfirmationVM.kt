@@ -133,7 +133,7 @@ class ORSwapConfirmationVM(
                     info =
                         IconButtonState(
                             icon = co.electriccoin.zcash.ui.design.R.drawable.ic_info,
-                            onClick = ::onInfoClick,
+                            onClick = { if (owns(result)) navigationRouter.forward(DepositSwapInfoArgs) },
                         ),
                     bigIcon = quote.originAsset.tokenIcon,
                     smallIcon = quote.originAsset.chainIcon,
@@ -223,10 +223,6 @@ class ORSwapConfirmationVM(
         if (!owns(publication.value)) return
         _dialogState.value = null
         expected?.let { saveORSwap(it) }
-    }
-
-    private fun onInfoClick() {
-        if (owns(publication.value)) navigationRouter.forward(DepositSwapInfoArgs)
     }
 
     private fun onShareClick(
