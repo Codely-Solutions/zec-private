@@ -222,8 +222,14 @@ class NearSwapDataSource(
         val deposit = response.quote.depositAddress
         val request = response.quoteRequest
         return if (origin.isZCashAsset) {
+            val depositType = sdk.validateAddress(deposit)
+            if (newFunding) {
+                require(depositType != AddressType.Tex) {
+                    "TEX swap deposits require an intermediate transparent wallet address and are not supported."
+                }
+            }
             Addresses(
-                sdk.zcashAddress(deposit, rejectTex = newFunding),
+                sdk.zcashAddress(deposit, depositType),
                 DynamicSwapAddress(request.recipient),
                 sdk.zcashAddress(request.refundTo),
             )
@@ -236,12 +242,11 @@ class NearSwapDataSource(
         }
     }
 
-    private suspend fun Synchronizer.zcashAddress(address: String, rejectTex: Boolean = false): ZcashSwapAddress {
-        val type = validateAddress(address)
-        require(!rejectTex || type != AddressType.Tex) {
-            "TEX swap deposits require an intermediate transparent wallet address and are not supported."
-        }
-        return when (type) {
+    private suspend fun Synchronizer.zcashAddress(
+        address: String,
+        validated: AddressType? = null,
+    ): ZcashSwapAddress =
+        when (validated ?: validateAddress(address)) {
             AddressType.Unified -> if (!canReceiveMemo(address)) {
                 ZcashTransparentSwapAddress(address)
             } else {
@@ -254,7 +259,6 @@ class NearSwapDataSource(
 
             is AddressType.Invalid -> throw IllegalArgumentException("Zcash address is invalid")
         }
-    }
 }
 
 // Only new funding is gated. Existing deposits must remain visible even when terms change.

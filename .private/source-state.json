@@ -1423,7 +1423,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MessageAvailabilityDataSource.kt": "6b2e0e7e919217ffd989d2266c7a7bc422cb4cf595ee99a1159b5d6791a4c395",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt": "310af0cc1c65296cc929499276f3d67e5a02719ccd8f77236aba25c72df7fc8b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt": "ca9b078fb4265ea224360c36d2d390fd642ebfa24e3f021fc09a55d17857e629",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt": "b0aef9b6329e83aa43c8ccbf4850590cdac440b0c7ca054bfb01ddefe91a86c3",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt": "e40e7c158a45a04b89a6d4153d493ea6f1456cb663575f8e8d5c38825759c086",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/PaymentDraft.kt": "17c7f330053b2c5804ffef5778bbc1aa17a2cd7d2e9729ef307fd33bade6b3b2",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt": "30dc6beeced67325d48cdefb12b7430ba141cfd501448896547894123da371f7",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/RestoreTimestampDataSource.kt": "a93976d47072d5b1c02d0e54199a54e796ec580cb838864cec4894a2678e32b3",
