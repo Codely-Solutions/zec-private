@@ -118,12 +118,16 @@ class TaxExportViewModelTest {
         }
         val selected = account(1)
         val export = mockk<ExportTaxUseCase>()
-        coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
         val vm = TaxExportViewModel(
             mockk { every { observe() } returns flowOf(selected) }, SavedStateHandle(), export, mockk()
         )
         try {
             fun state(wallet: ZodlAccount) = vm.createState(wallet, vm.progress.value, "tax") { { true } }
+            coEvery { export(selected, any(), any(), any()) } throws kotlinx.coroutines.CancellationException()
+            state(selected).exportButton.onClick()
+            runCurrent()
+            assertEquals(stringRes(R.string.taxExport_failed), state(selected).error)
+            coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
             state(selected).exportButton.onClick()
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_missingFee), state(selected).error)

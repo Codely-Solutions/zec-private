@@ -41575,6 +41575,96 @@ index a9c8bfbae..b042771f9 100644
 +            for (y in 0 until sizePixels) {
 +                for (x in 0 until sizePixels) {
 +                    this[y * sizePixels + x] = bitMatrix.get(x, y)
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt
+index af88a1489..a6cdf264c 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt
+@@ -10,0 +11,3 @@ import androidx.compose.ui.text.withStyle
++import java.util.Formattable
++import java.util.FormattableFlags
++import java.util.Formatter
+@@ -162,25 +165,5 @@ fun StyledStringResource.getValue() =
+-            val fullString = stringRes(resource, *argsStrings.toTypedArray()).getValue()
+-
+-            buildAnnotatedString {
+-                withStyle(style = style.toSpanStyle()) {
+-                    append(fullString)
+-                }
+-
+-                argsStrings.forEachIndexed { index, string ->
+-                    when (val res = args[index]) {
+-                        is StyledStringResource.ByResource -> {
+-                            addStyle(
+-                                fullString = fullString,
+-                                string = string.toString(),
+-                                style = res.style.toSpanStyle()
+-                            )
+-                        }
+-
+-                        is StyledStringResource.ByStringResource -> {
+-                            addStyle(
+-                                fullString = fullString,
+-                                string = string.toString(),
+-                                style = res.style.toSpanStyle()
+-                            )
+-                        }
+-                    }
++            val formatted = argsStrings.mapIndexed { index, value ->
++                val argumentStyle = when (val arg = args[index]) {
++                    is StyledStringResource.ByResource -> arg.style
++                    is StyledStringResource.ByStringResource -> arg.style
++                    else -> null
+@@ -187,0 +171,7 @@ fun StyledStringResource.getValue() =
++                if (argumentStyle == null) value else StyledArgument(value.toString(), argumentStyle.toSpanStyle())
++            }
++            val fullString = stringRes(resource, *formatted.toTypedArray()).getValue()
++            val base = style.toSpanStyle()
++            buildAnnotatedString {
++                withStyle(base) { append(fullString) }
++                formatted.filterIsInstance<StyledArgument>().forEach { it.applyTo(this) }
+@@ -205,13 +195,29 @@ private fun CompositeStyledStringResource.convertComposite(): AnnotatedString =
+-@Composable
+-private fun AnnotatedString.Builder.addStyle(
+-    fullString: String,
+-    string: String,
+-    style: SpanStyle
+-) {
+-    val startIndex = fullString.indexOf(string)
+-
+-    addStyle(
+-        style = style,
+-        start = startIndex,
+-        end = startIndex + string.length
+-    )
++// Capture each localized placeholder as Formatter writes it. Searching the finished text
++// cannot distinguish equal amounts, repeated placeholders or a value inside another value.
++internal class StyledArgument(private val text: String, private val style: SpanStyle) : Formattable {
++    private val ranges = mutableListOf<IntRange>()
++
++    override fun formatTo(formatter: Formatter, flags: Int, width: Int, precision: Int) {
++        val start = formatter.toString().length
++        if (flags == 0 && width < 0 && precision < 0) {
++            formatter.out().append(text)
++        } else {
++            val pattern = buildString {
++                append('%')
++                if (flags and FormattableFlags.LEFT_JUSTIFY != 0) append('-')
++                if (width >= 0) append(width)
++                if (precision >= 0) append('.').append(precision)
++                append(if (flags and FormattableFlags.UPPERCASE != 0) 'S' else 's')
++            }
++            formatter.format(pattern, text)
++        }
++        ranges.add(start until formatter.toString().length)
++    }
++
++    fun applyTo(builder: AnnotatedString.Builder) {
++        for (range in ranges) {
++            if (!range.isEmpty()) builder.addStyle(style, range.first, range.last + 1)
++        }
++    }
++
++    override fun toString() = text
 diff --git a/ui-design-lib/src/main/res/ui/common/drawable-es/logo_with_hi.png b/ui-design-lib/src/main/res/ui/common/drawable-es/logo_with_hi.png
 deleted file mode 100644
 index ab1bbb368661c87dfedbea2be6fc7d22c4e8cac6..0000000000000000000000000000000000000000
@@ -45303,6 +45393,41 @@ index a1ef51ca2..b1a6c982f 100644
 @@ -17 +17 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 -import androidx.compose.ui.test.junit4.createAndroidComposeRule
 +import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/util/StyledArgumentTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/util/StyledArgumentTest.kt
+new file mode 100644
+index 000000000..9c117ea70
+--- /dev/null
++++ b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/util/StyledArgumentTest.kt
+@@ -0,0 +1,29 @@
++package co.electriccoin.zcash.ui.design.util
++
++import androidx.compose.ui.text.SpanStyle
++import androidx.compose.ui.text.buildAnnotatedString
++import androidx.compose.ui.text.font.FontWeight
++import java.util.Locale
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class StyledArgumentTest {
++    @Test
++    fun emphasisFollowsLocalizedArgumentsEvenWhenAmountsOverlap() {
++        val bold = SpanStyle(fontWeight = FontWeight.Bold)
++        for (deposit in listOf("1 BTC", "11 BTC")) {
++            val received = StyledArgument(deposit, bold)
++            val short = StyledArgument("1 BTC", bold)
++            val message = String.format(Locale.US, "1 BTC %2\$s / %1\$s / %2\$s", received, short)
++            val result = buildAnnotatedString {
++                append(message)
++                received.applyTo(this)
++                short.applyTo(this)
++            }
++            assertEquals("1 BTC 1 BTC / $deposit / 1 BTC", result.text)
++            val spans = result.spanStyles.sortedBy { it.start }
++            assertEquals(listOf(6, 14, 17 + deposit.length), spans.map { it.start })
++            assertEquals(listOf("1 BTC", deposit, "1 BTC"), spans.map { message.substring(it.start, it.end) })
++        }
++    }
++}
 diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/util/ZatoshiDisplayPrecisionTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/util/ZatoshiDisplayPrecisionTest.kt
 new file mode 100644
 index 000000000..43a853963
@@ -76300,7 +76425,7 @@ index a46354b9b..000000000
 -    )
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
-index e35c24d17..8d4046e67 100644
+index e35c24d17..6c837ae4c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 @@ -6,0 +7,2 @@ import androidx.compose.runtime.Composable
@@ -76313,23 +76438,22 @@ index e35c24d17..8d4046e67 100644
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -16,0 +20 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -18 +22,3 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -18 +22,2 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 -import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -19,0 +26,2 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+@@ -19,0 +25,2 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.rememberScreenVisit
-@@ -22,3 +30 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
+@@ -22,3 +29 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
 -import kotlinx.coroutines.channels.awaitClose
 -import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.callbackFlow
 +import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-@@ -26,0 +33,2 @@ import org.koin.compose.koinInject
+@@ -26,0 +32,2 @@ import org.koin.compose.koinInject
 +import java.io.File
 +import java.util.concurrent.atomic.AtomicBoolean
-@@ -29,9 +37,2 @@ import org.koin.compose.koinInject
+@@ -29,9 +36,2 @@ import org.koin.compose.koinInject
 -internal fun WrapExportPrivateData() {
 -    val walletViewModel = koinActivityViewModel<WalletViewModel>()
 -    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
@@ -76341,7 +76465,7 @@ index e35c24d17..8d4046e67 100644
 -    )
 +internal fun WrapExportPrivateData(entry: NavBackStackEntry) {
 +    ExportGate(entry, ExportKind.PRIVATE_DATA) { valid -> ApprovedDataExport(entry, valid) }
-@@ -41,6 +42,10 @@ internal fun WrapExportPrivateData() {
+@@ -41,6 +41,10 @@ internal fun WrapExportPrivateData() {
 -internal fun WrapExportPrivateData(
 -    goBack: () -> Unit,
 -    onShare: () -> Unit,
@@ -76358,7 +76482,7 @@ index e35c24d17..8d4046e67 100644
 +    val current = { visit?.isCurrent() == true && valid() }
 +    val back = { router.navigateFromVisit(entry.id, current) { NavigationCommand.Back } }
 +    BackHandler { back() }
-@@ -48,8 +53,3 @@ internal fun WrapExportPrivateData(
+@@ -48,8 +52,3 @@ internal fun WrapExportPrivateData(
 -    BackHandler {
 -        goBack()
 -    }
@@ -76370,10 +76494,10 @@ index e35c24d17..8d4046e67 100644
 +    val owner = selected
 +    val sync = engine
 +    if (owner == null || sync == null) {
-@@ -56,0 +57,2 @@ internal fun WrapExportPrivateData(
+@@ -56,0 +56,2 @@ internal fun WrapExportPrivateData(
 +    } else if (!owner.isSpendable) {
 +        androidx.compose.runtime.LaunchedEffect(visit, valid) { back() }
-@@ -58,2 +60,9 @@ internal fun WrapExportPrivateData(
+@@ -58,2 +59,9 @@ internal fun WrapExportPrivateData(
 -        val snackbarHostState = remember { SnackbarHostState() }
 -        val scope = rememberCoroutineScope()
 +        key(visit, valid, sync, owner.sdkAccount.accountUuid) {
@@ -76385,7 +76509,7 @@ index e35c24d17..8d4046e67 100644
 +        }
 +    }
 +}
-@@ -61,7 +70,25 @@ internal fun WrapExportPrivateData(
+@@ -61,7 +69,25 @@ internal fun WrapExportPrivateData(
 -        ExportPrivateData(
 -            snackbarHostState = snackbarHostState,
 -            onBack = goBack,
@@ -76418,7 +76542,7 @@ index e35c24d17..8d4046e67 100644
 +        onConfirm = {
 +            val agreed = consent.get()
 +            if (agreed != null && busy.compareAndSet(false, true)) {
-@@ -69,7 +96,10 @@ internal fun WrapExportPrivateData(
+@@ -69,7 +95,10 @@ internal fun WrapExportPrivateData(
 -                    shareData(
 -                        context = activity.applicationContext,
 -                        synchronizer = synchronizer,
@@ -76426,7 +76550,7 @@ index e35c24d17..8d4046e67 100644
 -                    ).collect { shareResult ->
 -                        if (shareResult) {
 -                            onShare()
-+                    val sent = runCatchingRecoverable {
++                    val sent = exportAttempt {
 +                        val valid = confirm()
 +                        shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
 +                    }.getOrDefault(false)
@@ -76436,17 +76560,17 @@ index e35c24d17..8d4046e67 100644
 +                        busy.set(false)
 +                        if (consent.get() === agreed) {
 +                            snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
-@@ -79,3 +109,3 @@ internal fun WrapExportPrivateData(
+@@ -79,3 +108,3 @@ internal fun WrapExportPrivateData(
 -            },
 -        )
 -    }
 +            }
 +        },
 +    )
-@@ -84 +114 @@ internal fun WrapExportPrivateData(
+@@ -84 +113 @@ internal fun WrapExportPrivateData(
 -fun shareData(
 +private suspend fun shareData(
-@@ -87,29 +117,18 @@ fun shareData(
+@@ -87,29 +116,18 @@ fun shareData(
 -    snackbarHostState: SnackbarHostState,
 -): Flow<Boolean> =
 -    callbackFlow {
@@ -76494,14 +76618,14 @@ index e35c24d17..8d4046e67 100644
 +        )
 +        val launch = { context.startActivity(intent) }
 +        launch
-@@ -116,0 +136 @@ fun shareData(
+@@ -116,0 +135 @@ fun shareData(
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
 new file mode 100644
-index 000000000..ee2f64c76
+index 000000000..bd31d4001
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,109 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import androidx.activity.compose.BackHandler
@@ -76526,11 +76650,23 @@ index 000000000..ee2f64c76
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.rememberScreenVisitState
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
-+import kotlinx.coroutines.flow.merge
 +import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.merge
 +import org.koin.compose.koinInject
++
++// An interrupted SDK operation must not leave a live export screen waiting forever.
++internal suspend inline fun <T> exportAttempt(action: () -> T): Result<T> =
++    try {
++        runCatchingRecoverable(action)
++    } catch (interrupted: CancellationException) {
++        currentCoroutineContext().ensureActive()
++        Result.failure(interrupted)
++    }
 +
 +internal enum class ExportKind(val message: Int) {
 +    HISTORY(R.string.authentication_use_case_tax_export),
@@ -76544,7 +76680,7 @@ index 000000000..ee2f64c76
 +    private val biometrics: BiometricRepository,
 +) {
 +    suspend fun request(kind: ExportKind, current: () -> Boolean): (() -> Boolean)? =
-+        runCatchingRecoverable {
++        exportAttempt {
 +            val grant = access.capture() ?: return null
 +            val version = wallet.token()
 +            val account = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return null
@@ -93045,35 +93181,38 @@ index 4281c2cdb..f5a2f715c 100644
 +    if (year == current) stringRes(R.string.taxExport_ytd, year.toString()) else stringRes(year.toString())
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
-index 5b354b6fc..4986c51e2 100644
+index 5b354b6fc..cd212ca96 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
-@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.taxexport
-+import co.electriccoin.zcash.ui.common.usecase.exportYears
-+import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
-+import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
-+import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
-@@ -3,0 +8,2 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+@@ -3,0 +4 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 +import androidx.lifecycle.SavedStateHandle
-+import cash.z.ecc.android.sdk.model.AccountUuid
-@@ -6 +12,7 @@ import androidx.lifecycle.viewModelScope
+@@ -6 +7,2 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.NavigationCommand
-+import co.electriccoin.zcash.ui.navigateFromVisit
-+import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.Job
-+import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.flow.asStateFlow
-+import kotlinx.coroutines.withTimeoutOrNull
-@@ -17,5 +28,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -12,0 +15 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
+@@ -14,0 +18,3 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
++import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
++import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
++import co.electriccoin.zcash.ui.common.usecase.exportYears
+@@ -17,5 +23,6 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.stateIn
-@@ -25,0 +33 @@ class TaxExportViewModel(
++import co.electriccoin.zcash.ui.navigateFromVisit
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
+@@ -22,0 +30 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeoutOrNull
+@@ -25,0 +34 @@ class TaxExportViewModel(
 +    private val savedState: SavedStateHandle,
-@@ -29,10 +37 @@ class TaxExportViewModel(
+@@ -29,10 +38 @@ class TaxExportViewModel(
 -    val state: StateFlow<TaxExportState> =
 -        getSelectedWalletAccount
 -            .observe()
@@ -93085,7 +93224,7 @@ index 5b354b6fc..4986c51e2 100644
 -                initialValue = createState(null)
 -            )
 +    internal enum class Progress { READY, BUSY, FAILED, EMPTY_YEAR, MISSING_FEE, MISSING_DATE, SHARED }
-@@ -40 +39,23 @@ class TaxExportViewModel(
+@@ -40 +40,23 @@ class TaxExportViewModel(
 -    private fun createState(selectedAccount: WalletAccount?) =
 +    val accounts = getSelectedWalletAccount.observe()
 +    private val status = MutableStateFlow(
@@ -93110,10 +93249,10 @@ index 5b354b6fc..4986c51e2 100644
 +        year: Int = selectedYear.value,
 +        capture: () -> (() -> Boolean),
 +    ) =
-@@ -41,0 +63,2 @@ class TaxExportViewModel(
+@@ -41,0 +64,2 @@ class TaxExportViewModel(
 +            year = year,
 +            onYear = { next -> selectYear(year, next, capture) },
-@@ -46 +69,6 @@ class TaxExportViewModel(
+@@ -46 +70,6 @@ class TaxExportViewModel(
 -                    onClick = ::onExportClick
 +                    isEnabled = selectedAccount != null && progress != Progress.BUSY &&
 +                        progress != Progress.SHARED,
@@ -93121,7 +93260,7 @@ index 5b354b6fc..4986c51e2 100644
 +                    onClick = {
 +                        if (year == selectedYear.value) selectedAccount?.let { start(it, year, capture()) }
 +                    }
-@@ -48 +76,8 @@ class TaxExportViewModel(
+@@ -48 +77,8 @@ class TaxExportViewModel(
 -            onBack = ::onBack,
 +            error = errorMessage(progress, selectedAccount),
 +            onBack = {
@@ -93131,7 +93270,7 @@ index 5b354b6fc..4986c51e2 100644
 +                    navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
 +                }
 +            },
-@@ -61,3 +96,23 @@ class TaxExportViewModel(
+@@ -61,3 +97,23 @@ class TaxExportViewModel(
 -    private fun onExportClick() =
 -        viewModelScope.launch {
 -            exportTax()
@@ -93158,7 +93297,7 @@ index 5b354b6fc..4986c51e2 100644
 +                    null
 +                }
 +            else -> null
-@@ -66,2 +121,40 @@ class TaxExportViewModel(
+@@ -66,2 +122,39 @@ class TaxExportViewModel(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    @Suppress("TooGenericExceptionCaught")
@@ -93174,9 +93313,8 @@ index 5b354b6fc..4986c51e2 100644
 +                    }, ownsVisit = current)
 +                }
 +                if (status.value != Progress.SHARED && current()) status.value = Progress.FAILED
-+            } catch (cancelled: CancellationException) {
-+                throw cancelled
 +            } catch (error: Exception) {
++                currentCoroutineContext().ensureActive()
 +                if (status.value != Progress.SHARED && current()) {
 +                    status.value = failure(error, account)
 +                }
@@ -129462,10 +129600,10 @@ index 000000000..c3336dd43
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt
 new file mode 100644
-index 000000000..a2eea00d3
+index 000000000..179e82ae3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,96 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -129479,16 +129617,18 @@ index 000000000..a2eea00d3
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
-+import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.flow.flowOf
-+import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
 +import kotlin.test.assertFailsWith
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.test.runTest
 +
 +class ExportApprovalTest {
 +    private val access = AppAccessSession().apply { unlock() }
@@ -129543,7 +129683,21 @@ index 000000000..a2eea00d3
 +        coEvery { accounts.confirmSelection(account) } throws IllegalStateException()
 +        assertNull(approval.request(ExportKind.HISTORY) { true })
 +        coEvery { accounts.confirmSelection(account) } throws CancellationException()
-+        assertFailsWith<CancellationException> { approval.request(ExportKind.HISTORY) { true } }
++        assertNull(approval.request(ExportKind.HISTORY) { true })
++    }
++
++    @Test
++    fun interruptedShareAllowsRetryButCancellationOfTheScreenStillPropagates() = runTest {
++        val interrupted = exportAttempt<Boolean> { throw CancellationException("SDK interrupted") }
++        assertFalse(interrupted.getOrDefault(false))
++        assertTrue(exportAttempt { true }.getOrThrow())
++        assertFailsWith<CancellationException> {
++            coroutineScope {
++                cancel()
++                exportAttempt<Boolean> { throw CancellationException("left screen") }
++                error("screen cancellation swallowed")
++            }
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGateTest.kt
@@ -141901,10 +142055,10 @@ index 000000000..1dbff0867
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
 new file mode 100644
-index 000000000..b182d3445
+index 000000000..691e01e3d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,180 @@
 +package co.electriccoin.zcash.ui.screen.taxexport
 +
 +import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
@@ -142025,12 +142179,16 @@ index 000000000..b182d3445
 +        }
 +        val selected = account(1)
 +        val export = mockk<ExportTaxUseCase>()
-+        coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
 +        val vm = TaxExportViewModel(
 +            mockk { every { observe() } returns flowOf(selected) }, SavedStateHandle(), export, mockk()
 +        )
 +        try {
 +            fun state(wallet: ZodlAccount) = vm.createState(wallet, vm.progress.value, "tax") { { true } }
++            coEvery { export(selected, any(), any(), any()) } throws kotlinx.coroutines.CancellationException()
++            state(selected).exportButton.onClick()
++            runCurrent()
++            assertEquals(stringRes(R.string.taxExport_failed), state(selected).error)
++            coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
 +            state(selected).exportButton.onClick()
 +            runCurrent()
 +            assertEquals(stringRes(R.string.taxExport_missingFee), state(selected).error)

@@ -22,11 +22,23 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.rememberScreenVisitState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import org.koin.compose.koinInject
+
+// An interrupted SDK operation must not leave a live export screen waiting forever.
+internal suspend inline fun <T> exportAttempt(action: () -> T): Result<T> =
+    try {
+        runCatchingRecoverable(action)
+    } catch (interrupted: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(interrupted)
+    }
 
 internal enum class ExportKind(val message: Int) {
     HISTORY(R.string.authentication_use_case_tax_export),
@@ -40,7 +52,7 @@ internal class ExportApproval(
     private val biometrics: BiometricRepository,
 ) {
     suspend fun request(kind: ExportKind, current: () -> Boolean): (() -> Boolean)? =
-        runCatchingRecoverable {
+        exportAttempt {
             val grant = access.capture() ?: return null
             val version = wallet.token()
             val account = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return null

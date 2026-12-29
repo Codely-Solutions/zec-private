@@ -11,16 +11,18 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
 
 class ExportApprovalTest {
     private val access = AppAccessSession().apply { unlock() }
@@ -75,6 +77,20 @@ class ExportApprovalTest {
         coEvery { accounts.confirmSelection(account) } throws IllegalStateException()
         assertNull(approval.request(ExportKind.HISTORY) { true })
         coEvery { accounts.confirmSelection(account) } throws CancellationException()
-        assertFailsWith<CancellationException> { approval.request(ExportKind.HISTORY) { true } }
+        assertNull(approval.request(ExportKind.HISTORY) { true })
+    }
+
+    @Test
+    fun interruptedShareAllowsRetryButCancellationOfTheScreenStillPropagates() = runTest {
+        val interrupted = exportAttempt<Boolean> { throw CancellationException("SDK interrupted") }
+        assertFalse(interrupted.getOrDefault(false))
+        assertTrue(exportAttempt { true }.getOrThrow())
+        assertFailsWith<CancellationException> {
+            coroutineScope {
+                cancel()
+                exportAttempt<Boolean> { throw CancellationException("left screen") }
+                error("screen cancellation swallowed")
+            }
+        }
     }
 }

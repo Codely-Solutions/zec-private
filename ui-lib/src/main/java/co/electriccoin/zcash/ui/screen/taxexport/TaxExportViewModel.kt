@@ -1,32 +1,33 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
-import co.electriccoin.zcash.ui.common.usecase.exportYears
-import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
-import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
-import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.SavedStateHandle
-import cash.z.ecc.android.sdk.model.AccountUuid
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.navigateFromVisit
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withTimeoutOrNull
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
+import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
+import co.electriccoin.zcash.ui.common.usecase.exportYears
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.navigateFromVisit
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TaxExportViewModel(
     getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
@@ -131,9 +132,8 @@ class TaxExportViewModel(
                     }, ownsVisit = current)
                 }
                 if (status.value != Progress.SHARED && current()) status.value = Progress.FAILED
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (status.value != Progress.SHARED && current()) {
                     status.value = failure(error, account)
                 }

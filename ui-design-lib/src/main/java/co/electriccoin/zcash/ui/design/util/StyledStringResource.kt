@@ -8,6 +8,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import java.util.Formattable
+import java.util.FormattableFlags
+import java.util.Formatter
 
 sealed interface StyledStringResource {
     data class ByStringResource(
@@ -159,32 +162,19 @@ fun StyledStringResource.getValue() =
                     }
                 }
 
-            val fullString = stringRes(resource, *argsStrings.toTypedArray()).getValue()
-
+            val formatted = argsStrings.mapIndexed { index, value ->
+                val argumentStyle = when (val arg = args[index]) {
+                    is StyledStringResource.ByResource -> arg.style
+                    is StyledStringResource.ByStringResource -> arg.style
+                    else -> null
+                }
+                if (argumentStyle == null) value else StyledArgument(value.toString(), argumentStyle.toSpanStyle())
+            }
+            val fullString = stringRes(resource, *formatted.toTypedArray()).getValue()
+            val base = style.toSpanStyle()
             buildAnnotatedString {
-                withStyle(style = style.toSpanStyle()) {
-                    append(fullString)
-                }
-
-                argsStrings.forEachIndexed { index, string ->
-                    when (val res = args[index]) {
-                        is StyledStringResource.ByResource -> {
-                            addStyle(
-                                fullString = fullString,
-                                string = string.toString(),
-                                style = res.style.toSpanStyle()
-                            )
-                        }
-
-                        is StyledStringResource.ByStringResource -> {
-                            addStyle(
-                                fullString = fullString,
-                                string = string.toString(),
-                                style = res.style.toSpanStyle()
-                            )
-                        }
-                    }
-                }
+                withStyle(base) { append(fullString) }
+                formatted.filterIsInstance<StyledArgument>().forEach { it.applyTo(this) }
             }
         }
 
@@ -202,17 +192,33 @@ private fun CompositeStyledStringResource.convertComposite(): AnnotatedString =
         }
     }
 
-@Composable
-private fun AnnotatedString.Builder.addStyle(
-    fullString: String,
-    string: String,
-    style: SpanStyle
-) {
-    val startIndex = fullString.indexOf(string)
+// Capture each localized placeholder as Formatter writes it. Searching the finished text
+// cannot distinguish equal amounts, repeated placeholders or a value inside another value.
+internal class StyledArgument(private val text: String, private val style: SpanStyle) : Formattable {
+    private val ranges = mutableListOf<IntRange>()
 
-    addStyle(
-        style = style,
-        start = startIndex,
-        end = startIndex + string.length
-    )
+    override fun formatTo(formatter: Formatter, flags: Int, width: Int, precision: Int) {
+        val start = formatter.toString().length
+        if (flags == 0 && width < 0 && precision < 0) {
+            formatter.out().append(text)
+        } else {
+            val pattern = buildString {
+                append('%')
+                if (flags and FormattableFlags.LEFT_JUSTIFY != 0) append('-')
+                if (width >= 0) append(width)
+                if (precision >= 0) append('.').append(precision)
+                append(if (flags and FormattableFlags.UPPERCASE != 0) 'S' else 's')
+            }
+            formatter.format(pattern, text)
+        }
+        ranges.add(start until formatter.toString().length)
+    }
+
+    fun applyTo(builder: AnnotatedString.Builder) {
+        for (range in ranges) {
+            if (!range.isEmpty()) builder.addStyle(style, range.first, range.last + 1)
+        }
+    }
+
+    override fun toString() = text
 }

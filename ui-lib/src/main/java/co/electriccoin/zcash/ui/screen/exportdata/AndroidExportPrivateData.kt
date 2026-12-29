@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.rememberScreenVisit
@@ -93,7 +92,7 @@ private fun ExportConsent(
             val agreed = consent.get()
             if (agreed != null && busy.compareAndSet(false, true)) {
                 scope.launch {
-                    val sent = runCatchingRecoverable {
+                    val sent = exportAttempt {
                         val valid = confirm()
                         shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
                     }.getOrDefault(false)
