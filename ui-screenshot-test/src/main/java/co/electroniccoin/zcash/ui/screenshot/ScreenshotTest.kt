@@ -51,7 +51,6 @@ import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.authentication.view.AnimationConstants.WELCOME_ANIM_TEST_TAG
 import co.electriccoin.zcash.ui.screen.balances.BalanceTag
 import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
-import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
 import co.electriccoin.zcash.ui.screen.home.HomeTags
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeightTags
@@ -415,9 +414,6 @@ class ScreenshotTest : UiTestPrerequisites() {
         navigateTo(WalletBackup(false))
         seedScreenshots(resContext, tag, composeTestRule)
 
-        navigateTo(FeedbackArgs)
-        supportScreenshots(resContext, tag, composeTestRule)
-
         navigateTo(NavigationTargets.EXPORT_PRIVATE_DATA)
         exportPrivateDataScreenshots(resContext, tag, composeTestRule)
 
@@ -518,7 +514,7 @@ private fun settingsScreenshots(
 ) {
     composeTestRule
         .onNode(
-            hasText(resContext.getString(R.string.settings_feedback), ignoreCase = true)
+            hasText(resContext.getString(R.string.settings_title), ignoreCase = true)
         ).also {
             it.assertExists()
         }
@@ -606,18 +602,6 @@ private fun sendZecScreenshots(
 
     // The rest of the Send screens (i.e. Send Confirmation) depends on sufficient available balance which can'
     // achieve in this kind of the test in a reasonable time thanks to block synchronization
-}
-
-private fun supportScreenshots(
-    resContext: Context,
-    tag: String,
-    composeTestRule: ComposeTestRule
-) {
-    composeTestRule.onNode(hasText(resContext.getString(R.string.support_header).uppercase())).also {
-        it.assertExists()
-    }
-
-    ScreenshotTest.takeScreenshot(tag, "Support 1")
 }
 
 private fun exportPrivateDataScreenshots(

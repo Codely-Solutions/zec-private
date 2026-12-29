@@ -3170,7 +3170,7 @@
   "ui-lib/src/testStore/java/co/electriccoin/zcash/ui/screen/scan/util/MlKitQrAnalyzerTest.kt": "5004fd94a85f00ad7d7faa007d18f26d4180fb28c47c10339383d7d0e1a5dcb1",
   "ui-screenshot-test/build.gradle.kts": "aff33ac5eaa7ff40a1acebebff833fbc71a9feb3ffe683309bb9794ba897cce7",
   "ui-screenshot-test/src/main/AndroidManifest.xml": "3bce38cc155872508209a82fd2a269e12c6a6d1cd1179ea9164a88cd29c14259",
-  "ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt": "ac131cef079f3eb8ab46ed7203e3808904bac9887fe20850cfd4e8503d4d7b62",
+  "ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt": "355e68e1b09252fbc33aa7b2edd473c9a6e57f44b4c8a2e950e350c6480d6a6f",
   "ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ZcashUiTestRunner.kt": "9a3ede65fc94c9684d41ef6c4029521e8b4683b4552fd22e779b6b4e932a18a9",
   "wallet-foundation-lib/build.gradle.kts": "355ca9237cec568327338738dfdbb3b0ad216625b0a37c4360859f14821888ac",
   "wallet-foundation-lib/gradle.lockfile": "8f66305fba60018b36cf60d5c185c75864b3cc715cfd08c9217092759762eec7",

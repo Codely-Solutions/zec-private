@@ -139498,15 +139498,37 @@ index 21de45f4b..19d32de49 100644
 @@ -77 +72,0 @@ dependencies {
 -    implementation(projects.featureVoting)
 diff --git a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt b/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
-index a82dbda56..5ed394d52 100644
+index a82dbda56..fc1db790f 100644
 --- a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
 +++ b/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
 @@ -10,0 +11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 +import androidx.compose.ui.test.assertIsDisplayed
-@@ -257,2 +258 @@ class ScreenshotTest : UiTestPrerequisites() {
+@@ -53 +53,0 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+-import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
+@@ -257,2 +257 @@ class ScreenshotTest : UiTestPrerequisites() {
 -                it.performScrollTo()
 -                it.performClick()
 +                it.assertIsDisplayed().performClick()
+@@ -418,3 +416,0 @@ class ScreenshotTest : UiTestPrerequisites() {
+-        navigateTo(FeedbackArgs)
+-        supportScreenshots(resContext, tag, composeTestRule)
+-
+@@ -521 +517 @@ private fun settingsScreenshots(
+-            hasText(resContext.getString(R.string.settings_feedback), ignoreCase = true)
++            hasText(resContext.getString(R.string.settings_title), ignoreCase = true)
+@@ -611,12 +606,0 @@ private fun sendZecScreenshots(
+-private fun supportScreenshots(
+-    resContext: Context,
+-    tag: String,
+-    composeTestRule: ComposeTestRule
+-) {
+-    composeTestRule.onNode(hasText(resContext.getString(R.string.support_header).uppercase())).also {
+-        it.assertExists()
+-    }
+-
+-    ScreenshotTest.takeScreenshot(tag, "Support 1")
+-}
+-
 diff --git a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ZcashUiTestRunner.kt b/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ZcashUiTestRunner.kt
 index a6b9a664f..021646f08 100644
 --- a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ZcashUiTestRunner.kt
