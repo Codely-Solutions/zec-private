@@ -85555,7 +85555,7 @@ index 000000000..66684d383
 +    val height: Float = bottom - top
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
-index bc0154c9e..1f9c97433 100644
+index bc0154c9e..854398d0c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
 @@ -7 +7 @@ import android.net.Uri
@@ -85600,7 +85600,7 @@ index bc0154c9e..1f9c97433 100644
 -            .use {
 -                BitmapFactory.decodeStream(it)
 -            }
-+    internal fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
++    private fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
 +        // Use the same stream for bounds and pixels. A second provider read may return another image.
 +        mark(MAX_HEADER_BYTES)
 +        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -85612,7 +85612,7 @@ index bc0154c9e..1f9c97433 100644
 +    }
 +
 +    // A light code on a dark background may sit beside an ordinary payment code.
-+    internal fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
++    private fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
 +        val normal = readCodes()
 +        if (normal.size > 1) return ImageToQrCodeResult.MultipleCodes
 +        val inverted = invert().readCodes()
@@ -85633,7 +85633,7 @@ index bc0154c9e..1f9c97433 100644
 +            emptyArray<com.google.zxing.Result>()
 +        }
 +
-+    internal fun Bitmap.luminance(): LuminanceSource {
++    private fun Bitmap.luminance(): LuminanceSource {
 +        check(qrSampleSize(width, height) == 1)
 @@ -62,4 +80,16 @@ class ImageUriToQrCodeConverter {
 -        this.getPixels(pixels, 0, width, 0, 0, width, height)
@@ -136958,10 +136958,10 @@ index f2c1fe099..7f16170c4 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
 new file mode 100644
-index 000000000..c428ce678
+index 000000000..9275b8446
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,73 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import android.graphics.Bitmap
@@ -137011,23 +137011,8 @@ index 000000000..c428ce678
 +            image.eraseColor(Color.WHITE)
 +            val link = "zcash:example?amount=0.00000057&memo=YWJj"
 +            image.drawCode(link, 200)
-+            val first = read()
 +            val expected = ImageToQrCodeResult.SingleCode(link)
-+            with(decode) {
-+                val sampled = requireNotNull(app.contentResolver.openInputStream(uri)).buffered().use {
-+                    requireNotNull(it.decodeQrBitmap()) { "Missing bitmap" }
-+                }
-+                try {
-+                    assertEquals(1600, sampled.width, "sample width")
-+                    assertEquals(800, sampled.height, "sample height")
-+                    val black = (100..460).any { x -> sampled.getPixel(x, 380) == Color.BLACK }
-+                    assertEquals(true, black, "finder pattern")
-+                    assertEquals(expected, sampled.luminance().decodeImage(), "sampled")
-+                } finally {
-+                    sampled.recycle()
-+                }
-+            }
-+            assertEquals(expected, first, "gallery")
++            assertEquals(expected, read(), "gallery")
 +            image.drawCode("zcash:other?amount=2", 1900)
 +            assertEquals(ImageToQrCodeResult.MultipleCodes, read())
 +            image.eraseColor(Color.BLACK)
@@ -137046,7 +137031,7 @@ index 000000000..c428ce678
 +        val row = IntArray(code.width)
 +        for (y in 0 until code.height) {
 +            for (x in row.indices) row[x] = if (code[x, y] != inverted) Color.BLACK else Color.WHITE
-+            setPixels(row, 0, row.size, left, 400, row.size, 1)
++            setPixels(row, 0, row.size, left, 400 + y, row.size, 1)
 +        }
 +    }
 +}

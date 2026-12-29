@@ -44,7 +44,7 @@ class ImageUriToQrCodeConverter {
             }.getOrDefault(ImageToQrCodeResult.NoCode)
         }
 
-    internal fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
+    private fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
         // Use the same stream for bounds and pixels. A second provider read may return another image.
         mark(MAX_HEADER_BYTES)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -56,7 +56,7 @@ class ImageUriToQrCodeConverter {
     }
 
     // A light code on a dark background may sit beside an ordinary payment code.
-    internal fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
+    private fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
         val normal = readCodes()
         if (normal.size > 1) return ImageToQrCodeResult.MultipleCodes
         val inverted = invert().readCodes()
@@ -74,7 +74,7 @@ class ImageUriToQrCodeConverter {
             emptyArray<com.google.zxing.Result>()
         }
 
-    internal fun Bitmap.luminance(): LuminanceSource {
+    private fun Bitmap.luminance(): LuminanceSource {
         check(qrSampleSize(width, height) == 1)
         val pixels = IntArray(width * height)
         getPixels(pixels, 0, width, 0, 0, width, height)
