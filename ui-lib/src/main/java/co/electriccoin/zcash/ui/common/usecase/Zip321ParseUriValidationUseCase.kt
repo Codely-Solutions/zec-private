@@ -55,7 +55,7 @@ class Zip321ParseUriValidationUseCase(
         return when (paymentRequest) {
             is Zip321ParseUriValidation -> paymentRequest
             is ZIP321.ParserResult.Request -> {
-                if (paymentRequest.paymentRequest.payments.size == 1) {
+                if (paymentRequest.paymentRequest.supportsDraft(synchronizer)) {
                     Zip321ParseUriValidation.Valid(zip321Uri, paymentRequest.paymentRequest)
                 } else {
                     Zip321ParseUriValidation.Invalid
@@ -125,6 +125,15 @@ class Zip321ParseUriValidationUseCase(
 
         data object Invalid : Zip321ParseUriValidation()
     }
+}
+
+private suspend fun PaymentRequest.supportsDraft(sdk: Synchronizer): Boolean {
+    val item = payments.singleOrNull() ?: return false
+    if (item.nonNegativeAmount != null || item.memo == null) return true
+    return runCatchingRecoverable {
+        item.memo?.data?.decodeToString(throwOnInvalidSequence = true)
+        sdk.canReceiveMemo(item.recipientAddress.value)
+    }.getOrDefault(false)
 }
 
 private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")

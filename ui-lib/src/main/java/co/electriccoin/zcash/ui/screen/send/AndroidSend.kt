@@ -4,6 +4,8 @@ package co.electriccoin.zcash.ui.screen.send
 
 import co.electriccoin.zcash.ui.R
 import android.widget.Toast
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.screen.scan.scanOwner
 import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import android.app.ActivityManager
@@ -82,6 +84,7 @@ internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
         }
 
     val accountDataSource = koinInject<AccountDataSource>()
+    val wallet = koinInject<WalletWriteAccess>()
 
     val exchangeRateRepository = koinInject<ExchangeRateRepository>()
 
@@ -109,7 +112,8 @@ internal fun WrapSend(args: Send, entry: NavBackStackEntry) {
         selectedAccount = selectedAccount,
         capturePaymentOrigin = { displayed ->
             val grant = access.capture()
-            val permits = { visit?.isCurrent() == true && grant?.invoke() == true }
+            val owner = accountDataSource.scanOwner(displayed, wallet)
+            val permits = { visit?.isCurrent() == true && grant?.invoke() == true && owner() }
             PaymentReviewOrigin(entry.id, displayed, permits).takeIf { permits() }
         },
     )

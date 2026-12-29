@@ -66,6 +66,9 @@ class Zip321PaymentCountTest {
         coEvery { sdk.validateAddress(recipient) } returns AddressType.Unified
         val parse = Zip321ParseUriValidationUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
         try {
+            coEvery { sdk.canReceiveMemo(recipient) } returns false
+            assertIs<Zip321ParseUriValidation.Invalid>(parse("zcash:$recipient?memo=YWJj"))
+            coEvery { sdk.canReceiveMemo(recipient) } returns true
             val open = assertIs<Zip321ParseUriValidation.Valid>(parse("zcash:$recipient?memo=YWJj"))
             kotlin.test.assertNull(open.editableDraft().amount)
             kotlin.test.assertEquals(listOf("abc"), open.editableDraft().memos)

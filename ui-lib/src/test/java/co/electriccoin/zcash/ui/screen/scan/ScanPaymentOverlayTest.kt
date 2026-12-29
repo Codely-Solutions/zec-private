@@ -74,7 +74,13 @@ class ScanPaymentOverlayTest {
     private fun paymentParser() = mockk<Zip321ParseUriValidationUseCase> {
         coEvery { this@mockk.invoke(PAYMENT) } returns Zip321ParseUriValidation.Valid(
             PAYMENT,
-            mockk { every { payments } returns listOf(mockk()) },
+            mockk {
+                every { payments } returns listOf(mockk {
+                    every { recipientAddress.value } returns "recipient"
+                    every { nonNegativeAmount } returns null
+                    every { memo?.data } returns "coffee".encodeToByteArray()
+                })
+            },
         )
     }
 
@@ -276,6 +282,24 @@ class ScanPaymentOverlayTest {
         original.end()
         assertNull(pending.resolve(scannerEntry))
         assertEquals(false, delivered.await())
+    }
+
+    @Test
+    fun scannerKeepsAnUnspecifiedAmountBlankAlongsideTheMemo() = runTest(dispatcher) {
+        val drafts = mockk<PrefillSendUseCase>(relaxed = true)
+        val review = mockk<PreparePaymentReviewUseCase> {
+            coEvery { open(any(), any(), any()) } throws TransactionProposalNotCreatedException(Exception())
+        }
+        val handler = OnZip321ScannedUseCase(review, navigation, drafts, NavigateToErrorUseCase(navigation))
+        val args = ScanArgs(ScanFlow.SEND, isScanZip321Enabled = true, sendEntryId = "send")
+        val payment = assertIs<Zip321ParseUriValidation.Valid>(paymentParser()(PAYMENT))
+        val result = backgroundScope.async { handler(payment, args, origin(original)) }
+        runCurrent()
+        assertEquals(NavigationCommand.Back, pendingDelivery().resolve(scannerEntry))
+        assertEquals(OnZip321ScannedUseCase.Delivery.SCANNER_CLOSED, result.await())
+        io.mockk.verify(exactly = 1) {
+            drafts.request("send", null, PrefillSendData.All(null, "recipient", null, listOf("coffee")))
+        }
     }
 
     @Test
