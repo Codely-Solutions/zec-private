@@ -39,6 +39,7 @@ class RestoreTorVM(
 
     private fun createState(isChecked: Boolean, isLoading: Boolean): RestoreTorState =
         RestoreTorState(
+            blockHeight = args.blockHeight,
             checkbox =
                 CheckboxState(
                     title = stringRes(R.string.torSettingsSheet_title),

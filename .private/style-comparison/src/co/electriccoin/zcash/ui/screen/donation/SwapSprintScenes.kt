@@ -263,6 +263,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
         )
         "tor-restore" -> co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorView(
             co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorState(
+                blockHeight = 3_200_000L,
                 checkbox = CheckboxState(
                     title = stringRes(R.string.torSettingsSheet_title),
                     subtitle = stringRes(R.string.torSettingsSheet_desc),

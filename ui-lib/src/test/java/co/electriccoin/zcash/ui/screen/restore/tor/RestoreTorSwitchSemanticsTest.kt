@@ -38,6 +38,7 @@ class RestoreTorSwitchSemanticsTest {
             ZcashTheme {
                 RestoreTorView(
                     RestoreTorState(
+                        blockHeight = 3_200_000L,
                         checkbox = CheckboxState(
                             title = stringRes(R.string.torSettingsSheet_title),
                             subtitle = stringRes(R.string.torSettingsSheet_desc),

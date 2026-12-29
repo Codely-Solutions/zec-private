@@ -107,6 +107,7 @@ class RestoreNavigationScreensTest {
         compose.onNodeWithText(invalid).assertDoesNotExist()
         height.performTextInput(BIRTHDAY.toString())
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
+        assertScanStart(BIRTHDAY)
         compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(restoredWallet) }
     }
@@ -233,8 +234,14 @@ class RestoreNavigationScreensTest {
         fill.performClick()
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
         compose.runOnIdle { assertTrue(!restoredWallet) }
+        assertScanStart(earliest.value)
         compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(restoredWallet) }
+    }
+
+    private fun assertScanStart(height: Long) {
+        val summary = RuntimeEnvironment.getApplication().getString(R.string.restore_scan_start, height.toString())
+        compose.onNodeWithText(summary).assertIsDisplayed()
     }
 
     private fun pasteAndAwaitNext(): String {

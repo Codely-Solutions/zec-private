@@ -93,6 +93,12 @@ private fun Content(
                     )
         ) {
             Text(
+                stringResource(R.string.restore_scan_start, state.blockHeight.toString()),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textPrimary,
+            )
+            Spacer(12.dp)
+            Text(
                 stringResource(R.string.torSettingsSheet_msg),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textTertiary
@@ -126,7 +132,7 @@ private fun Content(
                     )
                     Spacer(12.dp)
                     Text(
-                        stringResource(R.string.torSettingsSheet_title),
+                        stringResource(R.string.restore_review_title),
                         style = ZashiTypography.header6,
                         color = ZashiColors.Text.textPrimary,
                         fontWeight = FontWeight.SemiBold
@@ -224,6 +230,7 @@ private fun Preview() =
         RestoreTorView(
             state =
                 RestoreTorState(
+                    blockHeight = 3_200_000L,
                     checkbox =
                         CheckboxState(
                             title = stringRes(stringResource(R.string.torSettingsSheet_title)),

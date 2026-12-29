@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.ModalBottomSheetState
 
 data class RestoreTorState(
+    val blockHeight: Long,
     val checkbox: CheckboxState,
     val primary: ButtonState,
     val secondary: ButtonState,
