@@ -927,7 +927,7 @@ index 01cc7edc3..ab26ba4c2 100644
 +        dependsOn(":app:packageZcashmainnetStoreReleaseUniversalApk")
 +    }
 diff --git a/build-conventions-secant/src/main/kotlin/secant.android-build-conventions.gradle.kts b/build-conventions-secant/src/main/kotlin/secant.android-build-conventions.gradle.kts
-index 4a0d7d9d8..95e19d3f1 100644
+index 4a0d7d9d8..2294452c1 100644
 --- a/build-conventions-secant/src/main/kotlin/secant.android-build-conventions.gradle.kts
 +++ b/build-conventions-secant/src/main/kotlin/secant.android-build-conventions.gradle.kts
 @@ -1 +0,0 @@
@@ -943,14 +943,19 @@ index 4a0d7d9d8..95e19d3f1 100644
 +    project.the<com.android.build.api.dsl.ApplicationExtension>().apply {
 @@ -20 +21,0 @@ pluginManager.withPlugin("com.android.application") {
 -            resourceConfigurations.addAll(listOf("en", "en-rUS", "en-rGB", "en-rAU", "es", "en_XA", "ar_XB"))
-@@ -33 +34,5 @@ pluginManager.withPlugin("com.android.library") {
+@@ -33 +34,10 @@ pluginManager.withPlugin("com.android.library") {
 -    project.the<com.android.build.gradle.LibraryExtension>().apply {
++    // A constraint only affects modules that already use Guava, including their test classpaths.
++    dependencies.constraints.add("implementation", "com.google.guava:guava:" + project.property("GUAVA_VERSION")) {
++        because("Keep Android libraries and tests on the wallet’s patched Guava version")
++    }
++
 +    project.extensions.getByType<com.android.build.api.dsl.LibraryExtension>().apply {
 +        testOptions.targetSdk = project.property("ANDROID_TARGET_SDK_VERSION").toString().toInt()
 +        lint.targetSdk = project.property("ANDROID_TARGET_SDK_VERSION").toString().toInt()
 +    }
 +    project.the<com.android.build.api.dsl.LibraryExtension>().apply {
-@@ -38,12 +42,0 @@ pluginManager.withPlugin("com.android.library") {
+@@ -38,12 +47,0 @@ pluginManager.withPlugin("com.android.library") {
 -            // This is deprecated but we don't have a replacement for the instrumentation APKs yet
 -            // TODO [#1815]: Gradle targetSdk deprecated #1815
 -            // TODO [#1815]: https://github.com/Electric-Coin-Company/zashi-android/issues/1815
@@ -963,13 +968,13 @@ index 4a0d7d9d8..95e19d3f1 100644
 -            // TODO [#1816]: Gradle resourceConfigurations deprecation #1816
 -            // TODO [#1816]: https://github.com/Electric-Coin-Company/zashi-android/issues/1816
 -            resourceConfigurations.addAll(listOf("en", "en-rUS", "en-rGB", "en-rAU", "es", "en_XA", "ar_XB"))
-@@ -52 +45 @@ pluginManager.withPlugin("com.android.library") {
+@@ -52 +50 @@ pluginManager.withPlugin("com.android.library") {
 -            consumerProguardFiles("proguard-consumer.txt")
 +            project.file("proguard-consumer.txt").takeIf { it.isFile }?.let { consumerProguardFiles(it) }
-@@ -66 +59 @@ pluginManager.withPlugin("com.android.test") {
+@@ -66 +64 @@ pluginManager.withPlugin("com.android.test") {
 -    project.the<com.android.build.gradle.TestExtension>().apply {
 +    project.the<com.android.build.api.dsl.TestExtension>().apply {
-@@ -73,8 +65,0 @@ pluginManager.withPlugin("com.android.test") {
+@@ -73,8 +70,0 @@ pluginManager.withPlugin("com.android.test") {
 -            // The last two are for support of pseudolocales in debug builds.
 -            // If we add other localizations, they should be included in this list.
 -            // By explicitly setting supported locales, we strip out unused localizations from third party
@@ -978,40 +983,40 @@ index 4a0d7d9d8..95e19d3f1 100644
 -            // TODO [#1816]: https://github.com/Electric-Coin-Company/zashi-android/issues/1816
 -            resourceConfigurations.addAll(listOf("en", "en-rUS", "en-rGB", "en-rAU", "es", "en_XA", "ar_XB"))
 -
-@@ -95,2 +80,2 @@ pluginManager.withPlugin("com.android.test") {
+@@ -95,2 +85,2 @@ pluginManager.withPlugin("com.android.test") {
 -fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    compileSdkVersion(project.property("ANDROID_COMPILE_SDK_VERSION").toString().toInt())
 +fun com.android.build.api.dsl.CommonExtension.configureBaseExtension() {
 +    compileSdk = project.property("ANDROID_COMPILE_SDK_VERSION").toString().toInt()
-@@ -99 +84,3 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -99 +89,3 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    compileOptions {
 +    buildFeatures.resValues = true
 +
 +    compileOptions.apply {
-@@ -107 +94 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -107 +99 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    buildTypes {
 +    buildTypes.apply {
-@@ -111 +97,0 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -111 +102,0 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -            isTestCoverageEnabled = coverageEnabled
-@@ -117 +103 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -117 +108 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    signingConfigs {
 +    signingConfigs.apply {
-@@ -128 +114 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -128 +119 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    testOptions {
 +    testOptions.apply {
-@@ -141 +127 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -141 +132 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -                val buildMinSdk = project.properties["ANDROID_MIN_SDK_VERSION"].toString().toInt()
 +                val buildMinSdk = project.property("ANDROID_MIN_SDK_VERSION").toString().toInt()
-@@ -144 +130 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -144 +135 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -            val testDeviceMaxSdkVersion = project.properties["ANDROID_TARGET_SDK_VERSION"].toString().toInt()
 +            val testDeviceMaxSdkVersion = project.property("ANDROID_TARGET_SDK_VERSION").toString().toInt()
-@@ -167 +153 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -167 +158 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    packagingOptions {
 +    packaging.apply {
-@@ -186 +172 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -186 +177 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 -    project.extensions.findByType<KotlinAndroidProjectExtension>()?.apply {
 +    project.tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
-@@ -202,0 +189,7 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
+@@ -202,0 +194,7 @@ fun com.android.build.gradle.BaseExtension.configureBaseExtension() {
 +        // Built-in Kotlin does not apply the old Android plugin's JUnit variant selection.
 +        // Keep Kotlin test annotations backed by the existing JUnit 4 test framework.
 +        if (!pluginManager.hasPlugin("com.android.test")) {
@@ -5886,7 +5891,7 @@ index c8b49c833..a8f608f02 100644
 +        }
 +}
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
-index 459ac8e4e..4bf708f03 100644
+index 459ac8e4e..d6e9cae44 100644
 --- a/feature-migration/build.gradle.kts
 +++ b/feature-migration/build.gradle.kts
 @@ -6 +5,0 @@ plugins {
@@ -5897,13 +5902,7 @@ index 459ac8e4e..4bf708f03 100644
 -    composeOptions {
 -        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
 +        unitTests.isIncludeAndroidResources = true
-@@ -58,0 +55,5 @@ dependencies {
-+    constraints {
-+        implementation("com.google.guava:guava:${project.property("GUAVA_VERSION")}") {
-+            because("Compile WorkManager awaits against the same Guava version as the wallet")
-+        }
-+    }
-@@ -87,0 +89,3 @@ dependencies {
+@@ -87,0 +84,3 @@ dependencies {
 +    testImplementation(libs.robolectric)
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
@@ -36432,7 +36431,7 @@ index 000000000..e5c51a1ef
 +    }
 +}
 diff --git a/settings.gradle.kts b/settings.gradle.kts
-index 5831568a4..f0d1df611 100644
+index 5831568a4..00c825062 100644
 --- a/settings.gradle.kts
 +++ b/settings.gradle.kts
 @@ -28,0 +29,6 @@ pluginManagement {
@@ -36499,7 +36498,7 @@ index 5831568a4..f0d1df611 100644
 -                    "androidx-compose-ui",
 -                    "androidx-compose-ui-fonts"
 +                    "androidx-compose-ui"
-@@ -349,0 +371,19 @@ rootProject.name = "zcash-android-app"
+@@ -349,0 +371,32 @@ rootProject.name = "zcash-android-app"
 +listOf("SDK_INCLUDED_BUILD_PATH", "BIP_39_INCLUDED_BUILD_PATH").forEach { property ->
 +    require(providers.gradleProperty(property).orNull.isNullOrEmpty()) {
 +        "$property must be empty. ZEC Private uses published Maven dependencies."
@@ -36508,8 +36507,21 @@ index 5831568a4..f0d1df611 100644
 +
 +// Published module metadata still refers to a moving SDK snapshot, including lightwallet-client.
 +val walletSdkPin = extra["ZCASH_SDK_VERSION"].toString()
++// Lint resolves its own toolchain outside the locked buildscript and app classpaths.
++val lintTools = listOf(
++    "com.google.guava:guava:33.8.0-jre",
++    "org.apache.commons:commons-lang3:3.21.0",
++    "org.apache.httpcomponents:httpclient:4.5.14",
++    "org.bouncycastle:bcprov-jdk18on:1.87",
++    "org.bouncycastle:bcpkix-jdk18on:1.87",
++    "org.bouncycastle:bcutil-jdk18on:1.87",
++)
 +gradle.beforeProject {
++    val constraints = dependencies.constraints
 +    configurations.configureEach {
++        if (name == "androidLintTool") {
++            lintTools.forEach { dependencyConstraints.add(constraints.create(it)) }
++        }
 +        resolutionStrategy.eachDependency {
 +            if (requested.group == "com.zodl.android" && requested.name != "app-config") {
 +                useVersion(walletSdkPin)
@@ -36519,13 +36531,13 @@ index 5831568a4..f0d1df611 100644
 +    }
 +}
 +
-@@ -361 +400,0 @@ include("feature-viewing-key")
+@@ -361 +413,0 @@ include("feature-viewing-key")
 -include("feature-voting")
-@@ -363,0 +403 @@ include("preference-impl-android-lib")
+@@ -363,0 +416 @@ include("preference-impl-android-lib")
 +include("receive-ui-lib")
-@@ -371,0 +412 @@ include("ui-lib")
+@@ -371,0 +425 @@ include("ui-lib")
 +include("wallet-foundation-lib")
-@@ -373,24 +413,0 @@ include("ui-screenshot-test")
+@@ -373,24 +426,0 @@ include("ui-screenshot-test")
 -
 -val zcashSdkIncludedBuildPath = extra["SDK_INCLUDED_BUILD_PATH"].toString()
 -
@@ -44429,7 +44441,7 @@ index 896a30f10..bf9c596f8 100644
 \ No newline at end of file
 +}
 diff --git a/ui-lib/build.gradle.kts b/ui-lib/build.gradle.kts
-index 717b3f997..0bc033082 100644
+index 717b3f997..49da9285e 100644
 --- a/ui-lib/build.gradle.kts
 +++ b/ui-lib/build.gradle.kts
 @@ -7 +6,0 @@ plugins {
@@ -44455,7 +44467,7 @@ index 717b3f997..0bc033082 100644
 -                comment = "Publishable key of the Flexa integration"
 -            )
 -        )
-@@ -183,0 +172,15 @@ dependencies {
+@@ -183,0 +172,12 @@ dependencies {
 +    testImplementation(platform(libs.okhttp.bom))
 +    testImplementation(libs.okhttp.tls)
 +    testImplementation(libs.okhttp.mockwebserver)
@@ -44464,26 +44476,23 @@ index 717b3f997..0bc033082 100644
 +        implementation("androidx.transition:transition:${project.property("ANDROIDX_TRANSITION_VERSION")}") {
 +            because("Preserve the reviewed transition runtime when transitive constraints change")
 +        }
-+        implementation("com.google.guava:guava:${project.property("GUAVA_VERSION")}") {
-+            because("Fix Guava deserialization allocation and collection hash-flooding denial of service")
-+        }
 +        implementation("androidx.room:room-runtime:${project.property("ANDROIDX_ROOM_VERSION")}") {
 +            because("Use the reviewed current Room runtime for retained database consumers")
 +        }
 +    }
-@@ -208,0 +212,2 @@ dependencies {
+@@ -208,0 +209,2 @@ dependencies {
 +    // Expose the pinned SDK's existing runtime for proposal privacy validation; no new runtime component.
 +    implementation("com.google.protobuf:protobuf-javalite:4.34.0")
-@@ -209,0 +215 @@ dependencies {
+@@ -209,0 +212 @@ dependencies {
 +    implementation(libs.zcash.sdk.slipstream)
-@@ -214,2 +219,0 @@ dependencies {
+@@ -214,2 +216,0 @@ dependencies {
 -    api(libs.flexa.core)
 -    api(libs.flexa.spend)
-@@ -216,0 +221 @@ dependencies {
+@@ -216,0 +218 @@ dependencies {
 +    api(projects.walletFoundationLib)
-@@ -225,0 +231 @@ dependencies {
+@@ -225,0 +228 @@ dependencies {
 +    implementation(projects.receiveUiLib)
-@@ -263,0 +270,4 @@ dependencies {
+@@ -263,0 +267,4 @@ dependencies {
 +
 +tasks.matching { it.name == "testZcashmainnetFossReleaseUnitTest" }.configureEach {
 +    dependsOn(":receive-ui-lib:testAndroidHostTest")

@@ -6,6 +6,8 @@ If another task holds the guard lock, the runner waits up to 90 seconds for admi
 
 ## Run related checks
 
+For lint or Guava dependency changes, include `:checkDebugToolDependencies` and the `.private/check-tool-dependencies.gradle` init script. It checks the selected lint tools against the buildscript lock and affected Android library and test paths against `GUAVA_VERSION`.
+
 Write one task-owned manifest. `source` is an absolute repository path; each operation selects a full committed source SHA. Parameters are non-secret development inputs. For a change headed to release, include release-scoped Detekt alongside the first focused JVM tests in one Gradle invocation, before preview builds or hosted dispatch. Use the same release analysis script as hosted preflight. Example structure:
 
 ```json

@@ -376,8 +376,21 @@ listOf("SDK_INCLUDED_BUILD_PATH", "BIP_39_INCLUDED_BUILD_PATH").forEach { proper
 
 // Published module metadata still refers to a moving SDK snapshot, including lightwallet-client.
 val walletSdkPin = extra["ZCASH_SDK_VERSION"].toString()
+// Lint resolves its own toolchain outside the locked buildscript and app classpaths.
+val lintTools = listOf(
+    "com.google.guava:guava:33.8.0-jre",
+    "org.apache.commons:commons-lang3:3.21.0",
+    "org.apache.httpcomponents:httpclient:4.5.14",
+    "org.bouncycastle:bcprov-jdk18on:1.87",
+    "org.bouncycastle:bcpkix-jdk18on:1.87",
+    "org.bouncycastle:bcutil-jdk18on:1.87",
+)
 gradle.beforeProject {
+    val constraints = dependencies.constraints
     configurations.configureEach {
+        if (name == "androidLintTool") {
+            lintTools.forEach { dependencyConstraints.add(constraints.create(it)) }
+        }
         resolutionStrategy.eachDependency {
             if (requested.group == "com.zodl.android" && requested.name != "app-config") {
                 useVersion(walletSdkPin)

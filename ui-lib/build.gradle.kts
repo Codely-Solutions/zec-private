@@ -177,9 +177,6 @@ dependencies {
         implementation("androidx.transition:transition:${project.property("ANDROIDX_TRANSITION_VERSION")}") {
             because("Preserve the reviewed transition runtime when transitive constraints change")
         }
-        implementation("com.google.guava:guava:${project.property("GUAVA_VERSION")}") {
-            because("Fix Guava deserialization allocation and collection hash-flooding denial of service")
-        }
         implementation("androidx.room:room-runtime:${project.property("ANDROIDX_ROOM_VERSION")}") {
             because("Use the reviewed current Room runtime for retained database consumers")
         }

@@ -31,6 +31,11 @@ pluginManager.withPlugin("com.android.application") {
 }
 
 pluginManager.withPlugin("com.android.library") {
+    // A constraint only affects modules that already use Guava, including their test classpaths.
+    dependencies.constraints.add("implementation", "com.google.guava:guava:" + project.property("GUAVA_VERSION")) {
+        because("Keep Android libraries and tests on the wallet’s patched Guava version")
+    }
+
     project.extensions.getByType<com.android.build.api.dsl.LibraryExtension>().apply {
         testOptions.targetSdk = project.property("ANDROID_TARGET_SDK_VERSION").toString().toInt()
         lint.targetSdk = project.property("ANDROID_TARGET_SDK_VERSION").toString().toInt()

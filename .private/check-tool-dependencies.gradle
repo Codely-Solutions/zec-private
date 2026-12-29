@@ -1,0 +1,40 @@
+// Optional local check. Resolve metadata in each owning project, without assembling the wallet.
+gradle.rootProject { root ->
+    if (root.name != 'zcash-android-app') return
+    def expected = [:]
+    def modules = ['guava', 'commons-lang3', 'httpclient', 'bcprov-jdk18on', 'bcpkix-jdk18on', 'bcutil-jdk18on']
+    root.file('buildscript-gradle.lockfile').eachLine { line ->
+        def parts = line.split('=')[0].split(':')
+        if (parts.size() == 3 && modules.contains(parts[1])) expected[parts[0] + ':' + parts[1]] = parts[2]
+    }
+    def checkAll = root.tasks.register('checkDebugToolDependencies')
+    root.subprojects.each { p ->
+        def checkOne = p.tasks.register('checkLocalDebugToolDependencies') {
+            doLast {
+                def paths = ['androidLintTool']
+                if (p.path in [':sdk-ext-lib', ':ui-design-lib']) paths.add('debugRuntimeClasspath')
+                if (p.path == ':ui-design-lib') paths.add('debugUnitTestRuntimeClasspath')
+                if (p.path in [':feature-viewing-key', ':feature-migration', ':ui-lib']) {
+                    paths.add('zcashmainnetFossDebugUnitTestCompileClasspath')
+                }
+                if (!p.configurations.findByName('androidLintTool') && paths.size() == 1) return
+                paths.each { name ->
+                    def result = p.configurations.getByName(name).incoming.resolutionResult
+                    def versions = [:]
+                    result.allComponents.each { component ->
+                        def id = component.moduleVersion
+                        if (id) versions[id.group + ':' + id.name] = id.version
+                    }
+                    def required = name == 'androidLintTool' ? expected : ['com.google.guava:guava': p.property('GUAVA_VERSION')]
+                    assert expected.size() == modules.size()
+                    required.each { module, version ->
+                        if (versions[module] != version) {
+                            throw new GradleException("${p.path}/${name}: expected ${module}:${version}, got ${versions[module]}")
+                        }
+                    }
+                }
+            }
+        }
+        checkAll.configure { dependsOn(checkOne) }
+    }
+}

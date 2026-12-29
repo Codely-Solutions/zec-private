@@ -52,11 +52,6 @@ android {
 }
 
 dependencies {
-    constraints {
-        implementation("com.google.guava:guava:${project.property("GUAVA_VERSION")}") {
-            because("Compile WorkManager awaits against the same Guava version as the wallet")
-        }
-    }
     implementation(projects.uiLib)
 
     implementation(libs.androidx.activity)
