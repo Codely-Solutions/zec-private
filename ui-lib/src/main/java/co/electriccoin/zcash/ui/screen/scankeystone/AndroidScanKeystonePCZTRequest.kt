@@ -15,13 +15,11 @@ import co.electriccoin.zcash.ui.screen.reviewtransaction.unavailableReview
 import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.screen.scankeystone.view.ScanKeystoneView
 import co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystonePCZTViewModel
-import co.electriccoin.zcash.ui.util.SettingsUtil
-import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
@@ -61,13 +59,7 @@ internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: S
                 viewModel.onScanned(it, visit)
             },
             onOpenSettings = {
-                if (!SettingsUtil.openAppSettings(context)) {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.scan_settings_open_failed)
-                        )
-                    }
-                }
+                openScannerSettings(context, scope, snackbarHostState)
             },
             onScanStateChange = {},
             validationResult = validationState,

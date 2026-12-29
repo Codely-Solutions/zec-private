@@ -80558,30 +80558,35 @@ index 9a4ecd6d8..9f1f79698 100644
 -            onClick = ::onBack
 +            onClick = actions::back
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
-index d3630fb5f..ab7b39b72 100644
+index d3630fb5f..0a7ddbfbc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 @@ -6 +5,0 @@ import androidx.compose.runtime.Composable
 -import androidx.compose.runtime.getValue
-@@ -10,0 +10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -11 +10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+-import co.electriccoin.zcash.ui.R
 +import androidx.navigation.NavBackStackEntry
-@@ -13,0 +14 @@ import co.electriccoin.zcash.ui.design.util.getValue
+@@ -13,0 +13 @@ import co.electriccoin.zcash.ui.design.util.getValue
 +import co.electriccoin.zcash.ui.rememberScreenVisitState
-@@ -22 +23 @@ import org.koin.core.parameter.parametersOf
+@@ -15,2 +15 @@ import co.electriccoin.zcash.ui.screen.scan.ScanView
+-import co.electriccoin.zcash.ui.util.SettingsUtil
+-import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
+@@ -22 +21 @@ import org.koin.core.parameter.parametersOf
 -fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 +internal fun ScanGiftCardScreen(args: ScanGiftCardArgs, entry: NavBackStackEntry) {
-@@ -26 +27,5 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+@@ -26 +25,5 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -    val state by vm.state.collectAsStateWithLifecycle()
 +    val state = vm.state.collectAsStateWithLifecycle().value
 +    val visit = rememberScreenVisitState(entry)
 +    val origin = rememberGiftScreenOrigin(entry, visit.value)
 +    val gallery = rememberGiftGallery(entry, visit, vm.gallery)
 +    val canDeliverCamera = gallery.captureCameraDelivery()
-@@ -30 +35,2 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+@@ -30 +33,2 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -    BackHandler { state.onBack() }
 +    val onBack = { vm.onBack(origin) }
 +    BackHandler(onBack = onBack)
-@@ -33,3 +39,6 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+@@ -33,3 +37,6 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -        onBack = state.onBack,
 -        onScan = { vm.onScanned(it) },
 -        onImageScan = { vm.onImageScanned(it) },
@@ -80591,12 +80596,18 @@ index d3630fb5f..ab7b39b72 100644
 +        onRestoreImageHandler = gallery::captureRestoredHandler,
 +        cameraVisitKey = origin.takeIf { it.permits() && !gallery.isPending },
 +        onPickImage = { gallery.begin(origin) },
-@@ -37,3 +46 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+@@ -37,9 +44 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -            runCatching {
 -                context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
 -            }.onFailure {
-+            if (!SettingsUtil.openAppSettings(context)) {
-@@ -49 +56 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+-                scope.launch {
+-                    snackbarHostState.showSnackbar(
+-                        message = context.getString(R.string.scan_settings_open_failed)
+-                    )
+-                }
+-            }
++            openScannerSettings(context, scope, snackbarHostState)
+@@ -49 +48 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -        onPaste = { vm.onPaste() },
 +        onPaste = { vm.onPaste(origin) },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt
@@ -84002,6 +84013,26 @@ index 000000000..66684d383
 +    val width: Float = right - left
 +    val height: Float = bottom - top
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt
+new file mode 100644
+index 000000000..0e2b35a4a
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt
+@@ -0,0 +1,14 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import android.content.Context
++import androidx.compose.material3.SnackbarHostState
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.util.SettingsUtil
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.launch
++
++internal fun openScannerSettings(context: Context, scope: CoroutineScope, snackbar: SnackbarHostState) {
++    if (!SettingsUtil.openAppSettings(context)) {
++        scope.launch { snackbar.showSnackbar(context.getString(R.string.scan_settings_open_failed)) }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/PaymentScanActions.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/PaymentScanActions.kt
 new file mode 100644
 index 000000000..61a08dd77
@@ -84396,7 +84427,7 @@ index 000000000..0388a4b3c
 +
 +internal fun distinctScanFrames(frames: Flow<String?>): Flow<String> = frames.distinctUntilChanged().filterNotNull()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
-index 2bea2d16f..0935e742b 100644
+index 2bea2d16f..4f8974aa1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 @@ -6,0 +7,6 @@ import androidx.compose.runtime.getValue
@@ -84406,10 +84437,14 @@ index 2bea2d16f..0935e742b 100644
 +import androidx.navigation.NavController
 +import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.zcash.ui.common.usecase.PickerVisit
-@@ -20 +26 @@ import java.util.UUID
+@@ -11,3 +16,0 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+-import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.util.SettingsUtil
+-import kotlinx.coroutines.launch
+@@ -20 +23 @@ import java.util.UUID
 -fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 +fun ScanGenericAddressScreen(args: ScanGenericAddressArgs, controller: NavController, entry: NavBackStackEntry) {
-@@ -21,0 +28,10 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
+@@ -21,0 +25,10 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 +    vm.requests.Present(args.requestId, controller, entry) { visit ->
 +        GenericScanContent(vm, visit, entry)
 +    }
@@ -84420,10 +84455,10 @@ index 2bea2d16f..0935e742b 100644
 +    val gallery = rememberGiftGallery(entry, rememberUpdatedState(visit.resumed), vm.gallery)
 +    val cameraAllowed = gallery.captureCameraDelivery()
 +    val cameraVisit = PickerVisit(visit.entryId) { visit.current() && cameraAllowed() }
-@@ -26 +42 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
+@@ -26 +39 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 -    BackHandler { vm.onBack() }
 +    BackHandler { if (visit.current()) vm.onBack() }
-@@ -29,3 +45,6 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
+@@ -29,3 +42,6 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 -        onBack = { vm.onBack() },
 -        onScan = { vm.onScanned(it) },
 -        onImageScan = { vm.onImageScanned(it) },
@@ -84433,13 +84468,19 @@ index 2bea2d16f..0935e742b 100644
 +        onImageScan = {},
 +        onPickImage = { gallery.begin(GiftScreenOrigin(visit.entryId, visit.current)) },
 +        onRestoreImageHandler = gallery::captureRestoredHandler,
-@@ -33,5 +52 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
+@@ -33,11 +49 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 -            runCatching {
 -                context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
 -            }.onFailure {
 -                // This case should not really happen, as the Settings app should be available on every
 -                // Android device, but rather handle it.
-+            if (!SettingsUtil.openAppSettings(context)) {
+-                scope.launch {
+-                    snackbarHostState.showSnackbar(
+-                        message = context.getString(R.string.scan_settings_open_failed)
+-                    )
+-                }
+-            }
++            openScannerSettings(context, scope, snackbarHostState)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 index 7cbe1420c..813285fcc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
@@ -84960,7 +85001,7 @@ index b9bf8e78f..113cba24a 100644
 -}
 -
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
-index aaaf70d12..bbc7a4b83 100644
+index aaaf70d12..7961e25ee 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 @@ -5,0 +6 @@ import androidx.compose.runtime.Composable
@@ -84978,9 +85019,10 @@ index aaaf70d12..bbc7a4b83 100644
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -16,0 +29 @@ import co.electriccoin.zcash.ui.util.SettingsUtil
+@@ -16 +28 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+-import co.electriccoin.zcash.ui.util.SettingsUtil
 +import kotlinx.coroutines.flow.first
-@@ -22,0 +36,27 @@ import org.koin.core.parameter.parametersOf
+@@ -22,0 +35,27 @@ import org.koin.core.parameter.parametersOf
 +internal fun AccountDataSource.scanOwner(account: WalletAccount, wallet: WalletWriteAccess): () -> Boolean {
 +    val revision = selectionRevision
 +    val token = wallet.token()
@@ -85008,7 +85050,7 @@ index aaaf70d12..bbc7a4b83 100644
 +    }
 +}
 +
-@@ -24 +64,17 @@ import org.koin.core.parameter.parametersOf
+@@ -24 +63,17 @@ import org.koin.core.parameter.parametersOf
 -internal fun ScanZashiAddressScreen(args: ScanArgs) {
 +internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
 +    val visit = rememberScreenVisitState(entry)
@@ -85027,11 +85069,11 @@ index aaaf70d12..bbc7a4b83 100644
 +    }
 +
 +    val clipboard = koinInject<ReadClipboardTextUseCase>()
-@@ -29,0 +86,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -29,0 +85,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 +    LaunchedEffect(viewModel, cameraVisit) {
 +        cameraVisit?.let { viewModel.onVisit(it) }
 +    }
-@@ -33,3 +92,8 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -33,3 +91,8 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -
 -    BackHandler {
 -        navigationRouter.back()
@@ -85043,7 +85085,7 @@ index aaaf70d12..bbc7a4b83 100644
 +            val gift = GiftScreenOrigin(entry.id, permits)
 +            if (permits()) viewModel.onImageScanned(result, captureOrigin(resumed, permits), resumed, gift).join()
 +        }
-@@ -38 +102,6 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -38 +101,6 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -    if (synchronizer == null) {
 +    val actions = PaymentScanActions(
 +        navigationRouter, entry.id, cameraVisit, access, access.grant.collectAsStateWithLifecycle().value
@@ -85051,34 +85093,36 @@ index aaaf70d12..bbc7a4b83 100644
 +    BackHandler(onBack = actions::back)
 +
 +    if (synchronizer == null || !args.flow.readyForCamera(displayed.value)) {
-@@ -46 +115,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -46 +114,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -            onBack = { navigationRouter.back() },
 +            cameraAvailable = context.packageManager.hasScanCamera(),
 +            cameraVisitKey = cameraVisit.takeUnless { gallery.pending },
 +            onBack = actions::back,
-@@ -48 +119,5 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -48,4 +118,5 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -                viewModel.onScanned(it)
+-            },
+-            onImageScan = {
+-                viewModel.onImageScanned(it)
 +                if (cameraVisit != null && canReadCamera()) {
 +                    val gift = GiftScreenOrigin(entry.id, actions::permits)
 +                    val origin = captureOrigin(cameraVisit, canReadCamera)
 +                    viewModel.onScanned(it, origin, cameraVisit, canReadCamera, gift)
 +                }
-@@ -50,2 +125,6 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
--            onImageScan = {
--                viewModel.onImageScanned(it)
-+            onPaste = args.paymentPaste(actions, cameraVisit, canReadCamera, captureOrigin) { origin, current ->
-+                viewModel.pastePayment(origin, current, clipboard::paymentLink) {
-+                    scope.launch {
-+                        snackbarHostState.showSnackbar(context.getString(R.string.scan_payment_link_invalid))
-+                    }
-+                }
-@@ -53,6 +132,9 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -53,6 +124,2 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -            onOpenSettings = {
 -                runCatching {
 -                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
 -                }.onFailure {
 -                    // This case should not really happen, as the Settings app should be available on every
 -                    // Android device, but rather handle it.
++            onPaste = args.paymentPaste(actions, cameraVisit, canReadCamera, captureOrigin) { origin, current ->
++                viewModel.pastePayment(origin, current, clipboard::paymentLink) {
+@@ -60,3 +127 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+-                        snackbarHostState.showSnackbar(
+-                            message = context.getString(R.string.scan_settings_open_failed)
+-                        )
++                        snackbarHostState.showSnackbar(context.getString(R.string.scan_payment_link_invalid))
+@@ -65,0 +131,10 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 +            onImageScan = {},
 +            onRestoreImageHandler = { gallery.restore(onGalleryResult) },
 +            onPickImage = {
@@ -85087,12 +85131,13 @@ index aaaf70d12..bbc7a4b83 100644
 +            },
 +            onOpenSettings = settings@{
 +                if (!actions.permits()) return@settings
-+                if (!SettingsUtil.openAppSettings(context)) {
-@@ -75 +157,2 @@ data class ScanArgs(
++                openScannerSettings(context, scope, snackbarHostState)
++            },
+@@ -75 +150,2 @@ data class ScanArgs(
 -    val isScanZip321Enabled: Boolean = true
 +    val isScanZip321Enabled: Boolean = true,
 +    val sendEntryId: String? = null
-@@ -82,0 +166,17 @@ enum class ScanFlow {
+@@ -82,0 +159,17 @@ enum class ScanFlow {
 +
 +internal val ScanArgs.acceptsPaymentLink: Boolean
 +    get() = flow == ScanFlow.HOMEPAGE || (flow == ScanFlow.SEND && isScanZip321Enabled && sendEntryId != null)
@@ -85422,7 +85467,7 @@ index 163e29c1e..27780bb2d 100644
 +        )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
-index 4eda11997..e40edfa5a 100644
+index 4eda11997..5d078ca3d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 @@ -10,0 +11,5 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85431,14 +85476,20 @@ index 4eda11997..e40edfa5a 100644
 +import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
 +import co.electriccoin.zcash.ui.screen.reviewtransaction.unavailableReview
 +import org.koin.core.parameter.parametersOf
-@@ -24 +29,2 @@ import org.koin.compose.koinInject
+@@ -13 +17,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.R
+@@ -18,2 +22 @@ import co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystonePCZTVi
+-import co.electriccoin.zcash.ui.util.SettingsUtil
+-import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
+@@ -24 +27,2 @@ import org.koin.compose.koinInject
 -internal fun WrapScanKeystonePCZTRequest() {
 +internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: String) {
 +    val visit = rememberScreenVisit(entry)
-@@ -30 +36 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -30 +34 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    val viewModel = koinViewModel<ScanKeystonePCZTViewModel>()
 +    val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(approvalId, entry.id) }
-@@ -39 +45,7 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -39 +43,7 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    if (synchronizer == null) {
 +    val expired by viewModel.unavailable.collectAsStateWithLifecycle(
 +        initialValue = viewModel.isUnavailable(),
@@ -85447,39 +85498,57 @@ index 4eda11997..e40edfa5a 100644
 +    if (expired || viewModel.isUnavailable()) {
 +        ReviewTransactionView(unavailableReview { navigationRouter.back() })
 +    } else if (synchronizer == null) {
-@@ -49 +61 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -49 +59 @@ internal fun WrapScanKeystonePCZTRequest() {
 -                viewModel.onScanned(it)
 +                viewModel.onScanned(it, visit)
-@@ -52,5 +64 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -52,11 +62 @@ internal fun WrapScanKeystonePCZTRequest() {
 -                runCatching {
 -                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
 -                }.onFailure {
 -                    // This case should not really happen, as the Settings app should be available on every
 -                    // Android device, but rather handle it.
-+                if (!SettingsUtil.openAppSettings(context)) {
+-                    scope.launch {
+-                        snackbarHostState.showSnackbar(
+-                            message = context.getString(R.string.scan_settings_open_failed)
+-                        )
+-                    }
+-                }
++                openScannerSettings(context, scope, snackbarHostState)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
-index 747c776ff..3a2ee0387 100644
+index 747c776ff..14d04d8b2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
 @@ -10,0 +11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.navigation.NavBackStackEntry
-@@ -15,0 +17 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+@@ -13 +13,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.R
+@@ -15,0 +16 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 +import co.electriccoin.zcash.ui.rememberScreenVisit
-@@ -24 +26,3 @@ import org.koin.compose.koinInject
+@@ -18,2 +19 @@ import co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystoneSignIn
+-import co.electriccoin.zcash.ui.util.SettingsUtil
+-import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
+@@ -24 +24,3 @@ import org.koin.compose.koinInject
 -internal fun WrapScanKeystoneSignInRequest() {
 +internal fun WrapScanKeystoneSignInRequest(entry: NavBackStackEntry) {
 +    val visit = rememberScreenVisit(entry)
 +    val session = remember(visit) { java.util.UUID.randomUUID().toString() }
-@@ -49 +53 @@ internal fun WrapScanKeystoneSignInRequest() {
+@@ -49 +51 @@ internal fun WrapScanKeystoneSignInRequest() {
 -                viewModel.onScanned(it)
 +                if (visit != null) viewModel.onScanned(it, entry.id, session, visit)
-@@ -52,5 +56 @@ internal fun WrapScanKeystoneSignInRequest() {
+@@ -52,11 +54 @@ internal fun WrapScanKeystoneSignInRequest() {
 -                runCatching {
 -                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
 -                }.onFailure {
 -                    // This case should not really happen, as the Settings app should be available on every
 -                    // Android device, but rather handle it.
-+                if (!SettingsUtil.openAppSettings(context)) {
+-                    scope.launch {
+-                        snackbarHostState.showSnackbar(
+-                            message = context.getString(R.string.scan_settings_open_failed)
+-                        )
+-                    }
+-                }
++                openScannerSettings(context, scope, snackbarHostState)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/BoundKeystoneScanArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/BoundKeystoneScanArgs.kt
 new file mode 100644
 index 000000000..147792f27

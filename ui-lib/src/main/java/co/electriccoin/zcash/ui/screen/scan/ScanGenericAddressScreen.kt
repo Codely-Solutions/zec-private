@@ -14,9 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.util.SettingsUtil
-import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -49,13 +46,7 @@ private fun GenericScanContent(vm: ScanGenericAddressVM, visit: PickerVisit, ent
         onPickImage = { gallery.begin(GiftScreenOrigin(visit.entryId, visit.current)) },
         onRestoreImageHandler = gallery::captureRestoredHandler,
         onOpenSettings = {
-            if (!SettingsUtil.openAppSettings(context)) {
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        message = context.getString(R.string.scan_settings_open_failed)
-                    )
-                }
-            }
+            openScannerSettings(context, scope, snackbarHostState)
         },
         onScanStateChange = {},
         validationResult = state,

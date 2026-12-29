@@ -11,14 +11,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.rememberScreenVisit
 import co.electriccoin.zcash.ui.screen.scankeystone.view.ScanKeystoneView
 import co.electriccoin.zcash.ui.screen.scankeystone.viewmodel.ScanKeystoneSignInRequestViewModel
-import co.electriccoin.zcash.ui.util.SettingsUtil
-import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
@@ -53,13 +51,7 @@ internal fun WrapScanKeystoneSignInRequest(entry: NavBackStackEntry) {
                 if (visit != null) viewModel.onScanned(it, entry.id, session, visit)
             },
             onOpenSettings = {
-                if (!SettingsUtil.openAppSettings(context)) {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.scan_settings_open_failed)
-                        )
-                    }
-                }
+                openScannerSettings(context, scope, snackbarHostState)
             },
             onScanStateChange = {},
             validationResult = validationResult,

@@ -25,7 +25,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
-import co.electriccoin.zcash.ui.util.SettingsUtil
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -137,13 +136,7 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
             },
             onOpenSettings = settings@{
                 if (!actions.permits()) return@settings
-                if (!SettingsUtil.openAppSettings(context)) {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.scan_settings_open_failed)
-                        )
-                    }
-                }
+                openScannerSettings(context, scope, snackbarHostState)
             },
             onScanStateChange = {},
             validationResult = state,

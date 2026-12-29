@@ -8,13 +8,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
-import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.rememberScreenVisitState
 import co.electriccoin.zcash.ui.screen.scan.ScanView
-import co.electriccoin.zcash.ui.util.SettingsUtil
-import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.screen.scan.openScannerSettings
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -43,13 +41,7 @@ internal fun ScanGiftCardScreen(args: ScanGiftCardArgs, entry: NavBackStackEntry
         cameraVisitKey = origin.takeIf { it.permits() && !gallery.isPending },
         onPickImage = { gallery.begin(origin) },
         onOpenSettings = {
-            if (!SettingsUtil.openAppSettings(context)) {
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        message = context.getString(R.string.scan_settings_open_failed)
-                    )
-                }
-            }
+            openScannerSettings(context, scope, snackbarHostState)
         },
         onScanStateChange = {},
         validationResult = state.validation,
