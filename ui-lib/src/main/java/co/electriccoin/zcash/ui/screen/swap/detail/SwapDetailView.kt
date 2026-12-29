@@ -70,6 +70,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeader
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
 import co.electriccoin.zcash.ui.screen.transactiondetail.SwapTransactionIds
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.RefundQuote
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLinks
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoContainer
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
@@ -167,9 +168,7 @@ fun SwapDetailView(
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
                             Column {
-                                if (!state.showExchangePreview && state.quoteHeader.from != null) {
-                                    ZashiSwapQuoteHeader(state.quoteHeader)
-                                }
+                                RefundQuote(state.status.status, state.quoteHeader)
                                 SwapTransactionIds(state.explorerLinks)
                                 state.depositTo?.let {
                                     ZashiHorizontalDivider()

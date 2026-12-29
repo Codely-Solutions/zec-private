@@ -74,19 +74,7 @@ fun SendSwap(
                         pendingLabel = state.pendingLabel,
                     )
             )
-            if (state.refundedAmount != null || refunded) {
-                ZashiHorizontalDivider(thickness = 2.dp)
-                TransactionDetailInfoRow(
-                    selectableValue = state.refundedAmount != null,
-                    stacked = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    state = TransactionDetailInfoRowState(
-                        title = stringRes(R.string.swapAndPay_refundedAmount),
-                        message = (state.refundedAmount
-                            ?: stringRes(R.string.private_swap_status_unavailable)).withStyle(),
-                    )
-                )
-            }
+            LinkedRefundRow(state)
             if (state.depositAddress != null) {
                 ZashiHorizontalDivider(thickness = 2.dp)
                 TransactionDetailInfoRow(
@@ -105,9 +93,7 @@ fun SendSwap(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
-                    if (refunded && state.quoteHeader.from != null) {
-                        ZashiSwapQuoteHeader(state = state.quoteHeader)
-                    }
+                    RefundQuote(state.status, state.quoteHeader)
                     SwapTransactionIds(links)
                     if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
@@ -197,6 +183,30 @@ fun SendSwap(
                 ZashiButton(state = it, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
+}
+
+@Composable
+private fun LinkedRefundRow(state: SendSwapState) {
+    if (state.refundedAmount != null || state.status == SwapStatus.REFUNDED) {
+        ZashiHorizontalDivider(thickness = 2.dp)
+        TransactionDetailInfoRow(
+            selectableValue = state.refundedAmount != null,
+            stacked = true,
+            modifier = Modifier.fillMaxWidth(),
+            state = TransactionDetailInfoRowState(
+                title = stringRes(R.string.swapAndPay_refundedAmount),
+                message = (state.refundedAmount
+                    ?: stringRes(R.string.private_swap_status_unavailable)).withStyle(),
+            )
+        )
+    }
+}
+
+@Composable
+internal fun RefundQuote(status: SwapStatus?, quote: SwapQuoteHeaderState) {
+    if (status == SwapStatus.REFUNDED && quote.from != null) {
+        ZashiSwapQuoteHeader(state = quote)
     }
 }
 
