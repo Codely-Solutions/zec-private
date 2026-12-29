@@ -3092,7 +3092,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt": "835f00abf911962b3044c58469fa6bea764a3f6515ac49b0fdf95bb5917ca044",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt": "7899ca20005204e863c0aee61bd74fc3b51d0f1a824e7eb22ff565d7801ba007",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt": "0a2e968d45912021f8268a501648eb72b9a3628ad0252270f7b88f3e4c6dff1f",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt": "4e3833ed0f1f935df309895cbced6f54b368d7d20b01cf32687344e6e721a838",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt": "f31737789fcd9462bbf67105b4142c78f903d120d1f9afbc2a9d2cf28a55e5f8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt": "16763599edd06b9b889d4b6d8e0ddf88c3eef1f64efee15b29dca32745550257",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt": "99cd14f33502a766fbc528a020b8b4703bdda1d6fe52388d100c42b755b7cdd6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt": "9dba0bf55c2c151d1ad1f5a1847e60d173817673db3b6df3d338883d42e678ad",

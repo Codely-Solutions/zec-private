@@ -129412,7 +129412,7 @@ index 000000000..f633912f0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt
 new file mode 100644
-index 000000000..a2365972b
+index 000000000..4329aa2e3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt
 @@ -0,0 +1,65 @@
@@ -129471,14 +129471,14 @@ index 000000000..a2365972b
 +        }
 +        fun word(position: Int) = compose.onNodeWithTag("input-${position - 1}")
 +        word(10).performScrollTo().performClick().assertIsFocused()
-+        check(word(10).getUnclippedBoundsInRoot().width >= 144.dp)
++        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 144.dp)
 +        compose.runOnIdle { scale.value = 1.5f }
 +        word(10).assertIsFocused()
-+        check(word(10).getUnclippedBoundsInRoot().width >= 216.dp)
++        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
 +        word(10).performImeAction()
 +        word(11).assertIsFocused()
 +        word(24).performScrollTo().performClick().assertIsFocused()
-+        check(word(24).getUnclippedBoundsInRoot().width >= 216.dp)
++        check(word(24).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt
