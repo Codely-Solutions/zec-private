@@ -1,9 +1,14 @@
 package co.electriccoin.zcash.ui.screen.transactionprogress
 
 import androidx.lifecycle.viewModelScope
-import co.electriccoin.zcash.ui.ScreenVisit
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -13,26 +18,30 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionProgressAccessTest {
@@ -56,12 +65,58 @@ class TransactionProgressAccessTest {
             synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(null) },
             access = AppAccessSession().apply { unlock() },
         )
-        val shown = assertNotNull(vm.state(ScreenVisit()).first())
+        val shown = assertNotNull(vm.state(ScreenVisit(), "progress").first())
         assertNull(shown.middleButton)
         assertNull(shown.secondaryButton)
         assertTrue(assertNotNull(shown.transactionIds).isEmpty())
         shown.onBack()
         assertTrue(submissions.ownsResult(current.id, result))
+    }
+
+    @Test
+    fun pendingSwapHasOneActivityExitAndQueuedDetailsExpireOnLockOrPause() = runTest {
+        val accounts = mockk<AccountDataSource>()
+        every { accounts.allAccounts } returns MutableStateFlow(listOf(account(1)))
+        every { accounts.selectionRevision } returns 1L
+        val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
+        val access = AppAccessSession().apply { unlock() }
+        val entry = mockk<NavBackStackEntry> { every { id } returns "progress" }
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter>()
+        every { router.custom(capture(commands)) } returns Unit
+        for (result in listOf(SubmitResult.GrpcFailure(listOf("id")), SubmitResult.Success(listOf("id")))) {
+            val progress = assertNotNull(submissions.begin(mockk<ExactInputSwapTransactionProposal>()))
+            progress.record(result)
+            val vm = TransactionProgressVM(
+                mockk(), mockk(), submissions, BoundTransactionProgressArgs(progress.id), router,
+                synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(null) },
+                access = access,
+            )
+            suspend fun tap(visit: ScreenVisit): NavigationCommand.FromEntry {
+                val shown = assertNotNull(vm.state(visit, entry.id).first())
+                val primary = assertNotNull(shown.primaryButton)
+                if (result is SubmitResult.GrpcFailure) {
+                    assertEquals(stringRes(R.string.private_progress_open_activity), primary.text)
+                    assertNull(shown.secondaryButton)
+                    assertNull(shown.middleButton)
+                }
+                primary.onClick()
+                return commands.last()(entry) as NavigationCommand.FromEntry
+            }
+            val visit = ScreenVisit()
+            val paused = tap(visit)
+            visit.end()
+            assertNull(paused.resolve(entry))
+            val locked = tap(ScreenVisit())
+            access.lock()
+            access.unlock()
+            assertNull(locked.resolve(entry))
+            assertTrue(submissions.ownsResult(progress.id, result))
+            val command = tap(ScreenVisit()).resolve(entry) as NavigationCommand.ReplaceAll
+            val expected = if (result is SubmitResult.Success) TransactionDetailArgs("id") else ActivityHistoryArgs
+            assertEquals(expected, command.routes.single())
+            assertFalse(submissions.canShow(progress.id))
+        }
     }
 
     @Test
@@ -96,7 +151,7 @@ class TransactionProgressAccessTest {
             try {
                 val visit = ScreenVisit()
                 var state: TransactionProgressState? = null
-                val collection = backgroundScope.launch { vm.state(visit).collect { state = it } }
+                val collection = backgroundScope.launch { vm.state(visit, "progress").collect { state = it } }
                 testScheduler.runCurrent()
                 val shown = assertNotNull(state)
                 val copyIds = assertNotNull(shown.middleButton).onClick

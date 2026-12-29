@@ -13,11 +13,11 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun TransactionProgressScreen(args: BoundTransactionProgressArgs) {
+fun TransactionProgressScreen(args: BoundTransactionProgressArgs, entryId: String) {
     val vm = koinViewModel<TransactionProgressVM> { parametersOf(args) }
     val visit = rememberScreenVisit(LocalLifecycleOwner.current) ?: return
     key(visit) {
-        val progress = remember(vm, visit) { vm.state(visit) }
+        val progress = remember(vm, visit, entryId) { vm.state(visit, entryId) }
         val state by progress.collectAsStateWithLifecycle(initialValue = null)
         BackHandler { state?.onBack?.invoke() }
         state?.let { TransactionProgressView(it) }

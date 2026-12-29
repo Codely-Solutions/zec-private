@@ -333,8 +333,8 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<HeightInfoArgs> { HeightInfoScreen() }
         composable<SelectKeystoneAccount> { AndroidSelectKeystoneAccount(it.toRoute()) }
         composable<ReviewTransactionArgs> { AndroidReviewTransaction(it.toRoute(), it) }
-        composable<TransactionProgressArgs> { TransactionProgressScreen(BoundTransactionProgressArgs(null)) }
-        composable<BoundTransactionProgressArgs> { TransactionProgressScreen(it.toRoute()) }
+        composable<TransactionProgressArgs> { TransactionProgressScreen(BoundTransactionProgressArgs(null), it.id) }
+        composable<BoundTransactionProgressArgs> { TransactionProgressScreen(it.toRoute(), it.id) }
         composable<ActivityHistoryArgs> { ActivityHistoryScreen() }
         dialogComposable<TransactionFiltersArgs> { TransactionFiltersScreen() }
         composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute(), it) }

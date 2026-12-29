@@ -79,6 +79,13 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 )
             )
         )
+        "pending-swap" -> TransactionProgressView(
+            co.electriccoin.zcash.ui.screen.transactionprogress.pendingPaymentProgress(
+                stringRes(R.string.swapAndPay_pendingSwapTitle),
+                stringRes(R.string.swapAndPay_pendingSwapInfo).withStyle(),
+                {},
+            )
+        )
         "incomplete-payment" -> TransactionProgressView(
             incompletePaymentProgress(
                 result = SubmitResult.Partial(List(3) { index -> index.toString().repeat(64) }, emptyList()),
