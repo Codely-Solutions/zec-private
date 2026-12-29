@@ -126,8 +126,7 @@ class GetFilteredActivitiesUseCase(
                     row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
             }
         }
-        if (matches) return true
-        if (hidden) return row.activityTicker().contains(text, true)
+        if (matches || hidden) return matches || row.activityTicker().contains(text, true)
         val amount = row.activityAmount().getString(context)
         return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
     }

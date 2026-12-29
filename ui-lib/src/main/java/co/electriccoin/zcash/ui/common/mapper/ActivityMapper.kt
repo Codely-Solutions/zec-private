@@ -338,7 +338,8 @@ internal fun ActivityData.activityAmount(): StringResource = when (this) {
     is ActivityData.BySwap -> {
         val refunded = swap.status == REFUNDED
         val amount = if (refunded) swap.refund?.takeIf { it.signum() > 0 } else swap.amountOutFormatted
-        amount?.let { stringResByCurrencyNumber(it, activityTicker()) } ?: stringRes(R.string.private_swap_status_unavailable)
+        amount?.let { stringResByCurrencyNumber(it, activityTicker()) }
+            ?: stringRes(R.string.private_swap_status_unavailable)
     }
     is ActivityData.ByTransaction -> {
         val amount = stringRes(transaction.amount)

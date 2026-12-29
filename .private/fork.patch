@@ -49944,7 +49944,7 @@ index 996645a58..0bd478ead 100644
 -    fun forwardToSign()
 +    fun approvedSignRoute(approvalId: String): Any
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
-index b7227e48f..ace9d22dd 100644
+index b7227e48f..41bb1a584 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -50132,7 +50132,7 @@ index b7227e48f..ace9d22dd 100644
 @@ -406 +323 @@ class ActivityMapper {
 -        return stringRes.withStyle(StyledStringStyle(color = color))
 +        return data.activityAmount().withStyle(StyledStringStyle(color = color))
-@@ -410,0 +328,49 @@ private const val MONTH_THRESHOLD = 30
+@@ -410,0 +328,50 @@ private const val MONTH_THRESHOLD = 30
 +
 +internal fun ActivityData.activityTicker(): String = when (this) {
 +    is ActivityData.ByTransaction -> "ZEC" // ByZatoshi labels the displayed amount in ZEC.
@@ -50146,7 +50146,8 @@ index b7227e48f..ace9d22dd 100644
 +    is ActivityData.BySwap -> {
 +        val refunded = swap.status == REFUNDED
 +        val amount = if (refunded) swap.refund?.takeIf { it.signum() > 0 } else swap.amountOutFormatted
-+        amount?.let { stringResByCurrencyNumber(it, activityTicker()) } ?: stringRes(R.string.private_swap_status_unavailable)
++        amount?.let { stringResByCurrencyNumber(it, activityTicker()) }
++            ?: stringRes(R.string.private_swap_status_unavailable)
 +    }
 +    is ActivityData.ByTransaction -> {
 +        val amount = stringRes(transaction.amount)
@@ -60631,7 +60632,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..65729f2d4 100644
+index 48c238fb1..cda1ca3ca 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -60979,7 +60980,7 @@ index 48c238fb1..65729f2d4 100644
 +                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
 +                    row.metadata.note?.contains(text, true) == true ||
 +                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
-@@ -299,9 +129,4 @@ class GetFilteredActivitiesUseCase(
+@@ -299,9 +129,3 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
@@ -60989,15 +60990,14 @@ index 48c238fb1..65729f2d4 100644
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
-+        if (matches) return true
-+        if (hidden) return row.activityTicker().contains(text, true)
++        if (matches || hidden) return matches || row.activityTicker().contains(text, true)
 +        val amount = row.activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +136 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +135 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
-@@ -314,8 +138,6 @@ private sealed interface InternalState {
+@@ -314,8 +137,6 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -61012,7 +61012,7 @@ index 48c238fb1..65729f2d4 100644
 +    val names: Map<String, String>?,
 +) {
 +    val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +146 @@ private sealed interface InternalState {
+@@ -323,0 +145 @@ private sealed interface InternalState {
 +private const val MIN_ID_PREFIX = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
 deleted file mode 100644
