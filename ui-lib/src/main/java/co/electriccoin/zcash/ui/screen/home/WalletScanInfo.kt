@@ -99,6 +99,7 @@ internal fun scanInfo(snapshot: WalletSnapshot?): ScanInfo =
         snapshot == null -> ScanInfo.WAITING
         snapshot.status == Synchronizer.Status.DISCONNECTED -> ScanInfo.OFFLINE
         snapshot.visibleSyncError != null -> ScanInfo.ERROR
+        !snapshot.isChainTipFresh -> ScanInfo.WAITING
         snapshot.isFullySynced -> ScanInfo.COMPLETE
         snapshot.status != Synchronizer.Status.SYNCING -> ScanInfo.WAITING
         snapshot.restoringState == WalletRestoringState.RESTORING -> ScanInfo.RESTORE

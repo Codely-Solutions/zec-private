@@ -103,7 +103,12 @@ class GetHomeMessageUseCase(
             launch {
                 walletSnapshotDataSource
                     .observe()
-                    .map { it?.status }
+                    .map { snapshot ->
+                        snapshot?.takeIf {
+                            it.isChainTipFresh || it.status == Synchronizer.Status.DISCONNECTED ||
+                                it.visibleSyncError != null
+                        }?.status
+                    }
                     .distinctUntilChanged()
                     .flatMapLatest {
                         when (it) {
@@ -351,7 +356,7 @@ internal fun syncingMessageFor(
     syncMessageShownBefore: Boolean,
     someBalance: Boolean,
 ): RuntimeMessage? {
-    if (walletSnapshot.status != Synchronizer.Status.SYNCING) return null
+    if (!walletSnapshot.isChainTipFresh || walletSnapshot.status != Synchronizer.Status.SYNCING) return null
 
     val progress = walletSnapshot.progress.decimal * 100f
     return if (walletSnapshot.restoringState == WalletRestoringState.RESYNCING) {

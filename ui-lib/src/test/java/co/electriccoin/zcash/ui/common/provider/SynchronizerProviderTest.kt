@@ -14,6 +14,13 @@ class SynchronizerProviderTest {
     }
 
     @Test
+    fun onlyRetainedObservationsLoseFreshness() {
+        assertEquals(false, resolveRetained(true, null, true) { false })
+        assertEquals(true, resolveRetained(false, true, true) { false })
+        assertNull(resolveRetained(true, null, false) { false })
+    }
+
+    @Test
     fun replacesRetainedValue() {
         assertEquals(
             "replacement",

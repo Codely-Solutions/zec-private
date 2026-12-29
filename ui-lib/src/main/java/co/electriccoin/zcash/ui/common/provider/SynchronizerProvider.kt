@@ -214,7 +214,8 @@ class SynchronizerProviderImpl(
  * re-emitting the seed null.
  */
 internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
-    persistableWalletProvider: PersistableWalletProvider
+    persistableWalletProvider: PersistableWalletProvider,
+    onRetain: (T) -> T = { it },
 ): Flow<T?> =
     combine(
         this,
@@ -222,18 +223,19 @@ internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
     ) { current, hasWallet ->
         current to hasWallet
     }.scan(null as T?) { retained, (current, hasWallet) ->
-        resolveRetained(retained = retained, current = current, hasWallet = hasWallet)
+        resolveRetained(retained = retained, current = current, hasWallet = hasWallet, onRetain = onRetain)
     }
 
 internal fun <T : Any> resolveRetained(
     retained: T?,
     current: T?,
     hasWallet: Boolean,
+    onRetain: (T) -> T = { it },
 ): T? =
     when {
         !hasWallet -> null
         current != null -> current
-        else -> retained
+        else -> retained?.let(onRetain)
     }
 
 /**

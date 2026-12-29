@@ -27,14 +27,17 @@ import kotlin.test.assertFailsWith
  */
 class NearSwapQuoteTest {
     @Test
-    fun flexibleDepositUsesEarlierFundingCutoffWithoutExtendingAddressLifetime() {
-        val response = quoteResponse(swapType = SwapType.FLEX_INPUT)
-        val later = kotlin.time.Instant.fromEpochSeconds(7200)
-        assertEquals(EPOCH, nearSwapQuote(response.copy(quote = response.quote.copy(deadline = later))).deadline)
-        val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
-        assertEquals(EPOCH, nearSwapQuote(extended).deadline)
-        val bothLater = extended.copy(quote = response.quote.copy(deadline = later))
-        assertEquals(EPOCH, nearSwapQuote(bothLater).copy(requestedDeadline = EPOCH).deadline)
+    fun depositAndWalletSubmissionUseTheEarliestFundingDeadline() {
+        for (mode in listOf(SwapType.FLEX_INPUT, SwapType.EXACT_INPUT, SwapType.EXACT_OUTPUT)) {
+            val response = quoteResponse(swapType = mode)
+            val later = kotlin.time.Instant.fromEpochSeconds(7200)
+            val lateAddress = response.copy(quote = response.quote.copy(deadline = later))
+            assertEquals(EPOCH, nearSwapQuote(lateAddress).deadline)
+            val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
+            assertEquals(EPOCH, nearSwapQuote(extended).deadline)
+            val bothLater = extended.copy(quote = response.quote.copy(deadline = later))
+            assertEquals(EPOCH, nearSwapQuote(bothLater).copy(requestedDeadline = EPOCH).deadline)
+        }
     }
 
     @Test

@@ -230,7 +230,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
             SpendableBalanceView(vm.state.collectAsState().value)
         }
         "reliability-insufficient-funds" -> InsufficientFundsView(InsufficientFundsState(onBack = {}))
-        "scan-info-active", "scan-info-complete", "scan-info-offline" -> {
+        "scan-info-waiting", "scan-info-active", "scan-info-complete", "scan-info-offline" -> {
             val status = when (screen) {
                 "scan-info-complete" -> cash.z.ecc.android.sdk.Synchronizer.Status.SYNCED
                 "scan-info-offline" -> cash.z.ecc.android.sdk.Synchronizer.Status.DISCONNECTED
@@ -240,6 +240,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 co.electriccoin.zcash.ui.common.model.WalletSnapshot(
                     status, cash.z.ecc.android.sdk.model.PercentDecimal(1f), null, false,
                     co.electriccoin.zcash.ui.common.model.WalletRestoringState.RESTORING,
+                    isChainTipFresh = screen != "scan-info-waiting",
                     blocksRemaining = if (screen == "scan-info-complete") 0 else 1,
                 ),
             ) {}

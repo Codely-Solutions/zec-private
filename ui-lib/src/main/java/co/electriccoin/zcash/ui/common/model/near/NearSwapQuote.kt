@@ -141,13 +141,8 @@ data class NearSwapQuote(
 
     override val timestamp: Instant = response.timestamp
 
-    // A flexible deposit can enter refund processing before its address becomes inactive.
-    override val deadline: Instant =
-        if (mode == SwapMode.FLEX_INPUT) {
-            minOf(requestedDeadline, response.quoteRequest.deadline, response.quote.deadline)
-        } else {
-            response.quote.deadline
-        }
+    // An address can outlive the funding window. Neither provider field may extend the requested deadline.
+    override val deadline: Instant = minOf(requestedDeadline, response.quoteRequest.deadline, response.quote.deadline)
 }
 
 internal fun requireConsistent(

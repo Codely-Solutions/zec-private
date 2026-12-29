@@ -16,6 +16,7 @@ class GetHomeMessageUseCaseSyncThresholdTest {
         progress: Float = 0.5f,
         behindSeconds: Long = -1L,
     ) = WalletSnapshot(
+        isChainTipFresh = true,
         status = Synchronizer.Status.SYNCING,
         progress = PercentDecimal(progress),
         synchronizerError = null,
@@ -24,6 +25,12 @@ class GetHomeMessageUseCaseSyncThresholdTest {
         blocksRemaining = blocksRemaining,
         behindSeconds = behindSeconds,
     )
+
+    @Test
+    fun cachedTipCannotResumeAPreviousProgressBanner() {
+        val stale = snapshot(blocksRemaining = 5000).copy(isChainTipFresh = false)
+        assertNull(syncingMessageFor(stale, syncMessageShownBefore = true, someBalance = true))
+    }
 
     @Test
     fun blocksRemainingAboveThresholdShowsSyncBanner() {

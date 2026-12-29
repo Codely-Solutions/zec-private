@@ -92,6 +92,7 @@ class MigrationHomeMessageSourceViewOnlyTest {
         coEvery { sdk.fromHydratedAccounts(key) } returns null
         every { observeMigrationLiveReadout(key) } returns flowOf(null)
         val synced = WalletSnapshot(
+            isChainTipFresh = true,
             status = Synchronizer.Status.SYNCED,
             progress = PercentDecimal(1f),
             synchronizerError = null,

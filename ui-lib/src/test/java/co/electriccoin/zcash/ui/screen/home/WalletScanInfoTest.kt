@@ -26,6 +26,7 @@ class WalletScanInfoTest {
     @get:Rule val compose = createComposeRule()
 
     private val restoring = WalletSnapshot(
+        isChainTipFresh = true,
         status = Synchronizer.Status.SYNCING,
         progress = PercentDecimal(1f),
         synchronizerError = null,
@@ -40,6 +41,8 @@ class WalletScanInfoTest {
         val failure = SynchronizerError.Processor(IllegalStateException())
         val cancelled = SynchronizerError.Processor(CancellationException())
         assertEquals(ScanInfo.WAITING, scanInfo(null))
+        assertEquals(ScanInfo.WAITING, scanInfo(synced.copy(isChainTipFresh = false)))
+        assertEquals(ScanInfo.WAITING, scanInfo(restoring.copy(isChainTipFresh = false)))
         assertEquals(ScanInfo.WAITING, scanInfo(synced.copy(blocksRemaining = -1)))
         assertEquals(ScanInfo.ERROR, scanInfo(synced.copy(synchronizerError = failure)))
         assertEquals(ScanInfo.COMPLETE, scanInfo(synced.copy(synchronizerError = cancelled)))
@@ -58,6 +61,8 @@ class WalletScanInfoTest {
             }
         }
         compose.onNodeWithText("Wallet Restore in Progress").assertIsDisplayed()
+        snapshot.value = restoring.copy(isChainTipFresh = false)
+        compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
         compose.onNodeWithText("Funds cannot", substring = true).assertDoesNotExist()
         snapshot.value = restoring.copy(status = Synchronizer.Status.DISCONNECTED)
         compose.onNodeWithText("Wallet Disconnected").assertIsDisplayed()

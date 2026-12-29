@@ -92,6 +92,7 @@ class HomeVMButtonsTest {
         }
         val failure = HomeMessageData.Error(SynchronizerError.Processor(cause))
         val interrupted = WalletSnapshot(
+            isChainTipFresh = true,
             status = Synchronizer.Status.SYNCING,
             progress = PercentDecimal(0.5f),
             synchronizerError = failure.synchronizerError,
@@ -143,6 +144,7 @@ class HomeVMButtonsTest {
         val navigation = mockk<NavigationRouter>(relaxed = true)
         val restore = MutableStateFlow(true)
         snapshot.value = WalletSnapshot(
+            isChainTipFresh = true,
             status = Synchronizer.Status.DISCONNECTED,
             progress = PercentDecimal(0.5f),
             synchronizerError = SynchronizerError.Processor(IllegalStateException()),
@@ -171,6 +173,7 @@ class HomeVMButtonsTest {
         val vm = vm(MutableStateFlow(zodl()))
         collect(vm)
         val synced = WalletSnapshot(
+            isChainTipFresh = true,
             status = Synchronizer.Status.SYNCED,
             progress = PercentDecimal(1f),
             synchronizerError = null,
@@ -184,6 +187,7 @@ class HomeVMButtonsTest {
         }
         checkSnapshot(synced, false)
         checkSnapshot(synced.copy(blocksRemaining = 20), false)
+        checkSnapshot(synced.copy(blocksRemaining = 0, isChainTipFresh = false), false)
         checkSnapshot(synced.copy(blocksRemaining = 0), true)
         checkSnapshot(synced.copy(blocksRemaining = 1), false)
         checkSnapshot(synced.copy(status = Synchronizer.Status.SYNCING, blocksRemaining = 0), false)

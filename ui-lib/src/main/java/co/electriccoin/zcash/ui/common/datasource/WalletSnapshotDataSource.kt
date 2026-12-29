@@ -34,7 +34,7 @@ class WalletSnapshotDataSourceImpl(
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun snapshots(liveOnly: Boolean): Flow<WalletSnapshot?> =
+    override val current: Flow<WalletSnapshot?> =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
@@ -72,16 +72,19 @@ class WalletSnapshotDataSourceImpl(
                             synchronizerError = error,
                             isSpendable = isSpendable,
                             restoringState = restoringState,
+                            isChainTipFresh = false,
                         )
                     }.combine(blocksRemainingFlow) { snapshot, (blocksRemaining, behindSeconds) ->
                         snapshot.copy(blocksRemaining = blocksRemaining, behindSeconds = behindSeconds)
-                            .takeIf { !liveOnly || synchronizerProvider.isCurrentSynchronizer(synchronizer) }
-                    }.onStart { if (liveOnly) emit(null) }
+                    }.combine(synchronizer.isChainTipFresh) { snapshot, fresh ->
+                        snapshot.copy(isChainTipFresh = fresh)
+                            .takeIf { synchronizerProvider.isCurrentSynchronizer(synchronizer) }
+                    }.onStart { emit(null) }
                 }
             }
 
     val flow =
-        snapshots(liveOnly = false).retainWhileWalletExists(persistableWalletProvider)
+        current.retainWhileWalletExists(persistableWalletProvider) { it.copy(isChainTipFresh = false) }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
@@ -89,6 +92,4 @@ class WalletSnapshotDataSourceImpl(
             )
 
     override fun observe(): StateFlow<WalletSnapshot?> = flow
-
-    override val current: Flow<WalletSnapshot?> = snapshots(liveOnly = true)
 }

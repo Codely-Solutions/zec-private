@@ -12,6 +12,7 @@ data class WalletSnapshot(
     val synchronizerError: SynchronizerError?,
     val isSpendable: Boolean,
     val restoringState: WalletRestoringState,
+    val isChainTipFresh: Boolean,
     val blocksRemaining: Long = -1L,
     /** Target time (ZIP 208/218, so 25 s per block from NU7) of the blocks not yet scanned; -1 if unknown. */
     val behindSeconds: Long = -1L,
@@ -20,5 +21,5 @@ data class WalletSnapshot(
         get() = synchronizerError?.takeUnless { it is SynchronizerError.Processor && it.cause is CancellationException }
 
     val isFullySynced: Boolean
-        get() = status == Synchronizer.Status.SYNCED && blocksRemaining == 0L
+        get() = isChainTipFresh && status == Synchronizer.Status.SYNCED && blocksRemaining == 0L
 }
