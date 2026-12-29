@@ -142,7 +142,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                         "ab".repeat(32), onOpen = null, onCopy = {},
                     )
                 ) else emptyList(),
-                showLiveDetails = false,
+                showLiveDetails = refund && !unknown,
             ),
             appBarState = null,
         )

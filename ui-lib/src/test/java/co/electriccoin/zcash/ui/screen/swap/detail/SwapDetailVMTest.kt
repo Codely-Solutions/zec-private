@@ -283,6 +283,9 @@ class SwapDetailVMTest {
         runCurrent()
         assertEquals(stringResByNumber(BigDecimal("0.001")), details.state().transactionHeader.amount)
         assertEquals(live.originAsset.tokenTicker, details.state().transactionHeader.ticker)
+        assertEquals(true, details.state().showLiveDetails)
+        assertEquals(false, details.state().showExchangePreview)
+        assertNotNull(details.state().totalFees.message)
         val zero = status(SwapStatus.REFUNDED)
         every { zero.refundedFormatted } returns BigDecimal.ZERO
         details.emit(offline.copy(status = zero, savedMetadata = saved.copy(refund = BigDecimal.ONE)))
@@ -431,6 +434,7 @@ class SwapDetailVMTest {
             assertEquals(stringRes(R.string.swapAndPay_status), recovered.status.title, assetId)
             assertEquals(stringResByNumber(executedOutput), recovered.transactionHeader.amount, assetId)
             assertEquals(origin.tokenIcon, recovered.transactionHeader.icons.first(), assetId)
+            assertEquals(true, recovered.showExchangePreview, assetId)
             val quoteOrigin = assertNotNull(recovered.quoteHeader.from, assetId)
             assertEquals(origin.tokenIcon, quoteOrigin.bigIcon, assetId)
             assertEquals(origin.chainIcon, quoteOrigin.smallIcon, assetId)

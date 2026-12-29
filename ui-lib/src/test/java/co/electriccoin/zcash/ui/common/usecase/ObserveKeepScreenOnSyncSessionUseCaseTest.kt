@@ -38,6 +38,7 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
     private val synchronizerProvider =
         mockk<SynchronizerProvider> {
             every { synchronizer } returns synchronizerFlow
+            every { isAwaitingReplacement(any()) } returns false
             every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === synchronizerFlow.value }
         }
 
@@ -126,7 +127,7 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
         }
 
     @Test
-    fun syncingSeenBeforeTheSessionStartedDoesNotCount() =
+    fun lateImportConfirmationDoesNotArmTheNextRoutineSync() =
         runTest {
             backgroundScope.launch { useCase() }
             runCurrent()
@@ -139,6 +140,34 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
             syncSession.value = true
             runCurrent()
 
-            assertEquals(true, syncSession.value)
+            assertNull(syncSession.value)
+            statusFlow.value = Synchronizer.Status.SYNCING
+            runCurrent()
+            assertNull(syncSession.value)
         }
+
+    @Test
+    fun previousScanCannotEndTheImportWhileTheSdkIsReplacingItsEngine() = runTest {
+        val previous = synchronizerFlow.value
+        backgroundScope.launch { useCase() }
+        statusFlow.value = Synchronizer.Status.SYNCING
+        runCurrent()
+        statusFlow.value = Synchronizer.Status.SYNCED
+        runCurrent()
+        every { synchronizerProvider.isAwaitingReplacement(any()) } answers {
+            firstArg<Synchronizer>() === previous
+        }
+        syncSession.value = true
+        runCurrent()
+        assertEquals(true, syncSession.value)
+        val restarted = MutableStateFlow(Synchronizer.Status.SYNCED)
+        synchronizerFlow.value = mockk<Synchronizer> { every { status } returns restarted }
+        runCurrent()
+        assertEquals(true, syncSession.value)
+        restarted.value = Synchronizer.Status.SYNCING
+        runCurrent()
+        restarted.value = Synchronizer.Status.SYNCED
+        runCurrent()
+        assertNull(syncSession.value)
+    }
 }

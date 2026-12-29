@@ -12,12 +12,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /**
- * Ends the [KeepScreenOnSyncSessionProvider] session once the sync it was started for has finished.
- *
- * A session only ends on [Synchronizer.Status.SYNCED] after [Synchronizer.Status.SYNCING] has been seen
- * on the same synchronizer while it was active. A synchronizer that reports itself synced before it has
- * started syncing, as a freshly reset one may, therefore does not end it. Collects forever and is
- * launched once from the application class.
+ * Hardware and view-only imports restart the engine before showing Keep Open.
+ * A scan on that engine may finish before confirmation. An initial SYNCED alone
+ * does not prove the imported account was scanned.
  */
 class ObserveKeepScreenOnSyncSessionUseCase(
     private val synchronizerProvider: SynchronizerProvider,
@@ -33,7 +30,7 @@ class ObserveKeepScreenOnSyncSessionUseCase(
                 Triple(synchronizer, status, isSessionActive)
             }.collect { (synchronizer, status, isSessionActive) ->
                 when {
-                    isSessionActive != true || synchronizer == null -> {
+                    synchronizer == null || synchronizerProvider.isAwaitingReplacement(synchronizer) -> {
                         syncingSeenOn = null
                     }
 
@@ -41,9 +38,8 @@ class ObserveKeepScreenOnSyncSessionUseCase(
                         syncingSeenOn = synchronizer
                     }
 
-                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer -> {
+                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer && isSessionActive == true -> {
                         clearCurrentSession(synchronizer)
-                        syncingSeenOn = null
                     }
                 }
             }

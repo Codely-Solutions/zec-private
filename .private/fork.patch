@@ -54006,17 +54006,19 @@ index 4b2a09ed5..78ef2e276 100644
 @@ -77,0 +80 @@ class SwapAssetCacheProviderImpl(
 +        val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
-index 5ca17bee4..20d6b8cab 100644
+index 5ca17bee4..0a5afa8e1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 @@ -21,0 +22 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.collectLatest
-@@ -52,0 +54,2 @@ interface SynchronizerProvider {
+@@ -52,0 +54,4 @@ interface SynchronizerProvider {
 +    fun isCurrentSynchronizer(engine: Synchronizer): Boolean = synchronizer.value === engine
 +
-@@ -64,0 +68 @@ class SynchronizerProviderImpl(
++    fun isAwaitingReplacement(engine: Synchronizer): Boolean = false
++
+@@ -64,0 +70 @@ class SynchronizerProviderImpl(
 +    private val walletProvisioning: WalletProvisioning,
-@@ -102,0 +107,11 @@ class SynchronizerProviderImpl(
+@@ -102,0 +109,11 @@ class SynchronizerProviderImpl(
 +        scope.launch(Dispatchers.IO) {
 +            synchronizer.flatMapLatest { engine ->
 +                engine?.accountsFlow?.filterNotNull()?.map { engine to it } ?: emptyFlow()
@@ -54028,10 +54030,10 @@ index 5ca17bee4..20d6b8cab 100644
 +                }.onFailure { Twig.warn { "Wallet provisioning confirmation is still pending" } }
 +            }
 +        }
-@@ -105 +120 @@ class SynchronizerProviderImpl(
+@@ -105 +122 @@ class SynchronizerProviderImpl(
 -                .flatMapLatest { s -> s?.status ?: emptyFlow() }
 +                .flatMapLatest { engine -> engine?.status?.map { engine to it } ?: emptyFlow() }
-@@ -107,4 +122,6 @@ class SynchronizerProviderImpl(
+@@ -107,4 +124,6 @@ class SynchronizerProviderImpl(
 -                .collect { status ->
 -                    if (status == Synchronizer.Status.SYNCED) {
 -                        runCatching { migrationSyncedHook.value.onSynced() }
@@ -54042,9 +54044,17 @@ index 5ca17bee4..20d6b8cab 100644
 +                            migrationSyncedHook.value.onSynced { walletCoordinator.synchronizer.value === engine }
 +                        }
 +                            .onFailure { Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" } }
-@@ -134,0 +152,2 @@ class SynchronizerProviderImpl(
+@@ -134,0 +154,8 @@ class SynchronizerProviderImpl(
 +    override fun isCurrentSynchronizer(engine: Synchronizer) = walletCoordinator.synchronizer.value === engine
 +
++    // The SDK can still expose the previous engine while a reset is pending.
++    @Volatile
++    private var retiring: java.lang.ref.WeakReference<Synchronizer>? = null
++
++    override fun isAwaitingReplacement(engine: Synchronizer) = retiring?.get() === engine
++
+@@ -135,0 +163 @@ class SynchronizerProviderImpl(
++        walletCoordinator.synchronizer.value?.let { retiring = java.lang.ref.WeakReference(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
 index 0a5ba202d..cc0300767 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
@@ -62295,7 +62305,7 @@ index 8c09a4a6b..f89209a52 100644
 -    operator fun invoke(address: String) = addressBookRepository.observeContactByAddress(address)
 +    internal operator fun invoke(address: String) = addressBookRepository.lookupContact(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt
-index b1d25b5e9..5f6048f4d 100644
+index b1d25b5e9..34da19045 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt
 @@ -8 +8,3 @@ import kotlinx.coroutines.flow.combine
@@ -62303,17 +62313,29 @@ index b1d25b5e9..5f6048f4d 100644
 +import co.electriccoin.zcash.spackle.Twig
 +import java.io.IOException
 +import kotlinx.coroutines.flow.flowOf
-@@ -29 +31 @@ class ObserveKeepScreenOnSyncSessionUseCase(
+@@ -13,6 +15,3 @@ import kotlinx.coroutines.flow.map
+- * Ends the [KeepScreenOnSyncSessionProvider] session once the sync it was started for has finished.
+- *
+- * A session only ends on [Synchronizer.Status.SYNCED] after [Synchronizer.Status.SYNCING] has been seen
+- * on the same synchronizer while it was active. A synchronizer that reports itself synced before it has
+- * started syncing, as a freshly reset one may, therefore does not end it. Collects forever and is
+- * launched once from the application class.
++ * Hardware and view-only imports restart the engine before showing Keep Open.
++ * A scan on that engine may finish before confirmation. An initial SYNCED alone
++ * does not prove the imported account was scanned.
+@@ -29 +28 @@ class ObserveKeepScreenOnSyncSessionUseCase(
 -                synchronizer?.status?.map { status -> synchronizer to status } ?: emptyFlow()
 +                synchronizer?.status?.map { status -> synchronizer to status } ?: flowOf(null to null)
-@@ -34 +36 @@ class ObserveKeepScreenOnSyncSessionUseCase(
+@@ -34 +33 @@ class ObserveKeepScreenOnSyncSessionUseCase(
 -                    isSessionActive != true -> {
-+                    isSessionActive != true || synchronizer == null -> {
-@@ -42,0 +45 @@ class ObserveKeepScreenOnSyncSessionUseCase(
-+                        clearCurrentSession(synchronizer)
-@@ -44 +46,0 @@ class ObserveKeepScreenOnSyncSessionUseCase(
++                    synchronizer == null || synchronizerProvider.isAwaitingReplacement(synchronizer) -> {
+@@ -42,3 +41,2 @@ class ObserveKeepScreenOnSyncSessionUseCase(
+-                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer -> {
+-                        syncingSeenOn = null
 -                        keepScreenOnSyncSessionProvider.clear()
-@@ -48,0 +51,9 @@ class ObserveKeepScreenOnSyncSessionUseCase(
++                    status == Synchronizer.Status.SYNCED && syncingSeenOn === synchronizer && isSessionActive == true -> {
++                        clearCurrentSession(synchronizer)
+@@ -48,0 +47,9 @@ class ObserveKeepScreenOnSyncSessionUseCase(
 +
 +    private suspend fun clearCurrentSession(engine: Synchronizer) {
 +        if (!synchronizerProvider.isCurrentSynchronizer(engine)) return
@@ -87472,13 +87494,16 @@ index 2e9fcdef9..8adafca0b 100644
 @@ -15,0 +18 @@ fun SwapDetailScreen(args: SwapDetailArgs) {
 +    BindHistoryVisit(vm, entry) { vm.captureDetailVisit = it }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-index 22fac8c3b..df1630dfb 100644
+index 22fac8c3b..914b3c08c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-@@ -16 +16 @@ data class SwapDetailState(
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.detail
++import co.electriccoin.zcash.ui.common.model.SwapStatus
+@@ -16 +17 @@ data class SwapDetailState(
 -    val depositTo: TransactionDetailInfoRowState,
 +    val depositTo: TransactionDetailInfoRowState?,
-@@ -25,0 +26,7 @@ data class SwapDetailState(
+@@ -26 +27,11 @@ data class SwapDetailState(
+-)
 +    val explorerLinks: List<co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink> = emptyList(),
 +    val refundedAmount: TransactionDetailInfoRowState? = null,
 +    val donationBasisZec: String? = null,
@@ -87486,6 +87511,10 @@ index 22fac8c3b..df1630dfb 100644
 +    val refresh: ButtonState? = null,
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
++) {
++    // A refund has no destination payout. Keep the labeled quote available in More.
++    val showExchangePreview get() = showLiveDetails && status.status != SwapStatus.REFUNDED
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 index a874453ef..68f69331a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
@@ -87837,7 +87866,7 @@ index a874453ef..68f69331a 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..5fe3d2d27 100644
+index 48d3039d5..6a5cc9b74 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -71,0 +72,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
@@ -87846,7 +87875,7 @@ index 48d3039d5..5fe3d2d27 100644
 @@ -146,2 +148,4 @@ fun SwapDetailView(
 -                    ZashiSwapQuoteHeader(state.quoteHeader)
 -                    Spacer(20.dp)
-+                    if (state.showLiveDetails) {
++                    if (state.showExchangePreview) {
 +                        ZashiSwapQuoteHeader(state.quoteHeader)
 +                        Spacer(20.dp)
 +                    }
@@ -115605,18 +115634,20 @@ index 5479877f8..b591be2c7 100644
 +        assertTrue(forwarded.isEmpty())
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCaseTest.kt
-index 306602bb4..d8801785d 100644
+index 306602bb4..2261254b9 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCaseTest.kt
 @@ -13,0 +14 @@ import kotlinx.coroutines.test.runTest
 +import java.io.IOException
-@@ -38 +39,4 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
+@@ -38 +39,5 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
 -        mockk<SynchronizerProvider> { every { synchronizer } returns synchronizerFlow }
 +        mockk<SynchronizerProvider> {
 +            every { synchronizer } returns synchronizerFlow
++            every { isAwaitingReplacement(any()) } returns false
 +            every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === synchronizerFlow.value }
 +        }
-@@ -46,0 +51,23 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
+@@ -45,0 +51,23 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
++    @Test
 +    fun retiredEngineAndFailedClearDoNotEndObservation() = runTest {
 +        var attempts = 0
 +        coEvery { sessionProvider.clear() } answers {
@@ -115639,7 +115670,41 @@ index 306602bb4..d8801785d 100644
 +        }
 +    }
 +
+@@ -102 +130 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
+-    fun syncingSeenBeforeTheSessionStartedDoesNotCount() =
++    fun lateImportConfirmationDoesNotArmTheNextRoutineSync() =
+@@ -115 +143,16 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
+-            assertEquals(true, syncSession.value)
++            assertNull(syncSession.value)
++            statusFlow.value = Synchronizer.Status.SYNCING
++            runCurrent()
++            assertNull(syncSession.value)
++        }
++
 +    @Test
++    fun previousScanCannotEndTheImportWhileTheSdkIsReplacingItsEngine() = runTest {
++        val previous = synchronizerFlow.value
++        backgroundScope.launch { useCase() }
++        statusFlow.value = Synchronizer.Status.SYNCING
++        runCurrent()
++        statusFlow.value = Synchronizer.Status.SYNCED
++        runCurrent()
++        every { synchronizerProvider.isAwaitingReplacement(any()) } answers {
++            firstArg<Synchronizer>() === previous
+@@ -116,0 +160,13 @@ class ObserveKeepScreenOnSyncSessionUseCaseTest {
++        syncSession.value = true
++        runCurrent()
++        assertEquals(true, syncSession.value)
++        val restarted = MutableStateFlow(Synchronizer.Status.SYNCED)
++        synchronizerFlow.value = mockk<Synchronizer> { every { status } returns restarted }
++        runCurrent()
++        assertEquals(true, syncSession.value)
++        restarted.value = Synchronizer.Status.SYNCING
++        runCurrent()
++        restarted.value = Synchronizer.Status.SYNCED
++        runCurrent()
++        assertNull(syncSession.value)
++    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCaseTest.kt
 new file mode 100644
 index 000000000..37bac776e
@@ -133200,10 +133265,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..15b6cad87
+index 000000000..2ec676522
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,611 @@
+@@ -0,0 +1,615 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -133489,6 +133554,9 @@ index 000000000..15b6cad87
 +        runCurrent()
 +        assertEquals(stringResByNumber(BigDecimal("0.001")), details.state().transactionHeader.amount)
 +        assertEquals(live.originAsset.tokenTicker, details.state().transactionHeader.ticker)
++        assertEquals(true, details.state().showLiveDetails)
++        assertEquals(false, details.state().showExchangePreview)
++        assertNotNull(details.state().totalFees.message)
 +        val zero = status(SwapStatus.REFUNDED)
 +        every { zero.refundedFormatted } returns BigDecimal.ZERO
 +        details.emit(offline.copy(status = zero, savedMetadata = saved.copy(refund = BigDecimal.ONE)))
@@ -133637,6 +133705,7 @@ index 000000000..15b6cad87
 +            assertEquals(stringRes(R.string.swapAndPay_status), recovered.status.title, assetId)
 +            assertEquals(stringResByNumber(executedOutput), recovered.transactionHeader.amount, assetId)
 +            assertEquals(origin.tokenIcon, recovered.transactionHeader.icons.first(), assetId)
++            assertEquals(true, recovered.showExchangePreview, assetId)
 +            val quoteOrigin = assertNotNull(recovered.quoteHeader.from, assetId)
 +            assertEquals(origin.tokenIcon, quoteOrigin.bigIcon, assetId)
 +            assertEquals(origin.chainIcon, quoteOrigin.smallIcon, assetId)

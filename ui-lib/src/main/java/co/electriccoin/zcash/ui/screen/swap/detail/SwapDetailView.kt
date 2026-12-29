@@ -145,7 +145,7 @@ fun SwapDetailView(
                 Column(
                     modifier = Modifier.scaffoldPadding(paddingValues, top = 24.dp),
                 ) {
-                    if (state.showLiveDetails) {
+                    if (state.showExchangePreview) {
                         ZashiSwapQuoteHeader(state.quoteHeader)
                         Spacer(20.dp)
                     }

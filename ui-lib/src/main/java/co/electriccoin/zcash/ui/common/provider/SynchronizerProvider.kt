@@ -53,6 +53,8 @@ interface SynchronizerProvider {
 
     fun isCurrentSynchronizer(engine: Synchronizer): Boolean = synchronizer.value === engine
 
+    fun isAwaitingReplacement(engine: Synchronizer): Boolean = false
+
     fun resetSynchronizer()
 }
 
@@ -151,7 +153,14 @@ class SynchronizerProviderImpl(
 
     override fun isCurrentSynchronizer(engine: Synchronizer) = walletCoordinator.synchronizer.value === engine
 
+    // The SDK can still expose the previous engine while a reset is pending.
+    @Volatile
+    private var retiring: java.lang.ref.WeakReference<Synchronizer>? = null
+
+    override fun isAwaitingReplacement(engine: Synchronizer) = retiring?.get() === engine
+
     override fun resetSynchronizer() {
+        walletCoordinator.synchronizer.value?.let { retiring = java.lang.ref.WeakReference(it) }
         walletCoordinator.resetSynchronizer()
     }
 
