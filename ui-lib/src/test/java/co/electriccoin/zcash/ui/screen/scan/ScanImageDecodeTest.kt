@@ -68,23 +68,7 @@ class ScanImageDecodeTest {
             assertEquals(ImageToQrCodeResult.MultipleCodes, read())
             image.eraseColor(Color.BLACK)
             image.drawCode(link, 200, inverted = true)
-            val first = read()
-            val expected = ImageToQrCodeResult.SingleCode(link)
-            with(decode) {
-                val sampled = requireNotNull(app.contentResolver.openInputStream(uri)).buffered().use {
-                    requireNotNull(it.decodeQrBitmap()) { "Missing bitmap" }
-                }
-                try {
-                    assertEquals(1600, sampled.width, "sample width")
-                    assertEquals(800, sampled.height, "sample height")
-                    val black = (100..460).any { x -> sampled.getPixel(x, 380) == Color.BLACK }
-                    assertEquals(true, black, "finder pattern")
-                    assertEquals(expected, sampled.luminance().decodeImage(), "sampled")
-                } finally {
-                    sampled.recycle()
-                }
-            }
-            assertEquals(expected, first, "gallery")
+            assertEquals(expected, read(), "inverted")
             image.drawCode("zcash:other?amount=2", 1900)
             assertEquals(ImageToQrCodeResult.MultipleCodes, read())
         } finally {

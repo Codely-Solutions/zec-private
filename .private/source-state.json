@@ -3113,7 +3113,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/PaymentScanActionsTest.kt": "4ca159fb364ec143d94ac6fe50fd75038c92483336f93965853417157f5e9b5f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanCameraTargetTest.kt": "1131966188f6b06468c4a368f61c9cad09b1bdea61f1a8aede1e6c3545baae69",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt": "33b321307b6d2b03cfa55048600dc72f82fec88d55cb994ffa66a2b2507063d8",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt": "c6ce99a812d10729e5e577b8b22b050deeca1552e93f69ca5f27ff8125a385b6",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt": "9bcaac9af5fe19a50bf3c33b4cda25607a458d59bbde5b08fb31e6527dc144df",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageRequestTest.kt": "6815731cb302654ea720a9bb7bd604c524382ddb0e4a31e5630e89a40af925a8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt": "216c0f96139eb3f6e6996984e1a171913d30bb0f24397ee638670dd0ea6f1ef0",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFramesTest.kt": "996fd88e9cba04576a2d8c95701f65fc59a96c1bc0c9a69eb6807dc385dd9850",
