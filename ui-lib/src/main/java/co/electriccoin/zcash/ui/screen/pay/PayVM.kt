@@ -122,7 +122,9 @@ internal class PayVM(
             onSwapInfoClick = ::onInfoClick,
             onSwapAssetPickerClick = ::onSwapAssetPickerClick,
             onSlippageClick = ::onSlippageClick,
-            onRequestSwapQuoteClick = ::onRequestSwapQuoteClick,
+            onRequestSwapQuoteClick = { amount, fiatAmount, address ->
+                onRequestSwapQuoteClick(amount, fiatAmount, address, getSelectedWalletAccount.currentOrNull())
+            },
             onTryAgainClick = ::onTryAgainClick,
             onAddressChange = ::onAddressChange,
             onTextFieldChange = ::onTextFieldChange,
@@ -146,9 +148,9 @@ internal class PayVM(
                 callbacks = callbacks.copy(
                     onRequestSwapQuoteClick = { amount, fiatAmount, address ->
                         if (internalState.value == state && account != null &&
-                            account == getSelectedWalletAccount.currentOrNull()
+                            swapRepository.assets.value.matchesDraft(swapAssets, state.asset)
                         ) {
-                            onRequestSwapQuoteClick(amount, fiatAmount, address)
+                            onRequestSwapQuoteClick(amount, fiatAmount, address, account)
                         }
                     }
                 )
@@ -258,40 +260,46 @@ internal class PayVM(
     }
 
     /** Gates the quote request behind the refund warning before the CTA starts spinning. */
-    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
-        viewModelScope.launch {
-            val snapshot = internalState.value
-            if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
-            val asset = snapshot.asset ?: return@launch
-            if (!amount.fitsAsset(asset)) return@launch
-            val slippage = snapshot.slippage
-            val contactNetwork = snapshot.selectedABContact?.blockchain?.chainTicker
-            val currentAddress = snapshot.selectedABContact?.address ?: snapshot.address
-            if (currentAddress != address || !validateSwapRecipient(
-                    address, asset.chainTicker, asset.tokenTicker, contactNetwork
-                ).isValid
-            ) return@launch
-            quoteActionInProgress = true
-            try {
-                requestSwapQuote.afterRefundWarning(
-                    router = navigationRouter,
-                    confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
-                ) {
-                    internalState.update { it.copy(isRequestingQuote = true) }
-                    requestSwapQuote.requestExactOutput(
-                        amount = amount,
-                        address = address,
-                        selectedAsset = asset,
-                        slippage = slippage,
-                        canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                        contactNetwork = contactNetwork
-                    )
-                }
-            } finally {
-                quoteActionInProgress = false
-                internalState.update { it.copy(isRequestingQuote = false) }
+    private fun onRequestSwapQuoteClick(
+        amount: BigDecimal,
+        fiatAmount: BigDecimal?,
+        address: String,
+        account: WalletAccount?,
+    ) = viewModelScope.launch {
+        if (account == null) return@launch
+        val snapshot = internalState.value
+        if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
+        val asset = snapshot.asset ?: return@launch
+        if (!amount.fitsAsset(asset)) return@launch
+        val slippage = snapshot.slippage
+        val contactNetwork = snapshot.selectedABContact?.blockchain?.chainTicker
+        val currentAddress = snapshot.selectedABContact?.address ?: snapshot.address
+        if (currentAddress != address || !validateSwapRecipient(
+                address, asset.chainTicker, asset.tokenTicker, contactNetwork
+            ).isValid
+        ) return@launch
+        quoteActionInProgress = true
+        try {
+            requestSwapQuote.afterRefundWarning(
+                expected = account,
+                router = navigationRouter,
+                confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
+            ) {
+                internalState.update { it.copy(isRequestingQuote = true) }
+                requestSwapQuote.requestExactOutput(
+                    amount = amount,
+                    address = address,
+                    selectedAsset = asset,
+                    slippage = slippage,
+                    canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                    contactNetwork = contactNetwork
+                )
             }
+        } finally {
+            quoteActionInProgress = false
+            internalState.update { it.copy(isRequestingQuote = false) }
         }
+    }
 
     private fun onInfoClick() = navigationRouter.forward(PayInfoArgs)
 

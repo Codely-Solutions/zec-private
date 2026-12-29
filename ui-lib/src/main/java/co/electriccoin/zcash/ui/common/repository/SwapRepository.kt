@@ -157,6 +157,9 @@ data class SwapAssetsData(
     val error: Exception? = null,
     internal val statusOnly: List<SwapAsset> = emptyList(),
 ) {
+    internal fun matchesDraft(rendered: SwapAssetsData, selected: SwapAsset?) =
+        zecAsset == rendered.zecAsset && (selected == null || data?.resolveSelection(selected) == selected)
+
     internal fun pricedZecFor(selected: SwapAsset): SwapAsset? {
         val supported = data?.resolveSelection(selected)?.usdPrice?.signum() == 1
         return zecAsset?.takeIf { supported && it.hasNativeZecUnits && it.usdPrice?.signum() == 1 }

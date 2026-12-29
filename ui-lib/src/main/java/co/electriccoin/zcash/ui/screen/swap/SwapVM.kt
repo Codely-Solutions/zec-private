@@ -196,7 +196,9 @@ internal class SwapVM(
             onSwapAssetPickerClick = ::onSwapAssetPickerClick,
             onSwapCurrencyTypeClick = ::onSwapCurrencyTypeClick,
             onSlippageClick = ::onSlippageClick,
-            onRequestSwapQuoteClick = ::onRequestSwapQuoteClick,
+            onRequestSwapQuoteClick = { amount, fiatAmount, address ->
+                onRequestSwapQuoteClick(amount, fiatAmount, address, getSelectedWalletAccount.currentOrNull())
+            },
             onTryAgainClick = ::onTryAgainClick,
             onAddressChange = ::onAddressChange,
             onTextFieldChange = ::onTextFieldChange,
@@ -213,7 +215,7 @@ internal class SwapVM(
             val current = internalState.value
             return rendered.account != null &&
                 rendered.account == getSelectedWalletAccount.currentOrNull() &&
-                rendered.swapAssets.zecAsset == swapRepository.assets.value.zecAsset &&
+                swapRepository.assets.value.matchesDraft(rendered.swapAssets, rendered.swapAsset) &&
                 current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
         }
         return swapVMMapper.createState(
@@ -223,7 +225,7 @@ internal class SwapVM(
                     if (currentDraft()) onSwapCurrencyTypeClick(amount)
                 },
                 onRequestSwapQuoteClick = { amount, fiatAmount, address ->
-                    if (currentDraft()) onRequestSwapQuoteClick(amount, fiatAmount, address)
+                    if (currentDraft()) onRequestSwapQuoteClick(amount, fiatAmount, address, rendered.account)
                 }
             )
         )
@@ -375,57 +377,63 @@ internal class SwapVM(
         internalState.update { it.copy(amountTextState = new) }
 
     /** Gates the quote request behind the refund warning, on the direction snapshotted at tap time. */
-    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
-        viewModelScope.launch {
-            val snapshot = internalState.value
-            if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
-            val asset = snapshot.swapAsset ?: return@launch
-            val slippage = snapshot.slippage
-            val direction = snapshot.swapDirection.coerceFor(isSelectedAccountSpendable.value)
-            val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
-            if (origin == null || !amount.fitsAsset(origin)) return@launch
-            val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
-            val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
-            if (currentAddress != address || !validateSwapRecipient(
-                    address, asset.chainTicker, asset.tokenTicker, contactNetwork, allowPaymentAmount = false
-                ).isValid
-            ) return@launch
-            quoteActionInProgress = true
-            try {
-                requestSwapQuote.afterRefundWarning(
-                    router = navigationRouter,
-                    confirm = { navigateToSwapRefundWarning(fiatAmount, direction.toSwapMode()) }
-                ) {
-                    internalState.update { it.copy(isRequestingQuote = true) }
-                    when (direction) {
-                        SWAP_FROM_ZEC -> {
-                            requestSwapQuote.requestExactInput(
-                                amount = amount,
-                                address = address,
-                                selectedAsset = asset,
-                                slippage = slippage,
-                                canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                                contactNetwork = contactNetwork
-                            )
-                        }
+    private fun onRequestSwapQuoteClick(
+        amount: BigDecimal,
+        fiatAmount: BigDecimal?,
+        address: String,
+        account: WalletAccount?,
+    ) = viewModelScope.launch {
+        if (account == null) return@launch
+        val snapshot = internalState.value
+        if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
+        val asset = snapshot.swapAsset ?: return@launch
+        val slippage = snapshot.slippage
+        val direction = snapshot.swapDirection.coerceFor(isSelectedAccountSpendable.value)
+        val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
+        if (origin == null || !amount.fitsAsset(origin)) return@launch
+        val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
+        val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
+        if (currentAddress != address || !validateSwapRecipient(
+                address, asset.chainTicker, asset.tokenTicker, contactNetwork, allowPaymentAmount = false
+            ).isValid
+        ) return@launch
+        quoteActionInProgress = true
+        try {
+            requestSwapQuote.afterRefundWarning(
+                expected = account,
+                router = navigationRouter,
+                confirm = { navigateToSwapRefundWarning(fiatAmount, direction.toSwapMode()) }
+            ) {
+                internalState.update { it.copy(isRequestingQuote = true) }
+                when (direction) {
+                    SWAP_FROM_ZEC -> {
+                        requestSwapQuote.requestExactInput(
+                            amount = amount,
+                            address = address,
+                            selectedAsset = asset,
+                            slippage = slippage,
+                            canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                            contactNetwork = contactNetwork
+                        )
+                    }
 
-                        SWAP_INTO_ZEC -> {
-                            requestSwapQuote.requestFlexInputIntoZec(
-                                amount = amount,
-                                refundAddress = address,
-                                selectedAsset = asset,
-                                slippage = slippage,
-                                canNavigateToSwapQuote = { !isCancelStateVisible.value },
-                                contactNetwork = contactNetwork
-                            )
-                        }
+                    SWAP_INTO_ZEC -> {
+                        requestSwapQuote.requestFlexInputIntoZec(
+                            amount = amount,
+                            refundAddress = address,
+                            selectedAsset = asset,
+                            slippage = slippage,
+                            canNavigateToSwapQuote = { !isCancelStateVisible.value },
+                            contactNetwork = contactNetwork
+                        )
                     }
                 }
-            } finally {
-                quoteActionInProgress = false
-                internalState.update { it.copy(isRequestingQuote = false) }
             }
+        } finally {
+            quoteActionInProgress = false
+            internalState.update { it.copy(isRequestingQuote = false) }
         }
+    }
 
     private fun onSwapInfoClick() = navigateToSwapInfo()
 

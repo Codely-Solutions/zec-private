@@ -1,11 +1,12 @@
 package co.electriccoin.zcash.ui.screen.swap
 
-import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -30,9 +31,9 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUse
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScanResult
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoArgs
-import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -40,6 +41,14 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import java.math.BigDecimal
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -53,14 +62,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.math.BigDecimal
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.time.Instant
 
 /**
  * [SwapVM] now owns the selected asset and slippage in its merged state: preselect applies only when
@@ -453,6 +454,29 @@ class SwapVMTest {
         }
 
     // endregion
+
+    @Test
+    fun accountChangedDuringWarningCaptureCannotStartAQuote() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
+        coEvery { harness.requestSwapQuote.captureWarningOwner() } returns
+            PaymentDraftOwner(account(false), null) { true }
+        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
+        coVerify(exactly = 1) { harness.requestSwapQuote.captureWarningOwner() }
+        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
+    }
+
+    @Test
+    fun tokenPriceChangeInvalidatesTheDraftBeforeTheFormRefreshes() {
+        val shown = SwapAssetTestFixture.assetsData()
+        val selected = assertNotNull(shown.data).single()
+        val changed = SwapAssetTestFixture.asset(usdPrice = BigDecimal("50000"))
+        assertEquals(false, shown.copy(data = listOf(changed)).matchesDraft(shown, selected))
+        assertEquals(false, shown.copy(data = emptyList()).matchesDraft(shown, selected))
+        assertEquals(true, shown.matchesDraft(shown, selected))
+    }
 
     @Test
     fun oldQuoteButtonCannotUseAnotherAccount() = runTest {
@@ -897,7 +921,9 @@ class SwapVMTest {
     fun accountChangeWhileConfirmingRefundCannotAuthorizeTheOldDraft() = runTest {
         val harness = harness()
         var current = true
-        val owner = co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { current }
+        val owner = PaymentDraftOwner(
+            assertNotNull(harness.selectedAccount.value), null
+        ) { current }
         coEvery { harness.requestSwapQuote.captureWarningOwner() } returns owner
         coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers {
             current = false
@@ -999,8 +1025,6 @@ class SwapVMTest {
                 coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
             }
         val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
-        coEvery { requestSwapQuote.captureWarningOwner() } returns
-            co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { true }
         val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
         val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
         val navigationRouter = mockk<NavigationRouter>(relaxed = true)
@@ -1011,6 +1035,9 @@ class SwapVMTest {
                 every { this@mockk() } answers { repositoryAssets.value }
             }
         val selectedAccount = MutableStateFlow(account)
+        coEvery { requestSwapQuote.captureWarningOwner() } coAnswers {
+            selectedAccount.value?.let { PaymentDraftOwner(it, null) { true } }
+        }
         val getSelectedWalletAccount =
             mockk<GetSelectedWalletAccountUseCase> {
                 every { observe() } returns selectedAccount

@@ -1,7 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -9,10 +10,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal suspend fun RequestSwapQuoteUseCase.afterRefundWarning(
     router: NavigationRouter,
+    expected: WalletAccount,
     confirm: suspend () -> Boolean,
     request: suspend () -> Unit,
 ) {
     val owner = captureWarningOwner() ?: return
+    if (owner.account != expected) return
     withContext(owner) {
         if (confirm() && owner.awaitReturn(router)) request()
     }

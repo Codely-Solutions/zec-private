@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.pay
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -76,6 +77,20 @@ abstract class PayVMFixture {
 }
 
 class PayVMQuoteOwnershipTest : PayVMFixture() {
+    @Test
+    fun zecPriceChangeInvalidatesThePreviousCrossPayEstimate() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val old = harness.onRequestSwapQuoteClick
+        val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("15"))
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(zecAsset = zec)
+        old(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
+        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+    }
+
     @Test
     fun previousAccountCannotStartCrossPay() = runTest {
         val harness = harness()
@@ -838,14 +853,16 @@ private fun harness(
             coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
         }
     val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
-    coEvery { requestSwapQuote.captureWarningOwner() } returns
-        co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner(mockk(), null) { true }
     val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
     val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
     val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    val repositoryAssets = MutableStateFlow(assets)
     val getSwapAssets =
-        mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
+        mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns repositoryAssets }
     val selectedAccount = MutableStateFlow<WalletAccount?>(mockk<ZodlAccount>(relaxed = true))
+    coEvery { requestSwapQuote.captureWarningOwner() } coAnswers {
+        selectedAccount.value?.let { PaymentDraftOwner(it, null) { true } }
+    }
     val getSelectedWalletAccount =
         mockk<GetSelectedWalletAccountUseCase> {
             every { observe() } returns selectedAccount
@@ -856,7 +873,6 @@ private fun harness(
             every { createFiatAmountInnerState(any(), any(), any()) } returns fiatRecompute
             every { createAmountInnerState(any(), any(), any()) } returns amountRecompute
         }
-    val repositoryAssets = MutableStateFlow(assets)
     val swapRepository =
         mockk<SwapRepository>(relaxed = true) {
             every { this@mockk.assets } returns repositoryAssets
