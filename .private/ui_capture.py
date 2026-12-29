@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = 'com.personal.zecprivate.foss.debug'
 ACTIVITY = 'co.electriccoin.zcash.ui.screen.donation.StyleComparisonActivity'
@@ -21,6 +22,30 @@ def validate_request(manifest):
         raise ValueError('Synthetic scenes belong to UI review sessions')
     if manifest.get('captureOnly') and (not scenes or manifest.get('probeKind') != 'ui' or manifest.get('residentUiBridge')):
         raise ValueError('Capture-only cannot satisfy financial acceptance')
+
+
+def interaction_tree(adb):
+    path = '/data/local/tmp/review-tap.xml'
+    adb('shell', 'uiautomator', 'dump', path, timeout=20)
+    return ET.fromstring(adb('shell', 'cat', path, timeout=10).stdout)
+
+
+def swipe_points(tree, package):
+    # Start inside the largest visible scroll area, above any fixed action buttons.
+    areas = []
+    for node in tree.iter('node'):
+        if node.get('package') != package or node.get('scrollable') != 'true':
+            continue
+        bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+        if bounds:
+            left, top, right, bottom = map(int, bounds.groups())
+            if right > left and bottom - top >= 4:
+                areas.append(((right-left)*(bottom-top), (left+right)//2, top, bottom))
+    if not areas:
+        return '550', '1550', '550', '650'  # Legacy scenes without scroll semantics.
+    _, x, top, bottom = max(areas)
+    inset = (bottom-top)//4
+    return str(x), str(bottom-inset), str(x), str(top+inset)
 
 
 def capture_scenes(adb, scenes, destination, *, package=PACKAGE, activity=ACTIVITY, settle=time.sleep):
@@ -47,9 +72,7 @@ def capture_scenes(adb, scenes, destination, *, package=PACKAGE, activity=ACTIVI
             raise RuntimeError('Synthetic scene launch failed: '+name)
         settle(1)
         for label in (['More'] if scene.get('expand_more') else []) + ([scene['tap_text']] if scene.get('tap_text') else []):
-            import xml.etree.ElementTree as ET
-            adb('shell', 'uiautomator', 'dump', '/data/local/tmp/review-tap.xml', timeout=20)
-            tree = ET.fromstring(adb('shell', 'cat', '/data/local/tmp/review-tap.xml', timeout=10).stdout)
+            tree = interaction_tree(adb)
             node = next((n for n in tree.iter('node') if label in (n.get('text','')+' '+n.get('content-desc',''))), None)
             values = re.findall(r'\d+', node.get('bounds','')) if node is not None else []
             if len(values) != 4:
@@ -58,7 +81,7 @@ def capture_scenes(adb, scenes, destination, *, package=PACKAGE, activity=ACTIVI
             adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2), timeout=10)
             settle(.5)
         if scene.get('swipe'):
-            adb('shell', 'input', 'swipe', '550', '1550', '550', '650', '500', timeout=10)
+            adb('shell', 'input', 'swipe', *swipe_points(interaction_tree(adb), package), '500', timeout=10)
             settle(.5)
         adb('shell', 'uiautomator', 'dump', '/data/local/tmp/review.xml', timeout=20)
         xml = adb('shell', 'cat', '/data/local/tmp/review.xml', timeout=10).stdout

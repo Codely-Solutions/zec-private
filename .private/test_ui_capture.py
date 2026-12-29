@@ -2,7 +2,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
-from ui_capture import capture_scenes, validate_request
+import xml.etree.ElementTree as ET
+from ui_capture import capture_scenes, validate_request, swipe_points
 
 class CaptureTest(unittest.TestCase):
     def test_capture_only_cannot_replace_acceptance(self):
@@ -27,6 +28,16 @@ class CaptureTest(unittest.TestCase):
             scenes=[dict(screen='recipient-swap-mismatch',theme=t,expected='SWAP') for t in ('light','dark')]
             self.assertEqual(2,len(capture_scenes(self.fake(),scenes,d,settle=lambda _:None)))
             with self.assertRaises(ValueError): capture_scenes(self.fake(),scenes,d,settle=lambda _:None)
+    def test_swipe_avoids_fixed_footer_and_unrelated_windows(self):
+        tree = ET.fromstring("""<hierarchy>
+            <node package="system" scrollable="true" bounds="[0,0][1080,2200]"/>
+            <node package="app" scrollable="true" bounds="[0,0][1080,1416]"/>
+            <node package="app" scrollable="true" bounds="[20,20][400,120]"/>
+            <node package="app" bounds="[0,1416][1080,2000]"/>
+        </hierarchy>""")
+        self.assertEqual(('540','1062','540','354'), swipe_points(tree, 'app'))
+        self.assertEqual(('550','1550','550','650'), swipe_points(tree, 'legacy'))
+
     def test_existing_scene_interactions(self):
         with tempfile.TemporaryDirectory() as d:
             scenes=[dict(screen='review',theme='light',expected='SWAP',expand_more=True,tap_text='More',swipe=True)]
