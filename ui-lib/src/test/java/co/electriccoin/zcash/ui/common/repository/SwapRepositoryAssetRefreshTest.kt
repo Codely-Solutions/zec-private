@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +40,43 @@ class SwapRepositoryAssetRefreshTest {
         every { depositAddress } returns "deposit"
         every { origin } returns SwapAssetTestFixture.simpleAsset()
         every { destination } returns SwapAssetTestFixture.zecSimpleAsset()
+    }
+
+    @Test
+    fun interruptedCatalogLookupWaitsForNextStatusRequest() = runTest {
+        val status = mockk<SwapQuoteStatus> {
+            every { originAsset } returns btc
+            every { destinationAsset } returns zec
+        }
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } throws CancellationException("client") andThen listOf(zec, btc)
+            coEvery { checkSwapStatus("deposit", listOf(btc, zec)) } returns status
+        }
+        val repository = repository(source)
+        val metadata = incomingDeposit()
+
+        assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }
+        coVerify(exactly = 1) { source.getSupportedTokens() }
+        coVerify(exactly = 0) { source.checkSwapStatus(any(), any()) }
+        assertFalse(repository.assets.value.isLoading)
+        assertEquals(status, repository.checkSwapStatus(metadata))
+    }
+
+    @Test
+    fun interruptedCacheOperationsDoNotDiscardLivePrices() = runTest {
+        val cache = mockk<SwapAssetCacheProvider> {
+            coEvery { get() } throws CancellationException("read") andThen emptyList()
+            coEvery { store(any()) } throws CancellationException("write") andThen Unit
+        }
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } returns listOf(zec, btc)
+        }
+        val repository = repository(source, cache)
+        repository.requestRefreshAssetsOnce()
+        assertEquals(zec, repository.assets.value.zecAsset)
+        assertNull(repository.assets.value.error)
+        coVerify(exactly = 1) { cache.get() }
+        coVerify(exactly = 1) { source.getSupportedTokens() }
     }
 
     @Test

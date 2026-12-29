@@ -18,6 +18,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -206,55 +207,63 @@ class SwapRepositoryImplTest {
         }
 
     @Test
-    fun flexQuoteFailureProducesFlexErrorState() =
-        runTest {
-            val dataSource =
-                mockk<SwapDataSource> {
-                    coEvery { getSupportedTokens() } returns listOf(zec, btc)
-                    coEvery {
-                        requestQuote(any(), any(), any(), any(), any(), any(), any())
-                    } throws RuntimeException("quote failed")
-                }
-            val repository = loadedRepository(dataSource)
+    fun flexQuoteFailureProducesFlexErrorState() = runTest {
+        flexQuoteFailureProducesFlexErrorState(RuntimeException("quote failed"))
+        flexQuoteFailureProducesFlexErrorState(CancellationException("client"))
+    }
 
-            repository.requestFlexInputIntoZec(
-                amount = BigDecimal("2"),
-                refundAddress = "refund",
-                destinationAddress = "destination",
-                originAsset = btc,
-                slippage = BigDecimal("2")
-            )
+    private suspend fun flexQuoteFailureProducesFlexErrorState(failure: Exception) {
+        val dataSource =
+            mockk<SwapDataSource> {
+                coEvery { getSupportedTokens() } returns listOf(zec, btc)
+                coEvery {
+                    requestQuote(any(), any(), any(), any(), any(), any(), any())
+                } throws failure
+            }
+        val repository = loadedRepository(dataSource)
 
-            val result = repository.quote.value
-            assertIs<SwapQuoteData.Error>(result)
-            assertEquals(SwapMode.FLEX_INPUT, result.mode)
-        }
+        repository.requestFlexInputIntoZec(
+            amount = BigDecimal("2"),
+            refundAddress = "refund",
+            destinationAddress = "destination",
+            originAsset = btc,
+            slippage = BigDecimal("2")
+        )
+
+        val result = repository.quote.value
+        assertIs<SwapQuoteData.Error>(result)
+        assertEquals(SwapMode.FLEX_INPUT, result.mode)
+    }
 
     @Test
-    fun exactInputQuoteFailureProducesExactInputErrorState() =
-        runTest {
-            val dataSource =
-                mockk<SwapDataSource> {
-                    coEvery { getSupportedTokens() } returns listOf(zec, btc)
-                    coEvery {
-                        requestQuote(any(), any(), any(), any(), any(), any(), any())
-                    } throws RuntimeException("quote failed")
-                }
-            val repository = loadedRepository(dataSource)
+    fun exactInputQuoteFailureProducesExactInputErrorState() = runTest {
+        exactInputQuoteFailureProducesExactInputErrorState(RuntimeException("quote failed"))
+        exactInputQuoteFailureProducesExactInputErrorState(CancellationException("client"))
+    }
 
-            repository.requestExactInputQuote(
-                amount = BigDecimal("1"),
-                address = "destination",
-                refundAddress = "refund",
-                destinationAsset = btc,
-                slippage = BigDecimal("2")
-            )
+    private suspend fun exactInputQuoteFailureProducesExactInputErrorState(failure: Exception) {
+        val dataSource =
+            mockk<SwapDataSource> {
+                coEvery { getSupportedTokens() } returns listOf(zec, btc)
+                coEvery {
+                    requestQuote(any(), any(), any(), any(), any(), any(), any())
+                } throws failure
+            }
+        val repository = loadedRepository(dataSource)
 
-            val result = repository.quote.value
-            assertIs<SwapQuoteData.Error>(result)
-            // The error must carry the request's own mode, not a hardcoded one.
-            assertEquals(SwapMode.EXACT_INPUT, result.mode)
-        }
+        repository.requestExactInputQuote(
+            amount = BigDecimal("1"),
+            address = "destination",
+            refundAddress = "refund",
+            destinationAsset = btc,
+            slippage = BigDecimal("2")
+        )
+
+        val result = repository.quote.value
+        assertIs<SwapQuoteData.Error>(result)
+        // The error must carry the request's own mode, not a hardcoded one.
+        assertEquals(SwapMode.EXACT_INPUT, result.mode)
+    }
 
     @Test
     fun quoteFailsWithoutProviderRequestWhenAssetsNotLoaded() =
