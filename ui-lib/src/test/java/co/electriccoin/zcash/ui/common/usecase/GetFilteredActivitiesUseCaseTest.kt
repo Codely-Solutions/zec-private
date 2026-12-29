@@ -44,7 +44,10 @@ class GetFilteredActivitiesUseCaseTest {
         ActivityData.BySwap(
             mockk<TransactionSwapMetadata> {
                 every { destination } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "BTC" }
+                every { origin } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "LTC" }
+                every { mode } returns co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
                 every { status } returns SwapStatus.SUCCESS
+                every { outgoingStatus(any(), null) } returns SwapStatus.SUCCESS
                 every { lastUpdated } returns Instant.EPOCH
                 every { depositAddress } returns "synthetic-deposit"
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
@@ -61,6 +64,14 @@ class GetFilteredActivitiesUseCaseTest {
         }
         assertEquals(listOf(activity), filteredActivities(CURRENCY_TICKER))
         assertTrue(filteredActivities("btc").isEmpty())
+    }
+
+    @Test
+    fun searchFindsAnIncompleteDepositByOriginOrDisplayedStatus() = runTest {
+        every { activity.swap.status } returns SwapStatus.INCOMPLETE_DEPOSIT
+        assertEquals(listOf(activity), filteredActivities("ltc"))
+        assertEquals(listOf(activity), filteredActivities("incomplete"))
+        assertTrue(filteredActivities("swapping").isEmpty())
     }
 
     @Test
@@ -210,6 +221,10 @@ class GetFilteredActivitiesUseCaseTest {
             assertEquals(listOf(linked), filteredActivities(query, linked))
         }
         assertTrue(filteredActivities("1.23456789", linked).isEmpty())
+        every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PROCESSING
+        every { activity.swap.payoutUnconfirmed } returns true
+        assertEquals(listOf(linked), filteredActivities("unconfirmed", linked))
+        assertTrue(filteredActivities("swapped", linked).isEmpty())
     }
 
     private suspend fun filteredActivities(query: String, row: ActivityData = activity): List<ActivityData> {

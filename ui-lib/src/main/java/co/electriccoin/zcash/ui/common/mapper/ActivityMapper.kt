@@ -6,6 +6,8 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT
@@ -48,7 +50,7 @@ class ActivityMapper {
                     key = data.swap.depositAddress,
                     bigIcon = getSwapBigIcon(data),
                     smallIcon = null,
-                    title = getSwapTitle(data),
+                    title = data.swap.activityTitle(data.swap.status),
                     subtitle = getSubtitle(data.swap.lastUpdated),
                     isShielded = false,
                     value = getSwapValue(data),
@@ -85,22 +87,6 @@ class ActivityMapper {
             )
         )
     }
-
-    private fun getSwapTitle(data: ActivityData.BySwap): StringResource =
-        stringRes(
-            when (data.swap.status) {
-                PENDING -> when {
-                    data.swap.unverifiedPayment -> R.string.private_payment_unverified
-                    data.swap.fundingNotSubmitted -> R.string.private_swap_funding_not_sent
-                    else -> R.string.transaction_history_swapping
-                }
-                INCOMPLETE_DEPOSIT, PROCESSING -> R.string.transaction_history_swapping
-                SUCCESS -> R.string.swapStatus_swapped
-                REFUNDED -> R.string.swapStatus_swapRefunded
-                FAILED -> R.string.swapStatus_swapFailed
-                EXPIRED -> R.string.swapAndPay_expiredTitle
-            }
-        )
 
     private fun getSwapBigIcon(data: ActivityData.BySwap): Int =
         when {
@@ -242,45 +228,7 @@ class ActivityMapper {
                     }
                 } else {
                     val status = data.metadata.swapMetadata.outgoingStatus(transaction)
-                    when (data.metadata.swapMetadata.mode) {
-                        EXACT_INPUT, FLEX_INPUT -> {
-                            when (status) {
-                                INCOMPLETE_DEPOSIT,
-                                PROCESSING,
-                                PENDING -> stringRes(R.string.transaction_history_swapping)
-
-                                SUCCESS -> stringRes(R.string.swapStatus_swapped)
-
-                                REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-
-                                FAILED -> stringRes(R.string.swapStatus_swapFailed)
-
-                                EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-                            }
-                        }
-
-                        EXACT_OUTPUT -> {
-                            when (status) {
-                                INCOMPLETE_DEPOSIT,
-                                PROCESSING,
-                                PENDING -> stringRes(
-                                    if (data.metadata.swapMetadata.unverifiedPayment) {
-                                        R.string.private_payment_unverified
-                                    } else {
-                                        R.string.transaction_history_paying
-                                    }
-                                )
-
-                                SUCCESS -> stringRes(R.string.swapStatus_paid)
-
-                                REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-
-                                FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-
-                                EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-                            }
-                        }
-                    }
+                    data.metadata.swapMetadata.activityTitle(status)
                 }
             }
         }
@@ -395,4 +343,24 @@ internal fun ActivityData.activityAmount(): StringResource = when (this) {
             amount
         }
     }
+}
+
+internal fun TransactionSwapMetadata.activityTitle(status: SwapStatus): StringResource {
+    val payment = mode == EXACT_OUTPUT
+    val pending = if (payment) R.string.transaction_history_paying else R.string.transaction_history_swapping
+    return stringRes(
+        when (status) {
+            INCOMPLETE_DEPOSIT -> R.string.swapAndPay_status_incompleteDeposit
+            PROCESSING -> if (payoutUnconfirmed) R.string.private_payout_unconfirmed else pending
+            PENDING -> when {
+                unverifiedPayment -> R.string.private_payment_unverified
+                fundingNotSubmitted -> R.string.private_swap_funding_not_sent
+                else -> pending
+            }
+            SUCCESS -> if (payment) R.string.swapStatus_paid else R.string.swapStatus_swapped
+            REFUNDED -> if (payment) R.string.swapStatus_paymentRefunded else R.string.swapStatus_swapRefunded
+            FAILED -> if (payment) R.string.swapStatus_paymentFailed else R.string.swapStatus_swapFailed
+            EXPIRED -> if (payment) R.string.swapStatus_paymentExpired else R.string.swapAndPay_expiredTitle
+        }
+    )
 }

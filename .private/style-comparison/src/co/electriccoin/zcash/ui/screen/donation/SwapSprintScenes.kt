@@ -1,6 +1,11 @@
 package co.electriccoin.zcash.ui.screen.donation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityStateFixture
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.sdk.type.ZcashCurrency
@@ -25,6 +30,24 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "activity-warnings" -> {
+            androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(24.dp)) {
+                for ((label, amount) in listOf(
+                    R.string.swapAndPay_status_incompleteDeposit to "12,345,678.12345678 USDC",
+                    R.string.private_payout_unconfirmed to "0.12345678 ZEC",
+                    R.string.swapStatus_paid to "0.01 ZEC",
+                )) {
+                    co.electriccoin.zcash.ui.screen.transactionhistory.Activity(
+                        ActivityStateFixture.new().copy(
+                            title = stringRes(label), value = stringRes(amount).withStyle(),
+                            subtitle = stringRes("10:45"), isShielded = false, isUnread = false,
+                            bigIcon = if (label == R.string.swapStatus_paid) R.drawable.ic_transaction_paid
+                                else R.drawable.ic_transaction_send_pending,
+                        )
+                    )
+                }
+            }
+        }
         "request-share", "request-share-memo" -> {
             val destination = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
                 value = cash.z.ecc.android.sdk.model.WalletAddress.Unified.new("synthetic")

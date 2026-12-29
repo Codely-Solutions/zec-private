@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -107,44 +109,48 @@ fun Activity(
                 }
             }
             Spacer(Modifier.width(16.dp))
-            Column(
-                modifier = Modifier.weight(1f)
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Row {
-                    Text(
-                        text = state.title.getValue(),
-                        color = ZashiColors.Text.textPrimary,
-                        style = ZashiTypography.textSm,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (state.isShielded) {
-                        Spacer(Modifier.width(8.dp))
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_transaction_private),
-                            contentDescription = null
+                Column(Modifier.padding(end = 12.dp)) {
+                    Row {
+                        Text(
+                            text = state.title.getValue(),
+                            color = ZashiColors.Text.textPrimary,
+                            style = ZashiTypography.textSm,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (state.isShielded) {
+                            Spacer(Modifier.width(8.dp))
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_transaction_private),
+                                contentDescription = null
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    state.subtitle?.let {
+                        Text(
+                            text = it.getValue(),
+                            color = ZashiColors.Text.textTertiary,
+                            style = ZashiTypography.textSm,
                         )
                     }
                 }
-
-                Spacer(Modifier.height(2.dp))
-                state.subtitle?.let {
-                    Text(
-                        text = it.getValue(),
-                        color = ZashiColors.Text.textTertiary,
-                        style = ZashiTypography.textSm,
-                    )
-                }
-            }
-            state.value?.let {
-                Spacer(Modifier.width(16.dp))
-                SelectionContainer {
-                    Text(
-                        text =
-                            it orHiddenString
-                                stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
-                        color = ZashiColors.Text.textPrimary,
-                        style = ZashiTypography.textSm
-                    )
+                state.value?.let {
+                    SelectionContainer {
+                        Text(
+                            text =
+                                it orHiddenString
+                                    stringRes(co.electriccoin.zcash.ui.design.R.string.general_hideBalancesMost),
+                            color = ZashiColors.Text.textPrimary,
+                            style = ZashiTypography.textSm
+                        )
+                    }
                 }
             }
         }

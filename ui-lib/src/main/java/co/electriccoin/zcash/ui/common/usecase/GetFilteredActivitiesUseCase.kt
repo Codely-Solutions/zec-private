@@ -4,6 +4,7 @@ import android.content.Context
 import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.mapper.activityAmount
+import co.electriccoin.zcash.ui.common.mapper.activityTitle
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -94,8 +95,12 @@ class GetFilteredActivitiesUseCase(
             }
         }
 
-    private fun TransactionSwapMetadata.matchesSwap(query: String) =
-        depositAddress.contains(query, ignoreCase = true) || destination.tokenTicker.equals(query, ignoreCase = true)
+    private fun TransactionSwapMetadata.matchesSwap(query: String, funding: SendTransaction? = null): Boolean {
+        if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
+        val displayed = if (funding == null) status else outgoingStatus(funding)
+        return origin.tokenTicker.equals(query, true) ||
+            activityTitle(displayed).getString(context).contains(query, true)
+    }
 
     private fun matchesSearch(row: ActivityData, search: ActivitySearch): Boolean {
         val text = search.query
@@ -108,7 +113,7 @@ class GetFilteredActivitiesUseCase(
                     address?.contains(text, true) == true ||
                     address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true ||
-                    row.metadata.swapMetadata?.matchesSwap(text) == true
+                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
             }
         }
         if (matches) return true

@@ -27,6 +27,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarNavigation
+import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarNavigationTag
 import co.electriccoin.zcash.ui.design.component.zashiVerticalGradient
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -56,9 +57,10 @@ fun NotEnoughSpaceView(
                     subtitle = null,
                     hamburgerMenuActions = {
                         ZashiTopAppBarNavigation(
-                            backContentDescriptionText =
+                            tag = ZashiTopAppBarNavigationTag.SETTINGS,
+                            description =
                                 stringResource(
-                                    co.electriccoin.zcash.ui.design.R.string.general_back
+                                    co.electriccoin.zcash.ui.design.R.string.settings_title
                                 ),
                             drawableRes = R.drawable.ic_home_more,
                             onBack = onSettings,

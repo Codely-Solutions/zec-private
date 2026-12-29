@@ -13,7 +13,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import co.electriccoin.zcash.ui.design.component.ZashiQrDefaults
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -48,7 +50,7 @@ internal fun RequestQrCodeView(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = ZcashTheme.dimens.spacingLarge),
     ) {
-        Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
+        Spacer(Modifier.height(ZcashTheme.dimens.spacingTiny))
 
         state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
         when (state.walletAddress) {
@@ -83,18 +85,18 @@ internal fun RequestQrCodeView(
             }
         }
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingMid))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
 
         RequestQrCodeZecAmountView(
             state = state,
             modifier = Modifier.padding(horizontal = ZcashTheme.dimens.spacingSmall)
         )
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 
         if (state.request.qrCodeState.memo.isNotBlank()) {
             Text(
-                text = stringResource(R.string.request_qr_memo_disclosure),
+                text = stringResource(R.string.request_memo_disclosure),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textSecondary,
             )
@@ -117,6 +119,8 @@ internal fun RequestQrCodeView(
     }
 }
 
+private const val HEIGHT_DIVISOR = 3
+
 @Composable
 private fun ColumnScope.QrCode(
     requestState: RequestState.QrCode,
@@ -128,6 +132,10 @@ private fun ColumnScope.QrCode(
                 contentDescription = stringRes(R.string.request_qr_code_content_description),
                 centerImage = requestState.icon
             ),
+        qrSize = minOf(
+            ZashiQrDefaults.width,
+            (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(208.dp),
+        ),
         modifier = modifier.align(CenterHorizontally),
     )
 }

@@ -219,6 +219,24 @@ class SwapActivityStatusTest {
     }
 
     @Test
+    fun actionNeededStaysVisibleBeforeAndAfterFundingLinks() {
+        for (mode in SwapMode.entries) {
+            val incomplete = swap(SwapStatus.INCOMPLETE_DEPOSIT).copy(mode = mode)
+            val uncertain = incomplete.copy(recordedStatus = SwapStatus.PROCESSING, payoutUnconfirmed = true)
+            for ((saved, label) in listOf(
+                incomplete to R.string.swapAndPay_status_incompleteDeposit,
+                uncertain to R.string.private_payout_unconfirmed,
+            )) {
+                val standalone = ActivityMapper().createTransactionState(
+                    ActivityData.BySwap(saved), Instant.EPOCH, {}, {}, {}
+                )
+                assertEquals(stringRes(label), standalone.title)
+                assertEquals(standalone.title, activity(confirmed, saved).title)
+            }
+        }
+    }
+
+    @Test
     fun unconfirmedPaymentIsNotPaidWhenFundingConfirms() {
         val payment = swap(null).copy(mode = SwapMode.EXACT_OUTPUT)
         assertEquals(SwapStatus.PENDING, payment.outgoingStatus(confirmed))

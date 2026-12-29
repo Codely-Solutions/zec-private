@@ -31,7 +31,8 @@ fun ZashiTopAppBarBackNavigation(
     enabled: Boolean = true,
 ) = ZashiTopAppBarNavigation(
     modifier = modifier,
-    backContentDescriptionText = stringResource(R.string.general_back),
+    description = stringResource(R.string.general_back),
+    tag = ZashiTopAppBarNavigationTag.BACK,
     drawableRes = R.drawable.ic_zashi_navigation_back,
     onBack = onBack,
     enabled = enabled,
@@ -43,7 +44,8 @@ fun ZashiTopAppBarCloseNavigation(
     modifier: Modifier = Modifier
 ) = ZashiTopAppBarNavigation(
     modifier = modifier,
-    backContentDescriptionText = stringResource(R.string.general_back),
+    description = stringResource(R.string.general_close),
+    tag = ZashiTopAppBarNavigationTag.CLOSE,
     drawableRes = R.drawable.ic_navigation_close,
     onBack = onBack,
     tint = ZashiColors.Text.textPrimary
@@ -52,7 +54,8 @@ fun ZashiTopAppBarCloseNavigation(
 @Composable
 fun ZashiTopAppBarHamburgerNavigation(onBack: () -> Unit) =
     ZashiTopAppBarNavigation(
-        backContentDescriptionText = stringResource(R.string.general_back),
+        description = stringResource(R.string.about_overflow_menu_content_description),
+        tag = ZashiTopAppBarNavigationTag.MENU,
         drawableRes = R.drawable.ic_navigation_hamburger,
         onBack = onBack,
         tint = ZashiColors.Text.textPrimary
@@ -66,7 +69,7 @@ fun ZashiTopAppBarBigCloseNavigation(onBack: () -> Unit, modifier: Modifier = Mo
         Spacer(24.dp)
         Button(
             contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(40.dp).testTag(ZashiTopAppBarNavigationTag.CLOSE),
             onClick = onBack,
             shape = RoundedCornerShape(12.dp),
             colors =
@@ -76,7 +79,7 @@ fun ZashiTopAppBarBigCloseNavigation(onBack: () -> Unit, modifier: Modifier = Mo
         ) {
             Image(
                 painter = painterResource(id = R.drawable.ic_settings_opt_int_close),
-                contentDescription = null,
+                contentDescription = stringResource(R.string.general_close),
                 colorFilter = ColorFilter.tint(ZashiColors.Btns.Tertiary.btnTertiaryFg)
             )
         }
@@ -85,7 +88,8 @@ fun ZashiTopAppBarBigCloseNavigation(onBack: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 fun ZashiTopAppBarNavigation(
-    backContentDescriptionText: String,
+    description: String,
+    tag: String,
     @DrawableRes drawableRes: Int,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -99,11 +103,11 @@ fun ZashiTopAppBarNavigation(
         IconButton(
             onClick = onBack,
             enabled = enabled,
-            modifier = Modifier.testTag(ZashiTopAppBarNavigationTag.BACK)
+            modifier = Modifier.testTag(tag)
         ) {
             Icon(
                 painter = painterResource(drawableRes),
-                contentDescription = backContentDescriptionText,
+                contentDescription = description,
                 tint = tint ?: LocalContentColor.current
             )
         }
@@ -112,4 +116,7 @@ fun ZashiTopAppBarNavigation(
 
 object ZashiTopAppBarNavigationTag {
     const val BACK = "NAVIGATION_BACK"
+    const val CLOSE = "NAVIGATION_CLOSE"
+    const val MENU = "NAVIGATION_MENU"
+    const val SETTINGS = "NAVIGATION_SETTINGS"
 }

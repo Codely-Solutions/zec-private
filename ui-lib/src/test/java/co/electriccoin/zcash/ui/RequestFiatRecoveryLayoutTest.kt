@@ -100,6 +100,8 @@ class RequestFiatRecoveryLayoutTest {
         val address = io.mockk.mockk<WalletAddress.Unified>()
         var copies = 0
         var shares = 0
+        var backs = 0
+        var exits = 0
         val state = RequestState.QrCode(
             receiverNotice = stringRes("View only"),
             icon = R.drawable.ic_zec_qr_shielded,
@@ -112,8 +114,8 @@ class RequestFiatRecoveryLayoutTest {
             onQrCodeShare = {},
             onSharePaymentLink = { shares++ },
             onCopyPaymentLink = { copies++ },
-            onBack = {},
-            onClose = {},
+            onBack = { backs++ },
+            onClose = { exits++ },
             zcashCurrency = ZcashCurrency.ZEC,
         )
         compose.setContent {
@@ -127,7 +129,7 @@ class RequestFiatRecoveryLayoutTest {
         assertFalse(layouts.single().hasVisualOverflow)
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithText("View only").assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.request_qr_memo_disclosure)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.request_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.request_share_link_memo))
             .assertIsDisplayed().performClick()
@@ -136,6 +138,16 @@ class RequestFiatRecoveryLayoutTest {
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
             .performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, copies) }
+        compose.onNodeWithContentDescription(app.getString(R.string.general_back)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, backs)
+            assertEquals(0, exits)
+        }
+        compose.onNodeWithContentDescription(app.getString(R.string.general_close)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, backs)
+            assertEquals(1, exits)
+        }
         assertFalse(app.getString(R.string.qr_code_share_chooser_text, "ZEC").contains("https://"))
     }
 
