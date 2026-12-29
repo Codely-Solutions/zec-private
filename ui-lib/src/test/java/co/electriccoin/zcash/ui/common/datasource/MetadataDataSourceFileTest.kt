@@ -387,12 +387,31 @@ class MetadataDataSourceFileTest {
         assertEquals(BigDecimal("1.5"), restored.amountOutFormatted)
     }
 
+    @Test
+    fun outgoingMinimumSurvivesAnInterimReport() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_INPUT, "approval", minimum = BigDecimal("1.97"))
+        source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.PROCESSING,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key,
+        )
+        val saved = storedSwaps().swapIds.single()
+        assertEquals(BigDecimal.ONE, saved.amountOutFormatted)
+        assertEquals(BigDecimal("1.97"), saved.approvedOutput)
+    }
+
     private suspend fun markSwap(
         dataSource: MetadataDataSourceImpl,
         provider: String,
         mode: SwapMode,
         reservation: String? = null,
         deposit: String = "deposit",
+        minimum: BigDecimal? = null,
         destination: SimpleSwapAsset = swapAsset("usdc", "near"),
     ) =
         dataSource.markTxAsSwap(
@@ -407,6 +426,7 @@ class MetadataDataSourceFileTest {
             status = SwapStatus.PENDING,
             fundingReservation = reservation,
             approvedRecipientHash = reservation?.let { "recipient-hash" },
+            minimumOutput = minimum,
             key = key
         )
 

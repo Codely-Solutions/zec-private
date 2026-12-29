@@ -14,6 +14,36 @@ import kotlin.test.assertFailsWith
 
 class ExactPaymentSettlementTest {
     @Test
+    fun swapsRequireTheExecutedMinimumForTheOriginalRecipient() {
+        for (direction in listOf(SwapMode.FLEX_INPUT, SwapMode.EXACT_INPUT)) {
+            val saved = mockk<TransactionSwapMetadata> {
+                every { mode } returns direction
+                every { approvedRecipientHash } returns paymentRecipientHash("receiver")
+                every { approvedOutput } returns BigDecimal("0.97")
+            }
+            val report = mockk<SwapQuoteStatus> {
+                every { mode } returns direction
+                every { destinationAddress } returns DynamicSwapAddress("receiver")
+                every { status } returns SwapStatus.SUCCESS
+                every { executedAmountOut } returns null
+                every { refundedFormatted } returns null
+            }
+            assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
+            every { report.executedAmountOut } returns BigDecimal("0.96999999")
+            assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
+            every { report.executedAmountOut } returns BigDecimal("0.9700")
+            assertEquals(SwapStatus.SUCCESS, saved.verifySettlement(report).status)
+            every { report.mode } returns SwapMode.EXACT_OUTPUT
+            assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
+            every { report.mode } returns direction
+            every { report.destinationAddress } returns DynamicSwapAddress("other")
+            assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
+            every { report.status } returns SwapStatus.REFUNDED
+            assertEquals(SwapStatus.REFUNDED, saved.verifySettlement(report).status)
+        }
+    }
+
+    @Test
     fun exactPaymentRequiresExecutionAtTheOriginalTarget() {
         val saved = mockk<TransactionSwapMetadata>()
         every { saved.mode } returns SwapMode.EXACT_OUTPUT

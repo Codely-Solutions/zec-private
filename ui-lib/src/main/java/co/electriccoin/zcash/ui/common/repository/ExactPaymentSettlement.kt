@@ -11,19 +11,23 @@ internal fun paymentRecipientHash(address: String): String =
 // A mismatched report must not replace a funding reservation or signal a completed payment.
 // Keep polling so a corrected report can settle it. A refund remains independently actionable.
 internal fun TransactionSwapMetadata.verifySettlement(report: SwapQuoteStatus): SwapQuoteStatus {
-    if (mode == SwapMode.FLEX_INPUT || report.status == SwapStatus.REFUNDED) return report
-    require(report.mode != SwapMode.FLEX_INPUT) { "Outgoing payment changed to a deposit" }
-    if (mode == SwapMode.EXACT_OUTPUT) {
-        require(report.mode == SwapMode.EXACT_OUTPUT) { "Payment mode changed" }
+    val target = approvedOutput
+    if ((mode == SwapMode.FLEX_INPUT && target == null) || report.status == SwapStatus.REFUNDED) return report
+    if (target != null || mode == SwapMode.EXACT_OUTPUT) {
+        require(report.mode == mode) { "Payment mode changed" }
         approvedRecipientHash?.let { approved ->
             require(paymentRecipientHash(report.destinationAddress.address) == approved) { "Payment recipient changed" }
         }
     }
-    // V2 records have no mode and are read as exact input until the first provider report.
-    return if (report.status == SwapStatus.SUCCESS && report.mode == SwapMode.EXACT_OUTPUT) {
-        confirmPayment(report)
-    } else {
-        report
+    // Legacy outgoing records may have no mode until the first provider report.
+    require(mode == SwapMode.FLEX_INPUT || report.mode != SwapMode.FLEX_INPUT) {
+        "Outgoing payment changed to a deposit"
+    }
+    return when {
+        report.status != SwapStatus.SUCCESS -> report
+        report.mode == SwapMode.EXACT_OUTPUT -> confirmPayment(report)
+        target != null -> report.withConfirmedOutput(target)
+        else -> report
     }
 }
 
@@ -34,6 +38,7 @@ private fun TransactionSwapMetadata.confirmPayment(report: SwapQuoteStatus): Swa
 }
 
 private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): SwapQuoteStatus {
+    require(target.signum() > 0) { "Invalid approved minimum" }
     val received = executedAmountOut
     if (received != null && received >= target) return this
     require(received != null || refundedFormatted?.signum() == 1) { "Payment amount unconfirmed" }

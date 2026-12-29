@@ -167,18 +167,26 @@ class MetadataRepositoryUpdateTest {
         val quote = mockk<SwapQuote>(relaxed = true) {
             every { mode } returns SwapMode.FLEX_INPUT
             every { amountOutFormatted } returns BigDecimal.ONE
+            every { minimumAmountOut } returns BigDecimal("0.97")
+            every { destinationAddress.address } returns "receiver"
         }
         var current = true
         val expected = SwapQuoteData.Success(quote, IncomingOwner(owner) { current })
         selected.value = otherOwner
         coEvery {
-            metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
+            metadataDataSource.markTxAsSwap(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
+                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97")
+            )
         } returns true
         assertTrue(repository.trackIncoming(expected))
         current = false
         assertFalse(repository.trackIncoming(expected))
         coVerify(exactly = 1) {
-            metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
+            metadataDataSource.markTxAsSwap(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
+                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97")
+            )
         }
     }
 

@@ -680,6 +680,7 @@ class SwapRepositoryImplTest {
         mockk {
             every { depositAddress } returns address
             every { provider } returns "near"
+            every { approvedOutput } returns null
             every { mode } returns SwapMode.FLEX_INPUT
             every { origin } returns from
             every { destination } returns to

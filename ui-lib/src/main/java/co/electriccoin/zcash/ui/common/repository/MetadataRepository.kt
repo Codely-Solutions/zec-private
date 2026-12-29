@@ -281,6 +281,8 @@ class MetadataRepositoryImpl(
                     quote.destinationAsset.tokenTicker, quote.destinationAsset.chainTicker
                 ),
                 mode = quote.mode,
+                approvedRecipientHash = paymentRecipientHash(quote.destinationAddress.address),
+                minimumOutput = checkNotNull(quote.minimumAmountOut),
                 status = SwapStatus.PENDING,
             )
         }
@@ -304,11 +306,8 @@ class MetadataRepositoryImpl(
                 status = SwapStatus.PENDING,
                 key = key,
                 fundingReservation = approval.id,
-                approvedRecipientHash = if (quote.mode == SwapMode.EXACT_OUTPUT) {
-                    paymentRecipientHash(quote.destinationAddress.address)
-                } else {
-                    null
-                },
+                approvedRecipientHash = paymentRecipientHash(quote.destinationAddress.address),
+                minimumOutput = if (quote.mode == SwapMode.EXACT_INPUT) checkNotNull(quote.minimumAmountOut) else null,
             )
         }
 
@@ -590,6 +589,7 @@ data class TransactionSwapMetadata(
     val fundingNotSubmitted: Boolean = false,
     val hasFundingReservation: Boolean = false,
     val refund: BigDecimal? = null,
+    // CrossPay fixes the payout. Other swaps keep the approved minimum separately from live amounts.
     val approvedOutput: BigDecimal? = null,
     val approvedRecipientHash: String? = null,
     val unverifiedPayment: Boolean = false,

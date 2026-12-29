@@ -34,6 +34,7 @@ class SwapRepositoryAssetRefreshTest {
 
     private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
         every { provider } returns "near"
+        every { approvedOutput } returns null
         every { mode } returns SwapMode.FLEX_INPUT
         every { depositAddress } returns "deposit"
         every { origin } returns SwapAssetTestFixture.simpleAsset()
