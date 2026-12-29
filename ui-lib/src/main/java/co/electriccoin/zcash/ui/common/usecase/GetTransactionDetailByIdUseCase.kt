@@ -158,7 +158,13 @@ data class DetailedTransactionData(
         get() {
             val sent = transaction as? SendTransaction.Success ?: return false
             val fee = sent.fee ?: return false
-            return sent.canRepeatPayment && memos != null && recipient != null &&
+            // Send has one memo field. Never guess which reference to use or omit a missing one.
+            val messages = memos ?: return false
+            if (messages.size > 1 || sent.memoCount > messages.size) return false
+            val public = recipient is WalletAddress.Transparent || recipient is WalletAddress.Tex ||
+                recipient is WalletAddress.TPQ
+            if (messages.isNotEmpty() && public) return false
+            return sent.canRepeatPayment && recipient != null &&
                 recipient.address == sent.recipient && sent.amount > fee &&
                 metadata.swapMetadata == null && swap == null
         }

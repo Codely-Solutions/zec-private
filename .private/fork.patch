@@ -61491,7 +61491,7 @@ index a33c847ad..1a4adf999 100644
 +    )
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-index fbae02e04..38db1faff 100644
+index fbae02e04..2f0a50eab 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 @@ -3,0 +4,3 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -61638,7 +61638,7 @@ index fbae02e04..38db1faff 100644
 +            retry.await()
 +        }
 +    }
-@@ -144,2 +153,13 @@ data class DetailedTransactionData(
+@@ -144,2 +153,19 @@ data class DetailedTransactionData(
 -    val recipient: WalletAddress?
 -)
 +    val recipient: WalletAddress?,
@@ -61649,12 +61649,18 @@ index fbae02e04..38db1faff 100644
 +        get() {
 +            val sent = transaction as? SendTransaction.Success ?: return false
 +            val fee = sent.fee ?: return false
-+            return sent.canRepeatPayment && memos != null && recipient != null &&
++            // Send has one memo field. Never guess which reference to use or omit a missing one.
++            val messages = memos ?: return false
++            if (messages.size > 1 || sent.memoCount > messages.size) return false
++            val public = recipient is WalletAddress.Transparent || recipient is WalletAddress.Tex ||
++                recipient is WalletAddress.TPQ
++            if (messages.isNotEmpty() && public) return false
++            return sent.canRepeatPayment && recipient != null &&
 +                recipient.address == sent.recipient && sent.amount > fee &&
 +                metadata.swapMetadata == null && swap == null
 +        }
 +}
-@@ -149,0 +170,12 @@ interface ReloadHandle {
+@@ -149,0 +176,12 @@ interface ReloadHandle {
 +
 +// A background poll can settle the payment while the detail observer is offline.
 +internal fun SwapQuoteStatusData.withCurrentSettlement(saved: TransactionSwapMetadata?): SwapQuoteStatusData {
@@ -120599,13 +120605,14 @@ index 46c7cddae..bde500d93 100644
 +    private fun StringResource.render() = getString(RuntimeEnvironment.getApplication())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
 new file mode 100644
-index 000000000..c024eb489
+index 000000000..93837157d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,93 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
++import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationCommand
@@ -120644,6 +120651,15 @@ index 000000000..c024eb489
 +        assertFalse(detail.copy(memos = null).canSendAgain)
 +        assertTrue(detail.copy(memos = listOf("reference")).canSendAgain)
 +        assertTrue(detail.canSendAgain)
++        val referenced = detail.copy(transaction = payment.copy(memoCount = 1))
++        assertFalse(referenced.canSendAgain)
++        assertTrue(referenced.copy(memos = listOf("reference")).canSendAgain)
++        val partial = detail.copy(transaction = payment.copy(memoCount = 2), memos = listOf("one"))
++        assertFalse(partial.canSendAgain)
++        assertFalse(partial.copy(memos = listOf("one", "two")).canSendAgain)
++        val public = detail.copy(recipient = WalletAddress.Transparent.new("u"))
++        assertTrue(public.canSendAgain)
++        assertFalse(public.copy(memos = listOf("private")).canSendAgain)
 +        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(owner))
 +        val rows = MutableStateFlow<List<Transaction>?>(null)
 +        val accounts = mockk<AccountDataSource> {
@@ -120666,6 +120682,7 @@ index 000000000..c024eb489
 +        again(detail, "detail") { true }
 +        selected.value = listOf(owner)
 +        again(detail, "detail") { false }
++        again(detail.copy(memos = listOf("one", "two")), "detail") { true }
 +        verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
 +        assertTrue(commands.isEmpty())
 +        again(detail, "detail") { true }

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -39,6 +40,15 @@ class SendTransactionAgainUseCaseTest {
         assertFalse(detail.copy(memos = null).canSendAgain)
         assertTrue(detail.copy(memos = listOf("reference")).canSendAgain)
         assertTrue(detail.canSendAgain)
+        val referenced = detail.copy(transaction = payment.copy(memoCount = 1))
+        assertFalse(referenced.canSendAgain)
+        assertTrue(referenced.copy(memos = listOf("reference")).canSendAgain)
+        val partial = detail.copy(transaction = payment.copy(memoCount = 2), memos = listOf("one"))
+        assertFalse(partial.canSendAgain)
+        assertFalse(partial.copy(memos = listOf("one", "two")).canSendAgain)
+        val public = detail.copy(recipient = WalletAddress.Transparent.new("u"))
+        assertTrue(public.canSendAgain)
+        assertFalse(public.copy(memos = listOf("private")).canSendAgain)
         val selected = MutableStateFlow<List<WalletAccount>?>(listOf(owner))
         val rows = MutableStateFlow<List<Transaction>?>(null)
         val accounts = mockk<AccountDataSource> {
@@ -61,6 +71,7 @@ class SendTransactionAgainUseCaseTest {
         again(detail, "detail") { true }
         selected.value = listOf(owner)
         again(detail, "detail") { false }
+        again(detail.copy(memos = listOf("one", "two")), "detail") { true }
         verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
         assertTrue(commands.isEmpty())
         again(detail, "detail") { true }
