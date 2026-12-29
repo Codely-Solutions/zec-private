@@ -69,6 +69,18 @@ class GetSwapStatusUseCaseTest {
         }
 
     @Test
+    fun interruptedLookupOffersRecoveryWithoutContactingTheProvider() = runTest {
+        val metadata = mockk<MetadataRepository> {
+            coEvery { trackedSwap("deposit") } throws kotlinx.coroutines.CancellationException("lookup")
+        }
+        val remote = mockk<SwapRepository>()
+        val result = GetSwapStatusUseCase(metadata, remote)("deposit")
+        assertFalse(result.isLoading)
+        assertIs<IllegalStateException>(result.error)
+        coVerify(exactly = 0) { remote.checkSwapStatus(any()) }
+    }
+
+    @Test
     fun firstRefreshFailureRetainsSavedMetadataForPendingAndCompletedSwaps() = runTest {
         for (status in listOf(SwapStatus.PENDING, SwapStatus.SUCCESS)) {
             val saved = mockk<TransactionSwapMetadata> { every { this@mockk.status } returns status }

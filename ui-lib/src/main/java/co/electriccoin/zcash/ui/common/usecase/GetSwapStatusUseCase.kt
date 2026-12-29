@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,7 +45,12 @@ class GetSwapStatusUseCase(
     private fun observeTracked(resolve: suspend () -> TrackedSwap?): Flow<SwapQuoteStatusData> =
         channelFlow {
             send(SwapQuoteStatusData())
-            val tracked = runCatchingRecoverable { resolve() }.getOrNull()
+            val tracked = try {
+                runCatchingRecoverable { resolve() }.getOrNull()
+            } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
             if (tracked == null || !tracked.current()) {
                 send(unavailable())
                 return@channelFlow
@@ -115,9 +122,9 @@ class GetSwapStatusUseCase(
         while (tracked.current()) {
             try {
                 pollOnce(tracked, data)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                // A cancelled client call must not retire a still-visible receipt or its ownership checks.
+                currentCoroutineContext().ensureActive()
                 if (!tracked.current()) break
                 data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
