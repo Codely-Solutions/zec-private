@@ -15,7 +15,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemoState
@@ -66,9 +65,8 @@ class TransactionDetailRowLayoutTest {
             val density = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, 1.4f),
-                LocalBalancesAvailable provides visible.value,
             ) {
-                ZcashTheme {
+                ZcashTheme(balancesAvailable = visible.value) {
                     androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
                         TransactionIdRow(stringRes(id), {})
                     }
@@ -91,7 +89,6 @@ class TransactionDetailRowLayoutTest {
             val density = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, 1.3f),
-                LocalBalancesAvailable provides true,
             ) {
                 ZcashTheme {
                     TransactionDetailInfoRow(

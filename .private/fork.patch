@@ -139763,10 +139763,10 @@ index 000000000..5d3a27e16
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
 new file mode 100644
-index 000000000..0b89ef30b
+index 000000000..0e03de0c7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,112 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.width
@@ -139784,7 +139784,6 @@ index 000000000..0b89ef30b
 +import androidx.compose.ui.unit.Density
 +import androidx.compose.ui.unit.dp
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.util.withStyle
 +import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemoState
@@ -139835,9 +139834,8 @@ index 000000000..0b89ef30b
 +            val density = LocalDensity.current
 +            CompositionLocalProvider(
 +                LocalDensity provides Density(density.density, 1.4f),
-+                LocalBalancesAvailable provides visible.value,
 +            ) {
-+                ZcashTheme {
++                ZcashTheme(balancesAvailable = visible.value) {
 +                    androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
 +                        TransactionIdRow(stringRes(id), {})
 +                    }
@@ -139860,7 +139858,6 @@ index 000000000..0b89ef30b
 +            val density = LocalDensity.current
 +            CompositionLocalProvider(
 +                LocalDensity provides Density(density.density, 1.3f),
-+                LocalBalancesAvailable provides true,
 +            ) {
 +                ZcashTheme {
 +                    TransactionDetailInfoRow(
