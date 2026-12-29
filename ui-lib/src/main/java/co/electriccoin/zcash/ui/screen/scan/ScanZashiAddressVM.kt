@@ -161,17 +161,16 @@ internal class ScanZashiAddressVM(
         val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
         currentCoroutineContext().ensureActive()
         if (!isCurrent()) return false
-        if (validation !is AddressType.Valid) {
+        val valid = validation is AddressType.Valid
+        if (!valid) {
             state.value = ScanValidationState.INVALID
-            return false
-        }
-        if (onAddressScanned(address, validation, args, origin)) {
+        } else if (onAddressScanned(address, validation, args, origin)) {
             state.value = ScanValidationState.VALID
             hasBeenScannedSuccessfully = true
         } else if (isCurrent()) {
             state.value = ScanValidationState.UNAVAILABLE
         }
-        return true
+        return valid
     }
 
     private suspend fun onZip321Scanned(

@@ -2178,7 +2178,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanValidationState.kt": "798533d9b8ecd4342946ed55ee9f84f7ea8cde9f740309a5148ebd0e3d14766d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt": "b4bc979ec75b8f11be316a31141f8a5bd27d5257ca3780a05b3a48b79a033859",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt": "9852080cb76b2bfcff60c33e6265b844a9e53eeb871e8daf6835caafa555ba3d",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt": "3c63ba03f0e2bc9216c6f7a98c171285e07f7ce895ddb780afa26541688f5f1c",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt": "20bb2d3a51d69bd3cf821fe38d7fafe399d3d288decdaef52b1ed215e31dc47c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt": "a50594ccd26ea21dcd940249e67e2b943390c9b964159dc2610f71a55f023f5d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanState.kt": "cc11402f85671b42131ebb2e69e7cff34361e37757d5905337c7c5172eaf3160",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanView.kt": "ff39268adb43dba39f810f6ac3fa57db73572c2802231818c17c65fec1a9f591",

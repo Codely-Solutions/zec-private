@@ -86818,7 +86818,7 @@ index aaaf70d12..7961e25ee 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-index 3ce660e34..152e25f3b 100644
+index 3ce660e34..2b69ee166 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -86997,7 +86997,7 @@ index 3ce660e34..152e25f3b 100644
 +            state.value = ScanValidationState.VALID
 +            hasBeenScannedSuccessfully = true
 +        }.join()
-@@ -104,4 +156,19 @@ internal class ScanZashiAddressVM(
+@@ -104,4 +156,18 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 -        zip321Scanned(zip321ValidationResult, args)
@@ -87010,18 +87010,17 @@ index 3ce660e34..152e25f3b 100644
 +        val validation = synchronizerProvider.getSynchronizer().validateAddress(address)
 +        currentCoroutineContext().ensureActive()
 +        if (!isCurrent()) return false
-+        if (validation !is AddressType.Valid) {
++        val valid = validation is AddressType.Valid
++        if (!valid) {
 +            state.value = ScanValidationState.INVALID
-+            return false
-+        }
-+        if (onAddressScanned(address, validation, args, origin)) {
++        } else if (onAddressScanned(address, validation, args, origin)) {
 +            state.value = ScanValidationState.VALID
 +            hasBeenScannedSuccessfully = true
 +        } else if (isCurrent()) {
 +            state.value = ScanValidationState.UNAVAILABLE
 +        }
-+        return true
-@@ -110,6 +177,21 @@ internal class ScanZashiAddressVM(
++        return valid
+@@ -110,6 +176,21 @@ internal class ScanZashiAddressVM(
 -    fun onScannedError() =
 -        viewModelScope.launch {
 -            mutex.withLock {
@@ -87049,9 +87048,9 @@ index 3ce660e34..152e25f3b 100644
 +
 +            Delivery.REFUSED -> if (origin?.isCurrent?.invoke() == true && visit?.isCurrent() != false) {
 +                state.value = ScanValidationState.UNAVAILABLE
-@@ -117,0 +200 @@ internal class ScanZashiAddressVM(
+@@ -117,0 +199 @@ internal class ScanZashiAddressVM(
 +    }
-@@ -119 +202,6 @@ internal class ScanZashiAddressVM(
+@@ -119 +201,6 @@ internal class ScanZashiAddressVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(
 +        result: ImageToQrCodeResult,
@@ -87059,13 +87058,13 @@ index 3ce660e34..152e25f3b 100644
 +        visit: ScreenVisit? = null,
 +        gift: GiftScreenOrigin? = null,
 +    ) =
-@@ -122 +210 @@ internal class ScanZashiAddressVM(
+@@ -122 +209 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan(visit)) {
-@@ -125 +213 @@ internal class ScanZashiAddressVM(
+@@ -125 +212 @@ internal class ScanZashiAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, origin, visit, { true }, gift)
-@@ -140 +228 @@ internal class ScanZashiAddressVM(
+@@ -140 +227 @@ internal class ScanZashiAddressVM(
 -        }
 +        }.also { visit?.cancelOnEnd(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
