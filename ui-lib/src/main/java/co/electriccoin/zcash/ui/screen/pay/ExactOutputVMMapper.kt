@@ -36,6 +36,12 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 
+internal typealias PayAmountChange = (
+    amount: NumberTextFieldInnerState,
+    fiat: NumberTextFieldInnerState,
+    editingFiat: Boolean,
+) -> Unit
+
 @Suppress("TooManyFunctions")
 internal class ExactOutputVMMapper {
     fun createState(
@@ -177,7 +183,7 @@ internal class ExactOutputVMMapper {
 
     private fun createAmountState(
         state: ExactOutputInternalState,
-        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
+        onTextFieldChange: PayAmountChange,
     ): NumberTextFieldState =
         NumberTextFieldState(
             innerState = state.amount,
@@ -187,7 +193,7 @@ internal class ExactOutputVMMapper {
                 } else {
                     createFiatAmountInnerState(amountInnerState, state.fiatAmount, state.asset)
                 }
-                onTextFieldChange(amountInnerState, fiat)
+                onTextFieldChange(amountInnerState, fiat, false)
             },
             isEnabled = !state.isRequestingQuote,
             explicitError =
@@ -200,7 +206,7 @@ internal class ExactOutputVMMapper {
 
     private fun createFiatAmountState(
         state: ExactOutputInternalState,
-        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
+        onTextFieldChange: PayAmountChange,
     ): NumberTextFieldState =
         NumberTextFieldState(
             innerState = state.fiatAmount,
@@ -210,7 +216,7 @@ internal class ExactOutputVMMapper {
                 } else {
                     createAmountInnerState(fiatInnerState, state.amount, state.asset)
                 }
-                onTextFieldChange(amount, fiatInnerState)
+                onTextFieldChange(amount, fiatInnerState, true)
             },
             isEnabled = !state.isRequestingQuote,
             explicitError =
@@ -460,7 +466,7 @@ internal data class ExactOutputStateCallbacks(
     val onRequestSwapQuoteClick: (amount: BigDecimal, fiatAmount: BigDecimal?, address: String) -> Unit,
     val onTryAgainClick: () -> Unit,
     val onAddressChange: (String) -> Unit,
-    val onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
+    val onTextFieldChange: PayAmountChange,
     val onQrCodeScannerClick: () -> Unit,
     val onAddressBookClick: () -> Unit,
     val onDeleteSelectedContactClick: () -> Unit,

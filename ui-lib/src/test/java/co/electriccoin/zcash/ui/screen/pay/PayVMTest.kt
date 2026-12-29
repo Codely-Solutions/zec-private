@@ -92,6 +92,23 @@ class PayVMQuoteOwnershipTest : PayVMFixture() {
     }
 
     @Test
+    fun fiatInputKeepsItsValueWhenTheTokenPriceChanges() = runTest {
+        val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("100"))
+        val token = NumberTextFieldInnerState.fromAmount(BigDecimal("0.001"))
+        val converted = NumberTextFieldInnerState.fromAmount(BigDecimal("0.002"))
+        val harness = harness(amountRecompute = converted)
+        harness.collectState(this)
+        harness.editAmount(token, fiat, true)
+        val before = harness.editAmount
+        before(token, fiat, false)
+        val live = SwapAssetTestFixture.asset(usdPrice = BigDecimal("50000"))
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(listOf(live))
+        before(token, fiat, false)
+        assertEquals(fiat, harness.capturedState.fiatAmount)
+        assertEquals(converted, harness.capturedState.amount)
+    }
+
+    @Test
     fun previousAccountCannotStartCrossPay() = runTest {
         val harness = harness()
         harness.collectState(this)
@@ -308,10 +325,10 @@ class PayVMTest : PayVMFixture() {
         }
 
     @Test
-    fun periodicPriceUpdatePreservesTypedValues() = checkPriceUpdate(fromPicker = false)
+    fun periodicPriceUpdatePreservesTypedTokens() = checkPriceUpdate(fromPicker = false)
 
     @Test
-    fun pickerReturningDuringPriceUpdatePreservesTypedValues() = checkPriceUpdate(fromPicker = true)
+    fun pickerReturningDuringPriceUpdatePreservesTypedTokens() = checkPriceUpdate(fromPicker = true)
 
     private fun checkPriceUpdate(fromPicker: Boolean) =
         runTest {
@@ -332,7 +349,8 @@ class PayVMTest : PayVMFixture() {
             val harness =
                 harness(
                     preselect = selectedAsset,
-                    assets = SwapAssetsData(data = listOf(selectedAsset))
+                    assets = SwapAssetsData(data = listOf(selectedAsset)),
+                    fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("75")),
                 )
             harness.collectState(this)
             harness.onTextFieldChange(typedAmount, typedFiat)
@@ -344,10 +362,10 @@ class PayVMTest : PayVMFixture() {
                 selectedAsset
             }
             if (fromPicker) harness.onSwapAssetPickerClick() else harness.repositoryAssets.value = live
-            verify(exactly = 0) { harness.mapper.createFiatAmountInnerState(any(), any(), refreshedAsset) }
+            verify(exactly = 1) { harness.mapper.createFiatAmountInnerState(any(), any(), refreshedAsset) }
 
             assertEquals(typedAmount, harness.capturedState.amount)
-            assertEquals(typedFiat, harness.capturedState.fiatAmount)
+            assertEquals(BigDecimal("75"), harness.capturedState.fiatAmount.amount)
             assertEquals(refreshedAsset, harness.capturedState.asset)
         }
 
@@ -924,7 +942,7 @@ private fun harness(
             harness.onSlippageClick = callbacks.onSlippageClick
             harness.onRequestSwapQuoteClick = callbacks.onRequestSwapQuoteClick
             harness.onAddressChange = callbacks.onAddressChange
-            harness.onTextFieldChange = callbacks.onTextFieldChange
+            harness.editAmount = callbacks.onTextFieldChange
             harness.onQrCodeScannerClick = callbacks.onQrCodeScannerClick
             harness.onAddressBookClick = callbacks.onAddressBookClick
             renderedState
@@ -973,7 +991,9 @@ private class Harness(
     var onSwapAssetPickerClick: () -> Unit = {}
     var onAddressBookClick: () -> Unit = {}
     var onAddressChange: (String) -> Unit = {}
-    var onTextFieldChange: (NumberTextFieldInnerState, NumberTextFieldInnerState) -> Unit = { _, _ -> }
+    lateinit var editAmount: PayAmountChange
+    fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) =
+        editAmount(amount, fiat, amount.amount == null && fiat.amount != null)
     var onQrCodeScannerClick: () -> Unit = {}
     var onRequestSwapQuoteClick: (BigDecimal, BigDecimal?, String) -> Unit = { _, _, _ -> }
 

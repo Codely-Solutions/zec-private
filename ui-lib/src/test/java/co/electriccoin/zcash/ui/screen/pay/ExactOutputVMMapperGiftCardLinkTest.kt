@@ -168,7 +168,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
         var updated: NumberTextFieldInnerState? = null
         val state = mapper.createState(
             internalState("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu").copy(asset = asset),
-            callbacks.copy(onTextFieldChange = { amount, _ -> updated = amount })
+            callbacks.copy(onTextFieldChange = { amount, _, _ -> updated = amount })
         )
         state.amountFiat.onValueChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
         val expected = BigDecimal("0.999999")
@@ -205,7 +205,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
         )
         var requested: BigDecimal? = null
         val controls = callbacks.copy(
-            onTextFieldChange = { amount, fiat -> draft = draft.copy(amount = amount, fiatAmount = fiat) },
+            onTextFieldChange = { amount, fiat, _ -> draft = draft.copy(amount = amount, fiatAmount = fiat) },
             onRequestSwapQuoteClick = { amount, _, _ -> requested = amount },
         )
         val typed = NumberTextFieldInnerState.fromAmount(token)
@@ -215,7 +215,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
         val before = draft.fiatAmount
         assertEquals(recomputed.amount, before.amount)
 
-        // The periodic catalog refresh keeps both fields. Moving the cursor must not reprice the draft.
+        // A cursor event from the previous render must not change the token quantity.
         val refreshed = asset.copy(usdPrice = price.multiply(BigDecimal("2")))
         draft = draft.copy(asset = refreshed, swapAssets = SwapAssetTestFixture.assetsData(data = listOf(refreshed)))
         val selectionOnly = before.copy(innerTextFieldState =
@@ -238,7 +238,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
         var updated: NumberTextFieldInnerState? = null
         val state = mapper.createState(
             internalState("1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu").copy(asset = asset),
-            callbacks.copy(onTextFieldChange = { amount, _ -> updated = amount }),
+            callbacks.copy(onTextFieldChange = { amount, _, _ -> updated = amount }),
         )
         val invalid = state.amountFiat.innerState.let {
             it.copy(innerTextFieldState = it.innerTextFieldState.copy(value = stringRes(".")))
@@ -306,7 +306,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
             onRequestSwapQuoteClick = { _, _, _ -> },
             onTryAgainClick = {},
             onAddressChange = {},
-            onTextFieldChange = { _, _ -> },
+            onTextFieldChange = { _, _, _ -> },
             onQrCodeScannerClick = {},
             onAddressBookClick = {},
             onDeleteSelectedContactClick = {},

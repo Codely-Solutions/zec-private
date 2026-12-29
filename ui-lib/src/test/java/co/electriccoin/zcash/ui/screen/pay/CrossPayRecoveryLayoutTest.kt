@@ -69,7 +69,7 @@ class CrossPayRecoveryLayoutTest {
             onRequestSwapQuoteClick = { _, _, _ -> },
             onTryAgainClick = {},
             onAddressChange = {},
-            onTextFieldChange = { _, _ -> },
+            onTextFieldChange = { _, _, _ -> },
             onQrCodeScannerClick = {},
             onAddressBookClick = {},
             onDeleteSelectedContactClick = {},

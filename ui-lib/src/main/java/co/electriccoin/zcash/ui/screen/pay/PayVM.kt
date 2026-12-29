@@ -146,6 +146,9 @@ internal class PayVM(
                         account = account
                     ),
                 callbacks = callbacks.copy(
+                    onTextFieldChange = { amount, fiat, editingFiat ->
+                        applyFormEdit(state, amount, fiat, editingFiat)
+                    },
                     onRequestSwapQuoteClick = { amount, fiatAmount, address ->
                         if (internalState.value == state && account != null &&
                             swapRepository.assets.value.matchesDraft(swapAssets, state.asset)
@@ -252,10 +255,40 @@ internal class PayVM(
         delay(350.milliseconds)
     }
 
-    private fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) {
+    // A price refresh can land between a field event and its delivery to the wallet.
+    private fun applyFormEdit(
+        rendered: InternalStateImpl,
+        amount: NumberTextFieldInnerState,
+        fiat: NumberTextFieldInnerState,
+        editingFiat: Boolean,
+    ) {
+        val current = internalState.value
+        if (current.asset == rendered.asset) {
+            onTextFieldChange(amount, fiat, editingFiat)
+        } else if (current.asset != null && rendered.asset?.assetId == current.asset.assetId) {
+            if (editingFiat && !fiat.sameInputAs(rendered.fiatAmount)) {
+                val quantity = exactOutputVMMapper.createAmountInnerState(fiat, current.amount, current.asset)
+                onTextFieldChange(quantity, fiat, true)
+            } else if (!editingFiat && !amount.sameInputAs(rendered.amount)) {
+                val estimate = exactOutputVMMapper.createFiatAmountInnerState(amount, current.fiatAmount, current.asset)
+                onTextFieldChange(amount, estimate, false)
+            }
+        }
+    }
+
+    private fun onTextFieldChange(
+        amount: NumberTextFieldInnerState,
+        fiat: NumberTextFieldInnerState,
+        editingFiat: Boolean,
+    ) {
         internalState.update {
-            val edited = it.hasEditedRequestAmount || !amount.sameInputAs(it.amount) || !fiat.sameInputAs(it.fiatAmount)
-            it.copy(amount = amount, fiatAmount = fiat, hasEditedRequestAmount = edited)
+            val edited = if (editingFiat) !fiat.sameInputAs(it.fiatAmount) else !amount.sameInputAs(it.amount)
+            it.copy(
+                amount = if (editingFiat && !edited) it.amount else amount,
+                fiatAmount = if (!editingFiat && !edited) it.fiatAmount else fiat,
+                hasEditedRequestAmount = it.hasEditedRequestAmount || edited,
+                enteredFiat = if (edited) editingFiat else it.enteredFiat,
+            )
         }
     }
 
@@ -285,6 +318,9 @@ internal class PayVM(
                 router = navigationRouter,
                 confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
             ) {
+                if (snapshot.enteredFiat && internalState.value.amount.amount != snapshot.amount.amount) {
+                    return@afterRefundWarning
+                }
                 internalState.update { it.copy(isRequestingQuote = true) }
                 requestSwapQuote.requestExactOutput(
                     amount = amount,
@@ -313,6 +349,7 @@ internal class PayVM(
             )
             val requestedAmount = recipient.input?.amount.takeIf { recipient.isValid && !edited.hasEditedRequestAmount }
             if (requestedAmount == null) edited else edited.copy(
+                enteredFiat = false,
                 amount = NumberTextFieldInnerState.fromAmount(requestedAmount),
                 fiatAmount = NumberTextFieldInnerState()
             ).withAsset(state.asset)
@@ -333,7 +370,7 @@ internal class PayVM(
     private fun InternalStateImpl.selectAsset(next: SwapAsset): InternalStateImpl =
         when {
             next == asset -> this
-            asset != null && asset.assetId == next.assetId && asset.usdPrice != null -> copy(asset = next)
+            asset != null && asset.assetId == next.assetId && asset.usdPrice == next.usdPrice -> copy(asset = next)
             else -> withAsset(next)
         }
 
@@ -351,16 +388,17 @@ internal class PayVM(
             }
         val requestedAmount = recipient?.input?.amount.takeIf { recipient?.isValid == true }
         val amountState = requestedAmount?.let { NumberTextFieldInnerState.fromAmount(it) } ?: amount
-        if (amountState.amount == null && fiatAmount.amount != null) {
+        if (requestedAmount == null && enteredFiat) {
             val converted = if (asset?.usdPrice?.signum() == 1) {
                 exactOutputVMMapper.createAmountInnerState(fiatAmount, amountState, asset)
             } else {
-                amountState
+                NumberTextFieldInnerState()
             }
             return copy(asset = asset, amount = converted)
         }
         return copy(
             asset = asset,
+            enteredFiat = false,
             amount = amountState,
             fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
         )
@@ -399,5 +437,6 @@ internal data class InternalStateImpl(
     override val swapAssets: SwapAssetsData,
     override val isEphemeralAddressLocked: Boolean,
     // A pending URI amount may prefill after asset selection until the user edits either amount field.
-    val hasEditedRequestAmount: Boolean = false
+    val hasEditedRequestAmount: Boolean = false,
+    val enteredFiat: Boolean = false,
 ) : InternalState
