@@ -196,8 +196,13 @@ class GiftCardRepositorySessionLifecycleTest {
             advanceTimeBy(2.seconds)
             runCurrent()
 
-            assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)
+            assertEquals(GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE), observer.latest().phase)
             assertTrue(dataSource.redeemedTo.isEmpty(), "the card was never touched")
+            repository.checkAgain(linkId)
+            runCurrent()
+            assertIs<GiftCardPhase.Ready>(observer.latest().phase)
+            assertEquals(2, dataSource.checkCount)
+            assertTrue(dataSource.redeemedTo.isEmpty(), "checking again must wait for approval")
             observer.job.cancel()
         }
 

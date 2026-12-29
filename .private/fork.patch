@@ -112063,7 +112063,7 @@ index 5333e1415..63272777a 100644
 -            repository.redeem(liveId) { ADDRESS }
 +            repository.redeem(liveId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
-index 5eaa9d009..9a2cb65d8 100644
+index 5eaa9d009..7711bf93c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -112079,36 +112079,17 @@ index 5eaa9d009..9a2cb65d8 100644
 @@ -301 +302 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -310,0 +312,18 @@ class GiftCardRepositoryImplTest {
-+    @Test
-+    fun addressTimeoutNeverStartsRedemptionAndRecheckWaitsForNewApproval() = runTest {
-+        val repository = repository()
-+        val linkId = store.stash(LINK)
-+        val observer = observe(repository.observeSession(linkId))
-+        runCurrent()
-+        repository.redeem(linkId) { kotlinx.coroutines.awaitCancellation() }
-+        advanceTimeBy(31.seconds)
-+        runCurrent()
-+        assertEquals(GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE), observer.latest().phase)
-+        repository.checkAgain(linkId)
-+        runCurrent()
-+        assertIs<GiftCardPhase.Ready>(observer.latest().phase)
-+        assertEquals(2, dataSource.checkCount)
-+        assertEquals(0, dataSource.redeemedTo.size)
-+        observer.job.cancel()
-+    }
-+
-@@ -320 +339 @@ class GiftCardRepositoryImplTest {
+@@ -320 +321 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -343 +362 @@ class GiftCardRepositoryImplTest {
+@@ -343 +344 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -360 +379 @@ class GiftCardRepositoryImplTest {
+@@ -360 +361 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
-index a03e6bda5..405b17477 100644
+index a03e6bda5..8867ece5b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -112131,12 +112112,21 @@ index a03e6bda5..405b17477 100644
 @@ -153 +168 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -198,2 +213,2 @@ class GiftCardRepositorySessionLifecycleTest {
+@@ -184 +199 @@ class GiftCardRepositorySessionLifecycleTest {
+-            assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)
++            assertEquals(GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE), observer.latest().phase)
+@@ -185,0 +201,5 @@ class GiftCardRepositorySessionLifecycleTest {
++            repository.checkAgain(linkId)
++            runCurrent()
++            assertIs<GiftCardPhase.Ready>(observer.latest().phase)
++            assertEquals(2, dataSource.checkCount)
++            assertTrue(dataSource.redeemedTo.isEmpty(), "checking again must wait for approval")
+@@ -198,2 +218,2 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 -            repository.redeem("missing") { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 +            repository.redeem("missing") { GiftDestination(ADDRESS) { true } }
-@@ -468 +483 @@ class GiftCardRepositorySessionLifecycleTest {
+@@ -468 +488 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
