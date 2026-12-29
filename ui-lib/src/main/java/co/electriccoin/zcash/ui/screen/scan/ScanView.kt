@@ -241,7 +241,7 @@ private fun ScanMainContent(
 
     val (isTorchOn, setIsTorchOn) = rememberSaveable { mutableStateOf(false) }
 
-    val convertImageUriToQrCode by remember { mutableStateOf(ImageUriToQrCodeConverter()) }
+    val convertImageUriToQrCode = remember { ImageUriToQrCodeConverter() }
 
     val scope = rememberCoroutineScope()
 

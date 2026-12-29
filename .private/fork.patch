@@ -76660,18 +76660,19 @@ index e35c24d17..b1b958090 100644
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
 new file mode 100644
-index 000000000..d1c3e8eff
+index 000000000..f83e625ac
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,97 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
-+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import androidx.activity.compose.BackHandler
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
 +import androidx.compose.runtime.snapshotFlow
 +import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
@@ -76680,6 +76681,7 @@ index 000000000..d1c3e8eff
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 +import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
@@ -85552,6 +85554,83 @@ index 000000000..66684d383
 +    val width: Float = right - left
 +    val height: Float = bottom - top
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
+index bc0154c9e..b5bf27d82 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
+@@ -7 +7 @@ import android.net.Uri
+-import co.electriccoin.zcash.spackle.Twig
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+@@ -11,0 +12 @@ import com.google.zxing.multi.qrcode.QRCodeMultiReader
++import java.io.BufferedInputStream
+@@ -31,10 +32,10 @@ class ImageUriToQrCodeConverter {
+-            runCatching {
+-                val binaryBitmap =
+-                    uri
+-                        .toBitmap(context)
+-                        .toBinaryBitmap()
+-
+-                val reader = QRCodeMultiReader()
+-
+-                val results = reader.decodeMultiple(binaryBitmap)
+-
++            runCatchingWhileActive {
++                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
++                    stream.buffered().decodeQrBitmap()
++                } ?: return@withContext ImageToQrCodeResult.NoCode
++                val input = try {
++                    bitmap.toBinaryBitmap()
++                } finally {
++                    bitmap.recycle()
++                }
++                val results = QRCodeMultiReader().decodeMultiple(input)
+@@ -46,2 +46,0 @@ class ImageUriToQrCodeConverter {
+-            }.onFailure {
+-                Twig.error(it) { "Failed to convert Uri to QR code" }
+@@ -51,6 +50,10 @@ class ImageUriToQrCodeConverter {
+-    private fun Uri.toBitmap(context: Context): Bitmap =
+-        context.contentResolver
+-            .openInputStream(this)
+-            .use {
+-                BitmapFactory.decodeStream(it)
+-            }
++    private fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
++        // Use the same stream for bounds and pixels. A second provider read may return another image.
++        mark(MAX_HEADER_BYTES)
++        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeStream(this, null, options)
++        options.inSampleSize = qrSampleSize(options.outWidth, options.outHeight) ?: return null
++        reset()
++        options.inJustDecodeBounds = false
++        return BitmapFactory.decodeStream(this, null, options)
++    }
+@@ -59,2 +62 @@ class ImageUriToQrCodeConverter {
+-        val width = this.width
+-        val height = this.height
++        check(qrSampleSize(width, height) == 1)
+@@ -62,4 +64,16 @@ class ImageUriToQrCodeConverter {
+-        this.getPixels(pixels, 0, width, 0, 0, width, height)
+-        this.recycle()
+-        val source = RGBLuminanceSource(width, height, pixels)
+-        return BinaryBitmap(HybridBinarizer(source))
++        getPixels(pixels, 0, width, 0, 0, width, height)
++        return BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))
++    }
++}
++
++private const val MAX_HEADER_BYTES = 2 * 1024 * 1024
++private const val MAX_QR_PIXELS = 4L * 1024 * 1024
++private const val MAX_QR_EDGE = 4096
++private const val MAX_SOURCE_EDGE = 32768
++
++internal fun qrSampleSize(width: Int, height: Int): Int? {
++    if (width !in 1..MAX_SOURCE_EDGE || height !in 1..MAX_SOURCE_EDGE) return null
++    var sample = 1
++    fun edge(value: Int) = (value + sample - 1) / sample
++    while (edge(maxOf(width, height)) > MAX_QR_EDGE || edge(width).toLong() * edge(height) > MAX_QR_PIXELS) {
++        sample *= 2
+@@ -66,0 +81 @@ class ImageUriToQrCodeConverter {
++    return sample
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt
 new file mode 100644
 index 000000000..0e2b35a4a
@@ -86213,7 +86292,7 @@ index 6ae7d5c62..b6ea852a7 100644
 @@ -5,0 +6 @@ enum class ScanValidationState {
 +    UNAVAILABLE,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..113cba24a 100644
+index b9bf8e78f..d0692099b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -4 +3,0 @@ import android.Manifest
@@ -86288,6 +86367,9 @@ index b9bf8e78f..113cba24a 100644
 +    onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)?,
 @@ -224,0 +211 @@ private fun ScanMainContent(
 +        !cameraAvailable -> Unit
+@@ -257 +244 @@ private fun ScanMainContent(
+-    val convertImageUriToQrCode by remember { mutableStateOf(ImageUriToQrCodeConverter()) }
++    val convertImageUriToQrCode = remember { ImageUriToQrCodeConverter() }
 @@ -262,0 +250 @@ private fun ScanMainContent(
 +    val imageHandler = remember { mutableStateOf<((ImageToQrCodeResult?) -> Unit)?>(null) }
 @@ -267,4 +255,5 @@ private fun ScanMainContent(
@@ -136812,6 +136894,79 @@ index f2c1fe099..e929752ed 100644
 +        assertTrue(!gallery.isPending && router.replacedRoutes.isEmpty())
 +    }
 +
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
+new file mode 100644
+index 000000000..86782ae73
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
+@@ -0,0 +1,67 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import android.graphics.Bitmap
++import android.graphics.Color
++import android.net.Uri
++import com.google.zxing.BarcodeFormat
++import com.google.zxing.qrcode.QRCodeWriter
++import java.io.File
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++import kotlinx.coroutines.runBlocking
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class ScanImageDecodeTest {
++    @Test
++    fun sampleBoundsAccountForBothEdgesAndRounding() {
++        assertEquals(1, qrSampleSize(1080, 2400))
++        assertEquals(2, qrSampleSize(2049, 2048))
++        assertEquals(4, qrSampleSize(8000, 6000))
++        assertEquals(4, qrSampleSize(100, 9000))
++        assertNull(qrSampleSize(0, 200))
++        assertNull(qrSampleSize(100, Int.MAX_VALUE))
++    }
++
++    @Test
++    fun importedPhotoKeepsTheWholeLinkAndRejectsAmbiguousInput() = runBlocking {
++        val app = RuntimeEnvironment.getApplication()
++        val source = File.createTempFile("synthetic", ".png", app.cacheDir)
++        val decode = ImageUriToQrCodeConverter()
++        val image = Bitmap.createBitmap(3200, 1600, Bitmap.Config.ARGB_8888)
++        val uri = Uri.fromFile(source)
++        suspend fun read(): ImageToQrCodeResult {
++            source.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
++            return decode(app, uri)
++        }
++        try {
++            source.writeText("invalid")
++            assertEquals(ImageToQrCodeResult.NoCode, decode(app, uri))
++            image.eraseColor(Color.WHITE)
++            val link = "zcash:example?amount=0.00000057&memo=YWJj"
++            image.drawCode(link, 200)
++            assertEquals(ImageToQrCodeResult.SingleCode(link), read())
++            image.drawCode("zcash:other?amount=2", 1900)
++            assertEquals(ImageToQrCodeResult.MultipleCodes, read())
++        } finally {
++            image.recycle()
++            source.delete()
++        }
++    }
++
++    private fun Bitmap.drawCode(text: String, left: Int) {
++        val code = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 720, 720)
++        val row = IntArray(code.width)
++        for (y in 0 until code.height) {
++            for (x in row.indices) row[x] = if (code[x, y]) Color.BLACK else Color.WHITE
++            setPixels(row, 0, row.size, left, 400, row.size, 1)
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageRequestTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageRequestTest.kt
 new file mode 100644
 index 000000000..dab801c9c
