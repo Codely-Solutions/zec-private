@@ -25,13 +25,14 @@ import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactiondetail.SendTransparentStateFixture
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.SentRecipientRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoColumn
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoColumnState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoContainer
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailRowHeader
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 
 @Composable
 fun SendTransparent(
@@ -51,21 +52,7 @@ fun SendTransparent(
 
         Spacer(Modifier.height(8.dp))
         TransactionDetailInfoContainer {
-            CompositionLocalProvider(
-                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
-            ) {
-                TransactionDetailInfoRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    state =
-                        TransactionDetailInfoRowState(
-                            title = stringRes(R.string.transactionHistory_sentTo),
-                            message = state.contact?.withStyle() ?: state.addressAbbreviated,
-                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                            onClick = state.onTransactionAddressClick
-                        )
-                )
-            }
-
+            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick)
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top),

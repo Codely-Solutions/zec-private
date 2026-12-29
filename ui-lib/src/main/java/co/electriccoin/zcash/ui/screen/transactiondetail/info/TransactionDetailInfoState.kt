@@ -11,7 +11,7 @@ sealed interface TransactionDetailInfoState
 
 data class SendShieldedState(
     val contact: StringResource?,
-    val address: StyledStringResource?,
+    val address: String?,
     val transactionId: StringResource,
     val onTransactionIdClick: () -> Unit,
     val onTransactionAddressClick: (() -> Unit)?,
@@ -46,8 +46,7 @@ data class SendSwapState(
 
 data class SendTransparentState(
     val contact: StringResource?,
-    val address: StringResource,
-    val addressAbbreviated: StyledStringResource,
+    val address: String,
     val transactionId: StringResource,
     val onTransactionIdClick: () -> Unit,
     val onTransactionAddressClick: () -> Unit,

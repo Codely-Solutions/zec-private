@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,15 +35,47 @@ import co.electriccoin.zcash.ui.design.component.measureTextStyle
 import co.electriccoin.zcash.ui.design.component.rememberZashiShimmer
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.orHiddenString
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.withStyle
 import com.valentinilk.shimmer.shimmer
+
+@Composable
+internal fun SentRecipientRow(
+    contact: StringResource?,
+    address: String?,
+    expanded: Boolean,
+    onCopy: (() -> Unit)?,
+) {
+    val recipient = address?.takeIf { it.isNotBlank() }
+    val showFullAddress = expanded && recipient != null && LocalBalancesAvailable.current
+    val name = contact?.takeUnless { showFullAddress }
+    val label = name?.withStyle() ?: recipient?.let {
+        stringResByAddress(it, if (showFullAddress) Ellipsize.NONE else Ellipsize.MIDDLE)
+    } ?: return
+
+    CompositionLocalProvider(LocalBalancesAvailable provides (name != null || LocalBalancesAvailable.current)) {
+        val copy = onCopy?.takeIf { recipient != null }
+        TransactionDetailInfoRow(
+            state = TransactionDetailInfoRowState(
+                title = stringRes(R.string.transactionHistory_sentTo),
+                message = label,
+                trailingIcon = copy?.let { R.drawable.ic_transaction_detail_info_copy },
+                onClick = copy,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            stacked = showFullAddress,
+        )
+    }
+}
 
 @Composable
 internal fun TransactionIdRow(

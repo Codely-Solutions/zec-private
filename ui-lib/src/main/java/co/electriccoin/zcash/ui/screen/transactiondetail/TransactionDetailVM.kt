@@ -297,8 +297,7 @@ class TransactionDetailVM(
                     transaction.recipient is WalletAddress.Transparent -> {
                         SendTransparentState(
                             contact = transaction.contact?.let { stringRes(it.name) },
-                            address = stringRes(transaction.recipient.address),
-                            addressAbbreviated = stringResByAddress(transaction.recipient.address),
+                            address = transaction.recipient.address,
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),
@@ -318,7 +317,7 @@ class TransactionDetailVM(
                     else -> {
                         SendShieldedState(
                             contact = transaction.contact?.let { stringRes(it.name) },
-                            address = address?.let { stringResByAddress(it) },
+                            address = address,
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),

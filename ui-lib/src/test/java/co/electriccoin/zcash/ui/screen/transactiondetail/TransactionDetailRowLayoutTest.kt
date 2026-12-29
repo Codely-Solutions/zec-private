@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShielded
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendTransparent
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemoState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
@@ -55,6 +57,45 @@ class TransactionDetailRowLayoutTest {
         }
         compose.onNodeWithText("Try loading the memo again").performClick()
         compose.onNodeWithText("sample").assertIsDisplayed()
+    }
+
+    @Test
+    fun moreRevealsTheAddressBehindAContactOnlyWhileVisible() {
+        val address = "u1" + "abcdefghij".repeat(14)
+        val visible = mutableStateOf(true)
+        var copied = false
+        compose.setContent {
+            ZcashTheme(balancesAvailable = visible.value) {
+                SendShielded(
+                    SendShieldStateFixture.new().copy(address = address, onTransactionAddressClick = { copied = true })
+                )
+            }
+        }
+        compose.onNodeWithText("Contact").assertIsDisplayed()
+        compose.onNodeWithText(address).assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText(address).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(copied)
+            visible.value = false
+        }
+        compose.onNodeWithText(address, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Contact").assertIsDisplayed()
+    }
+
+    @Test
+    fun transparentReceiptExpandsAndCollapsesTheDestination() {
+        val address = "t1" + "abcdefghijk".repeat(3)
+        compose.setContent {
+            ZcashTheme {
+                SendTransparent(SendTransparentStateFixture.new(contact = null).copy(address = address))
+            }
+        }
+        compose.onNodeWithText(address).assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText(address).assertIsDisplayed()
+        compose.onNodeWithText("Less").performClick()
+        compose.onNodeWithText(address).assertDoesNotExist()
     }
 
     @Test

@@ -26,6 +26,8 @@ When Home offers **Shield**, tap it to review the transfer. If you’ve hidden b
 
 ## Payments and Tor protection
 
+To check where you sent ZEC, open the payment in **Activity** and tap **More**. With balances visible, the full address replaces the contact name or shortened address when the wallet has it. Tap the address to copy it.
+
 To request payment, share the QR code or tap **Copy payment link** below it. If you added a memo, the button says **Copy link with memo**. Anyone with the code or link can read the memo.
 
 To pay from a message, copy the entire `zcash:` payment link. In Send, tap the QR icon beside the address and choose **Paste link**. Without a rear camera, you can also use **Open QR image**. Check the address, amount and memo before approving. If you leave a request, reopen it to start again. You can also enter an address by hand or choose a contact without a camera.

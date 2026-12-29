@@ -272,6 +272,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 header = TransactionDetailHeaderState(stringRes("Sent"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))),
                 info = SendShieldStateFixture.new().let { receipt ->
                     receipt.copy(
+                        address = "u1" + "abcdefghij".repeat(14),
                         completedTimestamp = stringRes("8 November 2026, 12:00"),
                         memo = if (screen == "memo-retry") {
                             co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState(null, {})
