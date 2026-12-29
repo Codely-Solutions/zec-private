@@ -3100,7 +3100,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt": "ff61d9442cdf1a2198ede3059e53176f59a9a29ee1ddf92cbf2bdacba1b27600",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionOrchardPrivacyWarningTest.kt": "fbbf7a395a720eaa05fbc9e1a4b58323fbbc32574cb4478ec48ba97dca80fe50",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt": "d81f8706c15bdce3c60ec84dad319842544e714c25a5b331889e384128c3cda3",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt": "8dd41244f3e192748f62c23b755d9c798c493735400492a52607ae9d11ff97e0",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt": "14274626b74efa858c34f45ca4a1ec2af2648e1b9f19deee28e9af46acf1ae23",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningVisitTest.kt": "1fb3a98efca3748f59039b01a5c5a1f775fda41d86e80ae6d72fc923a1d146b3",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/GalleryLaunchTest.kt": "dd5dd972917399e68cdfb8b0746478987b15555627b5fee9e54fc97b019d70f4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/PaymentScanActionsTest.kt": "4ca159fb364ec143d94ac6fe50fd75038c92483336f93965853417157f5e9b5f",

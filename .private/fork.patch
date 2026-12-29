@@ -130271,10 +130271,10 @@ index 8ad312da8..dc3e7a4f6 100644
 +                    every { toByteArray() } returns byteArrayOf()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt
 new file mode 100644
-index 000000000..f2eef7a28
+index 000000000..00388df92
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ExternalWarningScreenTest.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,116 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.activity.OnBackPressedDispatcher
@@ -130375,15 +130375,19 @@ index 000000000..f2eef7a28
 +        compose.onNodeWithText(caption, ignoreCase = true).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.deeplinkWarning_setup)).assertExists()
 +        compose.onNodeWithText(app.getString(R.string.deeplinkWarning_back), ignoreCase = true).performClick()
-+        compose.runOnIdle {
++        fun assertBack() {
 +            val entry = requireNotNull(controller.currentBackStackEntry)
 +            val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
 +            assertEquals(NavigationCommand.Back, command.resolve(entry))
 +            pending.clear()
++        }
++        compose.runOnIdle {
++            assertBack()
++            ready.value = true
++        }
++        compose.runOnIdle {
 +            back.onBackPressed()
-+            val entry = requireNotNull(controller.currentBackStackEntry)
-+            val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
-+            assertEquals(NavigationCommand.Back, command.resolve(entry))
++            assertBack()
 +        }
 +    }
 +}

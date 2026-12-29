@@ -98,15 +98,19 @@ class ExternalWarningScreenTest {
         compose.onNodeWithText(caption, ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.deeplinkWarning_setup)).assertExists()
         compose.onNodeWithText(app.getString(R.string.deeplinkWarning_back), ignoreCase = true).performClick()
-        compose.runOnIdle {
+        fun assertBack() {
             val entry = requireNotNull(controller.currentBackStackEntry)
             val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
             assertEquals(NavigationCommand.Back, command.resolve(entry))
             pending.clear()
+        }
+        compose.runOnIdle {
+            assertBack()
+            ready.value = true
+        }
+        compose.runOnIdle {
             back.onBackPressed()
-            val entry = requireNotNull(controller.currentBackStackEntry)
-            val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
-            assertEquals(NavigationCommand.Back, command.resolve(entry))
+            assertBack()
         }
     }
 }
