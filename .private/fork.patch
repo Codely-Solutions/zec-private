@@ -131606,7 +131606,7 @@ index d59e700c3..470f11cd9 100644
 @@ -98 +288,0 @@ class ExactOutputVMMapperGiftCardLinkTest {
 -        isABHintVisible = false,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
-index 73415ae6a..4800355c3 100644
+index 73415ae6a..6093cf6b4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -131649,15 +131649,16 @@ index 73415ae6a..4800355c3 100644
 - * exact-output quote is pinned to the asset + slippage at click time, and the cancel-confirmation
 - * flow (back while requesting, then confirm/dismiss) drives the cancel sheet.
 - */
-@@ -57 +59 @@ import kotlin.test.assertNull
+@@ -57,2 +59,7 @@ import kotlin.test.assertNull
 -class PayVMTest {
+-    private val mainDispatcher = UnconfinedTestDispatcher()
 +abstract class PayVMFixture {
-@@ -59,0 +62,5 @@ class PayVMTest {
++    protected val mainDispatcher = UnconfinedTestDispatcher()
++
 +    protected companion object {
 +        const val BTC_ADDRESS = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
 +        const val ETH_ADDRESS = "0xde709f2102306220921060314715629080e2fb77"
 +    }
-+
 @@ -68,0 +76,155 @@ class PayVMTest {
 +}
 +

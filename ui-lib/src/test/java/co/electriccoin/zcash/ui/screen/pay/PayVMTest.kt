@@ -57,7 +57,7 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 abstract class PayVMFixture {
-    private val mainDispatcher = UnconfinedTestDispatcher()
+    protected val mainDispatcher = UnconfinedTestDispatcher()
 
     protected companion object {
         const val BTC_ADDRESS = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
