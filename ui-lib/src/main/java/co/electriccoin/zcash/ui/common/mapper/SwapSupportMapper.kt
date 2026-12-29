@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.mapper
 
+import co.electriccoin.zcash.ui.design.util.TickerLocation.AFTER
 import java.math.BigDecimal
 import androidx.compose.ui.text.font.FontWeight
 import co.electriccoin.zcash.ui.R
@@ -161,8 +162,8 @@ internal fun payoutComparison(paid: BigDecimal, required: BigDecimal, ticker: St
         text = styledStringResource(
             R.string.private_payout_short,
             StyledStringStyle(StringResourceColor.WARNING),
-            stringResByCurrencyNumber(paid, ticker, minDecimals = 0).withStyle(emphasis),
-            stringResByCurrencyNumber(required, ticker, minDecimals = 0).withStyle(emphasis),
+            stringResByCurrencyNumber(paid, ticker, AFTER, minDecimals = 0).withStyle(emphasis,
+            stringResByCurrencyNumber(required, ticker, AFTER, minDecimals = 0).withStyle(emphasis,
         ),
         type = ZashiMessageState.Type.WARNING,
         hiddenText = styledStringResource(R.string.private_payout_unconfirmed_detail),
