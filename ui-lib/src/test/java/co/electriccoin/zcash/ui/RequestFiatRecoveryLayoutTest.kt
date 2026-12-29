@@ -135,7 +135,7 @@ class RequestFiatRecoveryLayoutTest {
         assertEquals(0, copies)
         compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
             .performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(1, copies)
+        compose.runOnIdle { assertEquals(1, copies) }
         assertFalse(app.getString(R.string.qr_code_share_chooser_text, "ZEC").contains("https://"))
     }
 

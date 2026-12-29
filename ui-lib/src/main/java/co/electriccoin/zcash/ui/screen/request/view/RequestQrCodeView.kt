@@ -44,8 +44,8 @@ internal fun RequestQrCodeView(
         modifier =
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .then(modifier)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = ZcashTheme.dimens.spacingLarge),
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))

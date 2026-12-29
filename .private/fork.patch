@@ -80991,7 +80991,7 @@ index 2e5db5acd..7b658ec24 100644
 +        )
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..d6a07c4c7 100644
+index 1fd4028dd..d156ae93b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 @@ -10,0 +11,2 @@ import androidx.compose.foundation.verticalScroll
@@ -81001,6 +81001,10 @@ index 1fd4028dd..d6a07c4c7 100644
 +import co.electriccoin.zcash.ui.design.util.getValue
 @@ -30,0 +34 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.qrcode.ViewOnlyReceiverNotice
+@@ -43 +46,0 @@ internal fun RequestQrCodeView(
+-                .verticalScroll(rememberScrollState())
+@@ -44,0 +48 @@ internal fun RequestQrCodeView(
++                .verticalScroll(rememberScrollState())
 @@ -48,0 +53 @@ internal fun RequestQrCodeView(
 +        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
 @@ -65 +70 @@ internal fun RequestQrCodeView(
@@ -100945,7 +100949,7 @@ index 000000000..21cc02bc8
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..e4da37ae0
+index 000000000..f2dcb7145
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 @@ -0,0 +1,193 @@
@@ -101086,7 +101090,7 @@ index 000000000..e4da37ae0
 +        assertEquals(0, copies)
 +        compose.onNodeWithText(app.getString(R.string.request_copy_payment_link_memo))
 +            .performScrollTo().assertIsDisplayed().performClick()
-+        assertEquals(1, copies)
++        compose.runOnIdle { assertEquals(1, copies) }
 +        assertFalse(app.getString(R.string.qr_code_share_chooser_text, "ZEC").contains("https://"))
 +    }
 +
