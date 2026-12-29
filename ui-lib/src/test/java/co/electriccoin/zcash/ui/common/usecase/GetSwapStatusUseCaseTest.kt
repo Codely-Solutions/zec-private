@@ -90,6 +90,33 @@ class GetSwapStatusUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun interruptedStatusRequestKeepsSavedDetailsAndRecoversOnTheNextPoll() = runTest {
+        val saved = mockk<TransactionSwapMetadata>()
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } returns tracked(saved)
+        }
+        val settled = swapStatusResult()
+        val remote = mockk<SwapRepository> {
+            coEvery { checkSwapStatus(saved) } throws kotlinx.coroutines.CancellationException("client") andThen settled
+        }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        assertSame(saved, states.last().savedMetadata)
+        assertFalse(states.last().isLoading)
+        assertIs<Exception>(states.last().error)
+        coVerify(exactly = 0) { metadata.updateSwap(any(), any()) }
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertSame(settled, states.last().status)
+        assertNull(states.last().error)
+        coVerify(exactly = 1) { metadata.updateSwap(any(), settled) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun savedDetailsAreAvailableBeforeTheProviderFinishesAndCancellationStopsPolling() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
         val metadata = mockk<MetadataRepository> { coEvery { trackedSwap("deposit") } returns tracked(saved) }

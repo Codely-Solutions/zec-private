@@ -2961,7 +2961,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseSyncThresholdTest.kt": "c8ab3bcb0b021aab0b142ed2c6e68920d64eb26662ad859ea0c8d807cc4ba44e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetPreselectedSwapAssetUseCaseTest.kt": "cddd7441926d339958eb0d024d0699a975d4eab1d09d2989f96a00ca71ced8ad",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCaseTest.kt": "d8319f3c55bd5048718f602b35597080c814538fd6dacae785151a8e2e20102c",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt": "a4088729db3eee2eec37a0c2da3321dc7aaf5973de798339a70fb91828ccdd19",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt": "31c9a81dd39393c294f939b219afe9b56fde449cb90122cd2b3d472d096b281f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt": "14db96c888f94aa24d307488520e50f22efaf535fe46fd64755377fe040caca6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt": "614215e3c89bd60c5aeb55ec28f256a7a59cb4bf6d234259094d99b466003e7b",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsAccountNameTakenUseCaseTest.kt": "08294bfa8e37399a395254c70ed1a36fe3fa66f54179dbe7c42a5dc9fcef9f9a",
