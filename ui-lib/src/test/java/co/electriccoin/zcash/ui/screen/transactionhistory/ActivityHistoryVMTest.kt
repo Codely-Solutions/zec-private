@@ -187,6 +187,7 @@ class ActivityHistoryVMTest {
             destination = SwapAssetTestFixture.zecSimpleAsset(),
             mode = SwapMode.FLEX_INPUT,
             recordedStatus = status,
+            refund = BigDecimal("0.0123").takeIf { status == SwapStatus.REFUNDED },
             amountOutFormatted = BigDecimal("1.23456789")
         )
         val activity = ActivityData.BySwap(swap)
@@ -198,8 +199,12 @@ class ActivityHistoryVMTest {
         assertFalse(row.isUnread)
         assertFalse(row.isShielded)
         val value = assertIs<StyledStringResource.ByStringResource>(row.value)
-        // The standalone incoming row uses the expected ZEC output, never a wallet debit or its fee.
-        assertEquals(stringResByCurrencyNumber(BigDecimal("1.23456789"), CURRENCY_TICKER), value.resource)
+        val expected = if (status == SwapStatus.REFUNDED) {
+            stringResByCurrencyNumber(BigDecimal("0.0123"), swap.origin.tokenTicker)
+        } else {
+            stringResByCurrencyNumber(BigDecimal("1.23456789"), CURRENCY_TICKER)
+        }
+        assertEquals(expected, value.resource)
         assertEquals(color, value.style.color)
 
         row.onClick()

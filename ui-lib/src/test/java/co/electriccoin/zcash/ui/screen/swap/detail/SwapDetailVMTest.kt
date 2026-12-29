@@ -256,7 +256,38 @@ class SwapDetailVMTest {
             val saved = saved(status).copy(refund = BigDecimal("0.12345678"))
             val details = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
             assertNotNull(details.state().refundedAmount)
+            val header = details.state().transactionHeader
+            if (status == SwapStatus.REFUNDED) {
+                assertEquals(stringResByNumber(BigDecimal("0.12345678")), header.amount)
+                assertEquals(saved.origin.tokenTicker, header.ticker)
+            } else {
+                assertEquals(stringResByNumber(OUTPUT), header.amount)
+                assertEquals(saved.destination.tokenTicker, header.ticker)
+            }
         }
+    }
+
+    @Test
+    fun aRefundNeverPresentsTheQuotedOutputAsMoneyReceived() = runTest {
+        val saved = saved(SwapStatus.REFUNDED)
+        val offline = SwapQuoteStatusData(savedMetadata = saved, isLoading = false)
+        val details = harness(offline)
+        fun checkUnavailable() {
+            val header = details.state().transactionHeader
+            assertEquals(stringRes(R.string.private_swap_status_unavailable), header.amount)
+            assertEquals("", header.ticker)
+        }
+        checkUnavailable()
+        val live = status(SwapStatus.REFUNDED)
+        details.emit(offline.copy(status = live))
+        runCurrent()
+        assertEquals(stringResByNumber(BigDecimal("0.001")), details.state().transactionHeader.amount)
+        assertEquals(live.originAsset.tokenTicker, details.state().transactionHeader.ticker)
+        val zero = status(SwapStatus.REFUNDED)
+        every { zero.refundedFormatted } returns BigDecimal.ZERO
+        details.emit(offline.copy(status = zero, savedMetadata = saved.copy(refund = BigDecimal.ONE)))
+        runCurrent()
+        checkUnavailable()
     }
 
     @Test

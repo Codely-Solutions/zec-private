@@ -378,9 +378,11 @@ private const val MONTH_THRESHOLD = 30
 
 internal fun ActivityData.activityAmount(): StringResource = when (this) {
     is ActivityData.BySwap -> {
-        val destination = swap.destination
-        val ticker = if (destination is ZecSimpleSwapAsset) CURRENCY_TICKER else destination.tokenTicker
-        stringResByCurrencyNumber(swap.amountOutFormatted, ticker)
+        val refunded = swap.status == REFUNDED
+        val asset = if (refunded) swap.origin else swap.destination
+        val ticker = if (asset is ZecSimpleSwapAsset) CURRENCY_TICKER else asset.tokenTicker
+        val amount = if (refunded) swap.refund?.takeIf { it.signum() > 0 } else swap.amountOutFormatted
+        amount?.let { stringResByCurrencyNumber(it, ticker) } ?: stringRes(R.string.private_swap_status_unavailable)
     }
     is ActivityData.ByTransaction -> {
         val amount = stringRes(transaction.amount)

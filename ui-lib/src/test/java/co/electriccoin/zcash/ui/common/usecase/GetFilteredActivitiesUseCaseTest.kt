@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
@@ -43,6 +44,7 @@ class GetFilteredActivitiesUseCaseTest {
         ActivityData.BySwap(
             mockk<TransactionSwapMetadata> {
                 every { destination } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "BTC" }
+                every { status } returns SwapStatus.SUCCESS
                 every { lastUpdated } returns Instant.EPOCH
                 every { depositAddress } returns "synthetic-deposit"
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
@@ -59,6 +61,17 @@ class GetFilteredActivitiesUseCaseTest {
         }
         assertEquals(listOf(activity), filteredActivities(CURRENCY_TICKER))
         assertTrue(filteredActivities("btc").isEmpty())
+    }
+
+    @Test
+    fun searchMatchesTheRefundInsteadOfTheUnpaidQuote() = runTest {
+        every { activity.swap.status } returns SwapStatus.REFUNDED
+        every { activity.swap.origin } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "LTC" }
+        every { activity.swap.refund } returns BigDecimal("0.001234")
+        assertEquals(listOf(activity), filteredActivities("0.001234 ltc"))
+        assertTrue(filteredActivities("1.23456789").isEmpty())
+        every { activity.swap.refund } returns null
+        assertTrue(filteredActivities("0.001234").isEmpty())
     }
 
     @Test

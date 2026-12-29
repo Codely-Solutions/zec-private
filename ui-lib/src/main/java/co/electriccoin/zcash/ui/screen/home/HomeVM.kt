@@ -132,14 +132,8 @@ class HomeVM(
             initialValue = null
         )
 
-    private val isRestoreDialogVisible: Flow<Boolean?> =
-        isRestoreSuccessDialogVisible
-            .observe()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = null
-            )
+    // Read the current recovery choice on return, even after a long absence.
+    private val isRestoreDialogVisible = isRestoreSuccessDialogVisible.observe()
 
     // SYNCED can precede the wallet summary. Keep optional prompts out of a pending scan.
     private val isSyncComplete: Flow<Boolean> =
@@ -194,7 +188,7 @@ class HomeVM(
                 return@combine
             }
 
-            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
+            if (!hasRecoveredPendingVotingRoute && isRestoreVisible && !hasRestoreSuccessBeenShown) {
                 hasRestoreSuccessBeenShown = true
                 navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
             }

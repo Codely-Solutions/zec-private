@@ -270,12 +270,8 @@ class SwapDetailVM(
     private fun createTransactionHeaderState(swapData: SwapData): TransactionDetailHeaderState =
         TransactionDetailHeaderState(
             title = createHeaderTitle(swapData),
-            ticker = swapData.status?.destinationAsset?.tokenTicker
-                ?: swapData.savedMetadata?.destination?.tokenTicker.orEmpty(),
-            amount =
-                (swapData.status?.amountOutFormatted
-                    ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
-                    ?.let { stringResByNumber(it) },
+            ticker = swapData.headlineTicker(),
+            amount = swapData.headlineAmount(),
             icons =
                 listOf(
                     swapData.status
@@ -353,9 +349,24 @@ private fun SwapData.savedPendingLabel() = when {
     else -> null
 }
 
+private val SwapData.refunded get() = (status?.status ?: savedMetadata?.status) == REFUNDED
+
+private val SwapData.originTicker get() = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
+
+private fun SwapData.headlineTicker(): String = when {
+    refunded -> originTicker.takeIf { data.refund != null }.orEmpty()
+    else -> status?.destinationAsset?.tokenTicker ?: savedMetadata?.destination?.tokenTicker.orEmpty()
+}
+
+private fun SwapData.headlineAmount(): StringResource? = when {
+    refunded -> data.refund?.let { stringResByNumber(it) } ?: stringRes(R.string.private_swap_status_unavailable)
+    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
+        ?.let { stringResByNumber(it) }
+}
+
 private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
     val amount = data.refund
-    val ticker = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
+    val ticker = originTicker
     if (amount == null || ticker == null) return null
     return TransactionDetailInfoRowState(
         title = stringRes(R.string.swapAndPay_refundedAmount),

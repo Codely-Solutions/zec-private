@@ -19,10 +19,13 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
+        "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown",
         "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
     )
     if (screen !in examples) return false
+    val refund = screen.startsWith("incoming-refund")
+    val unknown = screen == "incoming-refund-unknown"
     val withIds = screen == "incoming-provider-ids"
     val providerFailure = screen == "incoming-provider-failure" || withIds
     val outgoing = screen.startsWith("outgoing-")
@@ -39,13 +42,22 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 transactionHeader = TransactionDetailHeaderState(
                     title = stringRes(
                         when {
+                            refund -> R.string.swapStatus_swapRefunded
                             outgoing || providerFailure -> R.string.swapAndPay_failedTitle
                             completed -> R.string.private_swap_saved_output
                             else -> R.string.swapAndPay_status_pendingDeposit
                         }
                     ),
-                    amount = stringRes(if (outgoing) "0.01" else "0.07799797"),
-                    ticker = if (outgoing) "BTC" else "ZEC",
+                    amount = when {
+                        unknown -> stringRes(R.string.private_swap_status_unavailable)
+                        refund -> stringRes("0.00123456")
+                        else -> stringRes(if (outgoing) "0.01" else "0.07799797")
+                    },
+                    ticker = when {
+                        unknown -> ""
+                        outgoing || refund -> "BTC"
+                        else -> "ZEC"
+                    },
                     icons = listOf(
                         imageRes(
                             when {
@@ -62,6 +74,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 status = TransactionDetailSwapStatusRowState(
                     title = stringRes(if (providerFailure) R.string.swapAndPay_status else R.string.private_swap_saved_status),
                     status = when {
+                        refund -> SwapStatus.REFUNDED
                         outgoing || providerFailure -> SwapStatus.FAILED
                         short || failedRefresh -> SwapStatus.INCOMPLETE_DEPOSIT
                         completed -> SwapStatus.SUCCESS

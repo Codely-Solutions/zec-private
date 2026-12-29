@@ -139,6 +139,34 @@ class HomeVMButtonsTest {
     }
 
     @Test
+    fun recoveryFinishingWhileAwayDoesNotReopenTheKeepScreenOnPrompt() = runTest {
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val restore = MutableStateFlow(true)
+        snapshot.value = WalletSnapshot(
+            status = Synchronizer.Status.DISCONNECTED,
+            progress = PercentDecimal(0.5f),
+            synchronizerError = SynchronizerError.Processor(IllegalStateException()),
+            isSpendable = false,
+            restoringState = WalletRestoringState.RESTORING,
+        )
+        val model = vm(MutableStateFlow(zodl()), navigation = navigation, restore = restore)
+        fun visit() = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            model.uiLifecyclePipeline.collect { }
+        }
+        val first = visit()
+        runCurrent()
+        first.cancel()
+        advanceTimeBy(15_000)
+        restore.value = false
+        snapshot.value = snapshot.value?.copy(
+            status = Synchronizer.Status.SYNCED, synchronizerError = null, blocksRemaining = 0,
+        )
+        visit()
+        runCurrent()
+        verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
+    }
+
+    @Test
     fun homeWaitsForScanHeightBeforeAllowingPrompts() = runTest {
         val vm = vm(MutableStateFlow(zodl()))
         collect(vm)

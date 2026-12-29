@@ -49761,7 +49761,7 @@ index 996645a58..0bd478ead 100644
 -    fun forwardToSign()
 +    fun approvedSignRoute(approvalId: String): Any
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
-index b7227e48f..71d1dc349 100644
+index b7227e48f..2cf2eda76 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 @@ -15,0 +16 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
@@ -49955,13 +49955,15 @@ index b7227e48f..71d1dc349 100644
 @@ -406 +373 @@ class ActivityMapper {
 -        return stringRes.withStyle(StyledStringStyle(color = color))
 +        return data.activityAmount().withStyle(StyledStringStyle(color = color))
-@@ -410,0 +378,19 @@ private const val MONTH_THRESHOLD = 30
+@@ -410,0 +378,21 @@ private const val MONTH_THRESHOLD = 30
 +
 +internal fun ActivityData.activityAmount(): StringResource = when (this) {
 +    is ActivityData.BySwap -> {
-+        val destination = swap.destination
-+        val ticker = if (destination is ZecSimpleSwapAsset) CURRENCY_TICKER else destination.tokenTicker
-+        stringResByCurrencyNumber(swap.amountOutFormatted, ticker)
++        val refunded = swap.status == REFUNDED
++        val asset = if (refunded) swap.origin else swap.destination
++        val ticker = if (asset is ZecSimpleSwapAsset) CURRENCY_TICKER else asset.tokenTicker
++        val amount = if (refunded) swap.refund?.takeIf { it.signum() > 0 } else swap.amountOutFormatted
++        amount?.let { stringResByCurrencyNumber(it, ticker) } ?: stringRes(R.string.private_swap_status_unavailable)
 +    }
 +    is ActivityData.ByTransaction -> {
 +        val amount = stringRes(transaction.amount)
@@ -61377,6 +61379,19 @@ index b372c3b3a..000000000
 -    UNLOCKING,
 -    UNLOCKED
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsRestoreSuccessDialogVisibleUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsRestoreSuccessDialogVisibleUseCase.kt
+index cd59bba7a..cd94c7453 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsRestoreSuccessDialogVisibleUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsRestoreSuccessDialogVisibleUseCase.kt
+@@ -5 +5 @@ import co.electriccoin.zcash.ui.common.provider.IsKeepScreenOnDuringRestoreProvi
+-import co.electriccoin.zcash.ui.common.repository.WalletRepository
++import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+@@ -9 +9 @@ class IsRestoreSuccessDialogVisibleUseCase(
+-    private val walletRepository: WalletRepository,
++    private val restoringState: WalletRestoringStateProvider,
+@@ -14 +14 @@ class IsRestoreSuccessDialogVisibleUseCase(
+-            walletRepository.walletRestoringState,
++            restoringState.observe(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt
 index e212936ce..bba5886cd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt
@@ -75568,7 +75583,7 @@ index 000000000..6473a2456
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..0f4d75277 100644
+index ad829ccb0..51ce1ea16 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.home
@@ -75614,25 +75629,36 @@ index ad829ccb0..0f4d75277 100644
 +            } else {
 +                createMessageState(message, info, visit)
 +            }
-@@ -125,3 +144 @@ class HomeVM(
+@@ -116,8 +135,2 @@ class HomeVM(
+-    private val isRestoreDialogVisible: Flow<Boolean?> =
+-        isRestoreSuccessDialogVisible
+-            .observe()
+-            .stateIn(
+-                scope = viewModelScope,
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-                initialValue = null
+-            )
++    // Read the current recovery choice on return, even after a long absence.
++    private val isRestoreDialogVisible = isRestoreSuccessDialogVisible.observe()
+@@ -125,3 +138 @@ class HomeVM(
 -    // Mirrors iOS's SmartBannerStore.isSyncComplete — SYNCED is the SDK's sole "caught up
 -    // with the chain tip" status, independent of any banner (e.g. Migration Required) that
 -    // may still be showing on top of a fully-synced wallet.
 +    // SYNCED can precede the wallet summary. Keep optional prompts out of a pending scan.
-@@ -131 +148,2 @@ class HomeVM(
+@@ -131 +142,2 @@ class HomeVM(
 -            .map { it?.status == Synchronizer.Status.SYNCED }
 +            .map { it?.isFullySynced == true }
 +            .distinctUntilChanged()
-@@ -152 +170 @@ class HomeVM(
+@@ -152 +164 @@ class HomeVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
-@@ -159,2 +177,3 @@ class HomeVM(
+@@ -159,2 +171,3 @@ class HomeVM(
 -            isRestoreDialogVisible
 -        ) { message, isRestoreVisible ->
 +            isRestoreDialogVisible,
 +            syncFault,
 +        ) { message, isRestoreVisible, fault ->
-@@ -171,5 +190,3 @@ class HomeVM(
+@@ -171,5 +184,3 @@ class HomeVM(
 -            hasSyncErrorBeenShown =
 -                if (message is HomeMessageData.Error) {
 -                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
@@ -75641,23 +75667,26 @@ index ad829ccb0..0f4d75277 100644
 +            if (fault != null) {
 +                if (!hasSyncErrorBeenShown && message is HomeMessageData.Error && message.synchronizerError == fault) {
 +                    hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
-@@ -176,0 +194,2 @@ class HomeVM(
+@@ -176,0 +188,2 @@ class HomeVM(
 +                return@combine
 +            }
-@@ -232 +251 @@ class HomeVM(
+@@ -178 +191 @@ class HomeVM(
+-            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
++            if (!hasRecoveredPendingVotingRoute && isRestoreVisible && !hasRestoreSuccessBeenShown) {
+@@ -232 +245 @@ class HomeVM(
 -    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean) =
 +    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean, visit: ShieldVisit?) =
-@@ -296 +315 @@ class HomeVM(
+@@ -296 +309 @@ class HomeVM(
 -                homeMessageMapper.createState(
 +                if (visit?.syncing == true) null else homeMessageMapper.createState(
-@@ -299,2 +318,4 @@ class HomeVM(
+@@ -299,2 +312,4 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },
 +                    onButtonClick = {
 +                        if (visit != null) viewModelScope.launch { shieldFundsFromMessage(data, visit) }
 +                    },
-@@ -364,5 +384,0 @@ class HomeVM(
+@@ -364,5 +378,0 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -87458,7 +87487,7 @@ index 22fac8c3b..df1630dfb 100644
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..2158eb5c8 100644
+index a874453ef..68f69331a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -87689,7 +87718,7 @@ index a874453ef..2158eb5c8 100644
 @@ -179 +258 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,11 +272,3 @@ class SwapDetailVM(
+@@ -193,15 +272,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -87701,15 +87730,14 @@ index a874453ef..2158eb5c8 100644
 -                    FAILED -> stringRes(R.string.swapStatus_swapFailed)
 -                    null -> null
 -                },
-+            title = createHeaderTitle(swapData),
-+            ticker = swapData.status?.destinationAsset?.tokenTicker
-+                ?: swapData.savedMetadata?.destination?.tokenTicker.orEmpty(),
-@@ -205,2 +276,2 @@ class SwapDetailVM(
+-            amount =
 -                swapData.status
 -                    ?.amountOutFormatted
-+                (swapData.status?.amountOutFormatted
-+                    ?: swapData.savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
-@@ -212,3 +283,8 @@ class SwapDetailVM(
+-                    ?.let { stringResByNumber(it) },
++            title = createHeaderTitle(swapData),
++            ticker = swapData.headlineTicker(),
++            amount = swapData.headlineAmount(),
+@@ -212,3 +279,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -87721,7 +87749,7 @@ index a874453ef..2158eb5c8 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +294,24 @@ class SwapDetailVM(
+@@ -217,0 +290,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -87746,7 +87774,7 @@ index a874453ef..2158eb5c8 100644
 +            null -> null
 +        }
 +
-@@ -220 +320,35 @@ class SwapDetailVM(
+@@ -220 +316,50 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -87783,11 +87811,26 @@ index a874453ef..2158eb5c8 100644
 +    savedMetadata?.fundingNotSubmitted == true -> stringRes(R.string.private_swap_funding_not_sent)
 +    else -> null
 +}
-@@ -222 +356,8 @@ class SwapDetailVM(
++
++private val SwapData.refunded get() = (status?.status ?: savedMetadata?.status) == REFUNDED
++
++private val SwapData.originTicker get() = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
++
++private fun SwapData.headlineTicker(): String = when {
++    refunded -> originTicker.takeIf { data.refund != null }.orEmpty()
++    else -> status?.destinationAsset?.tokenTicker ?: savedMetadata?.destination?.tokenTicker.orEmpty()
++}
++
++private fun SwapData.headlineAmount(): StringResource? = when {
++    refunded -> data.refund?.let { stringResByNumber(it) } ?: stringRes(R.string.private_swap_status_unavailable)
++    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
++        ?.let { stringResByNumber(it) }
++}
+@@ -222 +367,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
-+    val ticker = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
++    val ticker = originTicker
 +    if (amount == null || ticker == null) return null
 +    return TransactionDetailInfoRowState(
 +        title = stringRes(R.string.swapAndPay_refundedAmount),
@@ -114154,10 +114197,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..b031a9654
+index 000000000..562e0856b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,238 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
@@ -114166,6 +114209,7 @@ index 000000000..b031a9654
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import cash.z.ecc.android.sdk.model.TransactionId
 +import cash.z.ecc.android.sdk.model.Zip318Kind
++import co.electriccoin.zcash.ui.common.model.SwapStatus
 +import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
 +import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 +import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
@@ -114203,6 +114247,7 @@ index 000000000..b031a9654
 +        ActivityData.BySwap(
 +            mockk<TransactionSwapMetadata> {
 +                every { destination } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "BTC" }
++                every { status } returns SwapStatus.SUCCESS
 +                every { lastUpdated } returns Instant.EPOCH
 +                every { depositAddress } returns "synthetic-deposit"
 +                every { amountOutFormatted } returns BigDecimal("1.23456789")
@@ -114219,6 +114264,17 @@ index 000000000..b031a9654
 +        }
 +        assertEquals(listOf(activity), filteredActivities(CURRENCY_TICKER))
 +        assertTrue(filteredActivities("btc").isEmpty())
++    }
++
++    @Test
++    fun searchMatchesTheRefundInsteadOfTheUnpaidQuote() = runTest {
++        every { activity.swap.status } returns SwapStatus.REFUNDED
++        every { activity.swap.origin } returns mockk<DynamicSimpleSwapAsset> { every { tokenTicker } returns "LTC" }
++        every { activity.swap.refund } returns BigDecimal("0.001234")
++        assertEquals(listOf(activity), filteredActivities("0.001234 ltc"))
++        assertTrue(filteredActivities("1.23456789").isEmpty())
++        every { activity.swap.refund } returns null
++        assertTrue(filteredActivities("0.001234").isEmpty())
 +    }
 +
 +    @Test
@@ -124895,7 +124951,7 @@ index 000000000..f2a009380
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..c3f53b286 100644
+index 60fb65a67..c8348e95c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.home
@@ -124946,7 +125002,7 @@ index 60fb65a67..c3f53b286 100644
 -import kotlin.test.assertEquals
 -import kotlin.test.assertNotNull
 -import kotlin.test.assertNull
-@@ -60,0 +85,79 @@ class HomeVMButtonsTest {
+@@ -60,0 +85,107 @@ class HomeVMButtonsTest {
 +    private val snapshot = MutableStateFlow<WalletSnapshot?>(null)
 +
 +    @Test
@@ -125004,6 +125060,34 @@ index 60fb65a67..c3f53b286 100644
 +    }
 +
 +    @Test
++    fun recoveryFinishingWhileAwayDoesNotReopenTheKeepScreenOnPrompt() = runTest {
++        val navigation = mockk<NavigationRouter>(relaxed = true)
++        val restore = MutableStateFlow(true)
++        snapshot.value = WalletSnapshot(
++            status = Synchronizer.Status.DISCONNECTED,
++            progress = PercentDecimal(0.5f),
++            synchronizerError = SynchronizerError.Processor(IllegalStateException()),
++            isSpendable = false,
++            restoringState = WalletRestoringState.RESTORING,
++        )
++        val model = vm(MutableStateFlow(zodl()), navigation = navigation, restore = restore)
++        fun visit() = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            model.uiLifecyclePipeline.collect { }
++        }
++        val first = visit()
++        runCurrent()
++        first.cancel()
++        advanceTimeBy(15_000)
++        restore.value = false
++        snapshot.value = snapshot.value?.copy(
++            status = Synchronizer.Status.SYNCED, synchronizerError = null, blocksRemaining = 0,
++        )
++        visit()
++        runCurrent()
++        verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
++    }
++
++    @Test
 +    fun homeWaitsForScanHeightBeforeAllowingPrompts() = runTest {
 +        val vm = vm(MutableStateFlow(zodl()))
 +        collect(vm)
@@ -125026,7 +125110,7 @@ index 60fb65a67..c3f53b286 100644
 +        checkSnapshot(synced.copy(status = Synchronizer.Status.SYNCING, blocksRemaining = 0), false)
 +    }
 +
-@@ -129,0 +233,112 @@ class HomeVMButtonsTest {
+@@ -129,0 +261,112 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun returningAfterAccountSelectionDoesNotReplayThePreviousBalance() = runTest {
 +        val amount = Zatoshi(200_000)
@@ -125139,7 +125223,7 @@ index 60fb65a67..c3f53b286 100644
 +        verify(exactly = 0) { navigation.forward(ShieldFundsInfo) }
 +    }
 +
-@@ -137,0 +353,7 @@ class HomeVMButtonsTest {
+@@ -137,0 +381,7 @@ class HomeVMButtonsTest {
 +        homeMessage: HomeMessageData? = null,
 +        messages: Flow<HomeMessageData?> = MutableStateFlow(homeMessage),
 +        restore: MutableStateFlow<Boolean> = MutableStateFlow(false),
@@ -125147,14 +125231,14 @@ index 60fb65a67..c3f53b286 100644
 +        shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
 +        navigation: NavigationRouter = mockk(relaxed = true),
 +        shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
-@@ -141,5 +363 @@ class HomeVMButtonsTest {
+@@ -141,5 +391 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 -            },
 -        shieldFundsInfoProvider =
 -            mockk<ShieldFundsInfoProvider> {
 -                every { observe() } returns flowOf(false)
 +                every { observe() } returns messages
-@@ -147,4 +365,5 @@ class HomeVMButtonsTest {
+@@ -147,4 +393,5 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
 -        shieldFundsFromMessage = mockk(relaxed = true),
@@ -125164,10 +125248,10 @@ index 60fb65a67..c3f53b286 100644
 +        navigationRouter = navigation,
 +        shieldFundsFromMessage = shieldFundsFromMessage,
 +        navigateToError = errors,
-@@ -158 +377 @@ class HomeVMButtonsTest {
+@@ -158 +405 @@ class HomeVMButtonsTest {
 -        homeMessageMapper = mockk(relaxed = true),
 +        homeMessageMapper = HomeMessageMapper(),
-@@ -161 +380 @@ class HomeVMButtonsTest {
+@@ -161 +408 @@ class HomeVMButtonsTest {
 -                every { observe() } returns MutableStateFlow(null)
 +                every { observe() } returns snapshot
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt
@@ -133116,10 +133200,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..36eb48790
+index 000000000..15b6cad87
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,580 @@
+@@ -0,0 +1,611 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -133378,7 +133462,38 @@ index 000000000..36eb48790
 +            val saved = saved(status).copy(refund = BigDecimal("0.12345678"))
 +            val details = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
 +            assertNotNull(details.state().refundedAmount)
++            val header = details.state().transactionHeader
++            if (status == SwapStatus.REFUNDED) {
++                assertEquals(stringResByNumber(BigDecimal("0.12345678")), header.amount)
++                assertEquals(saved.origin.tokenTicker, header.ticker)
++            } else {
++                assertEquals(stringResByNumber(OUTPUT), header.amount)
++                assertEquals(saved.destination.tokenTicker, header.ticker)
++            }
 +        }
++    }
++
++    @Test
++    fun aRefundNeverPresentsTheQuotedOutputAsMoneyReceived() = runTest {
++        val saved = saved(SwapStatus.REFUNDED)
++        val offline = SwapQuoteStatusData(savedMetadata = saved, isLoading = false)
++        val details = harness(offline)
++        fun checkUnavailable() {
++            val header = details.state().transactionHeader
++            assertEquals(stringRes(R.string.private_swap_status_unavailable), header.amount)
++            assertEquals("", header.ticker)
++        }
++        checkUnavailable()
++        val live = status(SwapStatus.REFUNDED)
++        details.emit(offline.copy(status = live))
++        runCurrent()
++        assertEquals(stringResByNumber(BigDecimal("0.001")), details.state().transactionHeader.amount)
++        assertEquals(live.originAsset.tokenTicker, details.state().transactionHeader.ticker)
++        val zero = status(SwapStatus.REFUNDED)
++        every { zero.refundedFormatted } returns BigDecimal.ZERO
++        details.emit(offline.copy(status = zero, savedMetadata = saved.copy(refund = BigDecimal.ONE)))
++        runCurrent()
++        checkUnavailable()
 +    }
 +
 +    @Test
@@ -136823,10 +136938,10 @@ index 000000000..1d6b2fc08
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 new file mode 100644
-index 000000000..e1e316c03
+index 000000000..66dd90da2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,244 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.lifecycle.ViewModelStore
@@ -137016,6 +137131,7 @@ index 000000000..e1e316c03
 +            destination = SwapAssetTestFixture.zecSimpleAsset(),
 +            mode = SwapMode.FLEX_INPUT,
 +            recordedStatus = status,
++            refund = BigDecimal("0.0123").takeIf { status == SwapStatus.REFUNDED },
 +            amountOutFormatted = BigDecimal("1.23456789")
 +        )
 +        val activity = ActivityData.BySwap(swap)
@@ -137027,8 +137143,12 @@ index 000000000..e1e316c03
 +        assertFalse(row.isUnread)
 +        assertFalse(row.isShielded)
 +        val value = assertIs<StyledStringResource.ByStringResource>(row.value)
-+        // The standalone incoming row uses the expected ZEC output, never a wallet debit or its fee.
-+        assertEquals(stringResByCurrencyNumber(BigDecimal("1.23456789"), CURRENCY_TICKER), value.resource)
++        val expected = if (status == SwapStatus.REFUNDED) {
++            stringResByCurrencyNumber(BigDecimal("0.0123"), swap.origin.tokenTicker)
++        } else {
++            stringResByCurrencyNumber(BigDecimal("1.23456789"), CURRENCY_TICKER)
++        }
++        assertEquals(expected, value.resource)
 +        assertEquals(color, value.style.color)
 +
 +        row.onClick()
