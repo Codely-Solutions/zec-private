@@ -93,7 +93,7 @@ class RedeemGiftVMTest {
     @Test
     fun readyCardShowsAmountSenderMessageAndDestination() =
         runTest(dispatcher) {
-            val vm = Env(this).startedVm()
+            val vm = GiftTestSession(this).startedVm()
 
             val state = assertIs<RedeemGiftState.Ready>(vm.state.value)
             val amountWithoutTicker =
@@ -136,7 +136,7 @@ class RedeemGiftVMTest {
             customName = "Savings",
             icon = wallet.icon,
         )
-        val env = Env(this, account = viewing)
+        val env = GiftTestSession(this, account = viewing)
         val vm = env.startedVm()
         val ready = assertIs<RedeemGiftState.Ready>(vm.state.value)
         assertEquals(VIEWING_NOTICE, ready.disclaimer)
@@ -153,7 +153,7 @@ class RedeemGiftVMTest {
     @Test
     fun theDisclaimerNamesNoWalletUntilTheSelectedAccountIsKnown() =
         runTest(dispatcher) {
-            val env = Env(this, account = null)
+            val env = GiftTestSession(this, account = null)
             val vm = env.startedVm()
 
             val state = assertIs<RedeemGiftState.Ready>(vm.state.value)
@@ -166,7 +166,7 @@ class RedeemGiftVMTest {
 
     @Test
     fun retainedRedeemButtonCannotTransferToALaterSelection() = runTest(dispatcher) {
-        val env = Env(this)
+        val env = GiftTestSession(this)
         val vm = env.startedVm()
         val previous = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
         env.accounts.value = zashiAccount().copy(sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 7 })))
@@ -184,7 +184,7 @@ class RedeemGiftVMTest {
     @Test
     fun aKnownWalletIsNamedFromTheFirstReadyState() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.startedVm()
 
             val vm = env.newVm()
@@ -205,7 +205,7 @@ class RedeemGiftVMTest {
     @Test
     fun readyCardWithoutMessageShowsNone() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.summary = GiftCardSummaryFixture.new(message = " ")
 
             assertNull(assertIs<RedeemGiftState.Ready>(env.startedVm().state.value).message)
@@ -214,7 +214,7 @@ class RedeemGiftVMTest {
     @Test
     fun checkingCanBeLeftWithBackWhichCancelsTheCheckAndEndsTheSession() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.checkGate = CompletableDeferred()
             val vm = env.startedVm()
 
@@ -232,7 +232,7 @@ class RedeemGiftVMTest {
     @Test
     fun redeemSendsToTheOrchardAddressAndShowsTheAmountReceived() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redemption =
                 GiftCardRedemption(
                     txId = GiftCardSummaryFixture.TX_ID,
@@ -260,7 +260,7 @@ class RedeemGiftVMTest {
     @Test
     fun anUnknownAmountReceivedShowsTheCopyWithoutAnAmount() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redemption = GiftCardRedemption(txId = GiftCardSummaryFixture.TX_ID, received = null)
             val vm = env.startedVm()
 
@@ -276,7 +276,7 @@ class RedeemGiftVMTest {
     @Test
     fun aDoubleTapOnRedeemRedeemsOnce() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemGate = CompletableDeferred()
             val vm = env.startedVm()
 
@@ -293,7 +293,7 @@ class RedeemGiftVMTest {
     @Test
     fun backIsIgnoredWhileRedeemingAndSuccessCloseEndsTheSessionAndGoesHome() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemGate = CompletableDeferred()
             val vm = env.startedVm()
 
@@ -321,7 +321,7 @@ class RedeemGiftVMTest {
     @Test
     fun theRedemptionGoesOnWhenTheScreenGoesAway() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemGate = CompletableDeferred()
             val vm = env.startedVm()
 
@@ -342,7 +342,7 @@ class RedeemGiftVMTest {
     @Test
     fun clearingTheScreenCleansUpTheCardOnlyAfterTheIdleTimeout() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             clear(env.startedVm())
             runCurrent()
             assertTrue(env.dataSource.closed.isEmpty())
@@ -355,7 +355,7 @@ class RedeemGiftVMTest {
     @Test
     fun pendingCardIsRecheckedAutomaticallyWhileShown() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus(), GiftCardSummaryFixture.readyStatus())
             val vm = env.startedVm()
 
@@ -372,7 +372,7 @@ class RedeemGiftVMTest {
     @Test
     fun pendingCardShowsPreparingWithCheckAgainAboveCloseAndNoAppBar() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus())
             val vm = env.startedVm()
 
@@ -397,7 +397,7 @@ class RedeemGiftVMTest {
     @Test
     fun checkAgainOnAPendingCardShowsProgressOnTheButton() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus(), GiftCardSummaryFixture.readyStatus())
             val vm = env.startedVm()
 
@@ -423,7 +423,7 @@ class RedeemGiftVMTest {
     @Test
     fun emptyCardShowsNothingToRedeemWithCheckAgainAboveCloseAndNoAppBar() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(GiftCardStatus.Empty)
             val vm = env.startedVm()
             assertTrue(env.dataSource.closed.isEmpty(), "an observed empty card stays open, so it can be checked again")
@@ -451,7 +451,7 @@ class RedeemGiftVMTest {
     @Test
     fun theReadyAmountTickerComesFromTheNetwork() =
         runTest(dispatcher) {
-            val state = assertIs<RedeemGiftState.Ready>(Env(this).startedVm().state.value)
+            val state = assertIs<RedeemGiftState.Ready>(GiftTestSession(this).startedVm().state.value)
 
             assertEquals("ZEC", CURRENCY_TICKER)
             assertEquals(
@@ -467,7 +467,7 @@ class RedeemGiftVMTest {
     @Test
     fun checkAgainOnAnEmptyCardShowsProgressOnTheButtonAndKeepsTheEmptyScreen() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(GiftCardStatus.Empty, GiftCardSummaryFixture.readyStatus())
             val vm = env.startedVm()
 
@@ -489,7 +489,7 @@ class RedeemGiftVMTest {
     @Test
     fun aFailedCheckAgainOnAnEmptyCardKeepsTheEmptyScreen() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(GiftCardStatus.Empty)
             val vm = env.startedVm()
 
@@ -509,7 +509,7 @@ class RedeemGiftVMTest {
     @Test
     fun aDustCardShowsTooLittleForTheFeeWithOnlyClose() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemError = GiftCardException.NothingToRedeem()
             val vm = env.startedVm()
 
@@ -536,7 +536,7 @@ class RedeemGiftVMTest {
     @Test
     fun checkAgainOnAnEmptyCardChecksTheCardAgain() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(GiftCardStatus.Empty, GiftCardSummaryFixture.readyStatus())
             val vm = env.startedVm()
             assertEquals(stringRes(R.string.redeemGift_empty_title), cardStatusOf(vm).title)
@@ -556,7 +556,7 @@ class RedeemGiftVMTest {
     @Test
     fun checkAgainOnAnEmptyCardShownAgainAfterTheAppWasInTheBackground() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(GiftCardStatus.Empty, GiftCardSummaryFixture.readyStatus())
             val vm = env.newVm()
             val collector = backgroundScope.launch { vm.state.collect { } }
@@ -586,7 +586,7 @@ class RedeemGiftVMTest {
     @Test
     fun aPendingCardStaysOpenAndIsRecheckedWhileTheViewModelLivesWithoutTheUi() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus())
             val vm = env.newVm()
             val collector = backgroundScope.launch { vm.state.collect { } }
@@ -611,7 +611,7 @@ class RedeemGiftVMTest {
     @Test
     fun aPendingCardClosesAfterTheIdleTimeoutOnceTheViewModelIsCleared() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus())
             val vm = env.newVm()
             runCurrent()
@@ -632,7 +632,7 @@ class RedeemGiftVMTest {
     @Test
     fun aRedeemedCardClosesAtOnceWhenTheViewModelIsCleared() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             val vm = env.newVm()
             val collector = backgroundScope.launch { vm.state.collect { } }
             runCurrent()
@@ -654,7 +654,7 @@ class RedeemGiftVMTest {
     @Test
     fun backAfterTheUiStoppedCollectingEndsTheSessionAtOnce() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.statuses = listOf(pendingStatus())
             val vm = env.newVm()
             val collector = backgroundScope.launch { vm.state.collect { } }
@@ -675,7 +675,7 @@ class RedeemGiftVMTest {
     @Test
     fun wrongNetworkCardShowsWrongNetwork() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.parseError = GiftCardException.WrongNetwork()
 
             assertEquals(stringRes(R.string.redeemGift_wrongNetwork_title), statusOf(env.startedVm()).title)
@@ -684,7 +684,7 @@ class RedeemGiftVMTest {
     @Test
     fun invalidLinkShowsInvalidCard() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.parseError = GiftCardException.InvalidLink()
 
             assertEquals(stringRes(R.string.redeemGift_invalid_title), statusOf(env.startedVm()).title)
@@ -693,7 +693,7 @@ class RedeemGiftVMTest {
     @Test
     fun unexpectedParseFailureShowsARetryableCheckFailure() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.parseError = IllegalStateException("boom")
             val vm = env.startedVm()
 
@@ -709,7 +709,7 @@ class RedeemGiftVMTest {
     @Test
     fun unavailableSdkShowsNotAvailable() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.parseError = GiftCardException.NotAvailable()
 
             assertEquals(stringRes(R.string.redeemGift_notAvailable_title), statusOf(env.startedVm()).title)
@@ -718,7 +718,7 @@ class RedeemGiftVMTest {
     @Test
     fun unknownLinkIdShowsLinkUnavailableWithoutParsing() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             val vm = env.startedVm(linkId = "missing")
 
             assertEquals(stringRes(R.string.redeemGift_linkUnavailable_title), statusOf(vm).title)
@@ -728,7 +728,7 @@ class RedeemGiftVMTest {
     @Test
     fun failedCheckCanBeRetried() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.checkError = IllegalStateException("offline")
             val vm = env.startedVm()
 
@@ -743,7 +743,7 @@ class RedeemGiftVMTest {
 
     @Test
     fun expiredDestinationOffersACheckWithoutSubmittingAgain() = runTest(dispatcher) {
-        val env = Env(this)
+        val env = GiftTestSession(this)
         env.dataSource.redeemError = GiftCardException.DestinationUnavailable()
         val vm = env.startedVm()
         assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
@@ -763,7 +763,7 @@ class RedeemGiftVMTest {
     @Test
     fun cardInUseDuringRedeemShowsARetryableFailure() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemError = GiftCardException.InUse()
             val vm = env.startedVm()
 
@@ -777,7 +777,7 @@ class RedeemGiftVMTest {
     @Test
     fun redeemOfACardWithNothingAboveTheFeeShowsEmpty() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             env.dataSource.redeemError = GiftCardException.NothingToRedeem()
             val vm = env.startedVm()
 
@@ -790,7 +790,7 @@ class RedeemGiftVMTest {
     @Test
     fun backEndsTheSessionAndLeaves() =
         runTest(dispatcher) {
-            val env = Env(this)
+            val env = GiftTestSession(this)
             val vm = env.startedVm()
 
             vm.state.value
@@ -810,90 +810,89 @@ class RedeemGiftVMTest {
     private fun statusOf(vm: RedeemGiftVM) = assertIs<RedeemGiftState.Status>(vm.state.value).progress
 
     private fun cardStatusOf(vm: RedeemGiftVM) = assertIs<RedeemGiftState.CardStatus>(vm.state.value).status
+}
+
+/**
+ * One redeem flow: the link stashed under [linkId], and the repository every view model of this flow shares.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+private class GiftTestSession(
+    private val scope: TestScope,
+    account: WalletAccount? = zashiAccount(),
+) {
+    val accounts = MutableStateFlow(account)
+    val dataSource = FakeGiftCardDataSource()
+    val store = GiftCardLinkStoreImpl()
+    val router = RecordingNavigationRouter()
+    val linkId = store.stash(LINK)
+    private val repository =
+        GiftCardRepositoryImpl(dataSource, store).also {
+            it.scope = scope.backgroundScope
+            it.quietRecheckMinDuration = Duration.ZERO
+        }
+
+    fun startedVm(linkId: String = this.linkId): RedeemGiftVM {
+        val vm = newVm(linkId)
+        scope.backgroundScope.launch { vm.state.collect { } }
+        scope.runCurrent()
+        return vm
+    }
 
     /**
-     * One redeem flow: the link stashed under [linkId], and the repository every view model of this flow shares.
+     * A view model whose state nobody collects yet. The selected account comes from a [MutableStateFlow], as the
+     * app's account flow is backed by an eagerly shared state flow.
      */
-    private inner class Env(
-        private val scope: TestScope,
-        account: WalletAccount? = zashiAccount(),
-    ) {
-        val accounts = MutableStateFlow(account)
-        val dataSource = FakeGiftCardDataSource()
-        val store = GiftCardLinkStoreImpl()
-        val router = RecordingNavigationRouter()
-        val linkId = store.stash(LINK)
-        private val repository =
-            GiftCardRepositoryImpl(dataSource, store).also {
-                it.scope = scope.backgroundScope
-                it.quietRecheckMinDuration = Duration.ZERO
+    fun newVm(linkId: String = this.linkId): RedeemGiftVM {
+        val getSelectedWalletAccount =
+            mockk<GetSelectedWalletAccountUseCase> {
+                every { observe() } returns accounts
             }
-
-        fun startedVm(linkId: String = this.linkId): RedeemGiftVM {
-            val vm = newVm(linkId)
-            scope.backgroundScope.launch { vm.state.collect { } }
-            scope.runCurrent()
-            return vm
+        val engine = mockk<Synchronizer> {
+            coEvery { getCustomUnifiedAddress(any(), UnifiedAddressRequest.Orchard) } returns ORCHARD_ADDRESS
         }
-
-        /**
-         * A view model whose state nobody collects yet. The selected account comes from a [MutableStateFlow], as the
-         * app's account flow is backed by an eagerly shared state flow.
-         */
-        fun newVm(linkId: String = this.linkId): RedeemGiftVM {
-            val getSelectedWalletAccount =
-                mockk<GetSelectedWalletAccountUseCase> {
-                    every { observe() } returns accounts
-                }
-            val engine = mockk<Synchronizer> {
-                coEvery { getCustomUnifiedAddress(any(), UnifiedAddressRequest.Orchard) } returns ORCHARD_ADDRESS
-            }
-            val source = mockk<AccountDataSource> {
-                every { selectionRevision } returns 0L
-                every { allAccounts } answers { MutableStateFlow(listOfNotNull(accounts.value)) }
-                coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection { true }
-            }
-            val getDestinationAddress = GetGiftCardDestinationAddressUseCase(
-                source,
-                mockk {
-                    coEvery { getSynchronizer() } returns engine
-                    every { isCurrentSynchronizer(engine) } returns true
-                },
-                AppAccessSession().apply { unlock() }
-            )
-            return RedeemGiftVM(
-                args = RedeemGiftArgs(linkId),
-                giftCardRepository = repository,
-                getDestinationAddress = getDestinationAddress,
-                navigationRouter = router,
-                getSelectedWalletAccount = getSelectedWalletAccount,
-                viewOnlyContent = mockk {
-                    every { giftDestination(stringRes("Savings")) } returns VIEWING_NOTICE
-                },
-            ).also { it.display(GiftScreenOrigin(router.entryId) { true }) }
+        val source = mockk<AccountDataSource> {
+            every { selectionRevision } returns 0L
+            every { allAccounts } answers { MutableStateFlow(listOfNotNull(accounts.value)) }
+            coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection { true }
         }
-    }
-
-    private fun zashiAccount() =
-        ZodlAccount(
-            sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
-            unifiedAddress = "unified",
-            transparentAddress = "transparent",
-            saplingAddress = "sapling",
-            orchardBalance = null,
-            saplingBalance = null,
-            ironwoodBalance = null,
-            transparentBalance = null,
-            isSelected = true,
+        val getDestinationAddress = GetGiftCardDestinationAddressUseCase(
+            source,
+            mockk {
+                coEvery { getSynchronizer() } returns engine
+                every { isCurrentSynchronizer(engine) } returns true
+            },
+            AppAccessSession().apply { unlock() }
         )
-
-    private companion object {
-        val VIEWING_NOTICE = stringRes(R.string.redeemGift_ready_title, stringRes("Savings"))
-
-        const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"
-        const val ORCHARD_ADDRESS = "u1orchardonly"
+        return RedeemGiftVM(
+            args = RedeemGiftArgs(linkId),
+            giftCardRepository = repository,
+            getDestinationAddress = getDestinationAddress,
+            navigationRouter = router,
+            getSelectedWalletAccount = getSelectedWalletAccount,
+            viewOnlyContent = mockk {
+                every { giftDestination(stringRes("Savings")) } returns VIEWING_NOTICE
+            },
+        ).also { it.display(GiftScreenOrigin(router.entryId) { true }) }
     }
 }
+
+private fun zashiAccount() =
+    ZodlAccount(
+        sdkAccount = Account.new(AccountUuid.new(ByteArray(16) { 1 })),
+        unifiedAddress = "unified",
+        transparentAddress = "transparent",
+        saplingAddress = "sapling",
+        orchardBalance = null,
+        saplingBalance = null,
+        ironwoodBalance = null,
+        transparentBalance = null,
+        isSelected = true,
+    )
+
+private val VIEWING_NOTICE = stringRes(R.string.redeemGift_ready_title, stringRes("Savings"))
+
+private const val LINK = "https://gift.zodl.com/#v=1&key=zgift1test&height=3100000"
+private const val ORCHARD_ADDRESS = "u1orchardonly"
 
 private class SingleVmFactory(
     private val vm: ViewModel
