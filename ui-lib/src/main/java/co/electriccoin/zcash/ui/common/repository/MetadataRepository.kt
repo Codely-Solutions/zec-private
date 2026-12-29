@@ -143,6 +143,7 @@ class MetadataRepositoryImpl(
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private val mutex = Mutex()
+    private val settlements = SwapSettlements()
 
     private val keyMutex = Mutex()
 
@@ -336,7 +337,7 @@ class MetadataRepositoryImpl(
                 }.distinctUntilChanged()
                 TrackedSwap(
                     saved.toBusinessObject(simpleSwapAssetProvider),
-                    account, version, updates, ownershipChecks, current,
+                    account, version, updates, ownershipChecks, settlements, current,
                 )
             }
     }
@@ -344,7 +345,8 @@ class MetadataRepositoryImpl(
     override suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus) {
         if (!tracked.current()) return
         val saved = updateMetadataLocked(tracked.version, tracked.account) { key ->
-            tracked.current() && metadataDataSource.updateSwap(
+            if (!tracked.current()) return@updateMetadataLocked false
+            metadataDataSource.updateSwap(
                 depositAddress = tracked.saved.depositAddress,
                 amountOutFormatted = result.amountOutFormatted,
                 status = result.status,
@@ -355,7 +357,9 @@ class MetadataRepositoryImpl(
                 ),
                 key = key,
                 refund = result.refundedFormatted,
-            )
+            ).also { written ->
+                if (written && result.status.isSettlement) tracked.settlements.publish(tracked, result)
+            }
         }
         if (result.status != SwapStatus.REFUNDED) {
             check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
@@ -558,6 +562,7 @@ class TrackedSwap(
     val version: Long,
     val updates: Flow<TransactionSwapMetadata> = emptyFlow(),
     val ownershipChecks: Flow<Unit> = emptyFlow(),
+    val settlements: SwapSettlements = SwapSettlements(),
     val current: () -> Boolean,
 )
 

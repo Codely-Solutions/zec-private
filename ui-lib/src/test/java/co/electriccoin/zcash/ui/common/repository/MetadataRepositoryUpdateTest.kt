@@ -206,11 +206,25 @@ class MetadataRepositoryUpdateTest {
             every { amountOutFormatted } returns BigDecimal.ZERO
             every { refundedFormatted } returns BigDecimal.TEN
         }
+        val delivered = mutableListOf<SwapQuoteStatus>()
+        val feed = tracked.settlements
+        fun watch(account: WalletAccount, version: Long) =
+            feed.listen(TrackedSwap(saved, account, version, settlements = feed) { true }) { delivered.add(it) }
+        val detach = watch(owner, access.token())
+        val unrelated = mockk<TransactionSwapMetadata> { every { depositAddress } returns "different" }
+        feed.listen(TrackedSwap(unrelated, owner, access.token()) { true }) { delivered.add(it) }
+        feed.listen(TrackedSwap(saved, owner, access.token()) { false }) { delivered.add(it) }
+        watch(otherOwner, access.token())
+        watch(owner, access.token() + 1)
         selected.value = otherOwner
         coEvery {
             metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN)
         } returns true
         repository.updateSwap(tracked, remote)
+        assertEquals(listOf(remote), delivered)
+        detach()
+        feed.publish(tracked, remote)
+        assertEquals(listOf(remote), delivered)
         access.beginReset()
         repository.updateSwap(tracked, remote)
         coVerify(exactly = 1) {

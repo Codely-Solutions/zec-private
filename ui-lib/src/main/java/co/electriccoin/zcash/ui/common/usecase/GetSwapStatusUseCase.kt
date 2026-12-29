@@ -47,17 +47,21 @@ class GetSwapStatusUseCase(
                 return@channelFlow
             }
             val data = MutableStateFlow(SwapQuoteStatusData(savedMetadata = tracked.saved))
+            val detach = tracked.settlements.listen(tracked) { report ->
+                data.update { it.withReport(report) }
+            }
             val observation = launch {
                 launch {
                     data.collect { send(if (tracked.current()) it else unavailable()) }
                 }
                 launch {
                     tracked.updates.collect { saved ->
-                        data.update { if (tracked.current()) it.withTrackedUpdate(saved) else it }
+                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
                     }
                 }
                 poll(tracked, data)
             }
+            observation.invokeOnCompletion { detach() }
             // A terminal report stops polling, but its addresses are still on screen.
             tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
                 observation.cancel()
@@ -70,7 +74,7 @@ class GetSwapStatusUseCase(
 
     @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
     private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
-        while (tracked.current()) {
+        while (tracked.current() && !data.value.settled) {
             try {
                 val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
                     runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
@@ -81,14 +85,15 @@ class GetSwapStatusUseCase(
                 if (result.status == SwapStatus.SUCCESS) {
                     donationPreferences?.recordSuccessfulTransaction()
                 }
-                data.update { it.withReport(result) }
+                // Another write may already have superseded this poll before the coroutine resumed.
+                data.update { if (it.settled) it else it.withReport(result) }
                 if (result.status.isTerminal) {
                     break
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!tracked.current()) break
+                if (!tracked.current() || data.value.settled) break
                 data.update { it.copy(isLoading = false, error = e) }
             }
             delay(30.seconds)
@@ -115,21 +120,10 @@ data class SwapQuoteStatusData(
             return address.takeIf { approved == null || paymentRecipientHash(it) == approved }
         }
 
-    val refund get() = (lastReportedRefund ?: status?.refundedFormatted ?: savedMetadata?.refund)
-        ?.takeIf { it.signum() > 0 }
+    internal val settled get() = status?.status?.isSettlement == true
 
-    // Only the ordered updates for this deposit can correct an already settled report.
-    // A linked transaction snapshot may replay older metadata during a refresh.
-    internal fun withTrackedUpdate(saved: TransactionSwapMetadata): SwapQuoteStatusData {
-        val current = withCurrentSettlement(saved)
-        if (status?.status?.isSettlement != true || saved.recordedStatus != status.status) return current
-        val amount = saved.refund
-        return if (amount != null && savedMetadata?.refund?.compareTo(amount) != 0) {
-            current.copy(lastReportedRefund = amount)
-        } else {
-            current
-        }
-    }
+    val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)
+        ?.takeIf { it.signum() > 0 }
 
     // Another observer can settle a refund while this screen finishes polling an older failure.
     internal fun hasIdleRefund(address: String?) =

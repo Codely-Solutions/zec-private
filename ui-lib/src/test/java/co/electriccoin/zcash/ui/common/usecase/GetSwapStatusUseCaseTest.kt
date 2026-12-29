@@ -265,14 +265,26 @@ class GetSwapStatusUseCaseTest {
         updates.emit(saved)
         runCurrent()
         assertNull(states.last().refund)
-        for (amount in listOf(BigDecimal.ZERO, BigDecimal.TEN, null, BigDecimal.ONE, BigDecimal.ZERO)) {
-            updates.emit(record(amount))
-            runCurrent()
-            val expected = (amount ?: BigDecimal.TEN).takeIf { it.signum() > 0 }
-            assertEquals(expected, states.last().refund)
-            assertEquals(expected, states.last().withCurrentSettlement(saved).refund)
-            assertSame(report, states.last().status)
+        fun commit(outcome: SwapStatus, amount: BigDecimal?) {
+            val next = swapStatusResult(swapStatus = outcome)
+            every { next.refundedFormatted } returns amount
+            tracked.settlements.publish(tracked, next)
         }
+        // The metadata StateFlow can skip both writes when a value changes and changes back.
+        commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
+        commit(SwapStatus.REFUNDED, BigDecimal.ONE)
+        runCurrent()
+        assertEquals(BigDecimal.ONE, states.last().refund)
+        commit(SwapStatus.SUCCESS, BigDecimal.TEN)
+        runCurrent()
+        assertEquals(SwapStatus.SUCCESS, states.last().withCurrentSettlement(saved).status?.status)
+        commit(SwapStatus.REFUNDED, null)
+        runCurrent()
+        assertEquals(BigDecimal.TEN, states.last().refund)
+        assertEquals(SwapStatus.REFUNDED, states.last().status?.status)
+        commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
+        runCurrent()
+        assertNull(states.last().withCurrentSettlement(saved).refund)
         coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
     }
 
