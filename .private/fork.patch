@@ -42333,7 +42333,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..e8c74b3a6 100644
+index 7b9af8bf7..7c9eb9a01 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -43049,7 +43049,7 @@ index 7b9af8bf7..e8c74b3a6 100644
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1392,23 @@
+@@ -1337,0 +1392,24 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -43063,6 +43063,7 @@ index 7b9af8bf7..e8c74b3a6 100644
 +    <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
 +    <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
 +    <string name="activity_retry_memos">Volver a buscar en mensajes</string>
++    <string name="activity_memos_unavailable">No se pudieron consultar los mensajes. Puedes reintentar sin cambiar la búsqueda.</string>
 +    <string name="activity_incomplete_search">Búsqueda incompleta</string>
 +    <string name="activity_clear_filters">Borrar búsqueda y filtros</string>
 +    <string name="taxExport_failed">No se pudo exportar el historial. Comprueba la cuenta seleccionada y espera a que termine la sincronización antes de volver a intentarlo.</string>
@@ -43113,7 +43114,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..924cf6b4c 100644
+index f41234151..dfcbc64b2 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -44031,7 +44032,7 @@ index f41234151..924cf6b4c 100644
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1509,24 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1509,25 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>
@@ -44054,6 +44055,7 @@ index f41234151..924cf6b4c 100644
 +    <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
 +    <string name="activity_no_matches">Try a different search or change your filters.</string>
 +    <string name="activity_retry_memos">Try searching memos again</string>
++    <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
 +    <string name="activity_incomplete_search">Search incomplete</string>
 +    <string name="activity_clear_filters">Clear search and filters</string>
 diff --git a/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/RecoveryWordLayoutTest.kt b/ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/RecoveryWordLayoutTest.kt
@@ -93295,7 +93297,7 @@ index bda79395f..4090ba47c 100644
 +            contentDescription = stringRes(R.string.filter_title),
 +            onClick = ::onTransactionFiltersClicked,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
-index 28cc9adce..70ede3569 100644
+index 28cc9adce..73fb61757 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 @@ -42,0 +43 @@ import androidx.compose.ui.graphics.graphicsLayer
@@ -93323,7 +93325,7 @@ index 28cc9adce..70ede3569 100644
 -                                .padding(top = paddingValues.calculateTopPadding())
 -                    )
 +                    EmptyActivity(state, search.value.getValue(), Modifier.fillMaxSize().padding(paddingValues))
-@@ -185,0 +193,29 @@ fun ActivityHistoryView(
+@@ -185,0 +193,35 @@ fun ActivityHistoryView(
 +@Composable
 +private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
 +    val filtered = state.filterButton.badge != null || query.trim().length >= MIN_TEXT_FILTER_LENGTH
@@ -93337,7 +93339,13 @@ index 28cc9adce..70ede3569 100644
 +                else -> R.string.activity_empty
 +            }
 +        ),
-+        subtitle = stringResource(if (filtered) R.string.activity_no_matches else R.string.activity_empty_hint),
++        subtitle = stringResource(
++            when {
++                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
++                filtered -> R.string.activity_no_matches
++                else -> R.string.activity_empty_hint
++            }
++        ),
 +    ) {
 +        if (filtered) {
 +            Spacer(Modifier.height(20.dp))
@@ -93353,7 +93361,7 @@ index 28cc9adce..70ede3569 100644
 +    }
 +}
 +
-@@ -477,0 +514 @@ private fun EmptyPreview() =
+@@ -477,0 +520 @@ private fun EmptyPreview() =
 +                    onClear = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt
 index b1f6403cd..30ee1cd5d 100644
@@ -140619,10 +140627,10 @@ index 000000000..cd87b2d19
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..a7963a9e2
+index 000000000..14637ae16
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,113 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.runtime.collectAsState
@@ -140700,6 +140708,7 @@ index 000000000..a7963a9e2
 +            }
 +        }
 +        compose.onNodeWithText("Search incomplete").assertExists()
++        compose.onNodeWithText("Couldn’t check memos. You can retry without changing your search.").assertExists()
 +        compose.onNodeWithText("Try searching memos again").performClick()
 +        assertEquals(1, retries)
 +    }

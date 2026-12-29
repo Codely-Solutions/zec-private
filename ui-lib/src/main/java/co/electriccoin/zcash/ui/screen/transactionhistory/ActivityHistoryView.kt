@@ -203,7 +203,13 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
                 else -> R.string.activity_empty
             }
         ),
-        subtitle = stringResource(if (filtered) R.string.activity_no_matches else R.string.activity_empty_hint),
+        subtitle = stringResource(
+            when {
+                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
+                filtered -> R.string.activity_no_matches
+                else -> R.string.activity_empty_hint
+            }
+        ),
     ) {
         if (filtered) {
             Spacer(Modifier.height(20.dp))

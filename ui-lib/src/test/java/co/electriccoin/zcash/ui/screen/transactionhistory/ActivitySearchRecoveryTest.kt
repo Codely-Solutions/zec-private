@@ -75,6 +75,7 @@ class ActivitySearchRecoveryTest {
             }
         }
         compose.onNodeWithText("Search incomplete").assertExists()
+        compose.onNodeWithText("Couldn’t check memos. You can retry without changing your search.").assertExists()
         compose.onNodeWithText("Try searching memos again").performClick()
         assertEquals(1, retries)
     }

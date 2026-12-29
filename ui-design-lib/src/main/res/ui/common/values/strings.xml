@@ -1528,6 +1528,7 @@
     <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
     <string name="activity_no_matches">Try a different search or change your filters.</string>
     <string name="activity_retry_memos">Try searching memos again</string>
+    <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
     <string name="activity_incomplete_search">Search incomplete</string>
     <string name="activity_clear_filters">Clear search and filters</string>
 </resources>
