@@ -60834,7 +60834,7 @@ index 9174c2293..1c2415bd7 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..eb97753a7 100644
+index a33c847ad..4a4d75f1a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -60939,44 +60939,46 @@ index a33c847ad..eb97753a7 100644
 +
 +    private fun unavailable() =
 +        SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
-@@ -73 +75,28 @@ class GetSwapStatusUseCase(
+@@ -73 +75,11 @@ class GetSwapStatusUseCase(
 -            awaitClose()
++    private suspend fun pollOnce(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
++        if (data.value.settled) return
++        val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
++            runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
++        }.getOrThrow()
++        if (tracked.current()) {
++            metadataRepository.updateSwap(tracked, result)
++            if (!tracked.current()) return
++            if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
++            // A concurrent commit may already have superseded this response.
++            data.update { if (it.settled) it else it.withReport(result) }
+@@ -74,0 +87,20 @@ class GetSwapStatusUseCase(
++    }
++
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
-+        while (tracked.current() && !data.value.settled) {
++        while (tracked.current()) {
 +            try {
-+                val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
-+                    runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
-+                }.getOrThrow()
-+                if (!tracked.current()) break
-+                metadataRepository.updateSwap(tracked, result)
-+                if (!tracked.current()) break
-+                if (result.status == SwapStatus.SUCCESS) {
-+                    donationPreferences?.recordSuccessfulTransaction()
-+                }
-+                // Another write may already have superseded this poll before the coroutine resumed.
-+                data.update { if (it.settled) it else it.withReport(result) }
-+                if (result.status.isTerminal) {
-+                    break
-+                }
++                pollOnce(tracked, data)
 +            } catch (e: CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
-+                if (!tracked.current() || data.value.settled) break
-+                data.update { it.copy(isLoading = false, error = e) }
++                if (!tracked.current()) break
++                data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
 +            }
++            if (data.value.status?.status?.isTerminal == true) break
 +            delay(30.seconds)
 +        }
 +        if (!tracked.current()) {
 +            data.value = unavailable()
-@@ -74,0 +104 @@ class GetSwapStatusUseCase(
++        }
 +    }
-@@ -80,0 +111,4 @@ data class SwapQuoteStatusData(
+@@ -80,0 +113,4 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
 +    // Equal provider replies should emit once when the one-hour notice changes.
 +    private val noticeAtPoll: ProcessingNotice? = null,
-@@ -81,0 +116,25 @@ data class SwapQuoteStatusData(
+@@ -81,0 +118,25 @@ data class SwapQuoteStatusData(
 +    val recipientAddress: String?
 +        get() {
 +            val address = status?.destinationAddress?.address ?: return null

@@ -72,30 +72,32 @@ class GetSwapStatusUseCase(
     private fun unavailable() =
         SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
 
+    private suspend fun pollOnce(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
+        if (data.value.settled) return
+        val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
+            runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
+        }.getOrThrow()
+        if (tracked.current()) {
+            metadataRepository.updateSwap(tracked, result)
+            if (!tracked.current()) return
+            if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
+            // A concurrent commit may already have superseded this response.
+            data.update { if (it.settled) it else it.withReport(result) }
+        }
+    }
+
     @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
     private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
-        while (tracked.current() && !data.value.settled) {
+        while (tracked.current()) {
             try {
-                val result = kotlinx.coroutines.withContext(QuoteAdmission(tracked.current)) {
-                    runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
-                }.getOrThrow()
-                if (!tracked.current()) break
-                metadataRepository.updateSwap(tracked, result)
-                if (!tracked.current()) break
-                if (result.status == SwapStatus.SUCCESS) {
-                    donationPreferences?.recordSuccessfulTransaction()
-                }
-                // Another write may already have superseded this poll before the coroutine resumed.
-                data.update { if (it.settled) it else it.withReport(result) }
-                if (result.status.isTerminal) {
-                    break
-                }
+                pollOnce(tracked, data)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!tracked.current() || data.value.settled) break
-                data.update { it.copy(isLoading = false, error = e) }
+                if (!tracked.current()) break
+                data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
+            if (data.value.status?.status?.isTerminal == true) break
             delay(30.seconds)
         }
         if (!tracked.current()) {
