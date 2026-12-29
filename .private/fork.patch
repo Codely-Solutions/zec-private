@@ -75542,7 +75542,7 @@ index 000000000..6473a2456
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..a27284c83 100644
+index ad829ccb0..0f4d75277 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.home
@@ -75564,12 +75564,18 @@ index ad829ccb0..a27284c83 100644
 -    // entries). MainActivity.onStart and RootNavGraph's unlock redirect cover the real cases.
 +    // RootNavGraph checks recovery when Home is resumed. Running it at first composition
 +    // can reopen Progress just as the user returns from it.
-@@ -97,0 +99 @@ class HomeVM(
-+            .onEach { if (it !is HomeMessageData.Error) hasSyncErrorBeenShown = false }
-@@ -103,0 +106,2 @@ class HomeVM(
+@@ -103,0 +105,10 @@ class HomeVM(
++    // Disconnect grace and higher priority banners can hide a fault without resolving it.
++    private val syncFault =
++        walletSnapshotDataSource.observe()
++            .map { it?.visibleSyncError }
++            .distinctUntilChanged()
++            .onEach { if (it == null) hasSyncErrorBeenShown = false }
++            .stateIn(viewModelScope, SharingStarted.Eagerly, walletSnapshotDataSource.observe().value?.visibleSyncError)
++
 +    internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
 +
-@@ -108,2 +112,10 @@ class HomeVM(
+@@ -108,2 +119,10 @@ class HomeVM(
 -        ) { message, isShieldFundsInfoEnabled ->
 -            createMessageState(message, isShieldFundsInfoEnabled)
 +            shieldVisit,
@@ -75582,43 +75588,50 @@ index ad829ccb0..a27284c83 100644
 +            } else {
 +                createMessageState(message, info, visit)
 +            }
-@@ -125,3 +137 @@ class HomeVM(
+@@ -125,3 +144 @@ class HomeVM(
 -    // Mirrors iOS's SmartBannerStore.isSyncComplete — SYNCED is the SDK's sole "caught up
 -    // with the chain tip" status, independent of any banner (e.g. Migration Required) that
 -    // may still be showing on top of a fully-synced wallet.
 +    // SYNCED can precede the wallet summary. Keep optional prompts out of a pending scan.
-@@ -131 +141,2 @@ class HomeVM(
+@@ -131 +148,2 @@ class HomeVM(
 -            .map { it?.status == Synchronizer.Status.SYNCED }
 +            .map { it?.isFullySynced == true }
 +            .distinctUntilChanged()
-@@ -152 +163 @@ class HomeVM(
+@@ -152 +170 @@ class HomeVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO),
-@@ -171,6 +182,4 @@ class HomeVM(
+@@ -159,2 +177,3 @@ class HomeVM(
+-            isRestoreDialogVisible
+-        ) { message, isRestoreVisible ->
++            isRestoreDialogVisible,
++            syncFault,
++        ) { message, isRestoreVisible, fault ->
+@@ -171,5 +190,3 @@ class HomeVM(
 -            hasSyncErrorBeenShown =
 -                if (message is HomeMessageData.Error) {
 -                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
 -                } else {
 -                    false
--                }
-+            if (message is HomeMessageData.Error) {
-+                if (!hasSyncErrorBeenShown) hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
-+                if (hasSyncErrorBeenShown) return@combine
++            if (fault != null) {
++                if (!hasSyncErrorBeenShown && message is HomeMessageData.Error && message.synchronizerError == fault) {
++                    hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
+@@ -176,0 +194,2 @@ class HomeVM(
++                return@combine
 +            }
-@@ -232 +241 @@ class HomeVM(
+@@ -232 +251 @@ class HomeVM(
 -    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean) =
 +    private fun createMessageState(data: HomeMessageData?, isShieldFundsInfoEnabled: Boolean, visit: ShieldVisit?) =
-@@ -296 +305 @@ class HomeVM(
+@@ -296 +315 @@ class HomeVM(
 -                homeMessageMapper.createState(
 +                if (visit?.syncing == true) null else homeMessageMapper.createState(
-@@ -299,2 +308,4 @@ class HomeVM(
+@@ -299,2 +318,4 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = { if (visit?.permits() == true) navigationRouter.forward(ShieldFundsInfo) },
 +                    onButtonClick = {
 +                        if (visit != null) viewModelScope.launch { shieldFundsFromMessage(data, visit) }
 +                    },
-@@ -364,5 +374,0 @@ class HomeVM(
+@@ -364,5 +384,0 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -124838,51 +124851,83 @@ index 000000000..f2a009380
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..a4e627f3b 100644
+index 60fb65a67..ece17474d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-@@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.screen.home
-+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.home
 +import cash.z.ecc.android.sdk.Synchronizer
+@@ -4,0 +6,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.PercentDecimal
-+import co.electriccoin.zcash.ui.common.model.SynchronizerError
-+import co.electriccoin.zcash.ui.common.model.WalletSnapshot
-+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
-+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
-+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
-+import co.electriccoin.zcash.ui.common.model.WalletRestoringState
-@@ -4,0 +14 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -5,0 +16 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+@@ -5,0 +9,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
++import co.electriccoin.lightwallet.client.model.ResponseException
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -13,0 +25 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+@@ -9,0 +15 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
++import co.electriccoin.zcash.ui.common.model.SynchronizerError
+@@ -11,0 +18,2 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.WalletRestoringState
++import co.electriccoin.zcash.ui.common.model.WalletSnapshot
+@@ -13,0 +22 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.HomeMessageData
-@@ -18,0 +31,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
+@@ -18,0 +28,3 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
-@@ -21,0 +36,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.common.usecase.withDisconnectGrace
+@@ -21,0 +34,9 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
++import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
++import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -31,0 +50 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
-+import kotlinx.coroutines.test.advanceTimeBy
-@@ -39,0 +59 @@ import kotlin.test.assertEquals
+@@ -24,0 +46,7 @@ import io.mockk.verify
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
 +import kotlin.test.assertIs
-@@ -60,0 +81,56 @@ class HomeVMButtonsTest {
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
+@@ -26,0 +55 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.Flow
+@@ -31,0 +61 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.advanceTimeBy
+@@ -36,6 +65,0 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertNull
+@@ -60,0 +85,79 @@ class HomeVMButtonsTest {
 +    private val snapshot = MutableStateFlow<WalletSnapshot?>(null)
 +
 +    @Test
 +    fun persistentSyncErrorOpensOnceAndDefersTheRestorePromptUntilRecovery() = runTest {
-+        val failure = HomeMessageData.Error(SynchronizerError.Setup(null))
++        val cause = mockk<ResponseException> {
++            every { code } returns 503
++            every { this@mockk.cause } returns null
++        }
++        val failure = HomeMessageData.Error(SynchronizerError.Processor(cause))
++        val interrupted = WalletSnapshot(
++            status = Synchronizer.Status.SYNCING,
++            progress = PercentDecimal(0.5f),
++            synchronizerError = failure.synchronizerError,
++            isSpendable = false,
++            restoringState = WalletRestoringState.RESTORING,
++        )
++        snapshot.value = interrupted
 +        val messages = MutableStateFlow<HomeMessageData?>(failure)
 +        val restore = MutableStateFlow(true)
 +        val navigation = mockk<NavigationRouter>(relaxed = true)
-+        val errors = mockk<NavigateToErrorUseCase> { every { navigateToSyncError(failure) } returns true }
++        val errors = NavigateToErrorUseCase(navigation)
 +        val vm = vm(
 +            MutableStateFlow(zodl()),
 +            navigation = navigation,
-+            messages = messages,
++            messages = messages.withDisconnectGrace(),
 +            restore = restore,
 +            errors = errors,
 +        )
@@ -124890,17 +124935,28 @@ index 60fb65a67..a4e627f3b 100644
 +            vm.uiLifecyclePipeline.collect { }
 +        }
 +        val first = observeHome()
++        advanceTimeBy(1_100)
++        snapshot.value = interrupted.copy(status = Synchronizer.Status.DISCONNECTED)
++        messages.value = HomeMessageData.Disconnected
++        advanceTimeBy(500)
++        snapshot.value = interrupted
++        messages.value = failure
++        advanceTimeBy(1_100)
 +        restore.value = false
 +        restore.value = true
 +        first.cancel()
 +        advanceTimeBy(2_000)
 +        observeHome()
-+        verify(exactly = 1) { errors.navigateToSyncError(failure) }
++        verify(exactly = 1) { navigation.forward(any<SyncErrorArgs>()) }
 +        verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
 +        messages.value = null
++        snapshot.value = interrupted.copy(synchronizerError = null)
++        runCurrent()
 +        verify(exactly = 1) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
++        snapshot.value = interrupted
 +        messages.value = failure
-+        verify(exactly = 2) { errors.navigateToSyncError(failure) }
++        advanceTimeBy(1_100)
++        verify(exactly = 2) { navigation.forward(any<SyncErrorArgs>()) }
 +    }
 +
 +    @Test
@@ -124926,7 +124982,7 @@ index 60fb65a67..a4e627f3b 100644
 +        checkSnapshot(synced.copy(status = Synchronizer.Status.SYNCING, blocksRemaining = 0), false)
 +    }
 +
-@@ -129,0 +206,112 @@ class HomeVMButtonsTest {
+@@ -129,0 +233,112 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun returningAfterAccountSelectionDoesNotReplayThePreviousBalance() = runTest {
 +        val amount = Zatoshi(200_000)
@@ -125039,22 +125095,22 @@ index 60fb65a67..a4e627f3b 100644
 +        verify(exactly = 0) { navigation.forward(ShieldFundsInfo) }
 +    }
 +
-@@ -137,0 +326,7 @@ class HomeVMButtonsTest {
+@@ -137,0 +353,7 @@ class HomeVMButtonsTest {
 +        homeMessage: HomeMessageData? = null,
-+        messages: MutableStateFlow<HomeMessageData?> = MutableStateFlow(homeMessage),
++        messages: Flow<HomeMessageData?> = MutableStateFlow(homeMessage),
 +        restore: MutableStateFlow<Boolean> = MutableStateFlow(false),
 +        errors: NavigateToErrorUseCase = mockk(relaxed = true),
 +        shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
 +        navigation: NavigationRouter = mockk(relaxed = true),
 +        shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
-@@ -141,5 +336 @@ class HomeVMButtonsTest {
+@@ -141,5 +363 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 -            },
 -        shieldFundsInfoProvider =
 -            mockk<ShieldFundsInfoProvider> {
 -                every { observe() } returns flowOf(false)
 +                every { observe() } returns messages
-@@ -147,4 +338,5 @@ class HomeVMButtonsTest {
+@@ -147,4 +365,5 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
 -        shieldFundsFromMessage = mockk(relaxed = true),
@@ -125064,10 +125120,10 @@ index 60fb65a67..a4e627f3b 100644
 +        navigationRouter = navigation,
 +        shieldFundsFromMessage = shieldFundsFromMessage,
 +        navigateToError = errors,
-@@ -158 +350 @@ class HomeVMButtonsTest {
+@@ -158 +377 @@ class HomeVMButtonsTest {
 -        homeMessageMapper = mockk(relaxed = true),
 +        homeMessageMapper = HomeMessageMapper(),
-@@ -161 +353 @@ class HomeVMButtonsTest {
+@@ -161 +380 @@ class HomeVMButtonsTest {
 -                every { observe() } returns MutableStateFlow(null)
 +                every { observe() } returns snapshot
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt

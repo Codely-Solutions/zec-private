@@ -96,12 +96,19 @@ class HomeVM(
     private val messageData =
         getHomeMessage
             .observe()
-            .onEach { if (it !is HomeMessageData.Error) hasSyncErrorBeenShown = false }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
                 initialValue = null
             )
+
+    // Disconnect grace and higher priority banners can hide a fault without resolving it.
+    private val syncFault =
+        walletSnapshotDataSource.observe()
+            .map { it?.visibleSyncError }
+            .distinctUntilChanged()
+            .onEach { if (it == null) hasSyncErrorBeenShown = false }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, walletSnapshotDataSource.observe().value?.visibleSyncError)
 
     internal val shieldVisit = MutableStateFlow<ShieldVisit?>(null)
 
@@ -167,8 +174,9 @@ class HomeVM(
     val uiLifecyclePipeline =
         combine(
             messageData,
-            isRestoreDialogVisible
-        ) { message, isRestoreVisible ->
+            isRestoreDialogVisible,
+            syncFault,
+        ) { message, isRestoreVisible, fault ->
             if (!hasAttemptedPendingVotingRouteRecovery) {
                 hasAttemptedPendingVotingRouteRecovery = true
                 hasRecoveredPendingVotingRoute = votingHomeHooks.recoverPendingRouteIfNeeded()
@@ -179,9 +187,11 @@ class HomeVM(
                 votingHomeHooks.resumePendingShareTracking()
             }
 
-            if (message is HomeMessageData.Error) {
-                if (!hasSyncErrorBeenShown) hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
-                if (hasSyncErrorBeenShown) return@combine
+            if (fault != null) {
+                if (!hasSyncErrorBeenShown && message is HomeMessageData.Error && message.synchronizerError == fault) {
+                    hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
+                }
+                return@combine
             }
 
             if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {

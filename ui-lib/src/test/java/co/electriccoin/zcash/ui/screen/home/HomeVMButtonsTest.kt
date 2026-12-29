@@ -1,25 +1,22 @@
 package co.electriccoin.zcash.ui.screen.home
 
-import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
 import cash.z.ecc.android.sdk.Synchronizer
-import cash.z.ecc.android.sdk.model.PercentDecimal
-import co.electriccoin.zcash.ui.common.model.SynchronizerError
-import co.electriccoin.zcash.ui.common.model.WalletSnapshot
-import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
-import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
-import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
-import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.PercentDecimal
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
@@ -30,18 +27,32 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
+import co.electriccoin.zcash.ui.common.usecase.withDisconnectGrace
 import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -52,13 +63,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 /**
  * Home offers Receive, Send, Pay and Swap for an account that can spend, and only Receive and Swap
@@ -82,15 +86,27 @@ class HomeVMButtonsTest {
 
     @Test
     fun persistentSyncErrorOpensOnceAndDefersTheRestorePromptUntilRecovery() = runTest {
-        val failure = HomeMessageData.Error(SynchronizerError.Setup(null))
+        val cause = mockk<ResponseException> {
+            every { code } returns 503
+            every { this@mockk.cause } returns null
+        }
+        val failure = HomeMessageData.Error(SynchronizerError.Processor(cause))
+        val interrupted = WalletSnapshot(
+            status = Synchronizer.Status.SYNCING,
+            progress = PercentDecimal(0.5f),
+            synchronizerError = failure.synchronizerError,
+            isSpendable = false,
+            restoringState = WalletRestoringState.RESTORING,
+        )
+        snapshot.value = interrupted
         val messages = MutableStateFlow<HomeMessageData?>(failure)
         val restore = MutableStateFlow(true)
         val navigation = mockk<NavigationRouter>(relaxed = true)
-        val errors = mockk<NavigateToErrorUseCase> { every { navigateToSyncError(failure) } returns true }
+        val errors = NavigateToErrorUseCase(navigation)
         val vm = vm(
             MutableStateFlow(zodl()),
             navigation = navigation,
-            messages = messages,
+            messages = messages.withDisconnectGrace(),
             restore = restore,
             errors = errors,
         )
@@ -98,17 +114,28 @@ class HomeVMButtonsTest {
             vm.uiLifecyclePipeline.collect { }
         }
         val first = observeHome()
+        advanceTimeBy(1_100)
+        snapshot.value = interrupted.copy(status = Synchronizer.Status.DISCONNECTED)
+        messages.value = HomeMessageData.Disconnected
+        advanceTimeBy(500)
+        snapshot.value = interrupted
+        messages.value = failure
+        advanceTimeBy(1_100)
         restore.value = false
         restore.value = true
         first.cancel()
         advanceTimeBy(2_000)
         observeHome()
-        verify(exactly = 1) { errors.navigateToSyncError(failure) }
+        verify(exactly = 1) { navigation.forward(any<SyncErrorArgs>()) }
         verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
         messages.value = null
+        snapshot.value = interrupted.copy(synchronizerError = null)
+        runCurrent()
         verify(exactly = 1) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
+        snapshot.value = interrupted
         messages.value = failure
-        verify(exactly = 2) { errors.navigateToSyncError(failure) }
+        advanceTimeBy(1_100)
+        verify(exactly = 2) { navigation.forward(any<SyncErrorArgs>()) }
     }
 
     @Test
@@ -324,7 +351,7 @@ class HomeVMButtonsTest {
         selectedAccount: MutableStateFlow<WalletAccount?>,
         navigateToSwap: NavigateToSwapUseCase = mockk(relaxed = true),
         homeMessage: HomeMessageData? = null,
-        messages: MutableStateFlow<HomeMessageData?> = MutableStateFlow(homeMessage),
+        messages: Flow<HomeMessageData?> = MutableStateFlow(homeMessage),
         restore: MutableStateFlow<Boolean> = MutableStateFlow(false),
         errors: NavigateToErrorUseCase = mockk(relaxed = true),
         shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
