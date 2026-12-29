@@ -61,8 +61,6 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -101,6 +99,10 @@ class TransactionDetailVM(
                     },
                     onBack = ::onBack,
                     info = info,
+                    unreadMemoOwner = when (info) {
+                        is ReceiveShieldedState, is SendShieldedState -> transaction.unreadMemoOwner()
+                        else -> null
+                    },
                     header = createTransactionHeaderState(transaction, info),
                     primaryButton = createPrimaryButtonState(transaction),
                     secondaryButton = createSecondaryButtonState(transaction),
@@ -140,15 +142,17 @@ class TransactionDetailVM(
                 initialValue = createEmptyState()
             )
 
-    init {
-        viewModelScope.launch {
-            val detail = transaction.filterNotNull().first()
-            val owner = detail.metadata.noteOwner ?: return@launch
-            if (detail.transaction.memoCount > 0 && !detail.metadata.isRead &&
-                owner.accountUuid == detail.transaction.accountUuid
-            ) {
-                markTxMemoAsRead(transactionDetailArgs.transactionId, owner)
-            }
+    private fun DetailedTransactionData.unreadMemoOwner() =
+        metadata.noteOwner?.takeIf {
+            !metadata.isRead && it.accountUuid == transaction.accountUuid &&
+                transaction.memoCount > 0 && !memos.isNullOrEmpty()
+        }
+
+    internal suspend fun markDisplayedMemo(owner: TransactionNoteOwner) {
+        if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
+            state.value.unreadMemoOwner == owner && transaction.value?.unreadMemoOwner() == owner
+        ) {
+            markTxMemoAsRead(transactionDetailArgs.transactionId, owner)
         }
     }
 

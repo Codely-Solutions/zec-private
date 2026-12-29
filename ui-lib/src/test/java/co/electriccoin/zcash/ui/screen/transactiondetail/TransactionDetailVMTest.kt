@@ -156,14 +156,35 @@ class TransactionDetailVMTest {
             TransactionId.new(ByteArray(32) { 2 }), Zatoshi(123_000_000), Instant.EPOCH,
             1, emptyList(), overview, null, account
         )
-        val seen = data(received)
+        val output = mockk<cash.z.ecc.android.sdk.model.TransactionOutput> {
+            every { pool } returns cash.z.ecc.android.sdk.model.TransactionPool.ORCHARD
+        }
+        val seen = data(received.copy(transactionOutputs = listOf(output))).copy(memos = listOf("memo"))
         val unread = seen.metadata.copy(isRead = false)
         val other = TransactionNoteOwner(AccountUuid.new(ByteArray(16) { 4 }), 0L)
-        state(seen)
-        state(seen.copy(metadata = unread.copy(noteOwner = other)))
-        state(data(received.copy(memoCount = 0)).copy(metadata = unread))
+        val noMemo = received.copy(transactionOutputs = listOf(output), memoCount = 0)
+        assertNull(state(seen.copy(metadata = unread, transaction = noMemo)).unreadMemoOwner)
+        assertNull(state(seen).unreadMemoOwner)
+        assertNull(state(seen.copy(metadata = unread.copy(noteOwner = other))).unreadMemoOwner)
+        assertNull(state(seen.copy(metadata = unread, memos = emptyList())).unreadMemoOwner)
+        assertNull(state(data(received).copy(metadata = unread, memos = listOf("memo"))).unreadMemoOwner)
+        val loaded = seen.copy(metadata = unread)
+        val source = MutableStateFlow<DetailedTransactionData?>(loaded.copy(memos = null))
+        val vm = viewModel(loaded, source)
+        backgroundScope.launch { vm.state.collect {} }
+        val loading = vm.state.first { it.info != null }
+        assertNull(loading.unreadMemoOwner)
+        source.value = loaded
+        val owner = requireNotNull(vm.state.first { it.unreadMemoOwner != null }.unreadMemoOwner)
+        vm.captureDetailVisit = { "details" to { false } }
+        vm.markDisplayedMemo(owner)
+        vm.captureDetailVisit = { "details" to { true } }
+        vm.markDisplayedMemo(other)
         coVerify(exactly = 0) { readMemo(any(), any()) }
-        state(seen.copy(metadata = unread))
+        vm.markDisplayedMemo(owner)
+        source.value = null
+        vm.state.first { it.info == null }
+        vm.markDisplayedMemo(owner)
         coVerify(exactly = 1) { readMemo(received.id.txIdString(), TransactionNoteOwner(account, 0L)) }
     }
 

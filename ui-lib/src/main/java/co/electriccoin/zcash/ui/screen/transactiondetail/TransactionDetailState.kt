@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -14,7 +15,8 @@ data class TransactionDetailState(
     val infoFooter: StringResource?,
     val primaryButton: ButtonState?,
     val explorerLinks: List<TransactionExplorerLink> = emptyList(),
-    val secondaryButton: ButtonState?
+    val secondaryButton: ButtonState?,
+    val unreadMemoOwner: TransactionNoteOwner? = null,
 )
 
 data class ErrorFooter(
