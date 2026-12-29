@@ -225,6 +225,36 @@ class ORSwapConfirmationVMTest {
     }
 
     @Test
+    fun trackingRecoveryRetiresOnlyTheFailureDialogAndItsActions() = runTest(dispatcher) {
+        val save = mockk<SaveORSwapUseCase>()
+        val cancel = mockk<CancelSwapQuoteUseCase>(relaxed = true)
+        io.mockk.coEvery { save.persistBeforeFunding(any()) } throws IllegalStateException() andThen Unit
+        var observer: kotlinx.coroutines.Job? = null
+        val vm = startedVm(saveORSwap = save, cancel = cancel, onCollect = { observer = it })
+        val error = requireNotNull(vm.dialogState.value)
+        assertEquals(null, vm.state.value)
+
+        fun restart() {
+            requireNotNull(observer).cancel()
+            testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
+            runCurrent()
+            observer = backgroundScope.launch { vm.state.collect {} }
+            runCurrent()
+        }
+
+        restart()
+        assertEquals(null, vm.dialogState.value)
+        requireNotNull(vm.state.value).onBack()
+        val confirmation = requireNotNull(vm.dialogState.value)
+        restart()
+        error.onBack()
+        error.positive.onClick()
+        error.negative.onClick()
+        verify(exactly = 0) { cancel.cancelIncoming(any()) }
+        assertEquals(confirmation, vm.dialogState.value)
+    }
+
+    @Test
     fun retiringTheFundingScreenDropsItsQrUntilTrackingIsReadyAgain() = runTest(dispatcher) {
         var observer: kotlinx.coroutines.Job? = null
         val vm = startedVm(onCollect = { observer = it })
@@ -270,6 +300,7 @@ class ORSwapConfirmationVMTest {
         deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
         quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
         legacy: Boolean = false,
+        cancel: CancelSwapQuoteUseCase = mockk(relaxed = true),
         onCollect: (kotlinx.coroutines.Job) -> Unit = {},
     ): ORSwapConfirmationVM {
         quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
@@ -282,7 +313,7 @@ class ORSwapConfirmationVMTest {
                         "publicationId" to (quotes.value as SwapQuoteData.Success).publicationId
                     )
                 ),
-                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
+                cancelSwapQuote = cancel,
                 copyToClipboard = copyToClipboard,
                 navigationRouter = router,
                 saveORSwap = saveORSwap,

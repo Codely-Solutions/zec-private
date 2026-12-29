@@ -89547,7 +89547,7 @@ index 0a91712e5..8d1e5b260 100644
 +    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
 +    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..5106dc0d7 100644
+index f13816997..68878ca67 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.text.font.FontWeight
@@ -89582,7 +89582,27 @@ index f13816997..5106dc0d7 100644
 +    private val swapRepository: SwapRepository,
 @@ -47,0 +57 @@ class ORSwapConfirmationVM(
 +    savedState: SavedStateHandle,
-@@ -51,0 +62,20 @@ class ORSwapConfirmationVM(
+@@ -51,0 +62,40 @@ class ORSwapConfirmationVM(
++    private val trackingFailure = ErrorState(
++        title = stringRes(R.string.private_swap_tracking_failed_title),
++        message = stringRes(R.string.private_swap_tracking_failed),
++        positive = ButtonState(
++            text = stringRes(R.string.private_swap_fresh_quote),
++            onClick = ::dismissTrackingFailure,
++        ),
++        negative = ButtonState(
++            text = stringRes(R.string.swapAndPay_cancelSwap),
++            onClick = ::dismissTrackingFailure,
++        ),
++        onBack = ::dismissTrackingFailure,
++    )
++
++    private fun dismissTrackingFailure() {
++        if (_dialogState.compareAndSet(trackingFailure, null)) {
++            expected?.let { cancelSwapQuote.cancelIncoming(it) }
++        }
++    }
++
 +    val publication = swapRepository.quote
 +    private val requested = savedState.get<String>("publicationId")
 +    private val expected = (publication.value as? SwapQuoteData.Success)?.takeIf {
@@ -89603,7 +89623,7 @@ index f13816997..5106dc0d7 100644
 +    }
 +
 +    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@@ -53,4 +83,15 @@ class ORSwapConfirmationVM(
+@@ -53,4 +103,16 @@ class ORSwapConfirmationVM(
 -        swapRepository.quote
 -            .filterIsInstance<SwapQuoteData.Success>()
 -            .map { it.quote }
@@ -89611,6 +89631,7 @@ index f13816997..5106dc0d7 100644
 +        publication.mapLatest { result ->
 +            if (!owns(result)) return@mapLatest null
 +            saveORSwap.persistBeforeFunding(checkNotNull(expected))
++            _dialogState.compareAndSet(trackingFailure, null)
 +            expected.takeIf { owns(result) }
 +        }
 +            .combine(flow {
@@ -89623,7 +89644,7 @@ index f13816997..5106dc0d7 100644
 +                if (result == null || !owns(result)) return@map null
 +                val quote = result.quote
 +                val fundingEnabled = result.canFund()
-@@ -57,0 +99,12 @@ class ORSwapConfirmationVM(
+@@ -57,0 +120,12 @@ class ORSwapConfirmationVM(
 +                    fundingEnabled = fundingEnabled,
 +                    minimumDeposit = if (fundingEnabled) quote.minimumDepositInfo() else null,
 +                    expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
@@ -89636,13 +89657,13 @@ index f13816997..5106dc0d7 100644
 +                            cancelSwapQuote.cancelExpiredFrom(entryId, isCurrent, result)
 +                        }
 +                    },
-@@ -68 +121 @@ class ORSwapConfirmationVM(
+@@ -68 +142 @@ class ORSwapConfirmationVM(
 -                    onAmountClick = { onAmountClick(quote.amountInFormatted) },
 +                    onAmountClick = { copyFundingValue(result, quote.amountInFormatted.toPlainString()) },
-@@ -75 +128 @@ class ORSwapConfirmationVM(
+@@ -75 +149 @@ class ORSwapConfirmationVM(
 -                            onClick = { onCopyAddressClick(quote.depositAddress.address) }
 +                            onClick = { copyFundingValue(result, quote.depositAddress.address) }
-@@ -81,8 +134 @@ class ORSwapConfirmationVM(
+@@ -81,8 +155 @@ class ORSwapConfirmationVM(
 -                            onClick = {
 -                                onShareClick(
 -                                    qrData = quote.depositAddress.address,
@@ -89652,87 +89673,74 @@ index f13816997..5106dc0d7 100644
 -                                )
 -                            }
 +                            onClick = {},
-@@ -89,0 +136 @@ class ORSwapConfirmationVM(
+@@ -89,0 +157 @@ class ORSwapConfirmationVM(
 +                    onShareFundingQr = { isCurrent -> onShareClick(result, isCurrent) },
-@@ -102,0 +150 @@ class ORSwapConfirmationVM(
+@@ -102,0 +171 @@ class ORSwapConfirmationVM(
 +                            style = if (fundingEnabled) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY,
-@@ -106,0 +155,16 @@ class ORSwapConfirmationVM(
+@@ -106,0 +176,4 @@ class ORSwapConfirmationVM(
 +            }.catch { error ->
 +                if (error is CancellationException) throw error
 +                emit(null)
-+                _dialogState.value = ErrorState(
-+                    title = stringRes(R.string.private_swap_tracking_failed_title),
-+                    message = stringRes(R.string.private_swap_tracking_failed),
-+                    positive = ButtonState(
-+                        text = stringRes(R.string.private_swap_fresh_quote),
-+                        onClick = ::onCancelSwapClick,
-+                    ),
-+                    negative = ButtonState(
-+                        text = stringRes(R.string.swapAndPay_cancelSwap),
-+                        onClick = ::onCancelSwapClick,
-+                    ),
-+                    onBack = ::onCancelSwapClick,
-+                )
-@@ -109 +173 @@ class ORSwapConfirmationVM(
++                _dialogState.value = trackingFailure
+@@ -109 +182 @@ class ORSwapConfirmationVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -113 +176,0 @@ class ORSwapConfirmationVM(
+@@ -113 +186,2 @@ class ORSwapConfirmationVM(
 -    private var onSentFundsClickJob: Job? = null
-@@ -115 +177,0 @@ class ORSwapConfirmationVM(
--    private fun onAmountClick(amountInFormatted: BigDecimal) = copyToClipboard(amountInFormatted.toPlainString())
-@@ -117 +179,6 @@ class ORSwapConfirmationVM(
--    private fun onCopyAddressClick(depositAddress: String) = copyToClipboard(depositAddress)
 +    private fun canFund(displayed: SwapQuoteData.Success): Boolean =
 +        owns(displayed) && displayed.canFund()
-+
+@@ -115,3 +189,3 @@ class ORSwapConfirmationVM(
+-    private fun onAmountClick(amountInFormatted: BigDecimal) = copyToClipboard(amountInFormatted.toPlainString())
+-
+-    private fun onCopyAddressClick(depositAddress: String) = copyToClipboard(depositAddress)
 +    private fun copyFundingValue(displayed: SwapQuoteData.Success, value: String) {
 +        if (canFund(displayed)) copyToClipboard(value)
 +    }
-@@ -120 +187 @@ class ORSwapConfirmationVM(
+@@ -120 +194 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -145 +212 @@ class ORSwapConfirmationVM(
+@@ -145 +219 @@ class ORSwapConfirmationVM(
 -        cancelSwapQuote()
 +        expected?.let { cancelSwapQuote.cancelIncoming(it) }
-@@ -149 +216 @@ class ORSwapConfirmationVM(
+@@ -149 +223 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -151 +218 @@ class ORSwapConfirmationVM(
+@@ -151 +225 @@ class ORSwapConfirmationVM(
 -        onSentFundsClickJob = viewModelScope.launch { saveORSwap() }
 +        expected?.let { saveORSwap(it) }
-@@ -154 +221,3 @@ class ORSwapConfirmationVM(
+@@ -154 +228,3 @@ class ORSwapConfirmationVM(
 -    private fun onInfoClick() = navigationRouter.forward(DepositSwapInfoArgs)
 +    private fun onInfoClick() {
 +        if (owns(publication.value)) navigationRouter.forward(DepositSwapInfoArgs)
 +    }
-@@ -157,4 +226,2 @@ class ORSwapConfirmationVM(
+@@ -157,4 +233,2 @@ class ORSwapConfirmationVM(
 -        qrData: String,
 -        amount: BigDecimal,
 -        tokenTicker: String,
 -        chainName: StringResource
 +        displayed: SwapQuoteData.Success,
 +        isCurrent: () -> Boolean,
-@@ -161,0 +229,3 @@ class ORSwapConfirmationVM(
+@@ -161,0 +236,3 @@ class ORSwapConfirmationVM(
 +        val canShare = { isCurrent() && canFund(displayed) }
 +        if (!canShare()) return@launch
 +        val quote = displayed.quote
-@@ -163 +233 @@ class ORSwapConfirmationVM(
+@@ -163 +240 @@ class ORSwapConfirmationVM(
 -            qrData = qrData,
 +            qrData = quote.depositAddress.address,
-@@ -167,3 +237,3 @@ class ORSwapConfirmationVM(
+@@ -167,3 +244,3 @@ class ORSwapConfirmationVM(
 -                    stringResByNumber(amount),
 -                    tokenTicker.uppercase(),
 -                    chainName,
 +                    stringResByNumber(quote.amountInFormatted),
 +                    quote.originAsset.tokenTicker.uppercase(),
 +                    quote.originAsset.chainName,
-@@ -172,2 +242,3 @@ class ORSwapConfirmationVM(
+@@ -172,2 +249,3 @@ class ORSwapConfirmationVM(
 -            sharePickerText = stringRes("Swap Deposit Address"),
 -            filenamePrefix = "swap_deposit_address_"
 +            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
 +            filenamePrefix = "swap_deposit_address_",
 +            isAllowed = canShare,
-@@ -176,0 +248,2 @@ class ORSwapConfirmationVM(
+@@ -176,0 +255,2 @@ class ORSwapConfirmationVM(
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
@@ -136421,7 +136429,7 @@ index c7e01026d..3f9f9e42d 100644
 +        args, navigationRouter, sendEmailUseCase, AppAccessSession().apply { unlock() }, selection, WalletWriteAccess(),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..590642dcf 100644
+index 5d715d6d1..575efe20a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -136477,7 +136485,7 @@ index 5d715d6d1..590642dcf 100644
 +
 @@ -104,0 +136 @@ class ORSwapConfirmationVMTest {
 +            requireNotNull(state.minimumDeposit?.subtitle)
-@@ -111,0 +144,121 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +144,151 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -136562,6 +136570,36 @@ index 5d715d6d1..590642dcf 100644
 +    }
 +
 +    @Test
++    fun trackingRecoveryRetiresOnlyTheFailureDialogAndItsActions() = runTest(dispatcher) {
++        val save = mockk<SaveORSwapUseCase>()
++        val cancel = mockk<CancelSwapQuoteUseCase>(relaxed = true)
++        io.mockk.coEvery { save.persistBeforeFunding(any()) } throws IllegalStateException() andThen Unit
++        var observer: kotlinx.coroutines.Job? = null
++        val vm = startedVm(saveORSwap = save, cancel = cancel, onCollect = { observer = it })
++        val error = requireNotNull(vm.dialogState.value)
++        assertEquals(null, vm.state.value)
++
++        fun restart() {
++            requireNotNull(observer).cancel()
++            testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
++            runCurrent()
++            observer = backgroundScope.launch { vm.state.collect {} }
++            runCurrent()
++        }
++
++        restart()
++        assertEquals(null, vm.dialogState.value)
++        requireNotNull(vm.state.value).onBack()
++        val confirmation = requireNotNull(vm.dialogState.value)
++        restart()
++        error.onBack()
++        error.positive.onClick()
++        error.negative.onClick()
++        verify(exactly = 0) { cancel.cancelIncoming(any()) }
++        assertEquals(confirmation, vm.dialogState.value)
++    }
++
++    @Test
 +    fun retiringTheFundingScreenDropsItsQrUntilTrackingIsReadyAgain() = runTest(dispatcher) {
 +        var observer: kotlinx.coroutines.Job? = null
 +        val vm = startedVm(onCollect = { observer = it })
@@ -136599,13 +136637,14 @@ index 5d715d6d1..590642dcf 100644
 +        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -115,0 +269,5 @@ class ORSwapConfirmationVMTest {
+@@ -115,0 +299,6 @@ class ORSwapConfirmationVMTest {
 +        saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
 +        deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
 +        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
 +        legacy: Boolean = false,
++        cancel: CancelSwapQuoteUseCase = mockk(relaxed = true),
 +        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
-@@ -117,16 +275,2 @@ class ORSwapConfirmationVMTest {
+@@ -117,16 +306,2 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -136624,21 +136663,23 @@ index 5d715d6d1..590642dcf 100644
 -            }
 +        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
 +        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
-@@ -135,0 +280,5 @@ class ORSwapConfirmationVMTest {
+@@ -136 +311,6 @@ class ORSwapConfirmationVMTest {
+-                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +                savedState = SavedStateHandle(
 +                    if (legacy) emptyMap() else mapOf(
 +                        "publicationId" to (quotes.value as SwapQuoteData.Success).publicationId
 +                    )
 +                ),
-@@ -139 +288 @@ class ORSwapConfirmationVMTest {
++                cancelSwapQuote = cancel,
+@@ -139 +319 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = saveORSwap,
-@@ -142,2 +291,2 @@ class ORSwapConfirmationVMTest {
+@@ -142,2 +322,2 @@ class ORSwapConfirmationVMTest {
 -        backgroundScope.launch { vm.state.collect { } }
 -        advanceUntilIdle()
 +        onCollect(backgroundScope.launch { vm.state.collect { } })
 +        runCurrent()
-@@ -145,0 +295,15 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +326,15 @@ class ORSwapConfirmationVMTest {
 +
 +    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
 +        FakeSwapQuote(

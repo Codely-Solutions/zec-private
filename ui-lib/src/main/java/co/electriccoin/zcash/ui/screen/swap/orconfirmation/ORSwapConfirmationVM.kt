@@ -59,6 +59,26 @@ class ORSwapConfirmationVM(
     private val _dialogState = MutableStateFlow<ErrorState?>(null)
     val dialogState = _dialogState.asStateFlow()
 
+    private val trackingFailure = ErrorState(
+        title = stringRes(R.string.private_swap_tracking_failed_title),
+        message = stringRes(R.string.private_swap_tracking_failed),
+        positive = ButtonState(
+            text = stringRes(R.string.private_swap_fresh_quote),
+            onClick = ::dismissTrackingFailure,
+        ),
+        negative = ButtonState(
+            text = stringRes(R.string.swapAndPay_cancelSwap),
+            onClick = ::dismissTrackingFailure,
+        ),
+        onBack = ::dismissTrackingFailure,
+    )
+
+    private fun dismissTrackingFailure() {
+        if (_dialogState.compareAndSet(trackingFailure, null)) {
+            expected?.let { cancelSwapQuote.cancelIncoming(it) }
+        }
+    }
+
     val publication = swapRepository.quote
     private val requested = savedState.get<String>("publicationId")
     private val expected = (publication.value as? SwapQuoteData.Success)?.takeIf {
@@ -83,6 +103,7 @@ class ORSwapConfirmationVM(
         publication.mapLatest { result ->
             if (!owns(result)) return@mapLatest null
             saveORSwap.persistBeforeFunding(checkNotNull(expected))
+            _dialogState.compareAndSet(trackingFailure, null)
             expected.takeIf { owns(result) }
         }
             .combine(flow {
@@ -155,26 +176,12 @@ class ORSwapConfirmationVM(
             }.catch { error ->
                 if (error is CancellationException) throw error
                 emit(null)
-                _dialogState.value = ErrorState(
-                    title = stringRes(R.string.private_swap_tracking_failed_title),
-                    message = stringRes(R.string.private_swap_tracking_failed),
-                    positive = ButtonState(
-                        text = stringRes(R.string.private_swap_fresh_quote),
-                        onClick = ::onCancelSwapClick,
-                    ),
-                    negative = ButtonState(
-                        text = stringRes(R.string.swapAndPay_cancelSwap),
-                        onClick = ::onCancelSwapClick,
-                    ),
-                    onBack = ::onCancelSwapClick,
-                )
+                _dialogState.value = trackingFailure
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
                 initialValue = null
             )
-
-
 
     private fun canFund(displayed: SwapQuoteData.Success): Boolean =
         owns(displayed) && displayed.canFund()
