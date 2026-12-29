@@ -2322,7 +2322,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailHeader.kt": "1606221ca6fc733d375d538862d8e673074d26bfac2364969fd041c45a776b98",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailScreen.kt": "58c290a9a0d976b0533db039df006c53401e61a16e30d580d2a822aa31b25550",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt": "77642a079a319e35d5c083256b25a13e913b29f9ed6497a430c9dfd67adcf1fb",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt": "a319e34795c8e68de1ffc1f5d3a0e0455d2436e062a8b80daf421914d4ab6af3",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt": "9e5c3d5969431576cca2e7031efaebbee57c127fae845f27a75cc36201cad527",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt": "f6d4da1e444b94b91440f4d912bdcb4b103f20e38e5e4a937fe6ff1b7887d406",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt": "e68408cc43e7beae161c5d44e4e16a2219167711af03ce94a8d6d69ac0c54bc0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt": "f1846f326d946261d656623595ae844ae610c8e48d0c14f13ce0587cd520d165",

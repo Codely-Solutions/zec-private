@@ -206,6 +206,9 @@ class TransactionDetailVM(
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
         fun onCopyToClipboard(text: String) = copyCurrent(transaction, text)
 
+        val id = transaction.transaction.id.txIdString()
+        val idLabel = stringResByTransactionId(value = id, abbreviated = false)
+        val copyId = { onCopyToClipboard(id) }
         val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
         return when (transaction.transaction) {
             is SendTransaction -> {
@@ -248,19 +251,13 @@ class TransactionDetailVM(
                             depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
                             totalFees = createFeeStringRes(transaction),
                             recipientAddress = recipient?.let { stringResByAddress(it, Ellipsize.NONE) },
-                            transactionId =
-                                stringResByTransactionId(
-                                    value = transaction.transaction.id.txIdString(),
-                                    abbreviated = false
-                                ),
+                            transactionId = idLabel,
                             refundedAmount =
                                 swap.refund
                                     ?.let {
                                         stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER)
                                     },
-                            onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
-                            },
+                            onTransactionIdClick = copyId,
                             onRecipientAddressClick =
                                 if (recipient == null) {
                                     null
@@ -300,14 +297,8 @@ class TransactionDetailVM(
                             recipientKind = transaction.transaction.recipientKind,
                             contact = transaction.contact?.let { stringRes(it.name) },
                             address = transaction.recipient.address,
-                            transactionId =
-                                stringResByTransactionId(
-                                    value = transaction.transaction.id.txIdString(),
-                                    abbreviated = false
-                                ),
-                            onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
-                            },
+                            transactionId = idLabel,
+                            onTransactionIdClick = copyId,
                             onTransactionAddressClick = { onCopyToClipboard(transaction.recipient.address) },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
@@ -321,14 +312,8 @@ class TransactionDetailVM(
                             recipientKind = transaction.transaction.recipientKind,
                             contact = transaction.contact?.let { stringRes(it.name) },
                             address = address,
-                            transactionId =
-                                stringResByTransactionId(
-                                    value = transaction.transaction.id.txIdString(),
-                                    abbreviated = false
-                                ),
-                            onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
-                            },
+                            transactionId = idLabel,
+                            onTransactionIdClick = copyId,
                             onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
@@ -343,28 +328,16 @@ class TransactionDetailVM(
             is ReceiveTransaction -> {
                 if (transaction.transaction.transactionOutputs.all { it.pool == TransactionPool.TRANSPARENT }) {
                     ReceiveTransparentState(
-                        transactionId =
-                            stringResByTransactionId(
-                                value = transaction.transaction.id.txIdString(),
-                                abbreviated = false
-                            ),
-                        onTransactionIdClick = {
-                            onCopyToClipboard(transaction.transaction.id.txIdString())
-                        },
+                        transactionId = idLabel,
+                        onTransactionIdClick = copyId,
                         completedTimestamp = createTimestampStringRes(transaction),
                         note = transaction.metadata.note?.let { stringRes(it) },
                         isPending = isPending(transaction)
                     )
                 } else {
                     ReceiveShieldedState(
-                        transactionId =
-                            stringResByTransactionId(
-                                value = transaction.transaction.id.txIdString(),
-                                abbreviated = false
-                            ),
-                        onTransactionIdClick = {
-                            onCopyToClipboard(transaction.transaction.id.txIdString())
-                        },
+                        transactionId = idLabel,
+                        onTransactionIdClick = copyId,
                         completedTimestamp = createTimestampStringRes(transaction),
                         memo = memoState(transaction),
                         note = transaction.metadata.note?.let { stringRes(it) },
@@ -375,14 +348,8 @@ class TransactionDetailVM(
 
             is ShieldTransaction -> {
                 ShieldingState(
-                    transactionId =
-                        stringResByTransactionId(
-                            value = transaction.transaction.id.txIdString(),
-                            abbreviated = false
-                        ),
-                    onTransactionIdClick = {
-                        onCopyToClipboard(transaction.transaction.id.txIdString())
-                    },
+                    transactionId = idLabel,
+                    onTransactionIdClick = copyId,
                     completedTimestamp = createTimestampStringRes(transaction),
                     fee = createFeeStringRes(transaction),
                     note = transaction.metadata.note?.let { stringRes(it) },
