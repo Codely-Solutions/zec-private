@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.repository.RecipientKind
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.ShimmerRectangle
 import co.electriccoin.zcash.ui.design.component.heightDp
@@ -54,8 +55,14 @@ internal fun SentRecipientRow(
     address: String?,
     expanded: Boolean,
     onCopy: (() -> Unit)?,
+    kind: RecipientKind,
 ) {
     val recipient = address?.takeIf { it.isNotBlank() }
+    val title = when (kind) {
+        RecipientKind.PAYMENT -> R.string.transactionHistory_sentTo
+        RecipientKind.MULTIPLE -> R.string.transaction_one_of_many
+        RecipientKind.WALLET_ADDRESS -> R.string.transaction_wallet_address
+    }
     val showFullAddress = expanded && recipient != null && LocalBalancesAvailable.current
     val name = contact?.takeUnless { showFullAddress }
     val label = name?.withStyle() ?: recipient?.let {
@@ -66,13 +73,13 @@ internal fun SentRecipientRow(
         val copy = onCopy?.takeIf { recipient != null }
         TransactionDetailInfoRow(
             state = TransactionDetailInfoRowState(
-                title = stringRes(R.string.transactionHistory_sentTo),
+                title = stringRes(title),
                 message = label,
                 trailingIcon = copy?.let { R.drawable.ic_transaction_detail_info_copy },
                 onClick = copy,
             ),
             modifier = Modifier.fillMaxWidth(),
-            stacked = showFullAddress,
+            stacked = showFullAddress || kind != RecipientKind.PAYMENT,
         )
     }
 }

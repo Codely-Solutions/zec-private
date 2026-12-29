@@ -1,7 +1,5 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
-import co.electriccoin.zcash.ui.common.mapper.failureTitle
-import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,11 +8,9 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.design.util.Ellipsize
-import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.mapper.failureTitle
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -25,9 +21,12 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.PROCESSING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+import co.electriccoin.zcash.ui.common.repository.RecipientKind
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
@@ -37,6 +36,7 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -46,6 +46,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveShieldedState
@@ -296,6 +297,7 @@ class TransactionDetailVM(
 
                     transaction.recipient is WalletAddress.Transparent -> {
                         SendTransparentState(
+                            recipientKind = transaction.transaction.recipientKind,
                             contact = transaction.contact?.let { stringRes(it.name) },
                             address = transaction.recipient.address,
                             transactionId =
@@ -316,6 +318,7 @@ class TransactionDetailVM(
 
                     else -> {
                         SendShieldedState(
+                            recipientKind = transaction.transaction.recipientKind,
                             contact = transaction.contact?.let { stringRes(it.name) },
                             address = address,
                             transactionId =
@@ -443,7 +446,10 @@ class TransactionDetailVM(
             }
 
             data.contact == null -> {
-                if (data.transaction is SendTransaction && !data.recipient?.address.isNullOrBlank()) {
+                if (data.transaction is SendTransaction &&
+                    data.transaction.recipientKind == RecipientKind.PAYMENT &&
+                    !data.recipient?.address.isNullOrBlank()
+                ) {
                     ButtonState(
                         text = stringRes(R.string.transactionHistory_saveAddress),
                         onClick = { onSaveAddressClick(data) }

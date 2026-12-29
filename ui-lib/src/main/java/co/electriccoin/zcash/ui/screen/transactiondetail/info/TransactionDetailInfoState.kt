@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail.info
 
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.repository.RecipientKind
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
@@ -11,6 +12,7 @@ sealed interface TransactionDetailInfoState
 
 data class SendShieldedState(
     val contact: StringResource?,
+    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
     val address: String?,
     val transactionId: StringResource,
     val onTransactionIdClick: () -> Unit,
@@ -46,6 +48,7 @@ data class SendSwapState(
 
 data class SendTransparentState(
     val contact: StringResource?,
+    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
     val address: String,
     val transactionId: StringResource,
     val onTransactionIdClick: () -> Unit,

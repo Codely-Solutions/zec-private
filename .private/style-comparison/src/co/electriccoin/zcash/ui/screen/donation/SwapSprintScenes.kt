@@ -266,13 +266,18 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
             ), mainAppBarState = appBar,
         )
-        "memo-retry", "sprint-send" -> TransactionDetailView(
+        "wallet-receipt", "several-receipt", "memo-retry", "sprint-send" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(stringRes("Sent"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))),
                 info = SendShieldStateFixture.new().let { receipt ->
                     receipt.copy(
                         address = "u1" + "abcdefghij".repeat(14),
+                        recipientKind = when (screen) {
+                            "wallet-receipt" -> co.electriccoin.zcash.ui.common.repository.RecipientKind.WALLET_ADDRESS
+                            "several-receipt" -> co.electriccoin.zcash.ui.common.repository.RecipientKind.MULTIPLE
+                            else -> receipt.recipientKind
+                        },
                         completedTimestamp = stringRes("8 November 2026, 12:00"),
                         memo = if (screen == "memo-retry") {
                             co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState(null, {})

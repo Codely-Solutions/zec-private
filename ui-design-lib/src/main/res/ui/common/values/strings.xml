@@ -984,6 +984,8 @@
     <string name="transactionList_transactionId">Transaction ID</string>
     <string name="swapAndPay_status">Status</string>
     <string name="transactionDetail_feeSummary">Fee</string>
+    <string name="transaction_one_of_many">One of several recipients</string>
+    <string name="transaction_wallet_address">Address in this wallet</string>
     <string name="transactionHistory_sentTo">Sent to</string>
     <string name="transactionHistory_pending">Pending</string>
     <string name="transactionHistory_saveAddress">Save address</string>

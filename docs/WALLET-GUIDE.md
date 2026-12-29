@@ -26,7 +26,7 @@ When Home offers **Shield**, tap it to review the transfer. If you’ve hidden b
 
 ## Payments and Tor protection
 
-To check where you sent ZEC, open the payment in **Activity** and tap **More**. With balances visible, the full address replaces the contact name or shortened address when the wallet has it. Tap the address to copy it.
+For a payment to one person, open **Activity**, select the payment and tap **More**. With balances visible, you can see the full address the wallet recorded. Tap the address to copy it. A payment to several recipients shows only one. **Address in this wallet** identifies your account and can differ from the address originally used.
 
 To request payment, share the QR code or tap **Copy payment link** below it. If you added a memo, the button says **Copy link with memo**. Anyone with the code or link can read the memo.
 

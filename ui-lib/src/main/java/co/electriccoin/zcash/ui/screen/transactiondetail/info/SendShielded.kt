@@ -56,7 +56,7 @@ fun SendShielded(
 
         val hasRecipient = state.address != null || state.contact != null
         TransactionDetailInfoContainer {
-            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick)
+            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind)
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top),

@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+import co.electriccoin.zcash.ui.common.repository.RecipientKind
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
@@ -59,10 +60,10 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -267,6 +268,16 @@ class TransactionDetailVMTest {
         assertIs<SendShieldedState>(state.info)
         assertNull(state.errorFooter)
         assertNull(state.primaryButton)
+    }
+
+    @Test
+    fun ambiguousOrReconstructedRecipientsAreLabelledWithoutOfferingSaveAddress() = runTest(dispatcher) {
+        for (kind in listOf(RecipientKind.MULTIPLE, RecipientKind.WALLET_ADDRESS)) {
+            val initial = data(sent.copy(recipientKind = kind)).copy(recipient = WalletAddress.Unified.new("fixture"))
+            val receipt = state(initial)
+            assertEquals(kind, assertIs<SendShieldedState>(receipt.info).recipientKind)
+            assertNull(receipt.primaryButton)
+        }
     }
 
     @Test

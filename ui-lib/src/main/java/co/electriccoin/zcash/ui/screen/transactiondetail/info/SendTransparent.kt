@@ -52,7 +52,7 @@ fun SendTransparent(
 
         Spacer(Modifier.height(8.dp))
         TransactionDetailInfoContainer {
-            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick)
+            SentRecipientRow(state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind)
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(expandFrom = Alignment.Top),

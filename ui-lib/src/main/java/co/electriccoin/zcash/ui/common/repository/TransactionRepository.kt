@@ -48,7 +48,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
 interface TransactionRepository {
@@ -78,15 +77,6 @@ class TransactionRepositoryImpl(
     private val donationPreferences = context?.let(::DonationPreferences)
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    /**
-     * Outputs/recipients are only immutable once a transaction is fully enhanced (raw != null), so only enhanced txs
-     * are cached; unenhanced txs are re-fetched via the batched queries on every emission — that re-fetch is what
-     * picks up post-enhancement data.
-     */
-    private val enhancedTxCache = ConcurrentHashMap<String, TxDetails>()
-
-    private val ownAddressCache = ConcurrentHashMap<AccountUuid, String>()
-
     @OptIn(ExperimentalCoroutinesApi::class)
     @Suppress("TooGenericExceptionCaught")
     override val transactions: kotlinx.coroutines.flow.StateFlow<List<Transaction>?> =
@@ -104,6 +94,9 @@ class TransactionRepositoryImpl(
                             if (synchronizer == null) {
                                 flowOf(null)
                             } else {
+                                // The same transaction can appear in two accounts with different change outputs.
+                                val enhancedTxCache = mutableMapOf<String, TxDetails>()
+                                val ownAddressCache = mutableMapOf<AccountUuid, String>()
                                 val normalizedTransactions =
                                     combine(
                                         synchronizer.getTransactions(uuid),
@@ -134,28 +127,16 @@ class TransactionRepositoryImpl(
                                                         val batchedOutputs = outputsDeferred.await()
                                                         val batchedRecipients = recipientsDeferred.await()
                                                         transactions.associate { transaction ->
-                                                            val details =
-                                                                TxDetails(
-                                                                    recipients =
-                                                                        batchedRecipients[transaction.txId].orEmpty(),
-                                                                    outputs =
-                                                                        batchedOutputs[transaction.txId].orEmpty(),
-                                                                    recipient =
-                                                                        batchedRecipients[transaction.txId]
-                                                                            .orEmpty()
-                                                                            .let { recipients ->
-                                                                                selectDisplayRecipient(recipients)
-                                                                                    ?: recipients
-                                                                                        .firstNotNullOfOrNull {
-                                                                                            it.accountUuid
-                                                                                        }?.let {
-                                                                                            ownUnifiedAddress(
-                                                                                                synchronizer,
-                                                                                                it
-                                                                                            )
-                                                                                        }
-                                                                            }
-                                                                )
+                                                            val recipients = batchedRecipients[transaction.txId].orEmpty()
+                                                            val target = receiptRecipient(recipients, uuid)
+                                                            val details = TxDetails(
+                                                                recipients = recipients,
+                                                                outputs = batchedOutputs[transaction.txId].orEmpty(),
+                                                                recipient = target.address ?: target.account?.let {
+                                                                    ownUnifiedAddress(synchronizer, it, ownAddressCache)
+                                                                },
+                                                                recipientKind = target.kind,
+                                                            )
                                                             val key = transaction.txId.txIdString()
                                                             if (transaction.raw != null) {
                                                                 enhancedTxCache[key] = details
@@ -260,6 +241,7 @@ class TransactionRepositoryImpl(
                             fee = transaction.feePaid,
                             overview = transaction,
                             accountUuid = accountUuid,
+                            recipientKind = details.recipientKind,
                             recipient = details.recipient
                         )
                     }
@@ -306,6 +288,7 @@ class TransactionRepositoryImpl(
                             fee = transaction.feePaid,
                             overview = transaction,
                             accountUuid = accountUuid,
+                            recipientKind = details.recipientKind,
                             recipient = details.recipient
                         )
                     }
@@ -351,6 +334,7 @@ class TransactionRepositoryImpl(
                             fee = transaction.feePaid,
                             overview = transaction,
                             accountUuid = accountUuid,
+                            recipientKind = details.recipientKind,
                             recipient = details.recipient
                         )
                     }
@@ -448,7 +432,8 @@ class TransactionRepositoryImpl(
     @Suppress("TooGenericExceptionCaught")
     private suspend fun ownUnifiedAddress(
         synchronizer: Synchronizer,
-        uuid: AccountUuid
+        uuid: AccountUuid,
+        ownAddressCache: MutableMap<AccountUuid, String>,
     ): String? =
         ownAddressCache[uuid] ?: try {
             synchronizer
@@ -476,7 +461,11 @@ sealed interface Transaction {
     val recipient: String?
 }
 
+enum class RecipientKind { PAYMENT, MULTIPLE, WALLET_ADDRESS }
+
 sealed interface SendTransaction : Transaction {
+    val recipientKind: RecipientKind
+
     data class Success(
         override val id: TransactionId,
         override val amount: Zatoshi,
@@ -488,6 +477,7 @@ sealed interface SendTransaction : Transaction {
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
         val canRepeatPayment: Boolean = false,
+        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
     ) : SendTransaction
 
     data class Pending(
@@ -500,6 +490,7 @@ sealed interface SendTransaction : Transaction {
         override val overview: TransactionOverview,
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
+        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
     ) : SendTransaction
 
     data class Failed(
@@ -513,6 +504,7 @@ sealed interface SendTransaction : Transaction {
         override val recipient: String?,
         override val accountUuid: AccountUuid? = null,
         override val rejection: SubmitRejection? = null,
+        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
     ) : SendTransaction
 }
 
@@ -600,6 +592,7 @@ private data class TxDetails(
     val outputs: List<TransactionOutput>,
     val recipients: List<TransactionRecipient> = emptyList(),
     val recipient: String?,
+    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
 )
 
 /**
@@ -633,15 +626,25 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
         transaction.netValue
     }
 
-/**
- * Chooses the address to display as a transaction's recipient from its [recipients]. An external
- * row ([TransactionRecipient.accountUuid] `== null`) is preferred regardless of list order; if
- * only wallet-internal rows are present, the first one's stored [TransactionRecipient.addressValue]
- * is used (this is what surfaces a self-transfer, e.g. a pool migration). Returns `null` when
- * [recipients] is empty, or when no entry has a stored address.
- */
-internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): String? =
-    recipients.sortedBy { it.accountUuid != null }.firstNotNullOfOrNull { it.addressValue }
+internal data class ReceiptRecipient(
+    val address: String? = null,
+    val account: AccountUuid? = null,
+    val kind: RecipientKind = RecipientKind.PAYMENT,
+)
+
+internal fun receiptRecipient(recipients: List<TransactionRecipient>, owner: AccountUuid): ReceiptRecipient {
+    val payments = recipients.filter { it.accountUuid != owner }.ifEmpty { recipients }
+    val external = payments.filter { it.accountUuid == null }
+    val candidates = external.ifEmpty { payments }
+    val address = candidates.firstNotNullOfOrNull { it.addressValue?.takeIf(String::isNotBlank) }
+    val multiple = payments.size > 1 && payments.any { it.accountUuid != owner }
+    // Never present change as an unknown payee, or an account lookup as the original address.
+    return when {
+        multiple -> ReceiptRecipient(address = address, kind = RecipientKind.MULTIPLE)
+        address != null || external.isNotEmpty() -> ReceiptRecipient(address)
+        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
+    }
+}
 
 private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 

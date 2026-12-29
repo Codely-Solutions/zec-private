@@ -12,27 +12,49 @@ class TransactionRepositorySelectDisplayRecipientTest {
         val external = TransactionRecipient(addressValue = "external-address", accountUuid = null)
         val internal = TransactionRecipient(addressValue = "internal-address", accountUuid = accountUuid())
 
-        assertEquals("external-address", selectDisplayRecipient(listOf(internal, external)))
-        assertEquals("external-address", selectDisplayRecipient(listOf(external, internal)))
+        assertEquals("external-address", receiptRecipient(listOf(internal, external), accountUuid()).address)
+        assertEquals("external-address", receiptRecipient(listOf(external, internal), accountUuid()).address)
     }
 
     @Test
     fun selectDisplayRecipient_internalOnly_returnsItsStoredAddress() {
         val internal = TransactionRecipient(addressValue = "internal-address", accountUuid = accountUuid())
 
-        assertEquals("internal-address", selectDisplayRecipient(listOf(internal)))
+        assertEquals("internal-address", receiptRecipient(listOf(internal), accountUuid()).address)
     }
 
     @Test
     fun selectDisplayRecipient_internalWithNullAddressOnly_returnsNull() {
         val internal = TransactionRecipient(addressValue = null, accountUuid = accountUuid())
 
-        assertNull(selectDisplayRecipient(listOf(internal)))
+        assertNull(receiptRecipient(listOf(internal), accountUuid()).address)
     }
 
     @Test
     fun selectDisplayRecipient_emptyList_returnsNull() {
-        assertNull(selectDisplayRecipient(emptyList()))
+        assertNull(receiptRecipient(emptyList(), accountUuid()).address)
+    }
+
+    @Test
+    fun paymentsExcludeChangeAndDistinguishMissingAddressesFromAccountLookups() {
+        val owner = accountUuid()
+        val other = AccountUuid.new(ByteArray(16) { 42 })
+        val change = TransactionRecipient(addressValue = "change", accountUuid = owner)
+        val unknown = TransactionRecipient(addressValue = null, accountUuid = null)
+        val first = TransactionRecipient(addressValue = "first", accountUuid = null)
+        val second = TransactionRecipient(addressValue = "second", accountUuid = null)
+        val transfer = TransactionRecipient(addressValue = null, accountUuid = other)
+        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(change, unknown), owner))
+        assertEquals(ReceiptRecipient("first"), receiptRecipient(listOf(change, first), owner))
+        assertEquals(
+            ReceiptRecipient("first", kind = RecipientKind.MULTIPLE),
+            receiptRecipient(listOf(change, first, second), owner)
+        )
+        assertEquals(
+            ReceiptRecipient(account = other, kind = RecipientKind.WALLET_ADDRESS),
+            receiptRecipient(listOf(change, transfer), owner)
+        )
+        assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(change, transfer), other))
     }
 
     private fun accountUuid(): AccountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })

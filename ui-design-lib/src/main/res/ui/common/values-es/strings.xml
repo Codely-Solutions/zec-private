@@ -938,6 +938,8 @@
     <string name="transactionList_transactionId">ID de transacción</string>
     <string name="swapAndPay_status">Estado</string>
     <string name="transactionDetail_feeSummary">Comisión</string>
+    <string name="transaction_one_of_many">Uno de varios destinatarios</string>
+    <string name="transaction_wallet_address">Dirección de esta billetera</string>
     <string name="transactionHistory_sentTo">Enviado a</string>
     <string name="transactionHistory_pending">Pendiente</string>
     <string name="transactionHistory_saveAddress">Guardar dirección</string>
