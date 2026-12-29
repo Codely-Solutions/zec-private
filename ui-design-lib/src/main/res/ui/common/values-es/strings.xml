@@ -410,9 +410,9 @@
     <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Revisa tu conexión a internet. Si otras apps funcionan, es posible que el servidor o la ruta que elegiste no estén disponibles. Vuelve a intentarlo más tarde.</string>
     <string name="smartBanner_help_restore_title">Restauración de Wallet en Progreso</string>
     <string name="smartBanner_help_restore_info">ZEC Private está escaneando la blockchain para recuperar tus transacciones. Restaurar wallets antiguas puede tardar horas. Sigue estos pasos para evitar interrupciones:</string>
-    <string name="home_info_restoring_bullet_1">Mantén la app de ZEC Private abierta en la pantalla activa del teléfono.</string>
-    <string name="home_info_restoring_bullet_2">Para evitar que la pantalla se apague, desactiva el modo de ahorro de energía y mantén tu teléfono cargando.</string>
-    <string name="smartBanner_help_restore_warning">Los fondos no pueden usarse hasta que tu wallet esté restaurada.</string>
+    <string name="home_info_restoring_bullet_1">Mantén ZEC Private abierta y la pantalla encendida.</string>
+    <string name="home_info_restoring_bullet_2">Conecta el teléfono al cargador. Si el ahorro de batería interrumpe el análisis, desactívalo temporalmente.</string>
+    <string name="smartBanner_help_restore_warning">Aún no puedes gastar los fondos.</string>
     <string name="smartBanner_help_resync_title">Resincronización en curso</string>
     <string name="home_info_resyncing_message">ZEC Private está escaneando la blockchain para mostrar tus transacciones más recientes y asegurar que tus balances estén correctos. Mantén la app de ZEC Private abierta en la pantalla activa del teléfono para evitar interrupciones.</string>
     <string name="smartBanner_help_sync_title">Sincronización de Wallet en Progreso</string>

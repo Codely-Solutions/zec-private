@@ -432,10 +432,9 @@
     <string name="smartBanner_help_restore_title">Wallet Restore in Progress</string>
     <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
         wallets can take hours to restore. Follow these steps to prevent interruption:</string>
-    <string name="home_info_restoring_bullet_1">Keep the ZEC Private app open on an active phone screen.</string>
-    <string name="home_info_restoring_bullet_2">To prevent your phone screen from going dark, turn off power-saving
-        mode and keep your phone plugged in.</string>
-    <string name="smartBanner_help_restore_warning">Funds cannot be spent until your wallet is restored.</string>
+    <string name="home_info_restoring_bullet_1">Keep ZEC Private open and the screen on.</string>
+    <string name="home_info_restoring_bullet_2">Plug in your phone. If battery saver interrupts the scan, turn it off temporarily.</string>
+    <string name="smartBanner_help_restore_warning">Funds cannot be spent yet.</string>
     <string name="smartBanner_help_resync_title">Wallet Resync in Progress</string>
     <string name="home_info_resyncing_message">ZEC Private is scanning the blockchain for your latest transactions to make sure
         your balances are displayed correctly. Keep the ZEC Private app open on an active phone screen to avoid interruptions.</string>

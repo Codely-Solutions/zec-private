@@ -1,11 +1,13 @@
 package co.electriccoin.zcash.ui.screen.home
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -50,6 +52,10 @@ internal fun WalletScanSheet(snapshot: WalletSnapshot?, onBack: () -> Unit) {
                 onClick = onBack,
             ),
     ) {
+        if (info == ScanInfo.OFFLINE) {
+            Image(painterResource(R.drawable.ic_info_wallet_disconnected), contentDescription = null)
+            Spacer(12.dp)
+        }
         Text(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             text = stringResource(info.title),
@@ -80,7 +86,7 @@ internal fun WalletScanSheet(snapshot: WalletSnapshot?, onBack: () -> Unit) {
 
 internal enum class ScanInfo(@param:StringRes val title: Int, @param:StringRes val body: Int) {
     WAITING(R.string.private_scan_waiting, R.string.private_scan_waiting_info),
-    OFFLINE(R.string.smartBanner_content_disconnected_title, R.string.smartBanner_content_disconnected_info),
+    OFFLINE(R.string.smartBanner_content_disconnected_title, R.string.smartBanner_help_diconnected_info),
     ERROR(R.string.smartBanner_help_syncError_title, R.string.private_sync_error),
     COMPLETE(R.string.private_scan_complete, R.string.private_scan_complete_info),
     RESTORE(R.string.smartBanner_help_restore_title, R.string.smartBanner_help_restore_info),

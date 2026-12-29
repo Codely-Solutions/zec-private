@@ -102,7 +102,6 @@ import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupDetail
 import co.electriccoin.zcash.ui.screen.home.backup.walletBackupInfoDestination
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupDetail
-import co.electriccoin.zcash.ui.screen.home.disconnected.AndroidWalletDisconnectedInfo
 import co.electriccoin.zcash.ui.screen.home.disconnected.WalletDisconnectedInfo
 import co.electriccoin.zcash.ui.screen.home.reporting.AndroidCrashReportOptIn
 import co.electriccoin.zcash.ui.screen.home.reporting.CrashReportOptIn
@@ -351,7 +350,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
         walletBackupInfoDestination(navController)
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
-        dialogComposable<WalletDisconnectedInfo> { AndroidWalletDisconnectedInfo() }
+        dialogComposable<WalletDisconnectedInfo> { WalletScanInfo() }
         dialogComposable<WalletRestoringInfo> { WalletScanInfo() }
         dialogComposable<WalletSyncingInfo> { WalletScanInfo() }
         dialogComposable<WalletResyncingInfo> { WalletScanInfo() }

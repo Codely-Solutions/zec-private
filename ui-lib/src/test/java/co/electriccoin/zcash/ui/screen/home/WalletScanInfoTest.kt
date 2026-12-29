@@ -62,6 +62,10 @@ class WalletScanInfoTest {
         snapshot.value = restoring.copy(status = Synchronizer.Status.DISCONNECTED)
         compose.onNodeWithText("Wallet Disconnected").assertIsDisplayed()
         compose.onNodeWithText("Keep ZEC Private open", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Sync has paused", substring = true).assertIsDisplayed()
+        snapshot.value = restoring.copy(restoringState = WalletRestoringState.SYNCING)
+        compose.onNodeWithText("Wallet Sync in Progress").assertIsDisplayed()
+        compose.onNodeWithText("Sync has paused", substring = true).assertDoesNotExist()
         val synced = restoring.copy(status = Synchronizer.Status.SYNCED)
         snapshot.value = synced
         compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
