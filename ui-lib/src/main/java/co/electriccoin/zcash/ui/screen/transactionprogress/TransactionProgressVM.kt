@@ -28,7 +28,6 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.loadingImageRes
@@ -40,7 +39,6 @@ import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.ERROR
-import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.PENDING
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.SUCCESS
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -385,39 +383,6 @@ internal fun incompletePaymentProgress(
     transactionIds = result.txIds.map { stringRes(it) },
     showAppBar = true,
 )
-
-internal fun pendingPaymentProgress(
-    title: StringResource,
-    subtitle: StyledStringResource,
-    openActivity: () -> Unit,
-    detail: ButtonState? = null,
-) = TransactionProgressState(
-    onBack = openActivity,
-    background = PENDING,
-    title = title,
-    subtitle = subtitle,
-    middleButton = detail,
-    secondaryButton = null,
-    primaryButton = openActivityButton(openActivity),
-    image = imageRes(listOf(R.drawable.ic_fist_punch, R.drawable.ic_face_star).random())
-)
-
-private fun openActivityButton(openActivity: () -> Unit) =
-    ButtonState(text = stringRes(R.string.private_progress_open_activity), onClick = openActivity)
-
-internal fun unavailablePaymentProgress(openActivity: () -> Unit) = TransactionProgressState(
-    onBack = openActivity,
-    background = null,
-    title = stringRes(R.string.private_progress_unavailable_title),
-    subtitle = stringRes(R.string.private_progress_unavailable_message).withStyle(),
-    middleButton = null,
-    secondaryButton = null,
-    primaryButton = openActivityButton(openActivity),
-    image = imageRes(R.drawable.ic_swap_quote_error),
-    transactionIds = emptyList(),
-    showAppBar = true,
-)
-
 
 /**
  * Subtitle shown on the pending screen for a resubmittable [SubmitResult.GrpcFailure]. A timeout
